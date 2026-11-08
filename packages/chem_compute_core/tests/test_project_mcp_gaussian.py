@@ -941,6 +941,7 @@ def test_gaussian_expert_mcp_renders_parses_gates_and_recovers(tmp_path: Path) -
                 " Entering Gaussian System",
                 " SCF Done:  E(RB3LYP) =  -76.4000000000     A.U. after   10 cycles",
                 " Optimization completed.",
+                        " Stationary point found.",
                 " Frequencies --   1600.0000  3700.0000  3800.0000",
                 " Normal termination of Gaussian 16",
             ]
@@ -2611,5 +2612,92 @@ def test_structure_gaussian_helpers_use_rdkit_to_write_coordinates(tmp_path: Pat
         )
         assert checked["status"] in {"ok", "WARN", "REVIEW"}
         assert checked["atom_count"] >= 3
+    finally:
+        process.kill()
+
+
+def test_structure_rdkit_bridge_accepts_poscar_input(tmp_path: Path) -> None:
+    poscar = tmp_path / "POSCAR"
+    poscar.write_text(
+        "\n".join(
+            [
+                "Cu O molecule fixture",
+                "1.0",
+                "10 0 0",
+                "0 10 0",
+                "0 0 10",
+                "Cu O",
+                "1 1",
+                "Cartesian",
+                "0 0 0",
+                "0 0 1.8",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server("structure")
+    try:
+        initialize_mcp(process)
+        for tool_name in (
+            "structure_check_connectivity",
+            "structure_check_bond_lengths",
+            "structure_check_clashes",
+        ):
+            checked = call_mcp_tool(
+                process,
+                tool_name,
+                {"structure_path": str(poscar), "input_format": "poscar"},
+                10,
+            )
+            assert checked["status"] in {"ok", "REVIEW"}, checked
+            assert "rdkit_bridge_exception" not in checked.get("blockers", [])
+            assert checked["input_format"] == "poscar"
+            assert checked["atom_count"] == 2
+            assert "periodic_boundary_conditions_ignored" in checked["warnings"]
+    finally:
+        process.kill()
+
+
+def test_gaussian_gates_do_not_promote_incomplete_scientific_evidence() -> None:
+    process = start_mcp_server("gaussian")
+    try:
+        initialize_mcp(process)
+        minimum = call_mcp_tool(
+            process,
+            "gaussian_gate_minimum",
+            {
+                "log_text": "\n".join(
+                    [
+                        " SCF Done:  E(RHF) =  -76.1234567890     A.U.",
+                        " Frequencies --   1590.0 3650.0 3750.0",
+                        " Normal termination of Gaussian 16",
+                    ]
+                ),
+            },
+            20,
+        )
+        assert minimum["status"] == "BLOCK"
+        assert "optimization_completion_missing" in minimum["blockers"]
+        assert "stationary_point_missing" in minimum["blockers"]
+
+        thermochemistry = call_mcp_tool(
+            process,
+            "gaussian_gate_thermochemistry",
+            {
+                "log_text": "\n".join(
+                    [
+                        " SCF Done:  E(RHF) =  -76.1234567890     A.U.",
+                        " Frequencies --   1590.0 3650.0 3750.0",
+                        " Normal termination of Gaussian 16",
+                    ]
+                ),
+            },
+            21,
+        )
+        assert thermochemistry["status"] == "BLOCK"
+        assert "thermochemistry_data_missing" in thermochemistry["blockers"]
+        assert "temperature_condition_missing" in thermochemistry["blockers"]
+        assert "pressure_condition_missing" in thermochemistry["blockers"]
     finally:
         process.kill()

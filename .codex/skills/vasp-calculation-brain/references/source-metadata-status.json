@@ -1,0 +1,941 @@
+{
+  "status": "passed",
+  "source_count": 2367,
+  "indexed_source_count": 2367,
+  "raw_unknown_field_counts": {
+    "license": 2300,
+    "retrieved_at": 677
+  },
+  "license_status_counts": {
+    "no_redistribution_without_review": 744,
+    "explicit_license": 10,
+    "official_upstream_terms_unverified": 1508,
+    "author_terms_unverified": 103,
+    "community_terms_unverified": 1,
+    "local_synthesis": 1
+  },
+  "retrieval_status_counts": {
+    "recorded": 1690,
+    "unknown": 677
+  },
+  "review_queue_count": 1525,
+  "review_queue": [
+    {
+      "source_id": "adsorption-thermochemistry-gates",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "aiida-vasp-exit-state",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "aimd-diffusion-gates",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "amset-dfpt-hybrid-boundary",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "amset-inputs",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "atomate2-vasp-input-sets",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "chemical-potential-phase-stability",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "committor-dividing-surface-validation",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "coverage-and-adsorption-energy-definitions",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "custodian-brmix-restart-state",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "custodian-dentet-smearing-case",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "custodian-edddav-parallel-layout",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "custodian-edwav-build-boundary",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "custodian-zbrent-force-noise",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "custodian-zpotrf-close-contact",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "defect-efnv-correction-scope",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "defect-reproducibility-perspective",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "doped-tips",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "generated-input-and-recovery-audit",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "handbook-defaults-and-scope",
+      "field": "license",
+      "status": "author_terms_unverified"
+    },
+    {
+      "source_id": "henkelman-bader",
+      "field": "license",
+      "status": "author_terms_unverified"
+    },
+    {
+      "source_id": "impl-00069d33b1760e9a8b91",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-00069d33b1760e9a8b91",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0008a05b84d9dce37a6d",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0008a05b84d9dce37a6d",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0250e1ed9b5e61ad2681",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0250e1ed9b5e61ad2681",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0297552e4c44d3c11a90",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0297552e4c44d3c11a90",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-029dedc772e0281a5ad0",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-029dedc772e0281a5ad0",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-049d5eef324f4050d49b",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-049d5eef324f4050d49b",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-05317c296bd1f226f252",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-05317c296bd1f226f252",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0582eba65be0405242dc",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0582eba65be0405242dc",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-05d1a3539d6327f8fd90",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-05d1a3539d6327f8fd90",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-064db708f474dc026d85",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-064db708f474dc026d85",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-06701a4df0f0567032be",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-06701a4df0f0567032be",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-06e8fa9ea290424231e8",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-06e8fa9ea290424231e8",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-06fcfde05919713e366f",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-06fcfde05919713e366f",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0741a56f05d6c92bfedf",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0741a56f05d6c92bfedf",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-078bdfbc95cf02419dfa",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-078bdfbc95cf02419dfa",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-080edb158612869e77b0",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-080edb158612869e77b0",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-08a869d3573d8b64e90c",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-08a869d3573d8b64e90c",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0906a9efac0569e3c23d",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0906a9efac0569e3c23d",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-095032cedc81c23e1aa8",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-095032cedc81c23e1aa8",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0ae3e7e1339246e8c5bf",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0ae3e7e1339246e8c5bf",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0b6e6765ac49e1e19347",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0b6e6765ac49e1e19347",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0c969662257c4064d1b3",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0c969662257c4064d1b3",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0cb49d882ce3ff098f63",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0cb49d882ce3ff098f63",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0cb95d35f00493e2cbbd",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0cb95d35f00493e2cbbd",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0d6ce0478520cebfa98a",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0d6ce0478520cebfa98a",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0e55b530b0d95eefe177",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0e55b530b0d95eefe177",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0eccb2696be70b7609f9",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0eccb2696be70b7609f9",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0ee3d798f00d972258ba",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0ee3d798f00d972258ba",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0f5daf6362c0e2c1033a",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0f5daf6362c0e2c1033a",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-0fff6e03b3794db921fa",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-0fff6e03b3794db921fa",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-107e9c3a8fad3531752e",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-107e9c3a8fad3531752e",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1087953273283eb58003",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1087953273283eb58003",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1116dbfccfe0e5faaee1",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1116dbfccfe0e5faaee1",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-122ec18195f13708292d",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-122ec18195f13708292d",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-133bb97318f38b88c970",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-133bb97318f38b88c970",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1440ac0e8383cb16ab93",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1440ac0e8383cb16ab93",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-148439de72c3b1ccecb5",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-148439de72c3b1ccecb5",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-14b510631050859b2efe",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-14b510631050859b2efe",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-15105d3ae1c59aaac732",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-15105d3ae1c59aaac732",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1682bc465b00654d626c",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1682bc465b00654d626c",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-182f22b7fc9ba5889036",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-182f22b7fc9ba5889036",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-199a8252554e1c5330f6",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-199a8252554e1c5330f6",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-199a87387201a9533a78",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-199a87387201a9533a78",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1aadbe8c43423ff117ac",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1aadbe8c43423ff117ac",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1ad53917b73ad3a3b86e",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1ad53917b73ad3a3b86e",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1ae6bf165276b1dbf2aa",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1ae6bf165276b1dbf2aa",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1b35da6a28d45f27b8c8",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1b35da6a28d45f27b8c8",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1b379af8af7138deca04",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1b379af8af7138deca04",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1b531b374e731e50704c",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1b531b374e731e50704c",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1c01f766fd8712e028cc",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1c01f766fd8712e028cc",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1c54704b2670f9986e76",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1c54704b2670f9986e76",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1ca524876b5dff6c0cf4",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1ca524876b5dff6c0cf4",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1cdcb7b226e8f83c05d9",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1cdcb7b226e8f83c05d9",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1d2ffdc626f4a7ac416c",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1d2ffdc626f4a7ac416c",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1d52cf5a710ac30ddcb6",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1d52cf5a710ac30ddcb6",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1df28b25d157ee73e4d2",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1df28b25d157ee73e4d2",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1e39ab30d2c13b7c0732",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1e39ab30d2c13b7c0732",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1f511349d481cc75f818",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1f511349d481cc75f818",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1f915d1e118b980ef5a9",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1f915d1e118b980ef5a9",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1fb820d3c7177ca75001",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1fb820d3c7177ca75001",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-1fee783378c6dbd618c4",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-1fee783378c6dbd618c4",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-203ae5bd22f47fcea717",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-203ae5bd22f47fcea717",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-208f7e3b7ee51df0f375",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-208f7e3b7ee51df0f375",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-21276984cffd50bac76f",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-21276984cffd50bac76f",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-213cac0bf19db36c8bbb",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-213cac0bf19db36c8bbb",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-2191e7175f45d37fd743",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-2191e7175f45d37fd743",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-21b09e032e19078e2681",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-21b09e032e19078e2681",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-2209a26b68d589cdfa62",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-2209a26b68d589cdfa62",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-2229524f18f3c260e046",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-2229524f18f3c260e046",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-22307ad39af98cd2db7e",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-22307ad39af98cd2db7e",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-2251888aaaafc88fe2aa",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-2251888aaaafc88fe2aa",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-229d190ecd02b137b59b",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-229d190ecd02b137b59b",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-22e07d62c70fd315b113",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-22e07d62c70fd315b113",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-2315a030d0082274b60a",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-2315a030d0082274b60a",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-231c7e888626ab424ae5",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-231c7e888626ab424ae5",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-23e3ad6b8d851afe3bc0",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-23e3ad6b8d851afe3bc0",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-23f9ee7ade3012638f3d",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-23f9ee7ade3012638f3d",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-246bcd64177640dfc9bc",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-246bcd64177640dfc9bc",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-249ebf741701c6d4dc5b",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-249ebf741701c6d4dc5b",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-25349bd1226c2419d01d",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-25349bd1226c2419d01d",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-2563a99f8a6b2622cbf6",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-2563a99f8a6b2622cbf6",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-25b474f095d2f44d7a6d",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-25b474f095d2f44d7a6d",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-26a5bbb799bc9aa4a016",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-26a5bbb799bc9aa4a016",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-278b75f3757ad14de636",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-278b75f3757ad14de636",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-282e6de898bf5c84ac2f",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-282e6de898bf5c84ac2f",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-2835a3dd5802a22300cb",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-2835a3dd5802a22300cb",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-28936b2ec19bb9c8b102",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-28936b2ec19bb9c8b102",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-289df0352f410fa433f9",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-289df0352f410fa433f9",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-29273ca33bd8a7bf2141",
+      "field": "retrieved_at"
+    },
+    {
+      "source_id": "impl-29273ca33bd8a7bf2141",
+      "field": "license",
+      "status": "no_redistribution_without_review"
+    },
+    {
+      "source_id": "impl-296b75a0b38e484b594e",
+      "field": "retrieved_at"
+    }
+  ],
+  "redistribution_gate": {
+    "status": "blocked_pending_rights_review",
+    "source_records_without_explicit_redistribution_terms": 2357,
+    "basis": "the source index contains records without an explicit redistribution grant; this gate concerns packaging or public redistribution, not the scientific usability of a local reference"
+  },
+  "internal_use": "This metadata audit neither certifies nor prohibits internal use; follow applicable source terms and institutional policy.",
+  "policy": "unknown metadata is classified and reported; no license or retrieval date is fabricated"
+}

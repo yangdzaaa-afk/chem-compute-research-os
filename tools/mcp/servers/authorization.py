@@ -379,6 +379,12 @@ def authorization_create_ticket(arguments: JsonDict) -> JsonDict:
     expires_at = created_at + timedelta(seconds=int(arguments.get("ttl_seconds") or 3600))
     ticket = {
         "authorization_id": ticket_id,
+        "project_root": str(
+            resolve_project_root(optional_string(arguments.get("project_root")))
+        ),
+        "evidence_root": str(
+            configured_authorization_context(arguments)["evidence_root"]
+        ),
         "purpose": str(arguments["purpose"]),
         "operator": str(arguments["operator"]),
         "target": str(arguments["target"]),
@@ -907,11 +913,35 @@ def authorization_revoke_project_lease(arguments: JsonDict) -> JsonDict:
 
 
 def authorization_check_ticket(arguments: JsonDict) -> JsonDict:
-    path, root, ticket_root_policy_id, ticket = resolve_bound_ticket(arguments)
+    # A ticket is bound to the project/evidence roots recorded at creation.
+    # Reuse that binding for every lifecycle operation; otherwise checking the
+    # ticket from a different current project can incorrectly report it out of
+    # scope before the ticket itself is read.
+    path, root, ticket_root_policy_id, ticket = resolve_bound_ticket(
+        arguments,
+        use_ticket_context_fallback=True,
+    )
+    return evaluate_authorization_ticket(
+        path=path,
+        root=root,
+        ticket_root_policy_id=ticket_root_policy_id,
+        ticket=ticket,
+        command=str(arguments.get("command") or ""),
+        target=optional_string(arguments.get("target")),
+    )
+
+
+def evaluate_authorization_ticket(
+    *,
+    path: Path,
+    root: Path,
+    ticket_root_policy_id: str,
+    ticket: JsonDict,
+    command: str,
+    target: str | None,
+) -> JsonDict:
     now = datetime.now(UTC)
     expires_at = parse_timestamp(str(ticket.get("expires_at", "")))
-    command = str(arguments.get("command") or "")
-    target = optional_string(arguments.get("target"))
     allowed_commands = [str(item) for item in ticket.get("allowed_commands") or []]
     allowed = command_allowed(command, allowed_commands) if command else True
     target_allowed = not target or str(ticket.get("target")) in {target, "any", "*"}
@@ -1054,13 +1084,20 @@ def authorization_side_effect_preview(arguments: JsonDict) -> JsonDict:
 
 
 def authorization_record_execution(arguments: JsonDict) -> JsonDict:
-    ticket_path, root, ticket_root_policy_id, _ticket = resolve_bound_ticket(arguments)
-    authorization = authorization_check_ticket(
-        {
-            "ticket_path": str(ticket_path),
-            "command": str(arguments["command"]),
-            "target": arguments.get("target"),
-        }
+    ticket_path, root, ticket_root_policy_id, ticket = resolve_bound_ticket(
+        arguments,
+        use_ticket_context_fallback=True,
+    )
+    # Reuse the already-bound ticket for the lifecycle check. Re-resolving the
+    # path here can apply the current process project root instead of the
+    # project/evidence context that authorized the ticket in the first place.
+    authorization = evaluate_authorization_ticket(
+        path=ticket_path,
+        root=root,
+        ticket_root_policy_id=ticket_root_policy_id,
+        ticket=ticket,
+        command=str(arguments["command"]),
+        target=optional_string(arguments.get("target")),
     )
     if authorization.get("status") != "authorized":
         blockers = []
@@ -1123,15 +1160,50 @@ def resolve_ticket_with_policy(arguments: JsonDict) -> tuple[Path, Path, str]:
     return path, root, ticket_root_policy_id
 
 
-def resolve_bound_ticket(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict]:
+def resolve_bound_ticket(
+    arguments: JsonDict,
+    *,
+    use_ticket_context_fallback: bool = False,
+) -> tuple[Path, Path, str, JsonDict]:
     if path := optional_string(arguments.get("ticket_path")):
         # An explicit file carries its own ticket-root binding. Use that
         # directory as request context, then validate it against the configured
         # external evidence root instead of re-bucketing it by cwd.
         path_context = dict(arguments)
         path_context.setdefault("ticket_root", str(Path(path).resolve().parent))
-        approved_root, ticket_root_policy_id = configured_approved_ticket_root(path_context)
-        candidate = assert_confined_ticket_path(Path(path), approved_root=approved_root)
+        candidate_path = Path(path)
+        try:
+            approved_root, ticket_root_policy_id = configured_approved_ticket_root(path_context)
+            candidate = assert_confined_ticket_path(candidate_path, approved_root=approved_root)
+        except AuthorizationTicketRootPolicyError:
+            if (
+                not use_ticket_context_fallback
+                or not candidate_path.is_absolute()
+                or ".." in candidate_path.parts
+                or candidate_path.is_symlink()
+                or not candidate_path.is_file()
+            ):
+                raise
+            try:
+                raw_ticket = yaml.safe_load(candidate_path.read_text(encoding="utf-8")) or {}
+            except (OSError, yaml.YAMLError) as exc:
+                raise AuthorizationTicketRootPolicyError(
+                    "authorization_ticket_path_out_of_scope"
+                ) from exc
+            if not isinstance(raw_ticket, dict):
+                raise AuthorizationTicketRootPolicyError(
+                    "authorization_ticket_invalid"
+                ) from None
+            fallback_context = dict(arguments)
+            for name in ("project_root", "evidence_root"):
+                if not optional_string(fallback_context.get(name)) and optional_string(
+                    raw_ticket.get(name)
+                ):
+                    fallback_context[name] = raw_ticket[name]
+            approved_root, ticket_root_policy_id = configured_approved_ticket_root(
+                fallback_context
+            )
+            candidate = assert_confined_ticket_path(candidate_path, approved_root=approved_root)
     else:
         approved_root, ticket_root_policy_id = configured_approved_ticket_root(arguments)
         root, _policy_id = resolve_requested_ticket_root(arguments.get("ticket_root"), arguments)
@@ -1471,25 +1543,46 @@ def assert_confined_ticket_path(
     if not path.is_absolute() or ".." in path.parts:
         raise AuthorizationTicketRootPolicyError("authorization_ticket_path_invalid")
     lexical_path = Path(os.path.abspath(path))
-    if not lexical_path.is_relative_to(approved_root):
+    canonical_approved_root = approved_root.resolve(strict=False)
+    canonical_path = lexical_path.resolve(strict=False)
+    # macOS exposes /var as a symlink to /private/var. Compare canonical paths
+    # so a request and its configured root can use either spelling, while the
+    # reparse-point walk below still rejects user-controlled links.
+    if not canonical_path.is_relative_to(canonical_approved_root):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_path_out_of_scope")
-    assert_no_reparse_path(approved_root, lexical_path)
-    resolved = lexical_path.resolve()
-    if not resolved.is_relative_to(approved_root):
-        raise AuthorizationTicketRootPolicyError("authorization_ticket_path_out_of_scope")
+    assert_no_reparse_path(canonical_approved_root, lexical_path)
+    resolved = canonical_path
     if require_directory and resolved.exists() and not resolved.is_dir():
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_not_directory")
     return resolved
 
 
 def assert_no_reparse_path(approved_root: Path, path: Path) -> None:
-    current = approved_root
-    if path_is_reparse_point(current):
-        raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")
-    for part in path.relative_to(approved_root).parts:
+    canonical_approved_root = approved_root.resolve(strict=False)
+    canonical_path = path.resolve(strict=False)
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
         current /= part
-        if path_is_reparse_point(current):
-            raise AuthorizationTicketRootPolicyError("authorization_ticket_path_reparse_forbidden")
+        if not path_is_reparse_point(current):
+            continue
+        resolved_current = current.resolve(strict=False)
+        # Permit only a system-level spelling alias such as /var -> /private/var
+        # that resolves to an ancestor of the approved root. A reparse point at
+        # or below the approved root remains forbidden even when it points back
+        # inside the approved tree.
+        is_ancestor_alias = (
+            resolved_current != canonical_approved_root
+            and canonical_approved_root.is_relative_to(resolved_current)
+            and canonical_path.is_relative_to(resolved_current)
+            and not resolved_current.is_relative_to(canonical_approved_root)
+        )
+        if is_ancestor_alias:
+            continue
+        if current == approved_root:
+            raise AuthorizationTicketRootPolicyError(
+                "authorization_ticket_root_reparse_forbidden"
+            )
+        raise AuthorizationTicketRootPolicyError("authorization_ticket_path_reparse_forbidden")
 
 
 def path_is_reparse_point(path: Path) -> bool:

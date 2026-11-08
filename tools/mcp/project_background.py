@@ -86,12 +86,40 @@ WAKEUP_EVENT_TYPES = frozenset(
     }
 )
 WAKEUP_EVENT_TYPE_NAMES = tuple(sorted(WAKEUP_EVENT_TYPES))
+DEFAULT_WAKEUP_EVENT_TYPES = frozenset(
+    {
+        "terminal",
+        "abnormal",
+        "stalled",
+        "parse_empty",
+        "scheduler_mismatch",
+        "remote_unreachable",
+        "permission_denied",
+        "progress_scope_ambiguous",
+        "scientific_identity_suspect",
+        "scientific_identity_violation_persistent",
+        "scientific_monitor_unavailable",
+        "walltime_budget_risk",
+        "monitor_blocked",
+        "worker_failed",
+    }
+)
 WAKEUP_TIMEOUT_SECONDS = 30
 MAX_WAKEUP_ATTEMPTS = 3
+WAKEUP_ATTEMPT_LEASE_SECONDS = 120
 
 
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _parse_utc_timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+    except ValueError:
+        return None
 
 
 def _json_bytes(value: object) -> bytes:
@@ -203,7 +231,7 @@ def _validated_start(arguments: JsonDict) -> JsonDict:
     walltime_minimum_loops = arguments.get("walltime_minimum_loops", 10)
     wake_on = arguments.get("wake_on")
     if wake_on is None:
-        wake_on = list(WAKEUP_EVENT_TYPE_NAMES)
+        wake_on = sorted(DEFAULT_WAKEUP_EVENT_TYPES)
     elif type(wake_on) is not list or len(wake_on) > len(WAKEUP_EVENT_TYPE_NAMES):
         raise ValueError("monitor_wake_on_invalid")
     else:
@@ -388,7 +416,7 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
     with _file_lock(directory / "wakeup.lock"):
         configured_wake_on = (state.get("settings") or {}).get("wake_on")
         wake_on = (
-            WAKEUP_EVENT_TYPES
+            DEFAULT_WAKEUP_EVENT_TYPES
             if configured_wake_on is None
             else frozenset(str(value) for value in configured_wake_on)
         )
@@ -413,9 +441,20 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
             status = receipt.get("status")
             for value in receipt.get("event_ids", []):
                 event_id = str(value)
-                if status in {"attempting", "uncertain", "queued"}:
+                attempting_at = _parse_utc_timestamp(receipt.get("attempted_at"))
+                lease_expired = (
+                    status == "attempting"
+                    and (
+                        attempting_at is None
+                        or (datetime.now(UTC) - attempting_at).total_seconds()
+                        > WAKEUP_ATTEMPT_LEASE_SECONDS
+                    )
+                )
+                if status in {"uncertain", "queued"} or (
+                    status == "attempting" and not lease_expired
+                ):
                     protected.add(event_id)
-                elif status == "failed":
+                elif status == "failed" or lease_expired:
                     failed_attempts[event_id] = failed_attempts.get(event_id, 0) + 1
         pending = [
             event
@@ -845,6 +884,7 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                     "episode_id": science.get("episode_id"),
                     "contcar_sha256": science.get("contcar_sha256"),
                     "violated_bonds": science.get("violated_bonds") or [],
+                    "species_graph": science.get("species_graph"),
                     "confirmation_observations": science.get(
                         "violation_consecutive_observations"
                     ),
@@ -865,10 +905,25 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
 
     histories = state.setdefault("trend_history", {})
     for progress in snapshot.get("progress") or []:
-        if not isinstance(progress, dict) or progress.get("path_status") != "observed":
+        if not isinstance(progress, dict):
             continue
         workdir = str(progress.get("workdir") or "")
         if not workdir:
+            continue
+        progress_error = progress.get("error") if isinstance(progress.get("error"), dict) else {}
+        if progress_error.get("failure_class") == "progress_scope_ambiguous":
+            add(
+                "progress_scope_ambiguous",
+                "warning",
+                f"{workdir}:candidate-set",
+                {
+                    "workdir": workdir,
+                    "candidate_workdirs": progress.get("candidate_workdirs") or [],
+                    "reason": "multiple_nested_candidates_require_explicit_workdirs",
+                },
+            )
+            continue
+        if progress.get("path_status") != "observed":
             continue
         resolved_workdir = str(progress.get("resolved_workdir") or workdir)
         relative_parts = None
@@ -1127,7 +1182,11 @@ def _apply_scientific_profile(state: JsonDict, snapshot: JsonDict) -> None:
     classification["confirm_observations"] = profile.confirm_observations
     classification["automatic_remote_action"] = "none"
     geometry_sha256 = classification.get("contcar_sha256")
-    if classification.get("status") in {"intact_observed", "criterion_violated"}:
+    if classification.get("status") in {
+        "intact_observed",
+        "criterion_violated",
+        "species_graph_changed",
+    }:
         observed_poscar_sha256 = classification.get("poscar_sha256")
         if not state_profile.get("input_poscar_sha256"):
             state_profile["input_poscar_sha256"] = observed_poscar_sha256
@@ -1135,6 +1194,7 @@ def _apply_scientific_profile(state: JsonDict, snapshot: JsonDict) -> None:
     if not geometry_sha256 or classification.get("status") not in {
         "intact_observed",
         "criterion_violated",
+        "species_graph_changed",
     }:
         if classification.get("blocker") != "science_current_contcar_missing":
             classification["trigger"] = "evidence_unavailable"
@@ -1166,6 +1226,13 @@ def _apply_scientific_profile(state: JsonDict, snapshot: JsonDict) -> None:
         for item in violating_bonds
         if isinstance(item, dict)
     ]
+    graph = classification.get("species_graph")
+    if classification.get("status") == "species_graph_changed" and isinstance(graph, dict):
+        bond_key = [
+            "graph",
+            graph.get("initial_components"),
+            graph.get("current_components"),
+        ]
     if (
         state_profile.get("active_episode_id") is None
         or state_profile.get("active_violation_bonds") != bond_key
@@ -1447,8 +1514,8 @@ def background_monitor_tools() -> list[ToolSpec]:
                         "type": "array",
                         "items": {"type": "string", "enum": list(WAKEUP_EVENT_TYPE_NAMES)},
                         "uniqueItems": True,
-                        "default": list(WAKEUP_EVENT_TYPE_NAMES),
-                        "description": "Event types that wake the bound Codex thread. Omit for all actionable events; use [] to record events without automatic wakeup.",
+                        "default": sorted(DEFAULT_WAKEUP_EVENT_TYPES),
+                        "description": "Event types that wake the bound Codex thread. The default is terminal or actionable abnormal/scientific events; use an explicit list to narrow or [] to record without automatic wakeup.",
                     },
                     "scientific_profile": {
                         "description": (

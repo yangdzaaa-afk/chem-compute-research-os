@@ -1,0 +1,18 @@
+{
+  "case_id": "vasp-forum-edwav-20734",
+  "source_id": "vasp-forum-edwav-20734",
+  "title": "VASP 6.5.1 large magnetic DFT+U EDWAV orthogonality report",
+  "source_type": "community_case",
+  "status": "version_specific_developer_confirmed_issue",
+  "workflow": ["convergence", "magnetism", "relax_static"],
+  "version": "6.5.1",
+  "symptom": "rot.F EDWAV gradient is not orthogonal during some ionic steps; a subset of reported runs had small electron-count deviations in the last SCF step",
+  "system": "reported 287-297 atom SQS oxide supercells with PBE+U and complex magnetic order",
+  "author_evidence": "VASP developer confirmed a recurring issue, added Known Issues 111, said a first-iteration fix was merged for the next version; reporter later documented a single patched campaign with 0 crashes across 404 ionic steps",
+  "scope": "Exact VASP build and matching failure conditions must be established; this is not an explanation for every EDWAV message.",
+  "response": ["confirm exact build and Known Issues status", "preserve inputs, WAVECAR/CHGCAR, stdout and OUTCAR", "inspect geometry, electron count and SCF/ionic convergence", "seek supported fixed build or vendor patch"],
+  "not_validated_as_fixes": ["restart from CONTCAR", "switch ALGO", "change NCORE", "alter mixing"],
+  "license": "VASP forum post; paraphrased evidence only, no source patch redistributed",
+  "url": "https://vasp.at/forum/viewtopic.php?t=20734",
+  "related_url": "https://vasp.at/wiki/Known_issues#KnownIssue111"
+}

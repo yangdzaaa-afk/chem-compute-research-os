@@ -1,0 +1,1743 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-10-25",
+  "records": [
+    {
+      "source_id": "ionic-force-history-diagnosis",
+      "title": "ionic-force-history-diagnosis",
+      "source_type": "official_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-20",
+      "path": "references/evidence/ionic-force-history-diagnosis.md",
+      "raw_path": "work/research/real-use-gates-20261020/source-0.md",
+      "url": "https://vasp.at/wiki/Structure_optimization",
+      "workflow": "convergence relax_static phonon free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://vasp.at/wiki/Structure_optimization",
+        "https://vasp.at/wiki/EDIFFG"
+      ]
+    },
+    {
+      "source_id": "role-mapping-and-displacement-evidence",
+      "title": "role-mapping-and-displacement-evidence",
+      "source_type": "inferred_plus_official",
+      "status": "conditional",
+      "retrieved_at": "2026-10-20",
+      "path": "references/evidence/role-mapping-and-displacement-evidence.md",
+      "raw_path": "work/research/real-use-gates-20261020/source-2.md",
+      "url": "https://vasp.at/wiki/Phonons_from_finite_differences",
+      "workflow": "output_assessment relax_static phonon free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://vasp.at/wiki/Phonons_from_finite_differences"
+      ]
+    },
+    {
+      "source_id": "committor-dividing-surface-validation",
+      "title": "committor-dividing-surface-validation",
+      "source_type": "method_paper_plus_maintainer_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-20",
+      "path": "references/evidence/committor-dividing-surface-validation.md",
+      "raw_path": "work/research/reaction-kinetics-ti-20261020/source-2.md",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3981481/",
+      "workflow": "advanced_md free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC3981481/",
+        "https://www.plumed.org/doc-v2.9/user-doc/html/_c_o_m_m_i_t_t_o_r.html"
+      ]
+    },
+    {
+      "source_id": "infrequent-metadynamics-rate-validation",
+      "title": "infrequent-metadynamics-rate-validation",
+      "source_type": "method_paper_plus_maintainer_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-20",
+      "path": "references/evidence/infrequent-metadynamics-rate-validation.md",
+      "raw_path": "work/research/reaction-kinetics-ti-20261020/source-3.md",
+      "url": "https://arxiv.org/html/2401.14237v2",
+      "workflow": "advanced_md free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://arxiv.org/html/2401.14237v2",
+        "https://www.plumed.org/doc-v2.9/user-doc/html/_m_e_t_a_d.html"
+      ]
+    },
+    {
+      "source_id": "hamiltonian-ti-reference-and-endpoints",
+      "title": "hamiltonian-ti-reference-and-endpoints",
+      "source_type": "official_plus_method_paper_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-20",
+      "path": "references/evidence/hamiltonian-ti-reference-and-endpoints.md",
+      "raw_path": "work/research/reaction-kinetics-ti-20261020/source-5.md",
+      "url": "https://vasp.at/wiki/Thermodynamic_integration",
+      "workflow": "advanced_md free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://vasp.at/wiki/Thermodynamic_integration",
+        "https://vasp.at/wiki/Thermodynamic_integration_calculations",
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC4420631/"
+      ]
+    },
+    {
+      "source_id": "blue-moon-estimator-and-barrier",
+      "title": "blue-moon-estimator-and-barrier",
+      "source_type": "official_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/blue-moon-estimator-and-barrier.md",
+      "raw_path": "work/research/advanced-sampling-20261018/source-1.md",
+      "url": "https://vasp.at/wiki/Blue_moon_ensemble_calculations",
+      "workflow": "advanced_md free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://vasp.at/wiki/Blue_moon_ensemble",
+        "https://vasp.at/wiki/Blue_moon_ensemble_calculations",
+        "https://vasp.at/tutorials/latest/transition_states/part3/"
+      ]
+    },
+    {
+      "source_id": "umbrella-overlap-and-cv-validation",
+      "title": "umbrella-overlap-and-cv-validation",
+      "source_type": "maintainer_project_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/umbrella-overlap-and-cv-validation.md",
+      "raw_path": "work/research/advanced-sampling-20261018/source-4.md",
+      "url": "https://www.plumed.org/doc-v2.9/user-doc/html/masterclass-21-3.html",
+      "workflow": "advanced_md free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://www.plumed.org/doc-v2.9/user-doc/html/masterclass-21-3.html",
+        "https://www.plumed.org/doc-v2.9/user-doc/html/masterclass-21-4.html"
+      ]
+    },
+    {
+      "source_id": "metadynamics-bias-and-reweighting",
+      "title": "metadynamics-bias-and-reweighting",
+      "source_type": "official_and_maintainer_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/metadynamics-bias-and-reweighting.md",
+      "raw_path": "work/research/advanced-sampling-20261018/source-3.md",
+      "url": "https://vasp.at/wiki/Metadynamics_calculations",
+      "workflow": "advanced_md free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://vasp.at/wiki/Metadynamics_calculations",
+        "https://www.plumed.org/doc-v2.9/user-doc/html/masterclass-21-4.html"
+      ]
+    },
+    {
+      "source_id": "partial-hessian-and-displacement-restart",
+      "title": "Partial Hessian and displacement restart",
+      "source_type": "official_plus_maintainer_forum",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/partial-hessian-and-displacement-restart.md",
+      "raw_path": "work/research/systematic-gaps-20261018/source-0.md",
+      "url": "https://vasp.at/wiki/Phonons_from_finite_differences",
+      "workflow": "phonon free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://vasp.at/wiki/Phonons_from_finite_differences",
+        "https://vasp.at/forum/viewtopic.php?p=33251",
+        "https://vasp.at/wiki/IBRION"
+      ]
+    },
+    {
+      "source_id": "kinetic-claims-and-barrier-references",
+      "title": "Kinetic claims and barrier references",
+      "source_type": "maintainer_project_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/kinetic-claims-and-barrier-references.md",
+      "raw_path": "work/research/systematic-gaps-20261018/source-2.md",
+      "url": "https://catmap.readthedocs.io/en/latest/tutorials/creating_a_microkinetic_model.html",
+      "workflow": "free_energy neb",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://catmap.readthedocs.io/en/latest/tutorials/creating_a_microkinetic_model.html",
+        "https://catmap.readthedocs.io/en/latest/tutorials/refining_a_microkinetic_model.html"
+      ]
+    },
+    {
+      "source_id": "coverage-and-adsorption-energy-definitions",
+      "title": "Coverage-dependent energy definitions",
+      "source_type": "maintainer_project_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/coverage-and-adsorption-energy-definitions.md",
+      "raw_path": "work/research/systematic-gaps-20261018/source-6.md",
+      "url": "https://catmap.readthedocs.io/en/latest/topics/including_adsorbate_adsorbate_interactions.html",
+      "workflow": "surface free_energy",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://catmap.readthedocs.io/en/latest/topics/including_adsorbate_adsorbate_interactions.html"
+      ]
+    },
+    {
+      "source_id": "chemical-potential-phase-stability",
+      "title": "Chemical potential feasible region and phase candidates",
+      "source_type": "maintainer_project_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/chemical-potential-phase-stability.md",
+      "raw_path": "work/research/systematic-gaps-20261018/source-3.md",
+      "url": "https://doped.readthedocs.io/en/latest/chemical_potentials_tutorial.html",
+      "workflow": "defect surface",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://doped.readthedocs.io/en/latest/chemical_potentials_tutorial.html"
+      ]
+    },
+    {
+      "source_id": "molecular-reference-and-correction-ledger",
+      "title": "Molecular reference correction and frequency ledger",
+      "source_type": "maintainer_project_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "path": "references/evidence/molecular-reference-and-correction-ledger.md",
+      "raw_path": "work/research/systematic-gaps-20261018/source-5.md",
+      "url": "https://catmap.readthedocs.io/en/latest/tutorials/generating_an_input_file.html",
+      "workflow": "free_energy surface",
+      "do_not_generalize": true,
+      "evidence_ids": [
+        "https://catmap.readthedocs.io/en/latest/tutorials/generating_an_input_file.html",
+        "https://catmap.readthedocs.io/en/latest/tutorials/creating_a_microkinetic_model.html"
+      ]
+    },
+    {
+      "source_id": "implicit-interface-model-validation",
+      "url": "https://doi.org/10.1021/acs.chemrev.1c00675",
+      "title": "Implicit Solvation Methods for Catalysis at Electrified Interfaces",
+      "source_type": "method_paper",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "workflow": "solvation free_energy surface",
+      "raw_path": "work/research/ringe-enccs-20261018/acs.chemrev.1c00675.pdf",
+      "sha256": "c549f8f652f97020aa3210fe7ce631fba05aeed35cb9d87606e36fc85d9259f2",
+      "acquisition": "user_supplied_pdf; original preserved",
+      "reviewed_pdf_pages": [
+        6,
+        18,
+        20,
+        23,
+        24,
+        26,
+        29,
+        30,
+        31
+      ],
+      "visual_checked_pdf_pages": [
+        29
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "source_id": "volume-relaxation-example-audit",
+      "url": "https://enccs.github.io/vasp-best-practices/cd_Si_vol_relax/",
+      "title": "ENCCS cd Si volume relaxation user-supplied transcription",
+      "source_type": "author_document",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "workflow": "relax_static convergence elastic",
+      "raw_path": "work/research/ringe-enccs-20261018/enccs-user-transcription.md",
+      "acquisition": "user_supplied_transcription; not full-site crawl",
+      "do_not_generalize": true
+    },
+    {
+      "source_id": "restart-state-provenance",
+      "url": "https://www.vasp.at/wiki/index.php/ISTART",
+      "title": "Restart state provenance reviewed with MAGMOM ICHARG and CHGCAR",
+      "source_type": "official",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "workflow": "output_assessment bands spin_u_soc aimd",
+      "applicability": "restart purpose, producer occupancy and MD density distinctions",
+      "do_not_generalize": true,
+      "raw_path": "work/research/proactive-gaps-20261018/source-a2.md",
+      "evidence_ids": [
+        "https://www.vasp.at/wiki/index.php/ISTART",
+        "https://www.vasp.at/wiki/index.php/MAGMOM",
+        "https://www.vasp.at/wiki/index.php/ICHARG",
+        "https://www.vasp.at/wiki/index.php/CHGCAR"
+      ]
+    },
+    {
+      "source_id": "generated-input-and-recovery-audit",
+      "url": "https://materialsproject.github.io/atomate2/dev/input_sets.html",
+      "title": "Generated input precedence and recovery provenance",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "workflow": "input_audit convergence",
+      "applicability": "project/version-scoped generated files and recovered parameters",
+      "do_not_generalize": true,
+      "raw_path": "work/research/proactive-gaps-20261018/source-a0.md",
+      "evidence_ids": [
+        "https://materialsproject.github.io/atomate2/dev/input_sets.html",
+        "https://materialsproject.github.io/custodian/custodian.vasp.handlers.html"
+      ]
+    },
+    {
+      "source_id": "density-difference-and-electrode-ensemble",
+      "url": "https://www.vasp.at/wiki/index.php/CHGCAR",
+      "title": "Density difference and electrode ensemble boundary",
+      "source_type": "inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-18",
+      "workflow": "output_assessment solvation bader_charge",
+      "applicability": "density references and constant-potential implementation evidence",
+      "do_not_generalize": true,
+      "raw_path": "work/research/proactive-gaps-20261018/source-b1.md",
+      "evidence_ids": [
+        "https://www.vasp.at/wiki/index.php/CHGCAR",
+        "https://vasp.at/forum/viewtopic.php?t=586",
+        "https://www.vasp.at/wiki/index.php/Electrostatic_corrections",
+        "https://sites.utexas.edu/yuanyue-liu/codes/cp-vasp/"
+      ]
+    },
+    {
+      "source_id": "kitchin-magnetism-example-screening",
+      "url": "https://kitchingroup.cheme.cmu.edu/vasp/tutorials/07_magnetism.html",
+      "title": "Magnetism tutorial numerical example pending raw evidence",
+      "source_type": "author_document",
+      "status": "unvalidated_numerical_example",
+      "retrieved_at": "2026-10-18",
+      "workflow": "source_screening",
+      "applicability": "source quality screening only; not a magnetic benchmark",
+      "do_not_generalize": true,
+      "raw_path": "work/research/proactive-gaps-20261018/source-c2.md",
+      "evidence_ids": [
+        "https://kitchingroup.cheme.cmu.edu/vasp/tutorials/07_magnetism.html"
+      ]
+    },
+    {
+      "source_id": "doped-tips",
+      "url": "https://doped.readthedocs.io/en/latest/Tips.html",
+      "title": "doped Tips & Tricks",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "license": "BSD-3-Clause; verify current upstream terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "defect charged_system",
+      "applicability": "system-dependent point-defect and interstitial workflows",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/doped-tips.md",
+      "evidence_ids": [
+        "doped:tips"
+      ]
+    },
+    {
+      "source_id": "shakenbreak-tips",
+      "url": "https://shakenbreak.readthedocs.io/en/latest/Tips.html",
+      "title": "ShakeNBreak Tips",
+      "source_type": "maintainer_project",
+      "status": "reported_workaround_unconfirmed",
+      "license": "MIT; verify current upstream terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "defect convergence",
+      "applicability": "defect symmetry breaking and relaxation diagnostics",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/shakenbreak-tips.md",
+      "evidence_ids": [
+        "shakenbreak:tips"
+      ]
+    },
+    {
+      "source_id": "pydefect-tutorial",
+      "url": "https://kumagai-group.github.io/pydefect/tutorial.html",
+      "title": "pydefect tutorial",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "license": "verify current upstream terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "defect charged_system",
+      "applicability": "eFNV finite-size correction and defect formation energy",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/pydefect-tutorial.md",
+      "evidence_ids": [
+        "pydefect:efnv"
+      ]
+    },
+    {
+      "source_id": "spinney-corrections",
+      "url": "https://spinney.readthedocs.io/en/latest/tutorial/corrschemes.html",
+      "title": "Spinney correction schemes",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "verify current upstream terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "defect charged_system",
+      "applicability": "FNV correction inputs and potential alignment",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/spinney-corrections.md",
+      "evidence_ids": [
+        "spinney:fnv"
+      ]
+    },
+    {
+      "source_id": "vtst-neb",
+      "url": "https://henkelmangroup.github.io/vtsttools/neb.html",
+      "title": "VTST NEB",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "verify current upstream terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "neb dimer",
+      "applicability": "VTST-patched NEB and climbing image",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/vtst-neb.md",
+      "evidence_ids": [
+        "vtst:neb"
+      ]
+    },
+    {
+      "source_id": "amset-inputs",
+      "url": "https://hackingmaterials.lbl.gov/amset/inputs/",
+      "title": "AMSET calculation inputs",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "license": "BSD-3-Clause; verify current upstream terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "transport elastic response",
+      "applicability": "transport and response-specific convergence",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/amset-vasp.md",
+      "evidence_ids": [
+        "amset:inputs"
+      ]
+    },
+    {
+      "source_id": "henkelman-bader",
+      "url": "https://theory.cm.utexas.edu/henkelman/code/bader/",
+      "title": "Henkelman Bader documentation",
+      "source_type": "research_group_note",
+      "status": "reported_guideline",
+      "license": "documentation/source terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "bader",
+      "applicability": "charge-density grid and valence reference",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/bader-grid-and-reference.md",
+      "evidence_ids": [
+        "henkelman:bader"
+      ]
+    },
+    {
+      "source_id": "delta-scf-paper",
+      "url": "https://arxiv.org/html/2505.04748v1",
+      "title": "Delta-SCF excited defect states",
+      "source_type": "method_paper",
+      "status": "conditional",
+      "license": "CC BY 4.0",
+      "retrieved_at": "2026-10-14",
+      "workflow": "excited_state_defect response",
+      "applicability": "hybrid/Delta-SCF state identity",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/delta-scf-paper.md",
+      "evidence_ids": [
+        "paper:2505.04748"
+      ]
+    },
+    {
+      "source_id": "omc-readme",
+      "url": "https://github.com/WatsonGroupTCD/Occupation-matrix-control-in-VASP",
+      "title": "Occupation matrix control in VASP",
+      "source_type": "method_paper",
+      "status": "conditional",
+      "license": "repository terms and VASP patch boundary to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "occupation_matrix_control spin_u_soc constrained",
+      "applicability": "DFT+U metastable localization",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-sources/omc-readme.md",
+      "evidence_ids": [
+        "omc:readme"
+      ]
+    },
+    {
+      "source_id": "vasp-md-guidance",
+      "url": "https://vasp.at/wiki/Molecular-dynamics_calculations",
+      "title": "Molecular-dynamics calculations",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "aimd",
+      "applicability": "ensemble, restart, timestep, sampling and validation",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/aimd-validation.md",
+      "evidence_ids": [
+        "vasp-wiki:md"
+      ]
+    },
+    {
+      "source_id": "vasp-mlff-best-practices",
+      "url": "https://vasp.at/wiki/Best_practices_for_machine-learned_force_fields",
+      "title": "Best practices for machine-learned force fields",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "mlff aimd",
+      "applicability": "training coverage, held-out validation and uncertainty",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/mlff-training-validation.md",
+      "evidence_ids": [
+        "vasp-wiki:mlff-best-practices"
+      ]
+    },
+    {
+      "source_id": "vasp-transition-practical",
+      "url": "https://vasp.at/wiki/Practical_considerations_for_transition_state_finding_calculations",
+      "title": "Practical considerations for transition-state finding calculations",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "neb dimer",
+      "applicability": "path failures and saddle validation",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/transition-state-practical-considerations.md",
+      "evidence_ids": [
+        "vasp-wiki:transition-practical"
+      ]
+    },
+    {
+      "source_id": "defect-reproducibility-perspective",
+      "url": "https://doi.org/10.1038/s41578-025-00879-y",
+      "title": "Guidelines for robust and reproducible point defect simulations in crystals",
+      "source_type": "method_paper",
+      "status": "reported_guideline",
+      "license": "CC BY 4.0 preprint; verify version of record terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "defect charged_system",
+      "applicability": "defect setup, corrections and reporting provenance",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/defect-reproducibility-perspective.md",
+      "evidence_ids": [
+        "paper:10.1038/s41578-025-00879-y"
+      ]
+    },
+    {
+      "source_id": "vasp-gw-rpa-convergence",
+      "url": "https://vasp.at/wiki/Practical_guide_to_GW_calculations",
+      "title": "Practical GW and ACFDT/RPA convergence guide",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "gw bse response rpa",
+      "applicability": "quasiparticle energies, dielectric matrices, ACFDT/RPA energies",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/gw-rpa-convergence.md",
+      "evidence_ids": [
+        "vasp-wiki:gw-guide",
+        "vasp-wiki:rpa"
+      ]
+    },
+    {
+      "source_id": "vasp-elastic-pulay",
+      "url": "https://vasp.at/wiki/Phonons_from_finite_differences",
+      "title": "Elastic constants and Pulay-stress diagnostics",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "elastic phonon relaxation convergence",
+      "applicability": "elastic tensors, cell relaxation, equation-of-state fits, stress response",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/elastic-and-pulay-stress.md",
+      "evidence_ids": [
+        "vasp-wiki:elastic-fd",
+        "vasp-wiki:volume-relaxation"
+      ]
+    },
+    {
+      "source_id": "vasp-nmr-post-scf",
+      "url": "https://vasp.at/wiki/Calculating_the_chemical_shieldings",
+      "title": "NMR chemical shielding and EFG prerequisites",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "nmr response soc",
+      "applicability": "chemical shielding, induced currents, electric-field gradients, SOC shifts",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/nmr-post-scf.md",
+      "evidence_ids": [
+        "vasp-wiki:nmr-shielding"
+      ]
+    },
+    {
+      "source_id": "vasp-xas-core-hole-bse",
+      "url": "https://vasp.at/wiki/XAS_-_Tutorial",
+      "title": "XAS core-hole and BSE route selection",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "xas bse response",
+      "applicability": "X-ray absorption near-edge spectra and core-level excitations",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/xas-core-hole-bse.md",
+      "evidence_ids": [
+        "vasp-wiki:xas-tutorial",
+        "vasp-wiki:xas-bse"
+      ]
+    },
+    {
+      "source_id": "vasp-hybrid-band-restart",
+      "url": "https://vasp.at/wiki/Band-structure_calculation_using_hybrid_functionals",
+      "title": "Hybrid-functional band-path restart evidence",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "hybrid bands response",
+      "applicability": "HSE/PBE0 band structures and regular meshes plus paths",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/hybrid-band-restart.md",
+      "evidence_ids": [
+        "vasp-wiki:hybrid-bands",
+        "vasp-wiki:known-issues"
+      ]
+    },
+    {
+      "source_id": "vaspsol-boundary-convergence",
+      "url": "https://github.com/VASPsol/VASPsol",
+      "title": "VASPsol and VASPsol++ model boundary and convergence",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "repository terms and VASP patch boundary to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "solvation electrochemistry surface charged_system",
+      "applicability": "implicit solvent, electrolyte, constant-potential surfaces, solvated barriers",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vaspsol-boundary-and-convergence.md",
+      "evidence_ids": [
+        "vaspsol:usage",
+        "vaspsol:readme",
+        "vaspsol:paper"
+      ]
+    },
+    {
+      "source_id": "phonopy-qha-multivolume",
+      "url": "https://phonopy.github.io/phonopy/qha.html",
+      "title": "Phonopy-VASP quasi-harmonic multi-volume workflow",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "license": "BSD-3-Clause documentation; verify current upstream terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "phonon elastic thermo",
+      "applicability": "thermal expansion, heat capacity, free energy versus temperature and volume",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/qha-multivolume.md",
+      "evidence_ids": [
+        "phonopy:qha",
+        "phonopy:workflow"
+      ]
+    },
+    {
+      "source_id": "vanpoucke-error-triage",
+      "url": "https://dannyvanpoucke.be/vasp-errors-en/",
+      "title": "Author-reported VASP error triage patterns",
+      "source_type": "author_observation",
+      "status": "reported_workaround_unconfirmed",
+      "license": "author page terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "convergence diagnostics restart hybrid phonon surface",
+      "applicability": "BRMIX, EDWAV, EDDDAV, symmetry, restart, HSE and phonon failures",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vanpoucke-error-triage.md",
+      "evidence_ids": [
+        "experience:vanpoucke-errors"
+      ]
+    },
+    {
+      "source_id": "vasp-workfunction",
+      "url": "https://vasp.at/wiki/Computing_the_Workfunction",
+      "title": "Work-function and slab reference audit",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "surface adsorption response",
+      "applicability": "reduced-dimensionality slabs with a charge-density-free vacuum region",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/workfunction-slab-audit.md",
+      "evidence_ids": [
+        "vasp-wiki:workfunction"
+      ]
+    },
+    {
+      "source_id": "vasp-soc-mae",
+      "url": "https://vasp.at/wiki/Determining_the_Magnetic_Anisotropy",
+      "title": "SOC and magnetocrystalline-anisotropy convergence",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "magnetism spin_u_soc response",
+      "applicability": "magnetic anisotropy and spin-orientation energy differences",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/soc-mae-convergence.md",
+      "evidence_ids": [
+        "vasp-wiki:mae",
+        "vasp-wiki:soc"
+      ]
+    },
+    {
+      "source_id": "vasp-aimd-equilibration",
+      "url": "https://vasp.at/wiki/Molecular-dynamics_calculations",
+      "title": "AIMD equilibration, timestep, and short-NVE validation",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "aimd advanced_md",
+      "applicability": "finite-temperature molecular dynamics and trajectory sampling",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/aimd-equilibration-validation.md",
+      "evidence_ids": [
+        "vasp-wiki:md-validation"
+      ]
+    },
+    {
+      "source_id": "vasp-md-phonon-spectrum",
+      "url": "https://vasp.at/wiki/Sampling_phonon_spectra_from_Molecular-dynamics_simulations",
+      "title": "Finite-temperature phonon spectra from MD",
+      "source_type": "official",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "aimd phonon response",
+      "applicability": "anharmonic and temperature-dependent phonon density of states",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/md-phonon-spectrum-validation.md",
+      "evidence_ids": [
+        "vasp-wiki:md-phonon-spectrum"
+      ]
+    },
+    {
+      "source_id": "pygwbse-paper",
+      "url": "https://doi.org/10.1038/s41524-023-00976-y",
+      "title": "pyGWBSE staged convergence and provenance",
+      "source_type": "method_paper",
+      "status": "reported_guideline",
+      "license": "paper terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "gw bse bands response",
+      "applicability": "high-throughput GW-BSE and Wannier-interpolated quasiparticle bands",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/pygwbse-workflow-provenance.md",
+      "evidence_ids": [
+        "paper:pygwbse"
+      ]
+    },
+    {
+      "source_id": "atomate2-vasp-input-sets",
+      "url": "https://materialsproject.github.io/atomate2/user/codes/vasp.html",
+      "title": "VASP input-set comparability and provenance",
+      "source_type": "maintainer_project",
+      "status": "official_project_guidance",
+      "license": "documentation terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "relax_static convergence",
+      "applicability": "comparisons across Materials Project, atomate2, and local workflows",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/input-set-comparability-atomate2.md",
+      "evidence_ids": [
+        "atomate2:vasp-input-sets"
+      ]
+    },
+    {
+      "source_id": "jcliu-lobster-quality",
+      "url": "https://github.com/JCLiuGroup/AI-Computational-Chemist/blob/main/tools/lobster/SKILL.md",
+      "title": "LOBSTER projection and charge-spilling quality gate",
+      "source_type": "research_group_note",
+      "status": "reported_guideline",
+      "license": "repository/documentation terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "bands response bonding",
+      "applicability": "orbital projection, bonding analysis, and DOS reconstruction",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/lobster-projection-spilling.md",
+      "evidence_ids": [
+        "jcliu:lobster-quality"
+      ]
+    },
+    {
+      "source_id": "phonopy-static-force-contract",
+      "url": "https://phonopy.github.io/phonopy/vasp.html",
+      "title": "Phonopy finite-displacement static-force contract",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "license": "BSD-3-Clause documentation; verify current terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "phonon convergence",
+      "applicability": "finite-displacement force calculations and force-constant fitting",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/phonopy-frozen-displacement-forces.md",
+      "evidence_ids": [
+        "phonopy:vasp-static-forces"
+      ]
+    },
+    {
+      "source_id": "wolverton-phonon-instability",
+      "url": "https://sites.google.com/site/wolvertonresearchgroup/resources/a-practical-guide-to-frozen-phonon-calculations",
+      "title": "Wolverton frozen-phonon imaginary-mode verification",
+      "source_type": "research_group_note",
+      "status": "conditional",
+      "license": "group documentation terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "phonon convergence",
+      "applicability": "distinguishing numerical and physical imaginary modes",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/wolverton-imaginary-mode-verification.md",
+      "evidence_ids": [
+        "wolverton:frozen-phonon"
+      ]
+    },
+    {
+      "source_id": "mironenko-adsorption-sites",
+      "url": "https://mironenkogroup.web.illinois.edu/wiki/doku.php?id=vaspresources%3Asurface_adsorption_calculation",
+      "title": "Mironenko CO-Pt adsorption reference and site search",
+      "source_type": "research_group_note",
+      "status": "conditional",
+      "license": "group documentation terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "surface adsorption",
+      "applicability": "CO/Pt(111) teaching example and multi-site search",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/mironenko-adsorption-reference-sites.md",
+      "evidence_ids": [
+        "mironenko:co-pt"
+      ]
+    },
+    {
+      "source_id": "kitchin-surface-reference",
+      "url": "https://kitchingroup.cheme.cmu.edu/vasp/tutorials/08_surfaces.html",
+      "title": "Kitchin Cu surface-energy reference example",
+      "source_type": "research_group_note",
+      "status": "conditional",
+      "license": "MIT repository/tutorial terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "surface convergence",
+      "applicability": "symmetric slab surface-energy teaching example",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/kitchin-surface-reference-example.md",
+      "evidence_ids": [
+        "kitchin:surface-energy"
+      ]
+    },
+    {
+      "source_id": "vaspup-observable-convergence",
+      "url": "https://github.com/kavanase/vaspup2.0",
+      "title": "vaspup2.0 observable-specific convergence and transfer limits",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "MIT",
+      "retrieved_at": "2026-10-14",
+      "workflow": "convergence response bands hybrid",
+      "applicability": "energy, force, dielectric, optical, DOS and absorption convergence",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vaspup-observable-convergence.md",
+      "evidence_ids": [
+        "vaspup2:observable-convergence"
+      ]
+    },
+    {
+      "source_id": "vtst-force-optimizer-boundary",
+      "url": "https://henkelmangroup.github.io/vtsttools/optimizers.html",
+      "title": "VTST projected-force optimizer and dimer boundary",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "VTST documentation/source terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "neb dimer convergence",
+      "applicability": "projected-force NEB and dimer optimizer choices",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vtst-force-optimizer-boundary.md",
+      "evidence_ids": [
+        "vtst:force-optimizer"
+      ]
+    },
+    {
+      "source_id": "mm-convergence-relaxation-order",
+      "url": "https://mattermodeling.stackexchange.com/questions/1896/k-points-and-encut-convergence-tests-before-or-after-relaxation",
+      "title": "Community convergence-testing and relaxation-order advice",
+      "source_type": "community_case",
+      "status": "conditional",
+      "license": "CC BY-SA 4.0 as displayed; verify current terms",
+      "retrieved_at": "2026-10-14",
+      "workflow": "convergence relax_static elastic",
+      "applicability": "initial screening, re-relaxation and stress-sensitive comparisons",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/community-convergence-relaxation-order.md",
+      "evidence_ids": [
+        "mattermodeling:1896"
+      ]
+    },
+    {
+      "source_id": "ishikawa-md-teaching",
+      "url": "https://github.com/ishikawa-group/vasp-tutorial/blob/main/markdown/english/molecular_dynamics.md",
+      "title": "Ishikawa MD teaching examples and thermostat caution",
+      "source_type": "research_group_note",
+      "status": "conditional",
+      "license": "repository terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "aimd",
+      "applicability": "MD ensemble and thermostat teaching examples",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/ishikawa-md-thermostat-caution.md",
+      "evidence_ids": [
+        "ishikawa:md"
+      ]
+    },
+    {
+      "source_id": "vasp-forum-md-18455",
+      "url": "https://vasp.at/forum/viewtopic.php?t=18455",
+      "title": "AIMD output sampling and equilibration case report",
+      "source_type": "community_case",
+      "status": "reported_guideline",
+      "license": "VASP forum terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "aimd diagnostics",
+      "applicability": "equilibration, NVT/NVE interpretation and production statistics",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/aimd-trajectory-information-case.md",
+      "evidence_ids": [
+        "vasp-forum:18455"
+      ]
+    },
+    {
+      "source_id": "vasp-forum-edwav-20734",
+      "url": "https://vasp.at/forum/viewtopic.php?t=20734",
+      "title": "VASP 6.5.1 DFT+U EDWAV orthogonality case",
+      "source_type": "community_case",
+      "status": "version_specific_developer_confirmed_issue",
+      "license": "VASP forum terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "convergence diagnostics spin_u_soc relax_static",
+      "applicability": "large magnetic DFT+U EDWAV gradient-not-orthogonal failures",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vasp-6-5-1-edwav-case.md",
+      "evidence_ids": [
+        "vasp-forum:20734"
+      ]
+    },
+    {
+      "source_id": "materials-project-magnetism-scope",
+      "url": "https://docs.materialsproject.org/methodology/materials-methodology/magnetic-properties",
+      "title": "Materials Project magnetic-order search scope and limits",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "license": "documentation terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "magnetism spin_u_soc",
+      "applicability": "interpreting database magnetic order labels and ground-state searches",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/magnetic-order-search-project-example.md",
+      "evidence_ids": [
+        "materialsproject:magnetic-properties"
+      ]
+    },
+    {
+      "source_id": "free-energy-thermochemistry",
+      "url": "https://vasp.at/wiki/Thermodynamic_integration_calculations",
+      "title": "Free-energy and thermochemistry route audit",
+      "source_type": "official_guideline",
+      "status": "conditional",
+      "license": "VASP Wiki and Phonopy documentation terms to verify",
+      "retrieved_at": "2026-10-14",
+      "workflow": "free_energy phonon elastic aimd advanced_md",
+      "applicability": "harmonic, quasi-harmonic, and thermodynamic-integration comparisons",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/free-energy-thermochemistry-route.md",
+      "evidence_ids": [
+        "vasp-wiki:thermodynamic-integration",
+        "phonopy:qha"
+      ]
+    },
+    {
+      "source_id": "vasp-mlff-production-gates",
+      "url": "https://vasp.at/wiki/Best_practices_for_machine-learned_force_fields",
+      "title": "VASP MLFF production and extrapolation gates",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "mlff aimd",
+      "applicability": "native MLFF training, refit, selection, and prediction-only runs",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/vasp-mlff-production-gates.md",
+      "evidence_ids": [
+        "vasp-wiki:mlff-production-gates"
+      ]
+    },
+    {
+      "source_id": "vasp-md-ensemble-sampling",
+      "url": "https://vasp.at/wiki/Molecular-dynamics_calculations",
+      "title": "VASP MD ensemble and sampling audit",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "aimd advanced_md mlff phonon",
+      "applicability": "NVE, NVT, NpT/NpH, restart, and finite-temperature sampling",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/vasp-md-ensemble-sampling.md",
+      "evidence_ids": [
+        "vasp-wiki:md-ensemble-sampling"
+      ]
+    },
+    {
+      "source_id": "bse-optical-convergence",
+      "url": "https://vasp.at/tutorials/latest/bse/part1/",
+      "title": "BSE optical convergence gate",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "license": "VASP Wiki/tutorial terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "response gw bse optics",
+      "applicability": "excitonic absorption and dielectric spectra",
+      "do_not_generalize": false,
+      "raw_path": "work/research/expanded-reviewed/bse-optical-convergence.md",
+      "evidence_ids": [
+        "vasp-wiki:bse-optical-convergence"
+      ]
+    },
+    {
+      "source_id": "defect-efnv-correction-scope",
+      "url": "https://kumagai-group.github.io/pydefect/tutorial.html",
+      "title": "Charged-defect eFNV correction scope gate",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "pydefect/Spinney terms to verify before redistribution",
+      "retrieved_at": "2026-10-14",
+      "workflow": "defect charged_system",
+      "applicability": "periodic bulk point defects and finite-size electrostatic corrections",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/defect-efnv-correction-scope.md",
+      "evidence_ids": [
+        "pydefect:efnv-scope",
+        "spinney:fnv-scope"
+      ]
+    },
+    {
+      "source_id": "vasp-known-issues-2026-wannier-response",
+      "url": "https://vasp.at/wiki/Known_issues",
+      "title": "VASP 2026 Known Issues: Wannier and response workflows",
+      "source_type": "official",
+      "status": "official_issue_digest",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "wannier_crpa response bse tddft optics",
+      "applicability": "Wannier interpolation, SCDM, BSE/TDHF GPU, TDDFT Gamma, meta-GGA optics",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vasp-known-issues-2026-wannier-response.md",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues"
+      ]
+    },
+    {
+      "source_id": "vasp-known-issues-2026-electron-phonon",
+      "url": "https://vasp.at/wiki/Known_issues",
+      "title": "VASP 2026 Known Issues: electron-phonon and transport",
+      "source_type": "official",
+      "status": "official_issue_digest",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "electron_phonon transport phonon magnetism",
+      "applicability": "ELPH self-energy, ELPH transport, magnetic matrix elements, MPI communication and interpolation",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vasp-known-issues-2026-electron-phonon.md",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues"
+      ]
+    },
+    {
+      "source_id": "vasp-known-issues-2026-gpu-meta-gga",
+      "url": "https://vasp.at/wiki/Known_issues",
+      "title": "VASP 2026 Known Issues: GPU, meta-GGA, MLFF and stress",
+      "source_type": "official",
+      "status": "official_issue_digest",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "gpu meta_gga mlff hybrid bse relaxation elastic",
+      "applicability": "OpenACC, OpenMP target, Nvidia/AMD GPU, GRACE, meta-GGA forces, vdW stress",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vasp-known-issues-2026-gpu-meta-gga.md",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues"
+      ]
+    },
+    {
+      "source_id": "vasp-known-issues-2026-constrained-gw",
+      "url": "https://vasp.at/wiki/Known_issues",
+      "title": "VASP 2026 Known Issues: constrained occupations, GW and field workflows",
+      "source_type": "official",
+      "status": "official_issue_digest",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "constrained_occupation delta_scf gw polarization rpa",
+      "applicability": "FERWE/FERDO state identity, GW band parallelization, RPA+U forces, EFIELD symmetry",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vasp-known-issues-2026-constrained-gw.md",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues"
+      ]
+    },
+    {
+      "source_id": "vasp-known-issues-2026-boundaries",
+      "url": "https://vasp.at/wiki/Known_issues",
+      "title": "VASP 2026 Known Issues: restarts, parallel boundaries and truncated kernels",
+      "source_type": "official",
+      "status": "official_issue_digest",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "convergence parallel kernel_truncation charged_system surface neb libmbd restart",
+      "applicability": "ALGO restarts, KPAR deadlocks, libMBD, KERNEL_TRUNCATION stress and geometry",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/vasp-known-issues-2026-boundaries.md",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues"
+      ]
+    },
+    {
+      "source_id": "vasp-imaginary-phonon-diagnosis",
+      "url": "https://vasp.at/wiki/How_to_handle_imaginary_phonon_modes",
+      "title": "Imaginary phonon diagnosis and stabilization workflow",
+      "source_type": "official_guideline_plus_reviewed_cases",
+      "status": "conditional",
+      "license": "VASP Wiki terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "phonon convergence surfaces defects neb free_energy",
+      "applicability": "finite-difference or DFPT phonons, Gamma and supercell modes, soft-mode follow-up",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/imaginary-phonon-diagnosis.md",
+      "evidence_ids": [
+        "vasp-wiki:imaginary-phonons"
+      ]
+    },
+    {
+      "source_id": "vasp-free-energy-method-selection",
+      "url": "https://vasp.at/wiki/Thermodynamic_integration_calculations",
+      "title": "Free-energy method selection and acceptance gates",
+      "source_type": "official_guideline_plus_maintainer_documentation",
+      "status": "conditional",
+      "license": "VASP Wiki and Phonopy documentation terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "free_energy thermochemistry qha phonon aimd advanced_md adsorption defect",
+      "applicability": "harmonic vibrational corrections, QHA, thermodynamic integration, MD and reaction free energies",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/free-energy-method-selection.md",
+      "evidence_ids": [
+        "vasp-wiki:thermodynamic-integration",
+        "phonopy:qha"
+      ]
+    },
+    {
+      "source_id": "vasp-oom-resource-diagnosis",
+      "url": "https://vasp.at/forum/viewtopic.php?t=20158",
+      "title": "OOM and resource diagnosis for large VASP calculations",
+      "source_type": "reviewed_guideline",
+      "status": "conditional",
+      "license": "VASP Forum terms to verify before redistribution",
+      "retrieved_at": "2026-10-15",
+      "workflow": "convergence memory phonon charged_system",
+      "applicability": "distinguish algorithmic memory peaks from generic ENCUT or scheduler assumptions",
+      "do_not_generalize": true,
+      "raw_path": "work/research/expanded-reviewed/oom-resource-diagnosis.md",
+      "evidence_ids": [
+        "vasp-forum:20158"
+      ]
+    },
+    {
+      "source_id": "irc-path-validation",
+      "url": "https://vasp.at/wiki/Intrinsic-reaction-coordinate_calculations",
+      "title": "Intrinsic reaction coordinate path validation",
+      "source_type": "official_guideline_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-24",
+      "workflow": "neb advanced_md",
+      "applicability": "bidirectional VASP IRC paths from a verified saddle; fixed-cell implementation",
+      "do_not_generalize": true,
+      "path": "references/evidence/irc-path-validation.md",
+      "raw_path": "work/research/advanced-sampling-20261018/source-6.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Intrinsic-reaction-coordinate_calculations"
+      ]
+    },
+    {
+      "source_id": "mlff-metadynamics-failure-boundaries",
+      "url": "https://vasp.at/wiki/Using_metadynamics_to_train_a_machine-learned_force_field",
+      "title": "MLFF metadynamics extrapolation and failure boundaries",
+      "source_type": "official_tutorial_plus_inferred",
+      "status": "conditional",
+      "retrieved_at": "2026-10-24",
+      "workflow": "advanced_md mlff",
+      "applicability": "VASP native metadynamics for expanding an MLFF training domain",
+      "do_not_generalize": true,
+      "path": "references/evidence/mlff-metadynamics-failure-boundaries.md",
+      "raw_path": "work/research/advanced-sampling-20261018/source-vasp-mlff-metadyn.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Using_metadynamics_to_train_a_machine-learned_force_field",
+        "https://vasp.at/wiki/Best_practices_for_machine-learned_force_fields"
+      ]
+    },
+    {
+      "source_id": "vasp-calculation-terminology",
+      "url": "https://vasp.at/wiki/Category:INCAR_tag",
+      "title": "Chinese-English VASP calculation terminology glossary",
+      "source_type": "local_synthesis_of_official_documentation",
+      "status": "curated",
+      "retrieved_at": "2026-10-24",
+      "workflow": "knowledge input_audit convergence relax_static surface defect phonon free_energy advanced_md response mlff",
+      "applicability": "plain-language definitions for the VASP topics covered by this skill",
+      "do_not_generalize": true,
+      "path": "references/terminology.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/INCAR",
+        "https://vasp.at/wiki/Category:INCAR_tag",
+        "https://vasp.at/wiki/EDIFF",
+        "https://vasp.at/wiki/ENCUT",
+        "https://vasp.at/wiki/How_to_handle_imaginary_phonon_modes"
+      ]
+    },
+    {
+      "source_id": "vasp-teaching-cards",
+      "url": "https://vasp.at/wiki/Structure_optimization",
+      "title": "VASP calculation teaching cards",
+      "source_type": "local_synthesis_of_official_and_method_sources",
+      "status": "curated",
+      "retrieved_at": "2026-10-24",
+      "workflow": "knowledge relax_static convergence phonon free_energy neb aimd advanced_md mlff surface",
+      "applicability": "plain-language rationale for common workflow and numerical decisions",
+      "do_not_generalize": true,
+      "path": "references/teaching-cards.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Structure_optimization",
+        "https://vasp.at/wiki/ENCUT",
+        "https://vasp.at/wiki/EDIFF",
+        "https://vasp.at/wiki/EDIFFG",
+        "https://vasp.at/wiki/How_to_handle_imaginary_phonon_modes",
+        "https://vasp.at/wiki/Thermodynamic_integration"
+      ]
+    },
+    {
+      "source_id": "vasp-smearing-fermi-level-selection",
+      "url": "https://vasp.at/wiki/Smearing_technique",
+      "title": "Smearing, SIGMA, and Fermi-level selection",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "electronic_settings relax_static bands_dos phonon transport",
+      "applicability": "metallic, semiconducting, insulating, DOS, force, phonon, and transport calculations",
+      "do_not_generalize": true,
+      "path": "references/evidence/smearing-and-fermi-level-selection.md",
+      "raw_path": "work/research/vasp-official-20261025/smearing-technique.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Smearing_technique"
+      ]
+    },
+    {
+      "source_id": "vasp-dfpt-dielectric-born-piezo",
+      "url": "https://vasp.at/wiki/Electric_field_response_from_density-functional_perturbation_theory",
+      "title": "DFPT dielectric, Born-charge, and piezoelectric response",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "response phonon elastic polarization",
+      "applicability": "static dielectric tensor, Born effective charges, ionic response, and piezoelectric tensors",
+      "do_not_generalize": true,
+      "path": "references/evidence/dfpt-dielectric-born-piezo.md",
+      "raw_path": "work/research/vasp-official-20261025/dfpt-electric-field-response.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Electric_field_response_from_density-functional_perturbation_theory",
+        "https://vasp.at/wiki/LEPSILON",
+        "https://vasp.at/wiki/LCALCEPS"
+      ]
+    },
+    {
+      "source_id": "vasp-charged-coulomb-truncation",
+      "url": "https://vasp.at/wiki/Charged_systems_with_density_functional_theory",
+      "title": "Charged periodic systems and Coulomb-kernel truncation",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "charged_system defect surface solvation response",
+      "applicability": "charged bulk cells, slabs, 2D materials, and charged molecules",
+      "do_not_generalize": true,
+      "path": "references/evidence/charged-coulomb-truncation.md",
+      "raw_path": "work/research/vasp-official-20261025/charged-systems.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Charged_systems_with_density_functional_theory",
+        "https://vasp.at/wiki/KERNEL_TRUNCATION/LTRUNCATE",
+        "https://vasp.at/wiki/LMONO"
+      ]
+    },
+    {
+      "source_id": "vasp-dftu-method-provenance",
+      "url": "https://vasp.at/wiki/Category:DFT%2BU",
+      "title": "DFT+U method choice, U/J provenance, and state comparison",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "spin_u_soc occupation_matrix_control defect response relax_static",
+      "applicability": "localized d/f electrons, magnetic order, defect states, and DFT+U comparisons",
+      "do_not_generalize": true,
+      "path": "references/evidence/dftu-method-and-provenance.md",
+      "raw_path": "work/research/vasp-official-20261025/dftu-category.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Category:DFT%2BU",
+        "https://vasp.at/wiki/LDAUTYPE",
+        "https://vasp.at/wiki/LDAUU",
+        "https://vasp.at/wiki/LDAUJ"
+      ]
+    },
+    {
+      "source_id": "vasp-paw-functional-provenance",
+      "url": "https://vasp.at/wiki/Preparing_a_POTCAR",
+      "title": "PAW/POTCAR functional provenance and metadata audit",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "input_audit electronic_settings relax_static hybrid dispersion_meta_gga response",
+      "applicability": "POTCAR/POSCAR pairing, PAW family consistency, ENMAX metadata, meta-GGA and hybrid setup",
+      "do_not_generalize": true,
+      "path": "references/evidence/paw-functional-provenance.md",
+      "raw_path": "work/research/vasp-official-20261025/preparing-a-potcar.md",
+      "evidence_ids": [
+        "https://vasp.at/wiki/Preparing_a_POTCAR",
+        "https://vasp.at/wiki/POTCAR",
+        "https://vasp.at/wiki/TITEL",
+        "https://vasp.at/wiki/LEXCH",
+        "https://vasp.at/wiki/METAGGA"
+      ]
+    },
+    {
+      "source_id": "custodian-edwav-build-boundary",
+      "url": "https://github.com/materialsproject/custodian/blob/312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0/src/custodian/vasp/handlers.py",
+      "title": "Custodian EDWAV gradient-not-orthogonal build boundary case",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence diagnostics restart meta_gga",
+      "versions": "VASP 5.x/6.x; exact build and CPU backend required",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/source-samples/materialsproject/custodian/src/custodian/vasp/handlers.py",
+      "evidence_ids": [
+        "custodian:EDWAV",
+        "forum:25241",
+        "forum:33191"
+      ]
+    },
+    {
+      "source_id": "custodian-zbrent-force-noise",
+      "url": "https://github.com/materialsproject/custodian/blob/312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0/src/custodian/vasp/handlers.py",
+      "title": "Custodian ZBRENT force-noise near a relaxation minimum",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence relax_static diagnostics",
+      "versions": "VASP 5.x/6.x; optimizer and build dependent",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/source-samples/materialsproject/custodian/src/custodian/vasp/handlers.py",
+      "evidence_ids": [
+        "custodian:ZBRENT"
+      ]
+    },
+    {
+      "source_id": "custodian-zpotrf-close-contact",
+      "url": "https://github.com/materialsproject/custodian/blob/312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0/src/custodian/vasp/handlers.py",
+      "title": "Custodian ZPOTRF close-contact and small-system case",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence relax_static structure_geometry diagnostics",
+      "versions": "VASP 5.x/6.x; exact build and parallel layout required",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/source-samples/materialsproject/custodian/src/custodian/vasp/handlers.py",
+      "evidence_ids": [
+        "custodian:ZPOTRF"
+      ]
+    },
+    {
+      "source_id": "custodian-edddav-parallel-layout",
+      "url": "https://github.com/materialsproject/custodian/blob/312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0/src/custodian/vasp/handlers.py",
+      "title": "Custodian EDDDAV and small-system parallel-layout case",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence diagnostics restart",
+      "versions": "VASP 5.x/6.x; parallel implementation and hardware dependent",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/source-samples/materialsproject/custodian/src/custodian/vasp/handlers.py",
+      "evidence_ids": [
+        "custodian:EDDDAV"
+      ]
+    },
+    {
+      "source_id": "custodian-brmix-restart-state",
+      "url": "https://github.com/materialsproject/custodian/blob/312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0/src/custodian/vasp/handlers.py",
+      "title": "Custodian BRMIX restart and charge-state case",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence diagnostics restart magnetism charged_system",
+      "versions": "VASP 5.x/6.x; exact restart and charge state required",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/source-samples/materialsproject/custodian/src/custodian/vasp/handlers.py",
+      "evidence_ids": [
+        "custodian:BRMIX"
+      ]
+    },
+    {
+      "source_id": "forum-ws2-phonon-supercell",
+      "url": "https://vasp.at/forum/viewtopic.php?t=19754",
+      "title": "VASP Forum WS2 phonon supercell and non-monotonic soft-mode case",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "retrieved_at": "2026-10-25",
+      "workflow": "phonon convergence surface",
+      "versions": "forum report used VASP tutorial-era builds; exact build must be recovered",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/downloads/forums/t19754-ws2-phonons.html",
+      "evidence_ids": [
+        "forum:19754"
+      ]
+    },
+    {
+      "source_id": "forum-vdw-late-oom",
+      "url": "https://vasp.at/forum/viewtopic.php?t=20158",
+      "title": "VASP Forum late OOM from vdW correction during phonon supercell work",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence memory phonon dispersion_meta_gga",
+      "versions": "VASP 6.4.0 report; reproduced by maintainer on a related build",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/downloads/forums/t20158-phonon-oom.html",
+      "evidence_ids": [
+        "forum:20158"
+      ]
+    },
+    {
+      "source_id": "forum-imaginary-phonon-anharmonicity",
+      "url": "https://vasp.at/forum/viewtopic.php?t=20049",
+      "title": "VASP Forum imaginary phonons versus anharmonicity and model validity",
+      "source_type": "community_case",
+      "status": "maintainer_confirmed_scope",
+      "retrieved_at": "2026-10-25",
+      "workflow": "phonon free_energy aimd convergence",
+      "versions": "forum discussion across current VASP tutorial-era releases",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/downloads/forums/t20049-imaginary-phonons.html",
+      "evidence_ids": [
+        "forum:20049"
+      ]
+    },
+    {
+      "source_id": "forum-md-equilibration-nve",
+      "url": "https://vasp.at/forum/viewtopic.php?t=18455",
+      "title": "VASP Forum AIMD equilibration and NVT to NVE case",
+      "source_type": "community_case",
+      "status": "maintainer_confirmed_scope",
+      "retrieved_at": "2026-10-25",
+      "workflow": "aimd advanced_md",
+      "versions": "VASP tutorial-era MD example; exact build still required for tag behavior",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/downloads/forums/t18165-lafoo3-convergence.html",
+      "evidence_ids": [
+        "forum:18455"
+      ]
+    },
+    {
+      "source_id": "forum-lafoo3-dftu-oscillation",
+      "url": "https://vasp.at/forum/viewtopic.php?t=18165",
+      "title": "VASP Forum LaFeO3 DFT+U electronic oscillation case",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "retrieved_at": "2026-10-25",
+      "workflow": "magnetism convergence occupation_matrix_control",
+      "versions": "exact VASP release/build not recovered from the forum snapshot",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/downloads/forums/t18165-lafoo3-convergence.html",
+      "evidence_ids": [
+        "forum:18165"
+      ]
+    },
+    {
+      "source_id": "lvthw-geometry-before-parameters",
+      "url": "https://github.com/BigBroSci-LVTHW/LVTHW/tree/master/source/_posts",
+      "title": "LVTHW initial geometry before SCF parameter tuning",
+      "source_type": "author_document",
+      "status": "reported_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence relax_static structure_geometry",
+      "versions": "LVTHW teaching notes; exact VASP release varies by example",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/lvthw-selected",
+      "evidence_ids": [
+        "lvthw:ex13",
+        "lvthw:ex14"
+      ]
+    },
+    {
+      "source_id": "custodian-dentet-smearing-case",
+      "url": "https://github.com/materialsproject/custodian/blob/312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0/src/custodian/vasp/handlers.py",
+      "title": "Custodian DENTET metallic smearing and Fermi-level case",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "retrieved_at": "2026-10-25",
+      "workflow": "electronic_settings convergence diagnostics",
+      "versions": "VASP 5.x/6.x; metallicity and k mesh dependent",
+      "applicability": "real calculation case; preserve exact inputs, outputs, build and comparison target",
+      "do_not_generalize": true,
+      "raw_path": "work/research/source-samples/materialsproject/custodian/src/custodian/vasp/handlers.py",
+      "evidence_ids": [
+        "custodian:DENTET"
+      ]
+    },
+    {
+      "source_id": "shakenbreak-charge-state-rattle",
+      "url": "https://shakenbreak.readthedocs.io/en/latest/Tips.html",
+      "title": "ShakeNBreak charge-state and rattling boundary",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "repository terms to verify; documentation summary only",
+      "retrieved_at": "2026-10-25",
+      "workflow": "defect structure_search convergence",
+      "applicability": "defect charge states, bond distortions, rattled starts, strongly correlated or magnetic hosts",
+      "do_not_generalize": true,
+      "path": "references/evidence/shakenbreak-charge-state-rattle-boundary.md",
+      "raw_path": "work/research/expanded-sources/shakenbreak-tips.md",
+      "evidence_ids": [
+        "shakenbreak:charge-state-rattle",
+        "doped:tips"
+      ]
+    },
+    {
+      "source_id": "aiida-vasp-exit-state",
+      "url": "https://github.com/aiida-vasp/aiida-vasp/tree/ead52f5ed230678a6704d90a1a917a4f97b5b77d/tests/test_data/exit_codes",
+      "title": "AiiDA-VASP parser exit-state and partial-output evidence",
+      "source_type": "maintainer_project",
+      "status": "maintainer_test_fixture",
+      "license": "NOASSERTION; documentation and test-fixture evidence only",
+      "retrieved_at": "2026-10-25",
+      "workflow": "output_assessment provenance convergence",
+      "applicability": "parser status, interrupted jobs, converged-with-error, unfinished or truncated outputs",
+      "do_not_generalize": true,
+      "path": "references/evidence/aiida-parser-exit-state.md",
+      "raw_path": "work/research/repositories/aiida-vasp--aiida-vasp--ead52f5e.tar.gz",
+      "evidence_ids": [
+        "aiida-vasp:exit-codes",
+        "aiida-vasp:parsing"
+      ]
+    },
+    {
+      "source_id": "quacc-result-snapshot-provenance",
+      "url": "https://github.com/Quantum-Accelerators/quacc/tree/5352bfe7e2221c3018db4f476f4f63d3ac2331c9/tests/core/recipes/vasp_recipes",
+      "title": "quacc VASP result snapshot and recovery provenance",
+      "source_type": "maintainer_project",
+      "status": "maintainer_test_fixture",
+      "license": "BSD-3-Clause",
+      "retrieved_at": "2026-10-25",
+      "workflow": "provenance relax_static output_assessment",
+      "applicability": "generated inputs, recovered files, result schemas and reproducibility of multi-step VASP recipes",
+      "do_not_generalize": true,
+      "path": "references/evidence/quacc-result-snapshot-provenance.md",
+      "raw_path": "work/research/repositories/Quantum-Accelerators--quacc--5352bfe7.tar.gz",
+      "evidence_ids": [
+        "quacc:vasp-fixtures",
+        "quacc:schemas"
+      ]
+    },
+    {
+      "source_id": "pyprocar-sumo-postprocess-selection",
+      "url": "https://github.com/romerogroup/pyprocar",
+      "title": "PyProcar and Sumo post-processing selection provenance",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "license": "PyProCar GPL-3.0 linked knowledge only; Sumo MIT; no source code copied",
+      "retrieved_at": "2026-10-25",
+      "workflow": "bands_dos response phonon output_assessment",
+      "applicability": "projected bands/DOS, Fermi surfaces, unfolding, high-symmetry paths, optical plots and phonon plots",
+      "do_not_generalize": true,
+      "path": "references/evidence/pyprocar-sumo-postprocess-selection.md",
+      "raw_path": "work/research/repositories/romerogroup--pyprocar--b28717fc.tar.gz",
+      "evidence_ids": [
+        "pyprocar:PROCAR",
+        "sumo:plotting"
+      ]
+    },
+    {
+      "source_id": "vaspup-path-collision",
+      "url": "https://github.com/kavanase/vaspup2.0/tree/f488ba167ec5e58d72b200aca1d32ad675f7efc6",
+      "title": "vaspup convergence-script path collision and observable scope",
+      "source_type": "maintainer_project",
+      "status": "reported_pitfall",
+      "license": "MIT",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence response bands",
+      "applicability": "convergence script selection, energy/force/DFPT/optical/DOS tests and generated folders",
+      "do_not_generalize": true,
+      "path": "references/evidence/vaspup-path-collision-and-observable-scope.md",
+      "raw_path": "work/research/expanded-sources/vaspup-convergence.md",
+      "evidence_ids": [
+        "vaspup2:path-collision",
+        "vaspup2:observable-convergence"
+      ]
+    },
+    {
+      "source_id": "amset-dfpt-hybrid-boundary",
+      "url": "https://hackingmaterials.lbl.gov/amset/inputs/",
+      "title": "AMSET DFPT and hybrid-functional response boundary",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "license": "documentation terms to verify",
+      "retrieved_at": "2026-10-25",
+      "workflow": "transport response phonon elastic",
+      "applicability": "dielectric constants, polar phonons, deformation potentials and transport inputs",
+      "do_not_generalize": true,
+      "path": "references/evidence/amset-dfpt-hybrid-response-boundary.md",
+      "raw_path": "work/research/expanded-sources/amset-vasp.md",
+      "evidence_ids": [
+        "amset:hybrid-dfpt",
+        "amset:polar-response"
+      ]
+    },
+    {
+      "source_id": "quacc-effective-input-precedence",
+      "url": "https://github.com/Quantum-Accelerators/quacc/blob/5352bfe7e2221c3018db4f476f4f63d3ac2331c2/src/quacc/calculators/vasp/vasp.py",
+      "title": "quacc effective VASP input precedence and automatic mutation boundary",
+      "source_type": "maintainer_project",
+      "status": "maintainer_implementation_evidence",
+      "license": "BSD-3-Clause",
+      "retrieved_at": "2026-10-25",
+      "workflow": "input_audit provenance relax_static convergence surface_adsorption",
+      "versions": "quacc 5352bfe7; ASE/VASP interface version scoped",
+      "applicability": "generated inputs, presets, co-pilot, automatic dipole/magnetism, Custodian mutations",
+      "do_not_generalize": true,
+      "path": "references/evidence/quacc-effective-input-precedence.md",
+      "raw_path": "work/research/source-samples/Quantum-Accelerators/quacc/src/quacc/calculators/vasp/vasp.py",
+      "evidence_ids": [
+        "quacc:effective-input",
+        "quacc:copilot-precedence"
+      ]
+    },
+    {
+      "source_id": "custodian-recovery-protocol-drift",
+      "url": "https://github.com/materialsproject/custodian/blob/312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0/src/custodian/vasp/handlers.py",
+      "title": "Custodian automatic recovery and protocol-drift gate",
+      "source_type": "maintainer_project",
+      "status": "maintainer_implementation_evidence",
+      "license": "BSD-3-Clause",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence diagnostics restart provenance input_audit response phonon",
+      "versions": "custodian 312af5eb; VASP/build dependent",
+      "applicability": "automatic restart and error-handler input mutations",
+      "do_not_generalize": true,
+      "path": "references/evidence/custodian-recovery-protocol-drift.md",
+      "raw_path": "work/research/source-samples/materialsproject/custodian/src/custodian/vasp/handlers.py",
+      "evidence_ids": [
+        "custodian:recovery-mutation",
+        "custodian:backup-and-diff"
+      ]
+    },
+    {
+      "source_id": "ase-vasp-directory-restart-boundary",
+      "url": "https://github.com/ase/ase/blob/7567b5de/ase/calculators/vasp/vasp.py",
+      "title": "ASE VASP directory, command, and restart semantics",
+      "source_type": "maintainer_project",
+      "status": "maintainer_implementation_evidence",
+      "license": "LGPL-2.1-or-later",
+      "retrieved_at": "2026-10-25",
+      "workflow": "input_audit provenance output_assessment restart",
+      "versions": "ASE 7567b5de; VASP interface version scoped",
+      "applicability": "working directory, label, restart, command and stdout provenance",
+      "do_not_generalize": true,
+      "path": "references/evidence/ase-vasp-directory-restart-boundary.md",
+      "raw_path": "work/research/repositories/ase--ase--7567b5de.zip",
+      "evidence_ids": [
+        "ase:directory-restart",
+        "ase:command-resolution"
+      ]
+    },
+    {
+      "source_id": "phonopy-vasprun-data-contract",
+      "url": "https://github.com/phonopy/phonopy/blob/e66b62d2/phonopy/interface/vasp.py",
+      "title": "Phonopy VASP parser data contract and force-set integrity",
+      "source_type": "maintainer_project",
+      "status": "maintainer_implementation_evidence",
+      "license": "BSD-3-Clause",
+      "retrieved_at": "2026-10-25",
+      "workflow": "phonon mlff output_assessment provenance",
+      "versions": "Phonopy e66b62d2; VASP output schema scoped",
+      "applicability": "force sets, force constants, ML data, energy and stress units",
+      "do_not_generalize": true,
+      "path": "references/evidence/phonopy-vasprun-data-contract.md",
+      "raw_path": "work/research/source-samples/phonopy/phonopy/phonopy/interface/vasp.py",
+      "evidence_ids": [
+        "phonopy:force-count",
+        "phonopy:broken-vasprun"
+      ]
+    },
+    {
+      "source_id": "sumo-hybrid-band-split-provenance",
+      "url": "https://github.com/SMTG-Bham/sumo/blob/00b90745/sumo/io/vasp.py",
+      "title": "Sumo hybrid-band k-point splitting and provenance boundary",
+      "source_type": "maintainer_project",
+      "status": "maintainer_implementation_evidence",
+      "license": "MIT",
+      "retrieved_at": "2026-10-25",
+      "workflow": "bands_dos hybrid output_assessment",
+      "versions": "Sumo 00b90745; hybrid VASP workflow scoped",
+      "applicability": "IBZKPT augmentation, zero-weight path points and split folders",
+      "do_not_generalize": true,
+      "path": "references/evidence/sumo-hybrid-band-split-provenance.md",
+      "raw_path": "work/research/source-samples/SMTG-Bham/sumo/sumo/io/vasp.py",
+      "evidence_ids": [
+        "sumo:hybrid-ibzkpt",
+        "sumo:split-folder"
+      ]
+    },
+    {
+      "source_id": "handbook-defaults-and-scope",
+      "url": "https://github.com/jkitchin/skillz/tree/b28fcf4c/skills/programming/vasp",
+      "title": "Community VASP handbook defaults and scope control",
+      "source_type": "author_document",
+      "status": "reported_guideline_with_scope_warnings",
+      "license": "repository terms to verify; summary only",
+      "retrieved_at": "2026-10-25",
+      "workflow": "convergence input_audit relax_static electronic_settings phonon aimd",
+      "versions": "JKitchin snapshots c934e106/b28fcf4c; examples release scoped",
+      "applicability": "teaching defaults and troubleshooting hypotheses",
+      "do_not_generalize": true,
+      "path": "references/evidence/handbook-defaults-and-scope.md",
+      "raw_path": "work/research/source-samples/jkitchin/skillz/skills/programming/vasp",
+      "evidence_ids": [
+        "jkitchin:defaults",
+        "jkitchin:triage"
+      ]
+    }
+  ]
+}

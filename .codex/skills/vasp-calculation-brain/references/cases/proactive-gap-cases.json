@@ -1,0 +1,249 @@
+{
+  "schema_version": "1",
+  "reviewed_at": "2026-10-18",
+  "scope": "Source-derived decision challenges; expected decisions need calling-model review, retrieval tests alone do not certify them.",
+  "cases": [
+{"id":"ionic_force_history","tasks":["结构优化过程中最大力先下降后升高，IBRION POTIM EDIFF，诊断力波动","maximum force oscillations during ionic relaxation"],"source_id":"ionic-force-history-diagnosis","reference":"references/evidence/ionic-force-history-diagnosis.md","prior_coverage":"Real-use audit exposed misplaced force retrieval and executor integrity gaps","expected_decision":"Inspect complete step-linked active force, max-force atom/role, SCF, optimizer stages and chemistry; neither a single rise nor fall proves a trend.","counterexample":"No universal force-trend threshold, identity classifier or Hessian certification is inferred.","evidence_ids":["https://vasp.at/wiki/Structure_optimization","https://vasp.at/wiki/EDIFFG"]},
+{"id":"evidence_integrity","tasks":["氧原子分组返回空集合还能说结构身份通过吗","displacement coverage same cycle count but duplicate displacement"],"source_id":"role-mapping-and-displacement-evidence","reference":"references/evidence/role-mapping-and-displacement-evidence.md","prior_coverage":"Real-use audit exposed misplaced force retrieval and executor integrity gaps","expected_decision":"Require nonempty reviewed role maps and explicit expected/observed displacement evidence; flag gaps despite matching counts or generic supported reviews.","counterexample":"No universal force-trend threshold, identity classifier or Hessian certification is inferred.","evidence_ids":["https://vasp.at/wiki/Phonons_from_finite_differences"]},
+{"id":"committor_validation","tasks":["分界面验证总体50:50足够吗","committor distribution versus pooled 50:50 trajectories"],"source_id":"committor-dividing-surface-validation","reference":"references/evidence/committor-dividing-surface-validation.md","prior_coverage":"Previously listed as a remaining gap or covered by generic sampling advice","expected_decision":"Inspect per-configuration first-hit distributions with uncertainty, unbiased dynamical model and unresolved outcomes; a pooled mean cannot validate the dividing surface.","counterexample":"Does not require dynamical shooting for all static saddles or import PLUMED features as native VASP tags.","evidence_ids":["https://pmc.ncbi.nlm.nih.gov/articles/PMC3981481/","https://www.plumed.org/doc-v2.9/user-doc/html/_c_o_m_m_i_t_t_o_r.html"]},
+{"id":"infrequent_metadynamics_rates","tasks":["元动力学速率删掉没跃迁的轨迹可以吗","infrequent metadynamics first-passage KS p-value and restart"],"source_id":"infrequent-metadynamics-rate-validation","reference":"references/evidence/infrequent-metadynamics-rate-validation.md","prior_coverage":"Previously listed as a remaining gap or covered by generic sampling advice","expected_decision":"Preserve complete independent first-passage/censoring and cumulative bias ledgers, test transition-region assumptions and use appropriate fitted-survival uncertainty; KS nonrejection is not proof.","counterexample":"Does not require dynamical shooting for all static saddles or import PLUMED features as native VASP tags.","evidence_ids":["https://arxiv.org/html/2401.14237v2","https://www.plumed.org/doc-v2.9/user-doc/html/_m_e_t_a_d.html"]},
+{"id":"hamiltonian_ti_audit","tasks":["TILAMBDA 谐振参考耦合端点需要检查什么","Hamiltonian TI force difference integrand and endpoint reference"],"source_id":"hamiltonian-ti-reference-and-endpoints","reference":"references/evidence/hamiltonian-ti-reference-and-endpoints.md","prior_coverage":"Previously listed as a remaining gap or covered by generic sampling advice","expected_decision":"Use the Hamiltonian derivative, identify Cartesian/internal-coordinate reference and correction cycle, and separate endpoint quadrature from correlated sampling error.","counterexample":"Does not require dynamical shooting for all static saddles or import PLUMED features as native VASP tags.","evidence_ids":["https://vasp.at/wiki/Thermodynamic_integration","https://vasp.at/wiki/Thermodynamic_integration_calculations"]},
+{"id":"blue_moon_estimator","tasks":["约束力积分直接平均lambda行吗","Blue moon ratio of averages versus per-frame ratios"],"source_id":"blue-moon-estimator-and-barrier","reference":"references/evidence/blue-moon-estimator-and-barrier.md","prior_coverage":"Generic advanced sampling only; estimator and evidence gates now explicit","expected_decision":"Use paired numerator/denominator averages at each fixed coordinate, separate constraints, assess metric terms and uncertainty; rate inference needs reactant normalization.","counterexample":"Diagnostics and source recall do not certify sampling or calling-model scientific reasoning.","evidence_ids":["https://vasp.at/wiki/Blue_moon_ensemble","https://vasp.at/wiki/Blue_moon_ensemble_calculations","https://vasp.at/tutorials/latest/transition_states/part3/"]},
+{"id":"umbrella_validation","tasks":["伞形采样窗口重叠很好就一定收敛了吗","WHAM PMF coordinate transformation and basin populations"],"source_id":"umbrella-overlap-and-cv-validation","reference":"references/evidence/umbrella-overlap-and-cv-validation.md","prior_coverage":"Generic advanced sampling only; estimator and evidence gates now explicit","expected_decision":"Check overlap connectivity and orthogonal-state mixing; use integrated basin populations with a declared measure, not only PMF minimum heights.","counterexample":"Diagnostics and source recall do not certify sampling or calling-model scientific reasoning.","evidence_ids":["https://www.plumed.org/doc-v2.9/user-doc/html/masterclass-21-3.html","https://www.plumed.org/doc-v2.9/user-doc/html/masterclass-21-4.html"]},
+{"id":"metadynamics_reweighting","tasks":["元动力学只接CONTCAR就能延续偏置吗","Metadynamics reweighting native versus well-tempered bias"],"source_id":"metadynamics-bias-and-reweighting","reference":"references/evidence/metadynamics-bias-and-reweighting.md","prior_coverage":"Generic advanced sampling only; estimator and evidence gates now explicit","expected_decision":"Bind native/external algorithm, continuous bias ledger and estimator assumptions; biased crossing times do not directly give unbiased rates.","counterexample":"Diagnostics and source recall do not certify sampling or calling-model scientific reasoning.","evidence_ids":["https://vasp.at/wiki/Metadynamics_calculations","https://www.plumed.org/doc-v2.9/user-doc/html/masterclass-21-4.html"]},
+    {"id":"partial-hessian-subspace","tasks":["吸附物频率只做部分Hessian能说明全体系稳定吗","partial Hessian local spectrum versus full stability"],"source_id":"partial-hessian-and-displacement-restart","reference":"references/evidence/partial-hessian-and-displacement-restart.md","prior_coverage":"New explicit subspace/mask and mode-count guidance","expected_decision":"Bind active Cartesian subspace; do not infer full-system stability or remove free-molecule zero modes from a bound local subsystem.","counterexample":"Full-system phonons still require their full completeness evidence.","evidence_ids":["https://vasp.at/wiki/Phonons_from_finite_differences"]},
+    {"id":"displacement-checkpoint","tasks":["VASP 6.6.1 局部频率位移续算能用WAVECAR接上吗","partial Hessian IBRION=5 displacement checkpoint in VASP 6.6.1"],"source_id":"partial-hessian-and-displacement-restart","reference":"references/evidence/partial-hessian-and-displacement-restart.md","prior_coverage":"Version-scoped implementation boundary added","expected_decision":"Separate electronic restart from completed-displacement checkpointing; 6.6.1 did not add IBRION=5 checkpoint support.","counterexample":"Do not infer that all later versions lack it or that external force assembly is forbidden.","evidence_ids":["https://vasp.at/forum/viewtopic.php?t=20595"]},
+    {"id":"thermodynamic-versus-kinetic-control","tasks":["自由能图最大上坡就是速控步吗","rate determining step from largest uphill free energy"],"source_id":"kinetic-claims-and-barrier-references","reference":"references/evidence/kinetic-claims-and-barrier-references.md","prior_coverage":"New explicit kinetic claim boundary","expected_decision":"Distinguish limiting thermodynamic step from network rate sensitivity; require barriers, populations and conditions for kinetic claims.","counterexample":"A thermodynamic limiting step remains a useful conditional descriptor.","evidence_ids":["https://catmap.readthedocs.io/en/latest/tutorials/refining_a_microkinetic_model.html"]},
+    {"id":"barrier-reference-and-scaling","tasks":["势垒参考改变后能直接搬用BEP截距吗","forward reverse barrier mismatch and BEP scaling reference"],"source_id":"kinetic-claims-and-barrier-references","reference":"references/evidence/kinetic-claims-and-barrier-references.md","prior_coverage":"New common-TS identity and fit-reference checks","expected_decision":"Audit a common TS and consistent endpoints, reservoir terms and fitted intercept reference before reuse.","counterexample":"A predicted TS energy is not an explicitly verified saddle.","evidence_ids":["https://catmap.readthedocs.io/en/latest/tutorials/creating_a_microkinetic_model.html"]},
+    {"id":"average-incremental-adsorption","tasks":["平均吸附能可以当作下一个分子的增量吸附能吗","average adsorption versus incremental adsorption energy"],"source_id":"coverage-and-adsorption-energy-definitions","reference":"references/evidence/coverage-and-adsorption-energy-definitions.md","prior_coverage":"New explicit finite-coverage energy definitions","expected_decision":"Keep average and insertion energy definitions separate; include specified ordering and reservoir.","counterexample":"They may coincide in an explicitly noninteracting limit.","evidence_ids":["https://catmap.readthedocs.io/en/latest/topics/including_adsorbate_adsorbate_interactions.html"]},
+    {"id":"coadsorption-model-screening","tasks":["共吸附覆盖度依赖照抄CatMAP旧版一阶模型行吗","coadsorption coverage dependence old first-order interaction model"],"source_id":"coverage-and-adsorption-energy-definitions","reference":"references/evidence/coverage-and-adsorption-energy-definitions.md","prior_coverage":"New warning-aware tutorial screening","expected_decision":"Review upstream deprecation, energy integrability and fits; distinguish occupancy convention and cross interactions.","counterexample":"Do not impose CatMAP's replacement model as the only defensible method.","evidence_ids":["https://catmap.readthedocs.io/en/latest/topics/including_adsorbate_adsorbate_interactions.html"]},
+    {"id":"chemical-potential-window","tasks":["化学势范围里所有元素都能同时取富条件吗","chemical potential limits dopant precipitation competing phases"],"source_id":"chemical-potential-phase-stability","reference":"references/evidence/chemical-potential-phase-stability.md","prior_coverage":"New explicit feasible reservoir intersection","expected_decision":"Use host equality and all precipitation inequalities with consistent elemental references and formula-unit normalization.","counterexample":"A declared metastable constrained model may relax selected equilibrium constraints.","evidence_ids":["https://doped.readthedocs.io/en/latest/chemical_potentials_tutorial.html"]},
+    {"id":"phase-selection-uncertainty","tasks":["竞争相只选数据库凸包基态足够吗","convex hull competing phases host unstable energy tolerance"],"source_id":"chemical-potential-phase-stability","reference":"references/evidence/chemical-potential-phase-stability.md","prior_coverage":"New candidate selection and metastability boundary","expected_decision":"Review nearby/missing polymorphs, method-dependent ordering and any host energy shifts; a screening tolerance is not an accuracy guarantee.","counterexample":"Known validated polymorphs can justify reducing candidate calculations.","evidence_ids":["https://doped.readthedocs.io/en/latest/chemical_potentials_tutorial.html"]},
+    {"id":"reference-correction-ledger","tasks":["气相参考已经是自由能还要重复加ZPE吗","gas reference CO2 correction versus consistent atomic reference zero"],"source_id":"molecular-reference-and-correction-ledger","reference":"references/evidence/molecular-reference-and-correction-ledger.md","prior_coverage":"Strengthened energy-level and reference-basis audit","expected_decision":"Separate atomic zero changes from species corrections; audit correction inclusion, signs and functional-specific provenance.","counterexample":"Mixed experimental/DFT cycles can be valid with an explicit bridge and uncertainty.","evidence_ids":["https://catmap.readthedocs.io/en/latest/tutorials/generating_an_input_file.html"]},
+    {"id":"frequency-transfer","tasks":["频率简并只列一次能算分子熵吗","borrowed frequencies degeneracy and site transfer assumptions"],"source_id":"molecular-reference-and-correction-ledger","reference":"references/evidence/molecular-reference-and-correction-ledger.md","prior_coverage":"New tabulation multiplicity and estimation provenance","expected_decision":"Recover multiplicities and units and label borrowed/estimated states; sensitivity test the transfer domain.","counterexample":"Do not treat an empty list as measured zero vibrational contribution.","evidence_ids":["https://catmap.readthedocs.io/en/latest/tutorials/generating_an_input_file.html"]},
+    {
+      "id": "magnetic-restart-symmetry",
+      "prior_coverage": "partial: magnetic starts existed; restart-specific symmetry distinction missing from guidance",
+      "tasks": [
+        "磁性续算删除MAGMOM以后磁矩没了",
+        "magnetic restart changes MAGMOM but reuses magnetized CHGCAR"
+      ],
+      "source_id": "restart-state-provenance",
+      "reference": "references/evidence/restart-state-provenance.md",
+      "expected_decision": "Inspect parent magnetization and symmetry; do not treat changed MAGMOM on a magnetic restart as an independent initialization.",
+      "counterexample": "Nonmagnetic producer has no magnetization density; initialization branch differs.",
+      "evidence_ids": [
+        "https://www.vasp.at/wiki/index.php/MAGMOM"
+      ]
+    },
+    {
+      "id": "basis-purpose",
+      "prior_coverage": "partial and overbroad: ISTART=1 basis update existed without exact-continuation exception",
+      "tasks": [
+        "ISTART=2 变胞续算还是重建基组",
+        "ISTART 2 constant basis restart for EOS"
+      ],
+      "source_id": "restart-state-provenance",
+      "reference": "references/evidence/restart-state-provenance.md",
+      "expected_decision": "Bind exact constant-basis continuation versus constant-cutoff/Pulay reference before selecting ISTART.",
+      "counterexample": "Do not replace every exact variable-cell continuation with ISTART=1.",
+      "evidence_ids": [
+        "https://www.vasp.at/wiki/index.php/ISTART"
+      ]
+    },
+    {
+      "id": "lmaxmix-producer",
+      "prior_coverage": "partial: LMAXMIX mentioned but producer/consumer failure not explicit",
+      "tasks": [
+        "lmaxmix生成端是2，非自洽端改4能补回吗",
+        "LMAXMIX producer omitted PAW occupancies for U bands"
+      ],
+      "source_id": "restart-state-provenance",
+      "reference": "references/evidence/restart-state-provenance.md",
+      "expected_decision": "Consumer setting cannot recreate omitted serialized producer information; review SCF producer and method applicability.",
+      "counterexample": "Generic fixed-density workflow must not override hybrid-specific band method.",
+      "evidence_ids": [
+        "https://www.vasp.at/wiki/index.php/ICHARG",
+        "https://www.vasp.at/wiki/index.php/CHGCAR"
+      ]
+    },
+    {
+      "id": "md-density",
+      "prior_coverage": "new teaching gap: MD-specific extrapolated CHGCAR exception",
+      "tasks": [
+        "抽帧能带直接用MD的CHGCAR行吗",
+        "MD CHGCAR directly for band structure"
+      ],
+      "source_id": "restart-state-provenance",
+      "reference": "references/evidence/restart-state-provenance.md",
+      "expected_decision": "Obtain SCF density for the selected fixed snapshot before analysis.",
+      "counterexample": "Do not relax the thermal snapshot unless the requested observable requires it.",
+      "evidence_ids": [
+        "https://www.vasp.at/wiki/index.php/CHGCAR"
+      ]
+    },
+    {
+      "id": "global-overrides",
+      "prior_coverage": "partial: database comparability card did not cover global override precedence",
+      "tasks": [
+        "VASP_INCAR_UPDATES把用户参数覆盖了",
+        "input generator override auto_ispin auto_ismear"
+      ],
+      "source_id": "generated-input-and-recovery-audit",
+      "reference": "references/evidence/generated-input-and-recovery-audit.md",
+      "expected_decision": "Compare intent, generator layers, actual written files and interpreted output; keep precedence project/version scoped.",
+      "counterexample": "Matching YAML settings alone does not validate final input.",
+      "evidence_ids": [
+        "https://materialsproject.github.io/atomate2/dev/input_sets.html"
+      ]
+    },
+    {
+      "id": "recovery-changes",
+      "prior_coverage": "new teaching gap: recovery actions and conditional handler policies",
+      "tasks": [
+        "自动修复参数以后还能比较能量吗",
+        "custodian handler tetrahedron metal static calculation"
+      ],
+      "source_id": "generated-input-and-recovery-audit",
+      "reference": "references/evidence/generated-input-and-recovery-audit.md",
+      "expected_decision": "Review actual recovery actions and final reference; preserve static/non-static distinctions.",
+      "counterexample": "Do not universally reject tetrahedron static calculations for metals or all positive absolute energies.",
+      "evidence_ids": [
+        "https://materialsproject.github.io/custodian/custodian.vasp.handlers.html"
+      ]
+    },
+    {
+      "id": "density-references",
+      "prior_coverage": "new teaching gap: dedicated density-difference workflow and reference checks",
+      "tasks": [
+        "差分电荷密度两套FFT网格不一样",
+        "charge density difference independently relaxed fragments"
+      ],
+      "source_id": "density-difference-and-electrode-ensemble",
+      "reference": "references/evidence/density-difference-and-electrode-ensemble.md",
+      "expected_decision": "Bind cell/grid/channel/fragment geometry and electron counts; check integrated difference, not only plot.",
+      "counterexample": "Do not equate magnetization with total charge or isosurface color with quantified charge transfer.",
+      "evidence_ids": [
+        "https://vasp.at/forum/viewtopic.php?t=586",
+        "https://www.vasp.at/wiki/index.php/CHGCAR"
+      ]
+    },
+    {
+      "id": "electrode-ensemble",
+      "prior_coverage": "partial: electrostatics existed; explicit implementation and ensemble evidence needed strengthening",
+      "tasks": [
+        "恒电位能否只设置相同NELECT",
+        "constant potential CP-VASP versus constant charge"
+      ],
+      "source_id": "density-difference-and-electrode-ensemble",
+      "reference": "references/evidence/density-difference-and-electrode-ensemble.md",
+      "expected_decision": "Require actual constant-potential implementation, potential scale and appropriate thermodynamic model; fixed NELECT is insufficient.",
+      "counterexample": "Do not claim charged-slab total-energy convergence from vacuum increase or constant potential from CHE alone.",
+      "evidence_ids": [
+        "https://sites.utexas.edu/yuanyue-liu/codes/cp-vasp/",
+        "https://www.vasp.at/wiki/index.php/Electrostatic_corrections"
+      ]
+    },
+    {
+      "id": "neb-frozen-endpoints",
+      "prior_coverage": "partial: optimizer/build guidance existed; maintainer endpoint case added",
+      "tasks": [
+        "NEB frozen bottom endpoint coordinates differ"
+      ],
+      "reference": "references/evidence/neb-vtst-and-optimizer.md",
+      "expected_decision": "Check endpoint frozen positions and collision/path quality; distinguish slow projected-force convergence from a broken setup.",
+      "counterexample": "Do not prescribe the historical example iteration count or forbid every constrained preconditioning strategy.",
+      "evidence_ids": [
+        "https://theory.cm.utexas.edu/forum/viewtopic.php?t=2218"
+      ]
+    },
+    {
+      "id": "screen-source-examples",
+      "prior_coverage": "new explicit screening procedure for contradictory outputs and fallback zeros",
+      "tasks": [
+        "教程磁矩默认0和原始输出不一致"
+      ],
+      "reference": "references/source-and-license-policy.md",
+      "expected_decision": "Quarantine the numerical example until raw results/structure are verified; do not infer parser failure as proven cause.",
+      "counterexample": "Do not discard the entire author/project or interpret zero total moment alone as nonmagnetic.",
+      "evidence_ids": [
+        "https://kitchingroup.cheme.cmu.edu/vasp/tutorials/07_magnetism.html"
+      ]
+    },
+    {
+      "id": "implicit-parameter-transfer",
+      "tasks": [
+        "空腔参数从有机分子拟合能用于电极吗",
+        "implicit solvent cavity parameter transferability at metal interfaces"
+      ],
+      "source_id": "implicit-interface-model-validation",
+      "reference": "references/evidence/implicit-interface-model-validation.md",
+      "prior_coverage": "Existing general guidance strengthened with source-reviewed decision boundaries",
+      "expected_decision": "Parameter training domain and interface validation are separate from dielectric/countercharge convergence.",
+      "counterexample": "A countercharge model can remain useful without quantitatively accurate specific solvation.",
+      "evidence_ids": [
+        "https://doi.org/10.1021/acs.chemrev.1c00675"
+      ]
+    },
+    {
+      "id": "pzc-reference",
+      "tasks": [
+        "PZC零电荷电位如何对齐SHE",
+        "implicit solvent PZC versus vacuum reference"
+      ],
+      "source_id": "implicit-interface-model-validation",
+      "reference": "references/evidence/implicit-interface-model-validation.md",
+      "prior_coverage": "Existing general guidance strengthened with source-reviewed decision boundaries",
+      "expected_decision": "Identify solvent reference offset and calibration before claiming absolute PZC accuracy.",
+      "counterexample": "A calibration fit is not an independent accuracy test.",
+      "evidence_ids": [
+        "https://doi.org/10.1021/acs.chemrev.1c00675"
+      ]
+    },
+    {
+      "id": "grand-potential",
+      "tasks": [
+        "恒电位吸附只比较相同NELECT总能吗",
+        "Legendre grand potential constant potential adsorption"
+      ],
+      "source_id": "implicit-interface-model-validation",
+      "reference": "references/evidence/implicit-interface-model-validation.md",
+      "prior_coverage": "Existing general guidance strengthened with source-reviewed decision boundaries",
+      "expected_decision": "Compare correct thermodynamic potentials at a common potential and audit included reservoir terms.",
+      "counterexample": "Fixed-charge approximations can be justified conditionally; they are not universally forbidden.",
+      "evidence_ids": [
+        "https://doi.org/10.1021/acs.chemrev.1c00675"
+      ]
+    },
+    {
+      "id": "surface-candidate-space",
+      "tasks": [
+        "Pourbaix最低自由能说明找到了所有稳定结构吗",
+        "surface Pourbaix candidate composition sampling"
+      ],
+      "source_id": "implicit-interface-model-validation",
+      "reference": "references/evidence/implicit-interface-model-validation.md",
+      "prior_coverage": "Existing general guidance strengthened with source-reviewed decision boundaries",
+      "expected_decision": "Restrict stability claims to sampled compositions and structures.",
+      "counterexample": "Geometry optimization cannot sample omitted chemical compositions.",
+      "evidence_ids": [
+        "https://doi.org/10.1021/acs.chemrev.1c00675"
+      ]
+    },
+    {
+      "id": "enccs-cutoff",
+      "tasks": [
+        "ENCCS体积优化ENMAX=240可以照抄吗",
+        "volume relaxation ENMAX=240 versus ENCUT"
+      ],
+      "source_id": "volume-relaxation-example-audit",
+      "reference": "references/evidence/volume-relaxation-example-audit.md",
+      "prior_coverage": "Existing general guidance strengthened with source-reviewed decision boundaries",
+      "expected_decision": "Inspect actual interpreted ENCUT and converge stress/lattice before adopting tutorial settings.",
+      "counterexample": "The example lattice and 1.3 factor are not universal acceptance criteria.",
+      "evidence_ids": [
+        "https://enccs.github.io/vasp-best-practices/cd_Si_vol_relax/"
+      ]
+    }
+  ]
+}

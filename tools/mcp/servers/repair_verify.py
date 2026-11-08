@@ -40,8 +40,10 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "paths": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                }
+                },
+                required=["workdir"],
             ),
             handler=run_ruff,
         ),
@@ -51,9 +53,11 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
+                    "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
                     "quiet": {"type": "boolean"},
-                }
+                },
+                required=["workdir"],
             ),
             handler=run_pytest,
         ),
@@ -63,8 +67,10 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "paths": {"type": "array", "items": {"type": "string"}},
+                    "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                }
+                },
+                required=["workdir"],
             ),
             handler=run_compileall,
         ),
@@ -72,7 +78,11 @@ def tools() -> list[ToolSpec]:
             name="run_repo_contracts",
             description="Run tools/verify_repo_contracts.py.",
             input_schema=object_schema(
-                {"timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600}}
+                {
+                    "workdir": {"type": "string"},
+                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+                },
+                required=["workdir"],
             ),
             handler=run_repo_contracts,
         ),
@@ -88,6 +98,7 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "include_pytest": {"type": "boolean"},
+                    "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
                 }
             ),
@@ -156,21 +167,24 @@ def classify_failure_tool(arguments: JsonDict) -> JsonDict:
 
 def repair_verify_bundle(arguments: JsonDict) -> JsonDict:
     timeout = int(arguments.get("timeout_seconds") or 300)
+    workdir = optional_string(arguments.get("workdir")) or str(PROJECT_ROOT)
     results = [
         run_ruff(
             {
                 "paths": ["tools/mcp", *MCP_TEST_TARGETS],
+                "workdir": workdir,
                 "timeout_seconds": timeout,
             }
         ),
-        run_compileall({"paths": ["tools/mcp"], "timeout_seconds": timeout}),
-        run_repo_contracts({"timeout_seconds": timeout}),
+        run_compileall({"paths": ["tools/mcp"], "workdir": workdir, "timeout_seconds": timeout}),
+        run_repo_contracts({"workdir": workdir, "timeout_seconds": timeout}),
     ]
     if arguments.get("include_pytest", True):
         results.append(
             run_pytest(
                 {
                     "quiet": True,
+                    "workdir": workdir,
                     "timeout_seconds": timeout,
                 }
             )

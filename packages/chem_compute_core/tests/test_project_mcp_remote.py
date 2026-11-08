@@ -1565,6 +1565,19 @@ def test_remote_slurm_queue_exposes_empty_and_mismatch_diagnostics() -> None:
     assert malformed["status"] == "parse_empty"
     assert malformed["query"]["parse_failure_count"] == 1
 
+    mixed = remote_cluster.remote_slurm_queue(
+        {
+            "fixture_stdout": (
+                "40752|52cores2|vasp-job|gengzi|RUNNING|00:02|1|cn7|/home/gengzi/yzw/run\n"
+                "not-a-squeue-row\n"
+            )
+        }
+    )
+    assert mixed["status"] == "parse_warning"
+    assert mixed["query"]["parsed_job_count"] == 1
+    assert mixed["query"]["parse_failure_count"] == 1
+    assert mixed["parse_failures"]
+
     mismatch = remote_cluster.remote_slurm_queue(
         {
             "fixture_stdout": "",
@@ -3335,6 +3348,25 @@ def test_remote_vasp_progress_does_not_hide_missing_rows_as_success() -> None:
     )
     assert payload["status"] == "parse_empty"
     assert payload["tasks"][1]["error"]["failure_class"] == "remote_progress_missing_row"
+
+
+def test_remote_vasp_progress_surfaces_ambiguous_nested_scope() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/recovery"
+    payload = remote_cluster.remote_vasp_progress(
+        {
+            "backend": "remote",
+            "remote_root": "/home/gengzi/yzw/vasp",
+            "workdirs": [workdir],
+            "fixture_stdout": (
+                f"__CHEM_TASK_META__|{workdir.encode().hex()}|failed||progress_scope_ambiguous\n"
+                f"__CHEM_CANDIDATE__|{(workdir + '/relax').encode().hex()}\n"
+            ),
+        }
+    )
+    assert payload["status"] == "progress_scope_ambiguous"
+    assert payload["tasks"][0]["candidate_workdirs"] == [workdir + "/relax"]
 
 
 def test_remote_vasp_progress_fixture_does_not_require_ssh_target(

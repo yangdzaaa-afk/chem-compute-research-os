@@ -99,6 +99,12 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
         status = "scheduler_mismatch"
     elif raw_lines and parsed_job_count == 0:
         status = "parse_empty"
+    elif parse_failures:
+        # A partially parsed scheduler response is not a complete queue
+        # observation. Preserve the valid rows, but force callers to handle
+        # the malformed rows explicitly instead of treating the list as
+        # authoritative.
+        status = "parse_warning"
     elif not jobs:
         status = "no_jobs"
     else:
@@ -474,9 +480,16 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
     ]
     execution_ok = execution.get("status") in {"fixture", "completed"}
     task_rows_missing = any(task.get("status") == "failed" for task in tasks)
+    scope_ambiguous = any(
+        isinstance(task.get("error"), dict)
+        and task["error"].get("failure_class") == "progress_scope_ambiguous"
+        for task in tasks
+    )
     progress_status = (
         "failed"
         if not execution_ok
+        else "progress_scope_ambiguous"
+        if scope_ambiguous
         else "parse_empty"
         if task_rows_missing
         else "ok"
@@ -1183,15 +1196,31 @@ def build_remote_vasp_progress_script(
                 '  if [ -f "$probe_workdir/$f" ]; then has_progress_file=1; break; fi',
                 'done',
                 'if [ "$has_progress_file" -eq 0 ]; then',
-                '  while IFS= read -r candidate; do',
+                '  candidate_paths=$(find "$resolved_workdir" -mindepth 1 -maxdepth 2 -type d -print 2>/dev/null | while IFS= read -r candidate; do',
                 '    for f in OUTCAR OSZICAR vasp.err CONTCAR vasprun.xml; do',
-                '      if [ -f "$candidate/$f" ]; then probe_workdir="$candidate"; has_progress_file=1; break 2; fi',
+                '      if [ -f "$candidate/$f" ]; then printf "%s\\n" "$candidate"; break; fi',
                 '    done',
-                '  done < <(find "$resolved_workdir" -mindepth 1 -maxdepth 2 -type d -print 2>/dev/null)',
+                '  done | sort -u)',
+                '  candidate_count=$(printf "%s\\n" "$candidate_paths" | sed "/^$/d" | wc -l | tr -d " ")',
+                '  if [ "$candidate_count" -gt 1 ]; then',
+                '    printf \'__CHEM_TASK_META__|%s|failed||progress_scope_ambiguous\\n\' "$requested_hex"',
+                '    while IFS= read -r candidate; do [ -n "$candidate" ] && printf \'__CHEM_CANDIDATE__|%s\\n\' "$(hex_path "$candidate")"; done <<EOF',
+                '$candidate_paths',
+                'EOF',
+                '    # Keep the task failed; do not select an arbitrary candidate.',
+                '    has_progress_file=1',
+                '    resolved_workdir=""',
+                '  elif [ "$candidate_count" -eq 1 ]; then',
+                '    probe_workdir=$(printf "%s\\n" "$candidate_paths" | sed -n "1p")',
+                '    has_progress_file=1',
+                '  fi',
                 'fi',
-                'resolved_workdir="$probe_workdir"',
-                'resolved_hex=$(hex_path "$resolved_workdir")',
-                'printf \'__CHEM_TASK_META__|%s|observed|%s|\\n\' "$requested_hex" "$resolved_hex"',
+                'if [ "${candidate_count:-0}" -le 1 ]; then',
+                '  resolved_workdir="$probe_workdir"',
+                '  resolved_hex=$(hex_path "$resolved_workdir")',
+                '  printf \'__CHEM_TASK_META__|%s|observed|%s|\\n\' "$requested_hex" "$resolved_hex"',
+                'fi',
+                'if [ "${candidate_count:-0}" -le 1 ]; then',
                 f"for f in {' '.join(VASP_PROGRESS_FILENAMES)}; do",
                 '  file_path="$resolved_workdir/$f"',
                 '  if [ -f "$file_path" ]; then',
@@ -1210,6 +1239,8 @@ def build_remote_vasp_progress_script(
                 "    printf '__CHEM_FILE_META__|%s|missing|||remote_file_missing\\n' \"$f\"",
                 "  fi",
                 "done",
+                'fi',
+                'if [ "${candidate_count:-0}" -le 1 ]; then',
                 "for f in OUTCAR OSZICAR vasp.err; do",
                 '  file_path="$resolved_workdir/$f"',
                 '  if [ -f "$file_path" ]; then',
@@ -1223,6 +1254,7 @@ def build_remote_vasp_progress_script(
                 "    echo '__CHEM_ENDTAIL__'",
                 "  fi",
                 "done",
+                'fi',
             ]
         )
     return "\n".join(script_lines)
@@ -1291,6 +1323,16 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
                 }
             current_tail = None
             tail_lines = []
+            continue
+        if line.startswith("__CHEM_CANDIDATE__|"):
+            if current is None:
+                continue
+            encoded = line.split("|", 1)[1]
+            try:
+                candidate = bytes.fromhex(encoded).decode("utf-8")
+            except (UnicodeDecodeError, ValueError):
+                continue
+            current.setdefault("candidate_workdirs", []).append(candidate)
             continue
         if line.startswith("__CHEM_TASK__|"):
             if current is not None:

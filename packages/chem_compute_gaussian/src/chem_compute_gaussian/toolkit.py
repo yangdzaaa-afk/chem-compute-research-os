@@ -54,7 +54,13 @@ RENDER_KIND_OPTIONS: dict[str, dict[str, Any]] = {
 
 GATE_EXPECTATIONS: dict[str, dict[str, Any]] = {
     "single_point": {"require_normal": True, "require_energy": True},
-    "minimum": {"require_normal": True, "require_energy": True, "imaginary": 0},
+    "minimum": {
+        "require_normal": True,
+        "require_energy": True,
+        "require_optimization": True,
+        "require_stationary_point": True,
+        "imaginary": 0,
+    },
     "transition_state": {"require_normal": True, "require_energy": True, "imaginary": 1},
     "qst": {"require_normal": True, "require_energy": True, "imaginary": 1},
     "irc": {"require_normal": True, "require_energy": True},
@@ -64,7 +70,14 @@ GATE_EXPECTATIONS: dict[str, dict[str, Any]] = {
     "nmr": {"require_normal": True},
     "counterpoise": {"require_normal": True, "require_energy": True},
     "oniom": {"require_normal": True, "require_energy": True},
-    "thermochemistry": {"require_normal": True, "require_freq": True},
+    "thermochemistry": {
+        "require_normal": True,
+        "require_freq": True,
+        "require_optimization": True,
+        "require_stationary_point": True,
+        "require_thermochemistry": True,
+        "require_conditions": True,
+    },
 }
 
 
@@ -692,8 +705,20 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
         blockers.append("gaussian_normal_termination_missing")
     if expectation.get("require_energy") and parsed.get("last_scf_energy_hartree") is None:
         blockers.append("scf_energy_missing")
+    if expectation.get("require_optimization") and not parsed.get("optimization_completed"):
+        blockers.append("optimization_completion_missing")
+    if expectation.get("require_stationary_point") and not parsed.get("stationary_point_found"):
+        blockers.append("stationary_point_missing")
     if expectation.get("require_freq") and not parsed.get("frequency_count"):
         blockers.append("frequencies_missing")
+    if expectation.get("require_thermochemistry") and not parsed.get("thermochemistry_available"):
+        blockers.append("thermochemistry_data_missing")
+    if expectation.get("require_conditions"):
+        conditions = parsed.get("conditions") or {}
+        if conditions.get("temperature_kelvin") is None:
+            blockers.append("temperature_condition_missing")
+        if conditions.get("pressure_atm") is None:
+            blockers.append("pressure_condition_missing")
     if "imaginary" in expectation and parsed.get("frequency_count"):
         expected_imag = int(expectation["imaginary"])
         actual_imag = int(parsed.get("imaginary_frequency_count") or 0)

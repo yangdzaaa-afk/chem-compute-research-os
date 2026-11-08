@@ -1,0 +1,42 @@
+{
+  "schema_version": "1",
+  "policy": "This registry records combinations with named regression cases only. Registration does not certify scientific completeness, transferability, or physical adequacy. Every multi-workflow plan still requires a current model review of its interfaces.",
+  "entries": [
+    {
+      "case_id": "gw_bse_soc_charged_defect",
+      "workflow_ids": ["bse_optics", "defect", "defect_charge_correction", "magnetism", "response"],
+      "coverage": "route and explicit dependency/blocker assertions in capability-matrix.json",
+      "review_status": "regression_case_only"
+    },
+    {
+      "case_id": "qha_with_imaginary_phonons",
+      "workflow_ids": ["free_energy", "phonon"],
+      "coverage": "route and explicit instability conflict assertions in capability-matrix.json",
+      "review_status": "regression_case_only"
+    },
+    {
+      "case_id": "mlff_metadynamics_failure_alignment",
+      "workflow_ids": ["advanced_md", "aimd", "mlff"],
+      "coverage": "route and explicit failure/time-alignment blocker assertions in capability-matrix.json",
+      "review_status": "regression_case_only"
+    },
+    {
+      "case_id": "constant_potential_with_reference_scale",
+      "workflow_ids": ["free_energy", "solvation"],
+      "coverage": "route and explicit ensemble/reference-scale blocker assertions in capability-matrix.json",
+      "review_status": "regression_case_only"
+    },
+    {
+      "case_id": "neb_free_energy_kinetics",
+      "workflow_ids": ["free_energy", "neb"],
+      "coverage": "route and explicit saddle/ledger/kinetic-claim assertions in capability-matrix.json",
+      "review_status": "regression_case_only"
+    },
+    {
+      "case_id": "bse_only_keeps_reference_gate_without_forcing_gw",
+      "workflow_ids": ["bse_optics", "response"],
+      "coverage": "route and explicit BSE reference gate with negative no-new-GW assertion in capability-matrix.json",
+      "review_status": "regression_case_only"
+    }
+  ]
+}

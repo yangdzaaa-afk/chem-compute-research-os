@@ -1,0 +1,139 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-10-15",
+  "runtime_code_reuse": [
+    {
+      "project": "phonopy/phonopy",
+      "commit": "e66b62d2689b699190606c14a172ebec4dbd86b0",
+      "path": "phonopy/interface/vasp.py",
+      "license": "BSD-3-Clause",
+      "local_path": "src/vasp_brain/integrated/phonopy_force_checks.py",
+      "local_diff": "removed NumPy-only type alias and retained only dependency-free force-count function",
+      "tests": [
+        "tests/test_integrated.py"
+      ]
+    }
+  ],
+  "knowledge_sources": [
+    {
+      "project": "VASPsol/VASPsol",
+      "commit": "fea27ab64f4dde872d5df5b1f7d6fcc95338f7ca",
+      "license": "repository license to be rechecked before any source reuse",
+      "role": "VASPsol++ model scope, patch/build requirements, and version-specific compatibility; documentation only, no copied code",
+      "url": "https://github.com/VASPsol/VASPsol",
+      "retrieved_at": "2026-10-14"
+    },
+    {
+      "project": "henniggroup/VASPsol",
+      "commit": "1521557fce359c5ae1456efaf87d62464ef5a03f",
+      "license": "Apache-2.0",
+      "role": "original VASPsol model scope and patch-based integration; documentation only, no copied code",
+      "url": "https://github.com/henniggroup/VASPsol",
+      "retrieved_at": "2026-10-14"
+    },
+    {
+      "project": "phonopy/phonopy documentation",
+      "revision": "4.8.2",
+      "license": "BSD-3-Clause",
+      "role": "finite-displacement force-constant and interpolation concepts; no new runtime dependency",
+      "url": "https://phonopy.github.io/phonopy/formulation.html",
+      "retrieved_at": "2026-10-14"
+    },
+    {
+      "project": "BigBroSci-LVTHW/LVTHW",
+      "revision": "local snapshot; upstream commit unavailable",
+      "license": "no repository license file found in supplied snapshot; internal-use index requires attribution and upstream term review",
+      "role": "92 selected Markdown author documents fused into the offline FTS index as author_document evidence; no LVTHW code is imported at runtime",
+      "url": "https://github.com/BigBroSci-LVTHW/LVTHW",
+      "local_path": "work/research/lvthw-selected",
+      "snapshot_sha256": "139f3bc30a119f68f33824d80f2de0b803e755543713c60d36bd4f52faa82",
+      "reuse_scope": "Markdown text only: input/output interpretation, convergence, structures, slabs/adsorption, phonons, AIMD, NEB/IDM, Bader, and periodic geometry",
+      "excluded_scope": "scripts, shell commands as executable behavior, scheduler/cluster operations, software installation, POTCAR generation or content, binaries, archives, and unrelated posts",
+      "retrieved_at": "2026-10-14"
+    }
+  ],
+  "research_archives": [
+    {
+      "project": "VASPsol/VASPsol",
+      "commit": "fea27ab64f4dde872d5df5b1f7d6fcc95338f7ca",
+      "archive": "work/research/repositories/VASPsol--VASPsol--fea27ab6.zip",
+      "sha256": "19b2a0f7c6612892b264d95700298988c1b4aea08706ba25eee8dcc483c83224",
+      "archive_test": "passed",
+      "role": "documentation and compatibility audit only"
+    },
+    {
+      "project": "henniggroup/VASPsol",
+      "commit": "1521557fce359c5ae1456efaf87d62464ef5a03f",
+      "archive": "work/research/repositories/henniggroup--VASPsol--1521557f.zip",
+      "sha256": "a3f3f07132a4d678908ddb27e0d6c6e4a0ad9e7047288684f234546a76467d13",
+      "archive_test": "passed",
+      "role": "documentation and compatibility audit only"
+    }
+  ],
+  "audited_candidates": [
+    {
+      "project": "materialsproject/custodian",
+      "commit": "312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0",
+      "path": "src/custodian/vasp/validators.py",
+      "license": "MIT",
+      "reuse": "no-code-reuse",
+      "reason": "pymatgen/custodian dependency and validator abstraction are outside the standard-library runtime boundary"
+    },
+    {
+      "project": "jkitchin/vasp",
+      "commit": "c934e1066e9eb1de8a9648f7fe301674c3ee76c1",
+      "path": "vasp/parameters.py",
+      "license": "MIT",
+      "reuse": "no-code-reuse",
+      "reason": "parameter presets include context-free U values; syntax guidance was rewritten conditionally"
+    },
+    {
+      "project": "aiida-vasp/aiida-vasp",
+      "commit": "ead52f5ed230678a6704d90a1a917a4f97b5b77d",
+      "path": "src/aiida_vasp/parsers/content_parsers/outcar.py",
+      "license": "MIT",
+      "reuse": "no-code-reuse",
+      "reason": "AiiDA/parsevasp/NumPy dependencies; bounded parser was implemented independently"
+    },
+    {
+      "project": "phonopy/phonopy",
+      "commit": "e66b62d2689b699190606c14a172ebec4dbd86b0",
+      "path": "phonopy/interface/vasp.py",
+      "license": "BSD-3-Clause",
+      "reuse": "no-code-reuse",
+      "reason": "phonopy and NumPy stack is outside the runtime boundary"
+    },
+    {
+      "project": "SMTG-Bham/sumo",
+      "commit": "00b907454bb0df49049f4b21f6b6aed7cb8b70a5",
+      "path": "sumo/io/vasp.py",
+      "license": "MIT",
+      "reuse": "no-code-reuse",
+      "reason": "plotting and pymatgen dependencies are unnecessary for core checks"
+    },
+    {
+      "project": "romerogroup/pyprocar",
+      "commit": "b28717fc49d9ceee2832da78122de84a55d76321",
+      "path": "pyprocar/io/vasp.py",
+      "license": "GPL-3.0",
+      "reuse": "excluded",
+      "reason": "GPL source is not copied into the default package"
+    }
+  ],
+  "lvthw_selection": {
+    "source_project": "BigBroSci-LVTHW/LVTHW",
+    "local_path": "work/research/lvthw-selected",
+    "document_count": 92,
+    "source_type": "author_document",
+    "index_status": "included_after_rebuild",
+    "runtime_code_reuse": false,
+    "excluded_topics": [
+      "installation",
+      "scheduler",
+      "cluster operation",
+      "POTCAR generation",
+      "scripts",
+      "binary files"
+    ]
+  }
+}

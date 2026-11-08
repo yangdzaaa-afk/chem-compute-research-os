@@ -1,0 +1,42 @@
+VASP Calculation Brain
+
+This skill contains original guidance and standard-library utilities written for
+this project. It does not contain the VASP executable, a VASP license, POTCAR
+data, or archives that contain licensed pseudopotentials.
+
+The packaged `index/vasp_knowledge.sqlite3` contains 1,469 official records
+and 193 reviewed/local records, including 92 selected LVASPTHW author
+documents. It is an FTS5 retrieval artifact, not a redistribution of VASP,
+POTCAR data, or executable project dependencies. The exact count and digest
+are recorded in
+`index/vasp_knowledge.manifest.json`.
+
+Third-party source provenance used during research and design:
+
+- custodian, MIT, Materials Project. The audited validators are dependency-heavy
+  and are not copied into the default runtime. See the local source manifest.
+- jkitchin/vasp and jkitchin/skillz, MIT. Their parameter and troubleshooting
+  material was reviewed and rewritten as conditional guidance; COMMON_U_VALUES
+  is not shipped as a scientific default.
+- aiida-vasp, MIT (LICENSE.txt). Its parser interfaces were reviewed for field
+  names and bounded parsing ideas; AiiDA, parsevasp, and workchains are not
+  runtime dependencies.
+- phonopy, BSD-3-Clause. Its VASP interface and force-count validation were
+  reviewed; the dependency-free `check_forces` function is directly fused at
+  `src/vasp_brain/integrated/phonopy_force_checks.py` with the local diff
+  recorded in `references/source-manifest.json`. The full phonopy stack is not
+  a runtime dependency.
+- sumo, MIT; doped, MIT; ShakeNBreak, upstream LICENSE; py4vasp, jobflow,
+  FireWorks, ASE, quacc, and rank_bm25 retain their upstream provenance in
+  references/source-catalog.json. Their executors, schedulers, plotting stacks,
+  and GPL code are not runtime dependencies.
+- BigBroSci-LVTHW/LVTHW is represented by 92 selected Markdown teaching notes
+  from the supplied snapshot. No repository license file was present in that
+  snapshot; attribution, URL, local hash, and conditional author-observation
+  status are recorded in `references/source-catalog.json` and
+  `references/source-manifest.json`. Its shell, scheduler, installation,
+  cluster, script, and POTCAR material is excluded.
+
+License and attribution status is a release gate. Any future direct source
+fusion must preserve the upstream path, commit, copyright/license text, local
+diff, and compatible dependency boundary in this file and references.

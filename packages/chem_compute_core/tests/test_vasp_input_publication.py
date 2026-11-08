@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -53,6 +54,27 @@ def test_direct_retry_preserves_complete_input_bytes_and_metadata(inputs):
         second["submit_handoff"]["input_bundle_summary"]["potcar_summary"]["content_preview"]
         is None
     )
+
+
+def test_input_bundle_falls_back_to_exclusive_creation_without_hard_links(inputs, monkeypatch):
+    vasp = import_vasp_server()
+
+    def no_hard_links(path, raw):
+        raise OSError(errno.ENOTSUP, "hard links are not supported by this filesystem")
+
+    monkeypatch.setattr(vasp, "publish_new_bytes", no_hard_links)
+    result = vasp.vasp_input_bundle_compile(inputs)
+
+    assert result["status"] == "compiled"
+    assert result["publication"]["publication_mode"] == "exclusive_create"
+    assert set(result["publication"]["written_files"]) == {
+        "INCAR",
+        "KPOINTS",
+        "runbook.md",
+        "POSCAR",
+        "POTCAR",
+    }
+    assert all((Path(inputs["workdir"]) / name).is_file() for name in result["publication"]["written_files"])
 
 
 @pytest.mark.parametrize("conflict", ["INCAR", "KPOINTS", "runbook.md", "POSCAR", "POTCAR"])

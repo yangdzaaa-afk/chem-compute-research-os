@@ -1,0 +1,812 @@
+[
+  {
+    "task": "结构优化后静态能",
+    "intent": "relax_static",
+    "must_find": [
+      "workflow-routing",
+      "convergence"
+    ]
+  },
+  {
+    "task": "DFT+U 能带不收敛，VASP 6.5.0",
+    "intent": "spin_u_soc",
+    "must_find": [
+      "magnetism-u-soc",
+      "DFT+U"
+    ]
+  },
+  {
+    "task": "表面吸附功函数和真空层",
+    "intent": "surface_adsorption",
+    "must_find": [
+      "surfaces-defects"
+    ]
+  },
+  {
+    "task": "带电空位缺陷形成能和有限尺寸修正",
+    "intent": "defect_charge_correction",
+    "must_find": [
+      "eFNV",
+      "finite-size"
+    ]
+  },
+  {
+    "task": "NEB 过渡态能垒",
+    "intent": "neb",
+    "must_find": [
+      "neb"
+    ]
+  },
+  {
+    "task": "声子虚频排查",
+    "intent": "phonon",
+    "must_find": [
+      "How to handle imaginary phonon modes"
+    ]
+  },
+  {
+    "task": "AIMD 温度轨迹和 POTIM",
+    "intent": "aimd",
+    "must_find": [
+      "Molecular-dynamics calculations"
+    ]
+  },
+  {
+    "task": "GW BSE 光学响应",
+    "intent": "response",
+    "must_find": [
+      "Dielectric properties of Si using BSE"
+    ]
+  },
+  {
+    "task": "电化学隐式溶剂",
+    "intent": "solvation_electrochem",
+    "must_find": [
+      "advanced-workflows"
+    ]
+  },
+  {
+    "task": "Berry phase 极化",
+    "intent": "polarization_field",
+    "must_find": [
+      "advanced-workflows"
+    ]
+  },
+  {
+    "task": "弹性常数 应变",
+    "intent": "elastic_thermo",
+    "must_find": [
+      "Elastic constants and Pulay-stress diagnostics"
+    ]
+  },
+  {
+    "task": "约束磁矩电荷转移",
+    "intent": "constrained_state",
+    "must_find": [
+      "advanced-workflows"
+    ]
+  },
+  {
+    "task": "大超胞 OOM 内存不足",
+    "intent": "convergence",
+    "must_find": [
+      "forum-20158-supercell-oom"
+    ]
+  },
+  {
+    "task": "带电二维表面 NELECT 库仑截断 VASP 6.6.0",
+    "intent": "charged_system",
+    "must_find": [
+      "KERNEL_TRUNCATION",
+      "Charged systems with density functional theory"
+    ]
+  },
+  {
+    "task": "VASPsol++ 隐式电解质 恒电势",
+    "intent": "solvation_electrochem",
+    "must_find": [
+      "VASPsol++",
+      "patched"
+    ]
+  },
+  {
+    "task": "6.6.0 GRACE tensorpotential 0.5.8 兼容性",
+    "intent": "mlff",
+    "must_find": [
+      "GRACE",
+      "Known issues"
+    ]
+  },
+  {
+    "task": "低对称超胞声子插值 q 点",
+    "intent": "phonon",
+    "must_find": [
+      "low-symmetry",
+      "interpolation"
+    ]
+  },
+  {
+    "task": "带电晶胞 Born effective charge acoustic sum rule LEPSILON",
+    "intent": "charged_system",
+    "must_find": [
+      "Born effective charges in charged cells",
+      "KnownIssue92"
+    ]
+  },
+  {
+    "task": "VASP 6.5.1 2D Coulomb kernel truncation surface-normal force error",
+    "intent": "charged_system",
+    "must_find": [
+      "surface-normal Ewald forces",
+      "KnownIssue62"
+    ]
+  },
+  {
+    "task": "元动力学 ICONST 自由能",
+    "intent": "metadynamics_reweighting",
+    "must_find": [
+      "ICONST",
+      "free energy"
+    ]
+  },
+  {
+    "task": "电子声子 PHON_LMC PHON_NSTRUCT",
+    "intent": "electron_phonon",
+    "must_find": [
+      "PHON_LMC",
+      "PHON_NSTRUCT"
+    ]
+  },
+  {
+    "task": "Wannier cRPA disentanglement",
+    "intent": "wannier_crpa",
+    "must_find": [
+      "Wannier",
+      "cRPA"
+    ]
+  },
+  {
+    "task": "Improved Dimer IBRION 44 negative curvature",
+    "intent": "dimer_transition",
+    "must_find": [
+      "Improved Dimer",
+      "negative curvature"
+    ]
+  },
+  {
+    "task": "DFT-D4 METAGGA LASPH",
+    "intent": "dispersion_meta_gga",
+    "must_find": [
+      "DFT-D4",
+      "METAGGA"
+    ]
+  },
+  {
+    "task": "Bader CHGCAR ZVAL",
+    "intent": "bader_charge",
+    "must_find": [
+      "Bader",
+      "ZVAL"
+    ]
+  },
+  {
+    "task": "LVTHW Ex13 初始结构 电子不收敛",
+    "intent": "convergence",
+    "must_find": [
+      "Ex13",
+      "合理结构"
+    ]
+  },
+  {
+    "task": "表面吸附 多个位点 功函数 真空",
+    "intent": "surface_adsorption",
+    "must_find": [
+      "Work-function and slab reference audit"
+    ]
+  },
+  {
+    "task": "周期性边界 原子距离 MIC",
+    "intent": "structure_geometry",
+    "must_find": [
+      "mic=True",
+      "周期性边界"
+    ]
+  },
+  {
+    "task": "AMSET 迁移率 dense uniform k mesh",
+    "intent": "transport",
+    "must_find": [
+      "AMSET",
+      "uniform k mesh"
+    ]
+  },
+  {
+    "task": "Delta-SCF 激发态缺陷 occupation spin",
+    "intent": "excited_state_defect",
+    "must_find": [
+      "Delta-SCF",
+      "state identity"
+    ]
+  },
+  {
+    "task": "DFT+U 占据矩阵控制 局域化态",
+    "intent": "occupation_matrix_control",
+    "must_find": [
+      "occupation matrix",
+      "metastable"
+    ]
+  },
+  {
+    "task": "VTST NEB climbing image LCLIMB",
+    "intent": "neb",
+    "must_find": [
+      "climbing image",
+      "VTST"
+    ]
+  },
+  {
+    "task": "Bader CHGCAR grid ZVAL",
+    "intent": "bader_charge",
+    "must_find": [
+      "grid",
+      "ZVAL"
+    ]
+  },
+  {
+    "task": "AIMD MDALGO POTIM ISYM short test",
+    "intent": "aimd",
+    "must_find": [
+      "Molecular-dynamics calculations",
+      "ISYM"
+    ]
+  },
+  {
+    "task": "MLFF training held-out validation extrapolation",
+    "intent": "mlff",
+    "must_find": [
+      "Best practices for machine-learned force fields",
+      "held-out"
+    ]
+  },
+  {
+    "task": "NEB floppy band atom order one imaginary mode",
+    "intent": "neb",
+    "must_find": [
+      "Practical considerations",
+      "atom-order"
+    ]
+  },
+  {
+    "task": "point defect reproducible formation energy correction reporting",
+    "intent": "defect",
+    "must_find": [
+      "reproducible",
+      "correction"
+    ]
+  },
+  {
+    "task": "表面功函数 LVHAR LVACPOTAV 偶极修正",
+    "intent": "surface_adsorption",
+    "must_find": [
+      "Work-function and slab reference audit",
+      "LVACPOTAV"
+    ]
+  },
+  {
+    "task": "SOC 磁晶各向异性 MAE SAXIS",
+    "intent": "spin_u_soc",
+    "must_find": [
+      "SOC and magnetocrystalline-anisotropy",
+      "SAXIS"
+    ]
+  },
+  {
+    "task": "AIMD 平衡 POTIM 短 NVE 能量漂移",
+    "intent": "aimd",
+    "must_find": [
+      "AIMD equilibration",
+      "short NVE"
+    ]
+  },
+  {
+    "task": "MD velocity autocorrelation finite temperature phonon DOS",
+    "intent": "phonon",
+    "must_find": [
+      "Finite-temperature phonon spectra",
+      "velocity-autocorrelation"
+    ]
+  },
+  {
+    "task": "pyGWBSE GW BSE Wannier provenance",
+    "intent": "response",
+    "must_find": [
+      "pyGWBSE staged convergence",
+      "Wannier"
+    ]
+  },
+  {
+    "task": "atomate2 Materials Project PBEsol PBE_54 total energy comparison",
+    "intent": "relax_static",
+    "must_find": [
+      "VASP input-set comparability",
+      "PBEsol"
+    ]
+  },
+  {
+    "task": "能带 LOBSTER charge spilling projection quality",
+    "intent": "bonding_analysis",
+    "must_find": [
+      "LOBSTER projection",
+      "charge spilling"
+    ]
+  },
+  {
+    "task": "Phonopy frozen displacement static forces do not relax",
+    "intent": "phonon",
+    "must_find": [
+      "Phonopy finite-displacement static-force",
+      "not relax"
+    ]
+  },
+  {
+    "task": "Wolverton phonon imaginary mode energy displacement",
+    "intent": "phonon",
+    "must_find": [
+      "Wolverton frozen-phonon",
+      "energy-lowering"
+    ]
+  },
+  {
+    "task": "CO Pt111 adsorption ontop bridge fcc hcp reference",
+    "intent": "surface_adsorption",
+    "must_find": [
+      "Mironenko CO-Pt",
+      "ontop"
+    ]
+  },
+  {
+    "task": "vaspup optical dielectric DOS absorption NBANDS convergence",
+    "intent": "convergence",
+    "must_find": [
+      "vaspup2.0 observable-specific",
+      "NBANDS"
+    ]
+  },
+  {
+    "task": "VTST dimer projected force optimizer MODECAR DIMCAR",
+    "intent": "dimer_transition",
+    "must_find": [
+      "VTST projected-force",
+      "MODECAR"
+    ]
+  },
+  {
+    "task": "relaxation order ENCUT stress cell convergence after relaxation",
+    "intent": "convergence",
+    "must_find": [
+      "Community convergence-testing",
+      "re-relax"
+    ]
+  },
+  {
+    "task": "Ishikawa NVT NVE SMASS thermostat AIMD",
+    "intent": "aimd",
+    "must_find": [
+      "Ishikawa MD teaching",
+      "thermostat"
+    ]
+  },
+  {
+    "task": "VASP 6.5.1 EDWAV rot.F gradient not orthogonal DFT+U",
+    "intent": "convergence",
+    "must_find": [
+      "VASP 6.5.1 DFT+U EDWAV",
+      "Known Issues"
+    ]
+  },
+  {
+    "task": "Materials Project magnetic order ferromagnetic antiferromagnetic search",
+    "intent": "spin_u_soc",
+    "must_find": [
+      "Materials Project magnetic-order",
+      "ground-state"
+    ]
+  },
+  {
+    "task": "QHA vibrational free energy zero point entropy volume grid",
+    "intent": "thermochemistry_free_energy",
+    "must_find": [
+      "Free-energy and thermochemistry",
+      "volume grid"
+    ]
+  },
+  {
+    "task": "charged defect eFNV Kumagai Oba potential alignment",
+    "intent": "defect_charge_correction",
+    "must_find": [
+      "eFNV correction scope",
+      "Kumagai-Oba"
+    ]
+  },
+  {
+    "task": "BSE optical absorption exciton frequency grid broadening",
+    "intent": "bse_optics",
+    "must_find": [
+      "BSE optical convergence",
+      "frequency grid"
+    ]
+  },
+  {
+    "task": "MLFF ML_MODE run spilling held-out validation",
+    "intent": "mlff",
+    "must_find": [
+      "MLFF production and extrapolation",
+      "spilling"
+    ]
+  },
+  {
+    "task": "AIMD NVE NVT NpT ensemble equilibration restart",
+    "intent": "aimd",
+    "must_find": [
+      "MD ensemble and sampling",
+      "equilibration"
+    ]
+  },
+  {
+    "task": "VASP 6.6.0 BSE GPU excitonic wavefunction crash",
+    "intent": "bse_optics",
+    "must_find": [
+      "KnownIssue97",
+      "OpenACC",
+      "excitonic"
+    ]
+  },
+  {
+    "task": "LSCDM CUTOFF_TYPE Wannier window",
+    "intent": "wannier_crpa",
+    "must_find": [
+      "KnownIssue106",
+      "LSCDM",
+      "CUTOFF_TYPE"
+    ]
+  },
+  {
+    "task": "KPOINTS_WAN high symmetry Wannier interpolation wrong",
+    "intent": "wannier_crpa",
+    "must_find": [
+      "KnownIssue105",
+      "KPOINTS_WAN",
+      "highly symmetric"
+    ]
+  },
+  {
+    "task": "ELPH transport band range crash",
+    "intent": "electron_phonon",
+    "must_find": [
+      "KnownIssue104",
+      "ELPH_SELFEN_BAND_START",
+      "out-of-bounds"
+    ]
+  },
+  {
+    "task": "ELPH_WF_COMM_OPT MPI tag overflow",
+    "intent": "electron_phonon",
+    "must_find": [
+      "KnownIssue68",
+      "MPI_TAG_UB",
+      "ELPH_WF_COMM_OPT"
+    ]
+  },
+  {
+    "task": "LNOAUGXC ISPIN=2 wrong potential OpenACC",
+    "intent": "convergence",
+    "must_find": [
+      "KnownIssue103",
+      "LNOAUGXC",
+      "FFT"
+    ]
+  },
+  {
+    "task": "FERWE FERDO constrained occupation state order",
+    "intent": "constrained_state",
+    "must_find": [
+      "KnownIssue60",
+      "FERWE",
+      "state order"
+    ]
+  },
+  {
+    "task": "GW NCORE wrong result single k point",
+    "intent": "response",
+    "must_find": [
+      "KnownIssue59",
+      "NPAR",
+      "NCORE"
+    ]
+  },
+  {
+    "task": "KERNEL_TRUNCATION stress relaxation",
+    "intent": "charged_system",
+    "must_find": [
+      "KnownIssue40",
+      "stress",
+      "KERNEL_TRUNCATION"
+    ]
+  },
+  {
+    "task": "libMBD NEB ScaLAPACK wrong result",
+    "intent": "neb",
+    "must_find": [
+      "KnownIssue74",
+      "libMBD",
+      "ScaLAPACK"
+    ]
+  },
+  {
+    "task": "Gamma ALGO=TIMEEV TDDFT complex coefficients",
+    "intent": "response",
+    "must_find": [
+      "KnownIssue101",
+      "TIMEEV",
+      "complex"
+    ]
+  },
+  {
+    "task": "IRC_DIRECTION 正反两个方向 IRC_STOP 终点验证",
+    "intent": "irc_path_validation",
+    "must_find": [
+      "IRC_DIRECTION",
+      "IRC_STOP"
+    ]
+  },
+  {
+    "task": "MLFF metadynamics SFF=1 spilling factor post-failure hills",
+    "intent": "mlff_metadynamics_failure",
+    "must_find": [
+      "spilling factor",
+      "post-failure"
+    ]
+  },
+  {
+    "task": "我看不懂你的输出 EDIFF 是啥",
+    "intent": "terminology_lookup",
+    "must_find": [
+      "电子自洽能量阈值",
+      "不负责停止离子几何优化"
+    ]
+  },
+  {
+    "task": "为什么比较结构时要统一 ENCUT",
+    "intent": "teaching_why",
+    "must_find": [
+      "平面波基组",
+      "比较更公平，但不等于已经收敛"
+    ]
+  },
+  {
+    "task": "KnownIssue112 cRPA ALGO=CRPA Gamma-only executable incorrect U J",
+    "intent": "wannier_crpa",
+    "must_find": [
+      "KnownIssue112",
+      "standard version"
+    ]
+  },
+  {
+    "task": "KnownIssue113 metallic low-scaling GW RPA ALGO=G0W0R MPI rank Drude term",
+    "intent": "response",
+    "must_find": [
+      "KnownIssue113",
+      "Drude"
+    ]
+  },
+  {
+    "task": "KnownIssue114 noncollinear LEPSILON GPU OpenMP threads IBRION=7",
+    "intent": "response",
+    "must_find": [
+      "KnownIssue114",
+      "OMP_NUM_THREADS=1"
+    ]
+  },
+  {
+    "task": "ISMEAR SIGMA EFERMI MIDGAP 展宽怎么选，金属和半导体有什么区别",
+    "intent": "electronic_settings",
+    "must_find": [
+      "ISMEAR",
+      "SIGMA",
+      "EFERMI",
+      "T*S"
+    ]
+  },
+  {
+    "task": "LEPSILON LCALCEPS 介电张量 Born effective charge 压电张量",
+    "intent": "response",
+    "must_find": [
+      "LEPSILON",
+      "LCALCEPS",
+      "BORN EFFECTIVE CHARGES"
+    ]
+  },
+  {
+    "task": "带电 slab KERNEL_TRUNCATION LTRUNCATE IDIMENSIONALITY ISURFACE",
+    "intent": "charged_system",
+    "must_find": [
+      "KERNEL_TRUNCATION",
+      "compensating",
+      "dimensionality"
+    ]
+  },
+  {
+    "task": "DFT+U LDAUTYPE LDAUU LDAUJ U-J occupation matrix LMAXMIX",
+    "intent": "spin_u_soc",
+    "must_find": [
+      "LDAUTYPE",
+      "U-J",
+      "occupation",
+      "LMAXMIX"
+    ]
+  },
+  {
+    "task": "带电 slab 只加大真空层能解决周期镜像误差吗？ KERNEL_TRUNCATION",
+    "intent": "charged_system",
+    "must_find": [
+      "KERNEL_TRUNCATION",
+      "compensating",
+      "dimensionality"
+    ]
+  },
+  {
+    "task": "POTCAR TITEL LEXCH PAW family ENMAX meta-GGA 专用赝势怎么检查",
+    "intent": "input_audit",
+    "must_find": [
+      "TITEL",
+      "LEXCH",
+      "PAW",
+      "ENMAX"
+    ]
+  },
+  {
+    "task": "EDWAV EDDDAV ZBRENT ZPOTRF BRMIX DENTET 真实案例错误诊断",
+    "intent": "convergence",
+    "must_find": [
+      "EDWAV",
+      "EDDDAV",
+      "ZBRENT",
+      "ZPOTRF",
+      "BRMIX"
+    ]
+  },
+  {
+    "task": "WS2 2D 声子超胞变大但虚频不单调，真实论坛案例怎么判断",
+    "intent": "phonon",
+    "must_find": [
+      "WS2",
+      "non-monotonic",
+      "supercell"
+    ]
+  },
+  {
+    "task": "AIMD NVT 到 NVE 温度不等于目标值，真实论坛案例",
+    "intent": "aimd",
+    "must_find": [
+      "NVE",
+      "equilibration",
+      "not a single-point"
+    ]
+  },
+  {
+    "task": "大超胞声子 SCF 收敛后 vdW 阶段 OOM，真实案例",
+    "intent": "convergence",
+    "must_find": [
+      "late memory peak",
+      "IVDW=12"
+    ]
+  },
+  {
+    "task": "LaFeO3 DFT+U 电子振荡，论坛说换 POTCAR 有效是否可信",
+    "intent": "input_audit",
+    "must_find": [
+      "reported workaround",
+      "POTCAR",
+      "magnetic"
+    ]
+  },
+  {
+    "task": "ZPOTRF 首步短键还是 POTIM 或 NCORE 问题，custodian 真实案例",
+    "intent": "convergence",
+    "must_find": [
+      "close-contact",
+      "POTIM",
+      "NCORE"
+    ]
+  },
+  {
+    "task": "ZBRENT 结构优化末期力噪声，真实案例如何区分",
+    "intent": "convergence",
+    "must_find": [
+      "force-noise",
+      "NELMIN",
+      "CONTCAR"
+    ]
+  },
+  {
+    "task": "DENTET 金属费米能级不准确，真实 smearing 案例",
+    "intent": "electronic_settings",
+    "must_find": [
+      "DENTET",
+      "smearing",
+      "Fermi"
+    ]
+  },
+  {
+    "task": "LVTHW 初始结构不合理导致 SCF 不收敛，先查什么",
+    "intent": "convergence",
+    "must_find": [
+      "LVTHW",
+      "initial geometry",
+      "reasonable structure"
+    ]
+  },
+  {
+    "task": "虚频是结构不稳定还是非谐性，论坛真实案例",
+    "intent": "phonon",
+    "must_find": [
+      "anharmonic",
+      "imaginary",
+      "harmonic"
+    ]
+  },
+  {
+    "task": "quacc preset precedence co-pilot automatic dipole effective INCAR input snapshot",
+    "intent": "input_audit",
+    "must_find": [
+      "effective VASP input",
+      "preset",
+      "co-pilot"
+    ]
+  },
+  {
+    "task": "Custodian recovery changes ALGO POTIM NCORE copies CONTCAR protocol drift",
+    "intent": "convergence",
+    "must_find": [
+      "protocol-drift",
+      "recovery",
+      "CONTCAR"
+    ]
+  },
+  {
+    "task": "ASE VASP directory restart label stale output command provenance",
+    "intent": "generated_input_audit",
+    "must_find": [
+      "directory",
+      "restart",
+      "stale"
+    ]
+  },
+  {
+    "task": "Phonopy vasprun.xml broken force count drift energy sigma zero stress units",
+    "intent": "phonon",
+    "must_find": [
+      "force-set integrity",
+      "broken",
+      "force drift"
+    ]
+  },
+  {
+    "task": "Sumo hybrid band IBZKPT zero weight k points split folders",
+    "intent": "bands_dos",
+    "must_find": [
+      "hybrid-band",
+      "IBZKPT",
+      "zero-weight"
+    ]
+  },
+  {
+    "task": "JKitchin VASP handbook defaults ENCUT KPOINTS smearing are not universal",
+    "intent": "convergence",
+    "must_find": [
+      "handbook",
+      "defaults",
+      "observable"
+    ]
+  }
+]

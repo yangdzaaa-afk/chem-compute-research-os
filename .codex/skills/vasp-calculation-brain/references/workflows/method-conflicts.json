@@ -1,0 +1,172 @@
+{
+  "schema_version": "1",
+  "rules": [
+    {
+      "id": "PARTIAL_HESSIAN_SYMMETRY_DISPLACEMENTS",
+      "requires_all": ["partial_hessian_context"],
+      "checks": [{"tag": "IBRION", "op": "eq", "value": 6}],
+      "affected": ["phonon", "free_energy"],
+      "resolution": "The reviewed finite-difference documentation supports Selective Dynamics partial-Hessian masks for IBRION=5, not 6. Confirm exact-build support and actual displaced Cartesian components before selecting a symmetry-reduced workflow. Generic deprecation advice and electronic restart files do not establish partial-Hessian/checkpoint support.",
+      "references": ["references/evidence/partial-hessian-and-displacement-restart.md"],
+      "sources": ["https://vasp.at/wiki/Phonons_from_finite_differences", "https://vasp.at/forum/viewtopic.php?t=20595"],
+      "severity": "implementation_support_review"
+    },
+    {
+      "id": "MBJ_VARIATIONAL_TARGET",
+      "requires_all": ["mbj", "variational_target"],
+      "affected": ["relax_static", "phonon", "free_energy", "electronic_settings"],
+      "resolution": "MBJ/LMBJ are potential-only methods without a corresponding exchange-correlation energy. Use an appropriate energy functional for ionic forces, relaxation, total-energy differences and thermodynamics; reserve MBJ/LMBJ for the justified electronic observable.",
+      "references": ["references/advanced-workflows.md"],
+      "sources": ["https://vasp.at/wiki/METAGGA"],
+      "severity": "method_incompatibility"
+    },
+    {
+      "id": "METAGGA_ASPHERICAL_TERMS",
+      "requires_all": ["metagga"],
+      "checks": [{"tag": "LASPH", "op": "eq", "value": false}],
+      "affected": ["electronic_settings", "dispersion_meta_gga"],
+      "resolution": "Official meta-GGA guidance strongly recommends LASPH=.TRUE. for aspherical one-center terms. Verify effective settings and observable sensitivity; this is an accuracy review, not a parser error.",
+      "references": ["references/advanced-workflows.md"],
+      "sources": ["https://vasp.at/wiki/METAGGA", "https://vasp.at/wiki/LASPH"],
+      "severity": "accuracy_review"
+    },
+    {
+      "id": "METALLIC_PEAD",
+      "requires_all": ["lpead", "metal"],
+      "affected": ["response", "polarization", "optical"],
+      "resolution": "The documented LPEAD finite-difference formulation is not supported for metallic systems. Establish the actual electronic character and choose a compatible response method.",
+      "references": ["references/advanced-workflows.md"],
+      "sources": ["https://vasp.at/wiki/LPEAD"],
+      "severity": "implementation_incompatibility"
+    },
+    {
+      "id": "INSULATOR_METHFESSEL_PAXTON",
+      "requires_all": ["insulator", "methfessel_paxton"],
+      "affected": ["electronic_settings", "bands", "phonon"],
+      "resolution": "Positive-order Methfessel-Paxton smearing can produce unphysical partial occupancies for insulators. Select an observable-appropriate integration/smearing method and establish convergence.",
+      "references": ["references/input-consistency.md", "references/convergence.md"],
+      "sources": ["https://vasp.at/wiki/ISMEAR"],
+      "severity": "physical_adequacy_review"
+    },
+    {
+      "id": "CHARGED_LDIPOL_NONCUBIC",
+      "requires_all": ["ldipol", "charged", "noncubic"],
+      "affected": ["charged_system", "surface", "defect_charge_correction"],
+      "resolution": "Official LDIPOL guidance restricts the charged-cell potential correction to cubic supercells. Verify the exact build and actual charge/cell geometry; do not transfer this correction to a noncubic charged slab or molecule by changing IDIPOL alone.",
+      "references": ["references/electrostatics-and-charged-systems.md"],
+      "sources": ["https://vasp.at/wiki/LDIPOL"],
+      "severity": "implementation_incompatibility"
+    },
+    {
+      "id": "HYBRID_DFPT_DIELECTRIC",
+      "requires_all": ["hybrid", "lepsilon"],
+      "affected": ["hybrid", "response", "phonon"],
+      "resolution": "LEPSILON DFPT does not support HF/hybrid functionals in the documented implementation. Select a documented compatible response method and verify exact-build support.",
+      "references": ["references/gw-bse-nmr-xas.md"],
+      "sources": ["https://vasp.at/wiki/LEPSILON"],
+      "severity": "implementation_incompatibility"
+    },
+    {
+      "id": "COMBINED_DFPT_SUM_OVER_STATES",
+      "requires_all": ["lepsilon", "loptics"],
+      "affected": ["response", "optical"],
+      "resolution": "The official LEPSILON documentation discourages LEPSILON and LOPTICS in one run. Separate the response calculations and converge their different empty-band requirements; this is a workflow recommendation, not a universal syntax error.",
+      "references": ["references/gw-bse-nmr-xas.md"],
+      "sources": ["https://vasp.at/wiki/LEPSILON"],
+      "severity": "workflow_review"
+    },
+    {
+      "id": "DFTU_D_FIXED_DENSITY_LMAXMIX",
+      "requires_all": ["ldau", "icharg_11"],
+      "checks": [{"tag": "LDAUL", "op": "contains", "value": 2}, {"tag": "LMAXMIX", "op": "lt", "value": 4}],
+      "affected": ["bands", "magnetism"],
+      "resolution": "For d-orbital DFT+U fixed-density bands, require LMAXMIX at least 4 and a CHGCAR generated with that sufficient setting and compatible model. Raising LMAXMIX only after an inadequate CHGCAR was generated does not restore missing data.",
+      "references": ["references/input-consistency.md", "references/magnetism-u-soc.md"],
+      "sources": ["https://vasp.at/wiki/LMAXMIX"],
+      "severity": "restart_provenance_review"
+    },
+    {
+      "id": "DFTU_F_FIXED_DENSITY_LMAXMIX",
+      "requires_all": ["ldau", "icharg_11"],
+      "checks": [{"tag": "LDAUL", "op": "contains", "value": 3}, {"tag": "LMAXMIX", "op": "lt", "value": 6}],
+      "affected": ["bands", "magnetism"],
+      "resolution": "For f-orbital DFT+U fixed-density bands, require LMAXMIX at least 6 in the producing and consuming stages and verify charge-density provenance.",
+      "references": ["references/input-consistency.md", "references/magnetism-u-soc.md"],
+      "sources": ["https://vasp.at/wiki/LMAXMIX"],
+      "severity": "restart_provenance_review"
+    },
+    {
+      "id": "NONCOLLINEAR_ISPIN_MAGMOM_BUILD",
+      "requires_all": ["noncollinear", "ispin_2", "magmom"],
+      "affected": ["magnetism", "magnetic_anisotropy"],
+      "resolution": "The documented VASP 6.5.0 build rejects ISPIN=2 plus MAGMOM in noncollinear mode. Verify the exact build and use its documented spinor syntax; do not infer this exact rejection for every older/future build.",
+      "references": ["references/input-consistency.md", "references/magnetism-u-soc.md"],
+      "sources": ["https://vasp.at/wiki/LNONCOLLINEAR"],
+      "severity": "version_gate"
+    },
+    {
+      "id": "HYBRID_FIXED_CHARGE",
+      "requires_all": ["hybrid", "icharg_11"],
+      "affected": ["hybrid", "bands"],
+      "resolution": "Use the documented self-consistent hybrid regular-mesh/path workflow; do not substitute the ordinary fixed-density DFT band recipe.",
+      "references": ["references/evidence/hybrid-band-restart.md"],
+      "sources": ["https://vasp.at/wiki/Band-structure_calculation_using_hybrid_functionals"]
+    },
+    {
+      "id": "DOS_LINE_PATH",
+      "requires_all": ["dos", "line_path"],
+      "affected": ["bands"],
+      "resolution": "Separate band-path visualization from uniform-mesh Brillouin-zone integration for DOS and Fermi-energy assessment.",
+      "references": ["references/input-consistency.md"],
+      "sources": ["https://vasp.at/wiki/KPOINTS", "https://vasp.at/wiki/DOSCAR"]
+    },
+    {
+      "id": "BULK_EFNV_NONBULK",
+      "requires_all": ["bulk_efnv", "nonbulk"],
+      "affected": ["defect_charge_correction", "defect", "charged_system"],
+      "resolution": "Do not transfer conventional 3D bulk eFNV to slabs/molecules; establish the dimensional electrostatic boundary and a corresponding correction method.",
+      "references": ["references/evidence/defect-efnv-correction-scope.md"],
+      "sources": ["https://kumagai-group.github.io/pydefect/tutorial.html"]
+    },
+    {
+      "id": "FAST_MLFF_BAYESIAN",
+      "requires_all": ["fast_mlff", "bayesian"],
+      "affected": ["mlff", "aimd"],
+      "resolution": "Fast MLFF has no Bayesian error estimate. Identify actual monitoring quantities and use held-out reference validation; choose another supported mode if Bayesian monitoring is required.",
+      "references": ["references/evidence/vasp-mlff-production-gates.md"],
+      "sources": ["https://vasp.at/wiki/ML_LFAST"]
+    },
+    {
+      "id": "DIMER_CELL_RELAXATION",
+      "requires_all": ["dimer", "cell_relaxation"],
+      "affected": ["dimer"],
+      "resolution": "The documented improved dimer implementation optimizes atomic positions, not the lattice; require a fixed-cell protocol or another explicitly justified method.",
+      "references": ["references/neb.md"],
+      "sources": ["https://vasp.at/wiki/Improved_dimer_method"]
+    },
+    {
+      "id": "VTST_STOCK_BUILD",
+      "requires_all": ["vtst_optimizer", "stock_build"],
+      "affected": ["neb", "dimer"],
+      "resolution": "Verify whether the requested IOPT/optimizer needs the VTST-patched build. Keep stock VASP and VTST optimizer instructions as separate alternatives.",
+      "references": ["references/neb.md", "references/evidence/vtst-force-optimizer-boundary.md"],
+      "sources": ["https://henkelmangroup.github.io/vtsttools/optimizers.html"]
+    },
+    {
+      "id": "HARMONIC_UNSTABLE_REFERENCE",
+      "requires_all": ["harmonic_free_energy", "imaginary_modes"],
+      "affected": ["free_energy", "phonon"],
+      "resolution": "Classify unstable modes before applying a stable-minimum harmonic partition function. Distinguish a transition-state dividing surface from a minimum; do not delete modes to certify stability.",
+      "references": ["references/evidence/imaginary-phonon-diagnosis.md", "references/evidence/free-energy-method-selection.md"],
+      "sources": ["https://phonopy.github.io/phonopy/formulation.html", "https://vasp.at/wiki/How_to_handle_imaginary_phonon_modes"]
+    },
+    {
+      "id": "DISPERSION_COMBINATION",
+      "requires_all": ["empirical_dispersion", "nonlocal_dispersion"],
+      "affected": ["dispersion_meta_gga"],
+      "resolution": "Check the functional-specific dispersion prescription before combining empirical D3/D4 with nonlocal vdW correlation; compare alternatives or justify the combined model explicitly.",
+      "references": ["references/advanced-workflows.md"],
+      "sources": ["https://vasp.at/wiki/IVDW", "https://vasp.at/wiki/LUSE_VDW"]
+    }
+  ]
+}

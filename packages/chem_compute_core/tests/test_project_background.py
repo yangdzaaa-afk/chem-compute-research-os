@@ -127,9 +127,9 @@ def test_start_binds_calling_thread_for_event_driven_wakeup(
     state = json.loads((monitor_dir / "state.json").read_text())
     assert state["settings"]["target"] == "yzw-cluster"
     assert state["settings"]["walltime_minimum_loops"] == 4
-    assert state["settings"]["wake_on"] == list(background.WAKEUP_EVENT_TYPE_NAMES)
+    assert state["settings"]["wake_on"] == sorted(background.DEFAULT_WAKEUP_EVENT_TYPES)
     assert state["codex_wakeup"]["thread_id"] == "thread.test"
-    assert state["codex_wakeup"]["wake_on"] == list(background.WAKEUP_EVENT_TYPE_NAMES)
+    assert state["codex_wakeup"]["wake_on"] == sorted(background.DEFAULT_WAKEUP_EVENT_TYPES)
     assert state["source_sha256"] == background._source_fingerprint()
 
 

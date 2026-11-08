@@ -22,6 +22,10 @@ command = "/Users/yangz/Python/environments/main-py312/bin/python"
 args = ["-I", "/Users/yangz/Chem_Compute/mcp-c0c0c75/launch.py", "--server", "compute"]
 startup_timeout_sec = 120
 tool_timeout_sec = 300
+env_vars = [
+  "CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY",
+  "CHEM_COMPUTE_NOMAD_ACCESS_TOKEN",
+]
 
 [mcp_servers.chem-compute.env]
 CHEM_COMPUTE_EVIDENCE_ROOT = "/Users/yangz/Chem_Compute/evidence"
@@ -29,11 +33,33 @@ CHEM_COMPUTE_EXECUTION_MODE = "assist"
 CHEM_COMPUTE_TOOL_PROFILE = "daily"
 ```
 
-`CHEM_COMPUTE_TOOL_PROFILE = "daily"` 只向 Codex 暴露 11 个日常工具（准备、提交、查进度、回收、分析、取消等），其余工具仍可通过 `chem_compute_call_tool` 调用；不设置或设为 `full` 时暴露全部 49 个。
+结构来源的密钥只通过 MCP 进程环境变量读取，不会从聊天内容、项目文件或
+`.env.example` 自动加载。需要在启动 Codex 的 shell 中设置值，并在 MCP 配置中
+把变量列入白名单；下面只使用占位符，不要把真实值写入仓库或提交记录：
+
+```bash
+export CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY="<your-materials-project-key>"
+export CHEM_COMPUTE_NOMAD_ACCESS_TOKEN="<optional-nomad-token>"
+```
+
+```toml
+env_vars = [
+  "CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY",
+  "CHEM_COMPUTE_NOMAD_ACCESS_TOKEN",
+]
+```
+
+也可以在 `[mcp_servers.chem-compute.env]` 中为本机 MCP 进程直接配置变量，
+但该值会成为本机 Codex 配置的一部分；不要将包含真实密钥的配置文件复制到仓库。
+Materials Project 查询没有配置 `CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY` 时会结构化阻断；
+COD 公开 CIF 和 JARVIS-DFT 的公开 `JVASP-*` CIF 不需要密钥；NOMAD 公共记录通常可不配置 token，需要授权的记录才使用
+`CHEM_COMPUTE_NOMAD_ACCESS_TOKEN`。修改配置后重启 Codex。
+
+`CHEM_COMPUTE_TOOL_PROFILE = "daily"` 只向 Codex 暴露 12 个日常工具（准备、提交、查进度、回收、分析、取消和后台监控等），其余工具仍可通过 `chem_compute_call_tool` 调用；不设置或设为 `full` 时暴露全部 50 个。
 
 远端调用时传入项目的 `remote_root`（例如 `/home/<user>/yzw/<project>`）即可，不再必须设置全局 `CHEM_REMOTE_PROJECT_ROOT`。Gaussian、VASP、GROMACS 的准备、提交、查进度、回收、分析和取消已在 yzw-cluster 空闲节点上实测通过。
 
-源码位于 exFAT 外置盘时，`uv sync` 需加 `--link-mode=copy`；pypi.org 不通时使用 `--index-url https://pypi.tuna.tsinghua.edu.cn/simple`。修改源码后需重新安装到新的 `--install-root`（安装器不覆盖已有副本），再更新 Codex 配置路径。
+源码位于 exFAT 外置盘时，`uv sync` 需加 `--link-mode=copy`；pypi.org 不通时使用 `--index-url https://pypi.tuna.tsinghua.edu.cn/simple`。修改源码后可对当前已绑定的 Chem Compute 副本使用 `--overwrite` 直接覆盖安装；它只接受带 `install-manifest.json` 的既有副本，并在失败时恢复原目录。
 
 ## 目标形态
 

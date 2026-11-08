@@ -139,6 +139,7 @@ class MetricsCollector:
         queue_consumer: QueueConsumerPort,
         runner_dispatcher: RunnerDispatcherPort,
         history_retention_seconds: int = 3600,
+        runner_stale_threshold_seconds: int = 300,
     ) -> None:
         """Initialize metrics collector.
 
@@ -150,6 +151,9 @@ class MetricsCollector:
         self._queue = queue_consumer
         self._dispatcher = runner_dispatcher
         self._retention = history_retention_seconds
+        if runner_stale_threshold_seconds <= 0:
+            raise ValueError("runner_stale_threshold_seconds_must_be_positive")
+        self._runner_stale_threshold_seconds = runner_stale_threshold_seconds
 
         # Historical snapshots
         self._queue_history: list[QueueMetricsSnapshot] = []
@@ -222,6 +226,9 @@ class MetricsCollector:
         total_capacity = 0
         available_capacity = 0
         current_load = 0
+        heartbeat_ages: list[float] = []
+        stale_runners = 0
+        now = datetime.now(UTC)
         by_engine: dict[str, dict[str, Any]] = {}
 
         for engine_family in engine_families:
@@ -229,7 +236,21 @@ class MetricsCollector:
                 capabilities = self._dispatcher.get_capabilities(engine_family=engine_family)
 
                 family_total = len(capabilities)
-                family_healthy = sum(1 for cap in capabilities if cap.healthy)
+                family_ages: list[float] = []
+                for capability in capabilities:
+                    observed_at = capability.observed_at
+                    if observed_at.tzinfo is None:
+                        observed_at = observed_at.replace(tzinfo=UTC)
+                    age = max(0.0, (now - observed_at.astimezone(UTC)).total_seconds())
+                    family_ages.append(age)
+                    heartbeat_ages.append(age)
+                    if age > self._runner_stale_threshold_seconds:
+                        stale_runners += 1
+                family_healthy = sum(
+                    1
+                    for cap, age in zip(capabilities, family_ages, strict=True)
+                    if cap.healthy and age <= self._runner_stale_threshold_seconds
+                )
                 family_capacity = sum(cap.max_concurrent_runs for cap in capabilities)
                 family_available = sum(cap.available_capacity for cap in capabilities)
                 family_load = sum(cap.current_load for cap in capabilities)
@@ -271,8 +292,10 @@ class MetricsCollector:
             available_capacity=available_capacity,
             current_load=current_load,
             utilization_percent=utilization,
-            stale_runners=0,  # Would need to check heartbeat ages
-            average_heartbeat_age_seconds=None,
+            stale_runners=stale_runners,
+            average_heartbeat_age_seconds=(
+                sum(heartbeat_ages) / len(heartbeat_ages) if heartbeat_ages else None
+            ),
             by_engine_family=by_engine,
         )
 
@@ -458,6 +481,7 @@ def create_metrics_collector(
     queue_consumer: QueueConsumerPort,
     runner_dispatcher: RunnerDispatcherPort,
     history_retention_seconds: int = 3600,
+    runner_stale_threshold_seconds: int = 300,
 ) -> MetricsCollector:
     """Factory function to create a metrics collector.
 
@@ -494,4 +518,5 @@ def create_metrics_collector(
         queue_consumer=queue_consumer,
         runner_dispatcher=runner_dispatcher,
         history_retention_seconds=history_retention_seconds,
+        runner_stale_threshold_seconds=runner_stale_threshold_seconds,
     )

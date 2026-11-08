@@ -1,0 +1,1238 @@
+{
+  "schema_version": "2",
+  "cases": [
+    {
+      "case_id": "kitchin-iteration-limit",
+      "source_type": "author_observation",
+      "status": "reported_historical",
+      "system": "various",
+      "symptom": "electronic or ionic iteration limit",
+      "observation": "iteration-limit reach should trigger a convergence check",
+      "confirmed_cause": "unknown",
+      "evidence_ids": [
+        "experience:kitchin-2013"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "rosen-slab",
+      "source_type": "research_group_note",
+      "status": "author_observation",
+      "system": "slabs and surfaces",
+      "symptom": "vacuum or final-energy inconsistency",
+      "observation": "pre-relax, preserve slab vacuum, and use a separate static when comparing energies",
+      "confirmed_cause": "system-dependent",
+      "evidence_ids": [
+        "experience:rosen-wisdom"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "forum-18165-lafoo3-u",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "system": "LaFeO3 DFT+U",
+      "symptom": "electronic oscillation",
+      "observation": "developer first requested magnetic/model/local-minimum checks; a POTCAR change was reported to help",
+      "confirmed_cause": "unknown",
+      "evidence_ids": [
+        "forum:18165"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "forum-19754-ws2-phonon",
+      "source_type": "community_case",
+      "status": "system_specific_advice",
+      "system": "2D WS2",
+      "symptom": "soft-mode convergence",
+      "observation": "test Gamma/smearing/ENCUT/mixing/supercell while preserving comparability",
+      "confirmed_cause": "unknown",
+      "evidence_ids": [
+        "forum:19754"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "forum-20049-imaginary-phonons",
+      "source_type": "developer_scope",
+      "status": "confirmed_scope_limit",
+      "system": "phonons",
+      "symptom": "interpretation of imaginary modes",
+      "observation": "harmonic phonons alone do not establish finite-temperature stability",
+      "confirmed_cause": "not_applicable",
+      "evidence_ids": [
+        "forum:20049"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "vanpoucke-convergence-budget",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "general DFT calculations",
+      "symptom": "convergence tests are too expensive or use an undefined target",
+      "observation": "declare the target quantity and tolerance first, then vary one numerical axis while holding comparison invariants fixed",
+      "confirmed_cause": "not_applicable",
+      "evidence_ids": [
+        "experience:vanpoucke-convergence"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "vanpoucke-eos-local-minimum",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "structure optimization and porous materials",
+      "symptom": "relaxation stalls in a shallow or metastable basin",
+      "observation": "compare multiple initial structures and use an equation-of-state or controlled volume scan when the cell minimum is uncertain",
+      "confirmed_cause": "system-dependent",
+      "evidence_ids": [
+        "experience:vanpoucke-eosfit"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "forum-20158-supercell-oom",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "system": "1536-atom Gamma-point force calculation",
+      "symptom": "out-of-memory after smooth SCF convergence",
+      "observation": "memory depends on atom count, executable, parallel layout, FFT/response settings, and build; reducing ENCUT alone is not a universal fix",
+      "confirmed_cause": "unknown",
+      "evidence_ids": [
+        "forum:20158"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "forum-14855-graphene-soft-mode",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "system": "2D graphene phonons",
+      "symptom": "small negative frequencies near Gamma",
+      "observation": "test structural relaxation, in-plane sampling, supercell, force accuracy, and numerical treatment before assigning a physical instability",
+      "confirmed_cause": "unknown",
+      "evidence_ids": [
+        "forum:14855"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "doped-defect-corrections",
+      "source_type": "method_project",
+      "status": "reported_guideline",
+      "system": "charged point defects",
+      "symptom": "formation energies change with cell size or charge state",
+      "observation": "retain chemical potentials, charge correction, potential alignment, dielectric model, and finite-size uncertainty as explicit result fields",
+      "confirmed_cause": "finite-size and reference effects are system-dependent",
+      "evidence_ids": [
+        "doped:gga-workflow"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "shakenbreak-multiple-starts",
+      "source_type": "method_project",
+      "status": "reported_guideline",
+      "system": "defects and symmetry-breaking distortions",
+      "symptom": "one defect relaxation appears converged but may not be the lowest-energy structure",
+      "observation": "generate documented perturbations or multiple initial structures and compare final minima under identical settings",
+      "confirmed_cause": "multiple local minima",
+      "evidence_ids": [
+        "shakenbreak:method"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "custodian-repair-boundary",
+      "source_type": "method_project",
+      "status": "reported_guideline",
+      "system": "failed or warning-producing runs",
+      "symptom": "an automated handler changes an input and the run continues",
+      "observation": "record the original error, the exact changed variables, and a fresh evidence check; continuation is not proof that the physical issue was fixed",
+      "confirmed_cause": "unknown",
+      "evidence_ids": [
+        "custodian:validators"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "aiida-parser-partial-output",
+      "source_type": "method_project",
+      "status": "reported_guideline",
+      "system": "large or interrupted VASP outputs",
+      "symptom": "a parser can read a final-looking energy from incomplete output",
+      "observation": "distinguish parser success, file completeness, execution status, and numerical convergence; retain truncation warnings",
+      "confirmed_cause": "unknown",
+      "evidence_ids": [
+        "aiida-vasp:outcar-parser"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "py4vasp-selection-provenance",
+      "source_type": "method_project",
+      "status": "reported_guideline",
+      "system": "post-processing and result interpretation",
+      "symptom": "a plotted quantity is interpreted without recording its selection or reference",
+      "observation": "store selected atoms, bands, spin channel, k path, energy zero, and source file alongside any interpreted result",
+      "confirmed_cause": "provenance omission",
+      "evidence_ids": [
+        "py4vasp:interpretation"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "quacc-snapshot-provenance",
+      "source_type": "method_project",
+      "status": "reported_guideline",
+      "system": "multi-step workflows",
+      "symptom": "a later step cannot be reproduced from the final directory alone",
+      "observation": "snapshot input files, effective settings, hashes, parent step, and returned evidence at every boundary",
+      "confirmed_cause": "workflow provenance loss",
+      "evidence_ids": [
+        "quacc:input-snapshots"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "grace-tensorpotential-compatibility",
+      "source_type": "official_known_issue",
+      "status": "fixed_in_6.6.1",
+      "system": "GRACE machine-learned force fields",
+      "symptom": "VASP 6.6.0 cannot use GRACE models generated with tensorpotential 0.5.8 or newer",
+      "observation": "confirm a VASPml build with GRACE support and pair the VASP build with the model-generation package version; the official issue is fixed in VASP 6.6.1",
+      "confirmed_cause": "version-specific compatibility issue",
+      "evidence_ids": [
+        "vasp-wiki:ML_GRACE_MODEL",
+        "vasp-wiki:Running_GRACE_force_fields_in_VASP",
+        "vasp-wiki:Known_issues#KnownIssue95"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "kernel-truncation-65x-force-errors",
+      "source_type": "official_known_issue",
+      "status": "fixed_in_6.6.0",
+      "system": "2D Coulomb-kernel truncation",
+      "symptom": "NaN energies or incorrect surface-normal Ewald forces in VASP 6.5.0-6.5.1",
+      "observation": "identify the exact minor release and audit energies and forces before reusing results; the documented errors are fixed in VASP 6.6.0",
+      "confirmed_cause": "version-specific kernel-truncation defects",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue63",
+        "vasp-wiki:Known_issues#KnownIssue62",
+        "vasp-wiki:Changelog"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "charged-cell-born-charge-asr",
+      "source_type": "official_known_issue",
+      "status": "open_known_issue",
+      "system": "Born effective charges in charged cells",
+      "symptom": "enforcing the Born-charge acoustic sum rule to zero for a charged cell",
+      "observation": "check the exact LCALCEPS or LEPSILON route and current issue status; do not treat the neutral-cell sum rule as valid for charged cells",
+      "confirmed_cause": "the enforced sum rule is invalid for charged cells",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue92"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "phonon-interpolation-low-symmetry-cell",
+      "source_type": "official_known_issue",
+      "status": "open_known_issue",
+      "system": "phonon Fourier interpolation from elongated or low-symmetry supercells",
+      "symptom": "interpolated frequencies disagree with directly computed commensurate q-points",
+      "observation": "audit the supercell geometry and compare interpolated points with directly computed q-points; the documented issue does not apply to cubic and hexagonal n x n x n supercells",
+      "confirmed_cause": "equally short atom-pair vectors can be missed during force-constant interpolation",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue110",
+        "vasp-wiki:Phonons_from_finite_differences",
+        "phonopy:formulation"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "vaspsol-patched-build-boundary",
+      "source_type": "maintainer_project",
+      "status": "build_specific",
+      "system": "continuum solvation and implicit-electrolyte VASP calculations",
+      "symptom": "a request assumes solvation tags are available in an unmodified VASP executable",
+      "observation": "identify the VASPsol or VASPsol++ patch and exact build provenance before suggesting tags; model scope and compatibility cannot be inferred from the VASP version alone",
+      "confirmed_cause": "third-party source patch is a separate build capability",
+      "evidence_ids": [
+        "project:VASPsol/VASPsol@fea27ab64f4dde872d5df5b1f7d6fcc95338f7ca",
+        "project:henniggroup/VASPsol@1521557fce359c5ae1456efaf87d62464ef5a03f"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "lvthw-initial-geometry-before-parameter-tuning",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "molecules and geometry optimization",
+      "symptom": "SCF or ionic relaxation behaves badly from a poor starting geometry",
+      "observation": "inspect bonding, separation, periodic images, and initial structure before blindly changing SCF parameters",
+      "confirmed_cause": "system-dependent initial-geometry pathology",
+      "evidence_ids": [
+        "lvthw:ex13",
+        "lvthw:ex14"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "lvthw-ediff-nelm-versus-ediffg-nsw",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "electronic and ionic relaxations",
+      "symptom": "a run is declared converged from a single iteration limit or energy line",
+      "observation": "separate electronic convergence (EDIFF/NELM and OSZICAR/OUTCAR evidence) from ionic convergence (EDIFFG/NSW and forces or stress)",
+      "confirmed_cause": "mixing execution limits with convergence criteria",
+      "evidence_ids": [
+        "lvthw:ex06",
+        "lvthw:ex08",
+        "lvthw:ex10",
+        "lvthw:M_02"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "lvthw-outcar-effective-settings",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "all VASP workflows",
+      "symptom": "the requested input and the calculation that actually ran may differ",
+      "observation": "use OUTCAR and returned files to verify effective defaults, VASP version, POTCAR metadata, KPOINTS, energies, and final structure before interpretation",
+      "confirmed_cause": "input/output provenance gap",
+      "evidence_ids": [
+        "lvthw:ex01",
+        "lvthw:ex07"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "lvthw-one-variable-convergence",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "convergence studies",
+      "symptom": "a convergence claim changes several numerical variables at once",
+      "observation": "declare the target observable and tolerance, vary one axis such as ENCUT, KPOINTS, or model size while retaining comparison invariants",
+      "confirmed_cause": "confounded convergence experiment",
+      "evidence_ids": [
+        "lvthw:ex16",
+        "lvthw:ex17",
+        "lvthw:ex18",
+        "lvthw:ex20"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "lvthw-slab-vacuum-and-reference",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "slabs, surfaces, adsorption, and work functions",
+      "symptom": "surface energy or work function changes without a stable reference",
+      "observation": "keep vacuum, slab thickness, dipole/reference convention, fixed-layer strategy, and comparable clean-slab or gas-phase references explicit",
+      "confirmed_cause": "reference/model inconsistency is system-dependent",
+      "evidence_ids": [
+        "lvthw:ex42",
+        "lvthw:ex45",
+        "lvthw:ex49",
+        "lvthw:ex52"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "lvthw-adsorption-multiple-sites",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "surface adsorption",
+      "symptom": "one optimized adsorption site is treated as the global minimum",
+      "observation": "sample chemically distinct sites and orientations, then compare relaxed minima under identical settings and reference energies",
+      "confirmed_cause": "multiple local minima",
+      "evidence_ids": [
+        "lvthw:ex53",
+        "lvthw:ex54",
+        "lvthw:ex55",
+        "lvthw:ex56"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "lvthw-imaginary-mode-diagnosis",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "molecular and periodic vibrational calculations",
+      "symptom": "imaginary frequencies appear after relaxation",
+      "observation": "separate translational/rotational numerical modes, incomplete relaxation, saddle-point character, and genuine soft modes using eigenvectors, force accuracy, cell/supercell, and symmetry checks",
+      "confirmed_cause": "system- and numerical-setting-dependent",
+      "evidence_ids": [
+        "lvthw:ex22",
+        "lvthw:ex23",
+        "lvthw:ex24",
+        "lvthw:ex27"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "lvthw-idm-negative-curvature",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "transition states and Improved Dimer Method",
+      "symptom": "a dimer/IDM transition state is reported without curvature or path evidence",
+      "observation": "retain the initial direction, dimer separation, negative-curvature evidence, converged forces, and IRC or related path evidence; treat IBRION=44 as version- and build-scoped",
+      "confirmed_cause": "insufficient saddle-point evidence",
+      "evidence_ids": [
+        "lvthw:A32",
+        "lvthw:ex70",
+        "lvthw:ex81",
+        "lvthw:ex83"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "lvthw-periodic-distance-mic",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "periodic structures and AIMD trajectories",
+      "symptom": "an interatomic distance appears too long across a periodic boundary",
+      "observation": "use the minimum-image convention or an equivalent periodic-distance calculation and record whether coordinates were wrapped",
+      "confirmed_cause": "coordinate representation versus periodic geometry",
+      "evidence_ids": [
+        "lvthw:ex14",
+        "lvthw:A28"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "lvthw-bader-zval",
+      "source_type": "author_observation",
+      "status": "reported_guideline",
+      "system": "Bader charge analysis",
+      "symptom": "Bader charge is reported as an absolute oxidation state or uses an assumed valence",
+      "observation": "inspect CHGCAR/ACF.dat and the actual POTCAR ZVAL metadata; use Bader values as qualitative partitioning evidence alongside charge conservation and structural context",
+      "confirmed_cause": "partitioning and reference-charge ambiguity",
+      "evidence_ids": [
+        "lvthw:A07",
+        "lvthw:A08",
+        "lvthw:ex01"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "doped-interstitial-voronoi-screening",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "interstitial and point defects",
+      "symptom": "one interstitial site or one defect start is assumed to be the ground state",
+      "observation": "generate chemically distinct candidate sites, perform documented symmetry-breaking or rattled relaxations, and compare final structures and energies before pruning",
+      "confirmed_cause": "multiple local minima and migration during relaxation",
+      "evidence_ids": [
+        "doped:tips",
+        "shakenbreak:tips"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "pydefect-efnv-visual-audit",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "charged point defects",
+      "symptom": "finite-size correction is applied without checking its assumptions",
+      "observation": "retain dielectric, alignment, correction terms and inspect correction plots before accepting a formation energy",
+      "confirmed_cause": "periodic-image and reference-potential effects are system-dependent",
+      "evidence_ids": [
+        "pydefect:efnv",
+        "spinney:fnv"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "vtst-neb-climb-after-relax",
+      "source_type": "maintainer_project",
+      "status": "conditional",
+      "system": "NEB and transition-state searches",
+      "symptom": "climbing-image NEB has distorted image spacing or unstable path",
+      "observation": "perform regular projected-force NEB minimization before enabling climbing image and record whether the executable is VTST patched",
+      "confirmed_cause": "highest image is not yet near the saddle and spring-force assumptions change",
+      "evidence_ids": [
+        "vtst:neb"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "shakenbreak-edwav-ncore-kpar",
+      "source_type": "maintainer_project",
+      "status": "reported_workaround_unconfirmed",
+      "system": "defect relaxations",
+      "symptom": "EDWAV or force-related failures during distorted defect relaxations",
+      "observation": "preserve the original output; reduced NCORE/KPAR or an ionic/electronic algorithm change may help in affected builds, but the cause is not universal",
+      "confirmed_cause": "unknown; build, geometry, and parallel layout dependent",
+      "evidence_ids": [
+        "shakenbreak:tips"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "amset-denser-transport-kmesh",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "transport and mobility",
+      "symptom": "transport coefficients change despite apparently converged total energy",
+      "observation": "converge a dense uniform k mesh and transport-specific inputs separately from total energy; retain wavefunction/deformation/dielectric provenance",
+      "confirmed_cause": "transport integrals resolve finer energy and momentum structure",
+      "evidence_ids": [
+        "amset:inputs"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "bader-grid-reference",
+      "source_type": "research_group_note",
+      "status": "reported_guideline",
+      "system": "Bader charge analysis",
+      "symptom": "Bader charges look chemically implausible or shift with settings",
+      "observation": "check grid resolution, valence versus all-electron reference, ZVAL, total charge and tool version before interpreting trends",
+      "confirmed_cause": "partitioning and density-grid/reference sensitivity",
+      "evidence_ids": [
+        "henkelman:bader"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "delta-scf-wrong-state",
+      "source_type": "method_paper",
+      "status": "conditional",
+      "system": "excited defect states",
+      "symptom": "Delta-SCF reaches a stable energy but the intended excitation is unclear",
+      "observation": "compare multiple initial occupations and verify projected occupations, spin density, charge and state identity; energy alone is insufficient",
+      "confirmed_cause": "multiple self-consistent electronic states and hybrid SCF sensitivity",
+      "evidence_ids": [
+        "paper:2505.04748"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "omc-dftu-metastable-localization",
+      "source_type": "method_paper",
+      "status": "conditional",
+      "system": "DFT+U localized d/f states",
+      "symptom": "different occupation or magnetic starts yield different converged energies",
+      "observation": "treat localization and magnetic order as a multi-start state-search problem; record final occupations and moments; OMC tags require a compatible patch/build",
+      "confirmed_cause": "multiple self-consistent local minima",
+      "evidence_ids": [
+        "omc:readme"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "response-observable-specific-convergence",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "response and transport calculations",
+      "symptom": "a setting converged for energy is reused for optical, dielectric, phonon or transport output",
+      "observation": "define the observable and tolerance first, then test its own k mesh, empty states, broadening, supercell or force axes",
+      "confirmed_cause": "different observables weight different numerical errors",
+      "evidence_ids": [
+        "amset:inputs",
+        "phonopy:formulation"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "official-aimd-short-test-and-ensemble",
+      "source_type": "official",
+      "status": "official_guideline",
+      "system": "AIMD",
+      "symptom": "a long trajectory is started without validating ensemble, timestep, or SCF behavior",
+      "observation": "run a short test, verify temperature/energy/forces/stress/geometry, preserve velocities on restart, and distinguish equilibration from production",
+      "confirmed_cause": "trajectory validity depends on ensemble, timestep, cell degrees of freedom, and starting structure",
+      "evidence_ids": [
+        "vasp-wiki:md"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "official-mlff-coverage-and-heldout-validation",
+      "source_type": "official",
+      "status": "official_guideline",
+      "system": "machine-learned force fields",
+      "symptom": "a low training error is treated as proof of transferability",
+      "observation": "cover relevant environments, monitor extrapolation/retraining, and validate held-out energy/force/stress errors before long prediction runs",
+      "confirmed_cause": "training error does not measure coverage of the target phase space",
+      "evidence_ids": [
+        "vasp-wiki:mlff-best-practices"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "official-neb-endpoint-and-atom-order-audit",
+      "source_type": "official",
+      "status": "official_guideline",
+      "system": "NEB and transition states",
+      "symptom": "intermediate images are lower than endpoints, path is floppy, or a different reaction path appears",
+      "observation": "audit endpoint minima, atom mapping, interpolation, spring/force accuracy, and verify one imaginary mode when appropriate",
+      "confirmed_cause": "endpoint/path construction and force accuracy are inadequate for the intended elementary step",
+      "evidence_ids": [
+        "vasp-wiki:transition-practical"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "defect-perspective-reproducibility-fields",
+      "source_type": "method_paper",
+      "status": "reported_guideline",
+      "system": "point defects",
+      "symptom": "formation-energy diagrams cannot be independently reconstructed",
+      "observation": "report host/defect structures, charge/spin, chemical-potential limits, numerical settings, dielectric/alignment data, correction terms, and uncertainty",
+      "confirmed_cause": "missing setup and correction provenance",
+      "evidence_ids": [
+        "paper:10.1038/s41578-025-00879-y"
+      ],
+      "do_not_generalize": false
+    },
+    {
+      "case_id": "smearing-relaxation-versus-final-dos",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "system": "metallic relaxation followed by semiconducting or insulating DOS",
+      "symptom": "a Methfessel-Paxton relaxation setting is reused for a final gapped DOS and the reported energy or gap changes with SIGMA",
+      "observation": "classify the electronic character for each stage, report entropy/extrapolated energy, and rerun the final observable with an appropriate smearing or tetrahedron route",
+      "confirmed_cause": "a stage-specific smearing choice was treated as a transferable universal setting",
+      "evidence_ids": [
+        "vasp-smearing-fermi-level-selection"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "dfpt-route-and-ionic-response-mismatch",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "system": "dielectric, Born effective charge, and piezoelectric response",
+      "symptom": "LEPSILON and LCALCEPS outputs are compared as if they were the same calculation, or ionic response is claimed from an electronic-only tensor",
+      "observation": "record the response backend, inspect named OUTCAR blocks, and separate electronic and ionic contributions with tensor/sum-rule checks",
+      "confirmed_cause": "response route and contribution scope were not tracked",
+      "evidence_ids": [
+        "vasp-dfpt-dielectric-born-piezo"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "charged-slab-vacuum-only-convergence",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "system": "charged slab or charged molecule",
+      "symptom": "only the vacuum thickness is increased and the charged energy is declared converged",
+      "observation": "declare dimensionality, compensating-background/truncation model, and test the target energy, force, stress, and work-function observable separately",
+      "confirmed_cause": "3D periodic electrostatics and a lower-dimensional charged model were conflated",
+      "evidence_ids": [
+        "vasp-charged-coulomb-truncation"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "dftu-single-magnetic-start",
+      "source_type": "official_guideline",
+      "status": "conditional",
+      "system": "localized d/f system with competing magnetic or orbital states",
+      "symptom": "one converged MAGMOM/occupation state is called the ground state and a fixed-density band path silently loses on-site information",
+      "observation": "run matched magnetic/occupation starts, preserve LDAUTYPE/U/J/LMAXMIX provenance, and compare final moments, occupations, energies, and structures",
+      "confirmed_cause": "state identity and U/J model provenance were not treated as part of the result",
+      "evidence_ids": [
+        "vasp-dftu-method-provenance"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "potcar-family-silent-change",
+      "source_type": "official_guideline",
+      "status": "official_guideline",
+      "system": "POTCAR/POSCAR paired production and comparison calculations",
+      "symptom": "energy or barrier differences are attributed to a functional change while the PAW family, valence suffix, or element order also changed",
+      "observation": "audit TITEL/LEXCH/ZVAL/ENMAX and order, retain a metadata-only provenance ledger, and repeat the comparison with one declared model variable at a time",
+      "confirmed_cause": "POTCAR provenance was treated as an implementation detail rather than part of the physical model",
+      "evidence_ids": [
+        "vasp-paw-functional-provenance"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "case_id": "custodian-edwav-build-boundary",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "VASP electronic minimization",
+      "objective": "classify EDWAV gradient-not-orthogonal before repair",
+      "input_context": "ALGO, NBANDS, meta-GGA restart, CHGCAR/TAUCAR, compiler/CPU backend",
+      "symptom": "EDWAV internal gradient is not orthogonal",
+      "observations": "custodian separates algo_tet, ALGO, NBANDS, Intel-on-AMD and missing-TAUCAR branches",
+      "hypotheses": [
+        "backend/build interaction",
+        "incomplete meta-GGA restart",
+        "marginal NBANDS",
+        "algorithmic numerical path"
+      ],
+      "confirmed_cause": "not universal; exact build and restart provenance required",
+      "minimal_discriminating_test": "matched build/backend and restart-artifact comparison, then one ALGO or NBANDS change",
+      "reported_fix": "conditional ALGO fallback, one-time NBANDS increase or compatible build/restart",
+      "physical_risk": "changed build, restart or algorithm can change state and comparability",
+      "do_not_generalize": true,
+      "vasp_version": "5.x/6.x",
+      "build_context": "Intel/GNU/AOCC and AMD/CPU-sensitive reports",
+      "evidence_ids": [
+        "custodian-edwav-build-boundary"
+      ]
+    },
+    {
+      "case_id": "custodian-zbrent-force-noise",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "flexible structures, surfaces and adsorbates",
+      "objective": "diagnose ZBRENT near a relaxation minimum",
+      "input_context": "force history, CONTCAR, EDIFF, NELMIN, IBRION, POTIM",
+      "symptom": "ZBRENT force bracketing failure",
+      "observations": "handler first preserves geometry and tightens force quality, then considers optimizer change",
+      "hypotheses": [
+        "electronic force noise",
+        "optimizer path",
+        "bad geometry or chemistry"
+      ],
+      "confirmed_cause": "system dependent",
+      "minimal_discriminating_test": "restart from last valid CONTCAR with tighter EDIFF/NELMIN and matched optimizer comparison",
+      "reported_fix": "conditional CONTCAR restart, EDIFF tightening, NELMIN and IBRION branch",
+      "physical_risk": "different optimizer can land in a different minimum",
+      "do_not_generalize": true,
+      "vasp_version": "5.x/6.x",
+      "build_context": "maintainer handler logic",
+      "evidence_ids": [
+        "custodian-zbrent-force-noise"
+      ]
+    },
+    {
+      "case_id": "custodian-zpotrf-close-contact",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "small structures and early ionic relaxations",
+      "objective": "separate close contacts, step size, symmetry and parallel causes of ZPOTRF",
+      "input_context": "first ionic step, minimum-image distances, ISIF, POTIM, ISYM, NCORE/NPAR",
+      "symptom": "LAPACK ZPOTRF failure",
+      "observations": "handler branches on geometry, ionic step, volume freedom and small-system parallelism",
+      "hypotheses": [
+        "unphysical contact",
+        "overlarge POTIM",
+        "symmetry or parallel layout"
+      ],
+      "confirmed_cause": "not universal",
+      "minimal_discriminating_test": "geometry/step-stage audit followed by one controlled layout or POTIM branch",
+      "reported_fix": "conditional symmetry disable, POTIM reduction, layout reduction or geometry branch",
+      "physical_risk": "cell scaling or restart deletion changes the physical comparison",
+      "do_not_generalize": true,
+      "vasp_version": "5.x/6.x",
+      "build_context": "maintainer handler logic",
+      "evidence_ids": [
+        "custodian-zpotrf-close-contact"
+      ]
+    },
+    {
+      "case_id": "custodian-edddav-parallel-layout",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "small-electron-count calculations",
+      "objective": "diagnose EDDDAV ZHEGV failure",
+      "input_context": "ALGO, NCORE, NPAR, electron count, MPI layout and restart",
+      "symptom": "EDDDAV call to ZHEGV failed",
+      "observations": "algorithm and small-system load balance are separate branches",
+      "hypotheses": [
+        "ALGO instability",
+        "load imbalance or overly aggressive decomposition"
+      ],
+      "confirmed_cause": "not universal",
+      "minimal_discriminating_test": "same input with controlled ALGO or parallel-layout comparison",
+      "reported_fix": "conditional ALGO change and modest NCORE adjustment",
+      "physical_risk": "algorithm change may alter state; universal NCORE/NPAR rules are unsafe",
+      "do_not_generalize": true,
+      "vasp_version": "5.x/6.x",
+      "build_context": "parallel implementation dependent",
+      "evidence_ids": [
+        "custodian-edddav-parallel-layout"
+      ]
+    },
+    {
+      "case_id": "custodian-brmix-restart-state",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "charged or magnetic restarts",
+      "objective": "diagnose BRMIX without losing state identity",
+      "input_context": "NELECT, ISPIN, MAGMOM, LDAU, ICHARG, ISTART, CHGCAR/WAVECAR",
+      "symptom": "BRMIX mixing instability",
+      "observations": "handler has staged mixer and restart-file branches including NELECT-sensitive logic",
+      "hypotheses": [
+        "wrong charge density",
+        "magnetic/occupation metastability",
+        "mixer instability",
+        "incomplete restart"
+      ],
+      "confirmed_cause": "not universal",
+      "minimal_discriminating_test": "state-provenance audit plus one clean-start or mixer branch",
+      "reported_fix": "conditional mixer or restart change",
+      "physical_risk": "deleting restart files can rescue execution while changing the state",
+      "do_not_generalize": true,
+      "vasp_version": "5.x/6.x",
+      "build_context": "custodian handler logic",
+      "evidence_ids": [
+        "custodian-brmix-restart-state"
+      ]
+    },
+    {
+      "case_id": "forum-ws2-phonon-supercell",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "system": "2D 2H-WS2",
+      "objective": "converge Gamma soft phonons",
+      "input_context": "5x5x1 to 16x16x1 supercells, DFPT/finite displacement, ENCUT, k mesh and mixing",
+      "symptom": "small imaginary Gamma modes vary non-monotonically with supercell",
+      "observations": "larger supercells did not monotonically improve the mode; maintainer recommends testing all coupled axes",
+      "hypotheses": [
+        "2D quadratic soft-mode finite-size effect",
+        "k-point/cutoff/smearing error",
+        "density-mixing oscillation"
+      ],
+      "confirmed_cause": "not established",
+      "minimal_discriminating_test": "one-axis-at-a-time supercell/k/ENCUT/smearing/mixer convergence of the same eigenmode",
+      "reported_fix": "conditional Gamma sampling and moderate ENCUT/mixing branch with higher-accuracy confirmation",
+      "physical_risk": "one favorable supercell cannot certify stability",
+      "do_not_generalize": true,
+      "vasp_version": "tutorial-era build",
+      "build_context": "VASP Forum t=19754",
+      "evidence_ids": [
+        "forum-ws2-phonon-supercell"
+      ]
+    },
+    {
+      "case_id": "forum-vdw-late-oom",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "system": "large molecular phonon supercell",
+      "objective": "separate late vdW memory peak from ENCUT convergence",
+      "input_context": "VASP 6.4.0, vasp_gam, IVDW=12, 256/512 GB nodes, 500-1000 eV tests",
+      "symptom": "OOM after smooth SCF convergence",
+      "observations": "maintainer reproduced late peak in vdW contribution; removing IVDW completed the run",
+      "hypotheses": [
+        "vdW algorithm peak",
+        "supercell/parallel layout",
+        "ENCUT memory",
+        "node limit"
+      ],
+      "confirmed_cause": "late vdW contribution in the reported reproduction",
+      "minimal_discriminating_test": "stage-local memory and correction on/off comparison while separately converging phonon frequencies",
+      "reported_fix": "more memory or alternative vdW model; not an automatic ENCUT reduction",
+      "physical_risk": "correction change alters the physical model and phonon result",
+      "do_not_generalize": true,
+      "vasp_version": "6.4.0",
+      "build_context": "Intel CascadeLake; maintainer reproduction",
+      "evidence_ids": [
+        "forum-vdw-late-oom"
+      ]
+    },
+    {
+      "case_id": "forum-imaginary-phonon-anharmonicity",
+      "source_type": "community_case",
+      "status": "maintainer_confirmed_scope",
+      "system": "relaxed crystalline materials",
+      "objective": "classify an imaginary phonon",
+      "input_context": "harmonic DFPT, relaxed structure, force convergence, supercell/q point and functional",
+      "symptom": "imaginary or soft mode",
+      "observations": "maintainer distinguishes instability, underconvergence, wrong physics and anharmonicity",
+      "hypotheses": [
+        "real instability",
+        "numerical error",
+        "functional/dispersion mismatch",
+        "harmonic approximation failure"
+      ],
+      "confirmed_cause": "classification requires mode and convergence evidence",
+      "minimal_discriminating_test": "mode eigenvector, residual-force, q/supercell and model checks; follow mode only as a diagnostic branch",
+      "reported_fix": "conditional re-relaxation, convergence or finite-temperature anharmonic treatment",
+      "physical_risk": "ignoring the mode invalidates harmonic free energy or stability claims",
+      "do_not_generalize": true,
+      "vasp_version": "current tutorial-era releases",
+      "build_context": "VASP Forum t=20049",
+      "evidence_ids": [
+        "forum-imaginary-phonon-anharmonicity"
+      ]
+    },
+    {
+      "case_id": "forum-md-equilibration-nve",
+      "source_type": "community_case",
+      "status": "maintainer_confirmed_scope",
+      "system": "Si AIMD tutorial workflow",
+      "objective": "separate NVT equilibration from NVE production",
+      "input_context": "MDALGO, TEBEG/TEND, POTIM, NSW, NVT then NVE",
+      "symptom": "NVE mean temperature differs from target or short trajectory appears complete",
+      "observations": "NVE is continued MD without thermostat; tutorial lengths are demonstrative, not converged sampling",
+      "hypotheses": [
+        "incomplete equilibration",
+        "expected NVE temperature fluctuation",
+        "wrong ensemble for target observable"
+      ],
+      "confirmed_cause": "ensemble and sampling semantics",
+      "minimal_discriminating_test": "temperature/energy drift, structural observables, autocorrelation and block statistics after equilibration",
+      "reported_fix": "longer or smaller-step equilibration and target-dependent production ensemble",
+      "physical_risk": "running to NSW does not prove equilibrium or transport convergence",
+      "do_not_generalize": true,
+      "vasp_version": "tutorial-era",
+      "build_context": "VASP Forum t=18455",
+      "evidence_ids": [
+        "forum-md-equilibration-nve"
+      ]
+    },
+    {
+      "case_id": "forum-lafoo3-dftu-oscillation",
+      "source_type": "community_case",
+      "status": "reported_workaround_unconfirmed",
+      "system": "LaFeO3 DFT+U",
+      "objective": "diagnose electronic oscillation without conflating POTCAR and magnetic state",
+      "input_context": "LDAU, MAGMOM, magnetic order, LMAXMIX, POTCAR metadata and restart",
+      "symptom": "electronic oscillation",
+      "observations": "developer requested magnetic/model/local-minimum checks; user later reported a POTCAR change helped",
+      "hypotheses": [
+        "magnetic/occupation metastability",
+        "POTCAR mismatch",
+        "mixing or structure issue",
+        "build issue"
+      ],
+      "confirmed_cause": "unknown",
+      "minimal_discriminating_test": "matched POTCAR comparison and multi-start magnetic/occupation search",
+      "reported_fix": "reported POTCAR change only; not confirmed",
+      "physical_risk": "changing POTCAR and U/J together destroys causal comparison",
+      "do_not_generalize": true,
+      "vasp_version": "unknown",
+      "build_context": "forum snapshot",
+      "evidence_ids": [
+        "forum-lafoo3-dftu-oscillation"
+      ]
+    },
+    {
+      "case_id": "lvthw-geometry-before-parameters",
+      "source_type": "author_document",
+      "status": "reported_guideline",
+      "system": "molecular and periodic teaching examples",
+      "objective": "inspect geometry before SCF parameter escalation",
+      "input_context": "initial bond lengths, periodic images, charge/spin and atom order",
+      "symptom": "SCF or ionic convergence failure from a poor structure",
+      "observations": "LVTHW examples inspect geometry and chemical identity before changing EDIFF/NELM/mixing",
+      "hypotheses": [
+        "close contact or wrong state",
+        "numerical settings",
+        "periodic-image artifact"
+      ],
+      "confirmed_cause": "example-scoped geometry pathology",
+      "minimal_discriminating_test": "minimum-image distance and identity audit, then controlled INCAR comparison",
+      "reported_fix": "repair or replace initial structure and restart with provenance",
+      "physical_risk": "geometry repair changes the scientific question",
+      "do_not_generalize": true,
+      "vasp_version": "varies",
+      "build_context": "LVTHW author notes",
+      "evidence_ids": [
+        "lvthw-geometry-before-parameters"
+      ]
+    },
+    {
+      "case_id": "custodian-dentet-smearing-case",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "metals and near-gap systems",
+      "objective": "diagnose DENTET Fermi-level resolution warning",
+      "input_context": "metallicity, k mesh, ISMEAR, SIGMA, DOS and target energy",
+      "symptom": "DENTET or poorly resolved Fermi level",
+      "observations": "handler may increase k density or use Gaussian smearing in scoped branches",
+      "hypotheses": [
+        "insufficient k resolution",
+        "inappropriate smearing",
+        "wrong electronic classification"
+      ],
+      "confirmed_cause": "observable resolution issue, not a universal recipe",
+      "minimal_discriminating_test": "controlled k-mesh and smearing comparison with energy convention recorded",
+      "reported_fix": "conditional k/smearing change",
+      "physical_risk": "smearing changes free-energy and energy comparison",
+      "do_not_generalize": true,
+      "vasp_version": "5.x/6.x",
+      "build_context": "custodian handler logic",
+      "evidence_ids": [
+        "custodian-dentet-smearing-case"
+      ]
+    },
+    {
+      "case_id": "shakenbreak-charge-state-rattle",
+      "source_type": "maintainer_project",
+      "status": "conditional_method_guidance",
+      "system": "defects with charge-state and symmetry-breaking searches",
+      "objective": "separate charge-state logic from rattling and bond-distortion heuristics",
+      "input_context": "defect charge, excess valence count, local bonds, rattle scale, magnetic/strongly correlated host",
+      "symptom": "only Rattled/Unperturbed trials or uniformly high-energy distortions",
+      "observations": "fully ionised states may have no chemically selected bonds; large structural noise can destabilise hard or magnetic materials",
+      "confirmed_cause": "method-scoped workflow condition; physical cause remains system dependent",
+      "minimal_discriminating_test": "compare charge-state plausibility, rattle sensitivity and final structures under matched settings",
+      "reported_fix": "adjust rattle scale or charge-state search only after inspecting the defect model",
+      "physical_risk": "pruning all high-energy trials can miss a lower-energy reconstruction",
+      "do_not_generalize": true,
+      "vasp_version": "varies",
+      "build_context": "ShakeNBreak/doped documentation snapshots",
+      "evidence_ids": [
+        "shakenbreak-charge-state-rattle"
+      ]
+    },
+    {
+      "case_id": "aiida-converged-with-error",
+      "source_type": "maintainer_project",
+      "status": "negative_case",
+      "system": "VASP output parser and workflow status",
+      "objective": "prevent partial parsed values from being accepted as completed science",
+      "input_context": "vasp_output, OUTCAR, vasprun.xml, CONTCAR, exit code and parser status",
+      "symptom": "final-looking energy with converged-with-error, unfinished or truncated output",
+      "observations": "aiida-vasp keeps distinct fixtures for parser-success, error and incomplete states",
+      "confirmed_cause": "parser status and scientific completion are separate gates",
+      "minimal_discriminating_test": "match exit status to raw termination, last complete step and requested electronic/ionic criteria",
+      "reported_fix": "resume or rerun the incomplete stage after preserving the original snapshot",
+      "physical_risk": "using partial output in energies, frequencies or free energies",
+      "do_not_generalize": true,
+      "vasp_version": "parser snapshot scoped",
+      "build_context": "aiida-vasp ead52f5 test fixtures",
+      "evidence_ids": [
+        "aiida-vasp-exit-state"
+      ]
+    },
+    {
+      "case_id": "quacc-result-lineage",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "multi-step generated VASP workflow",
+      "objective": "retain input and recovery lineage across stages",
+      "input_context": "generated INCAR/POSCAR, original inputs, CONTCAR, OUTCAR, vasprun.xml, custodian history",
+      "symptom": "final result cannot be reproduced from the final directory alone",
+      "observations": "quacc fixtures retain input snapshots, recovery records and negative malformed-potential examples",
+      "confirmed_cause": "provenance loss or input drift is not detectable from a scalar result",
+      "minimal_discriminating_test": "compare intended recipe, generated inputs, actual output settings and parent-result identity",
+      "reported_fix": "archive per-stage snapshots and recovery metadata",
+      "physical_risk": "comparing energies or structures from silently altered settings",
+      "do_not_generalize": true,
+      "vasp_version": "recipe and executable scoped",
+      "build_context": "quacc 5352bfe test fixtures",
+      "evidence_ids": [
+        "quacc-result-snapshot-provenance"
+      ]
+    },
+    {
+      "case_id": "pyprocar-sumo-selection",
+      "source_type": "maintainer_project",
+      "status": "reported_guideline",
+      "system": "band, DOS, Fermi-surface and phonon post-processing",
+      "objective": "bind plotted results to raw files and selections",
+      "input_context": "PROCAR or Phonopy data, k path, energy zero, spin/SOC channel, atom/orbital projection",
+      "symptom": "smooth plot with wrong channel, path, reference or incomplete projection",
+      "observations": "PyProcar and Sumo expose multiple selections and plotting modes with different upstream requirements",
+      "confirmed_cause": "unknown until raw file and selection provenance are checked",
+      "minimal_discriminating_test": "reproduce the selection from raw output and compare against OUTCAR/vasprun.xml metadata",
+      "reported_fix": "record tool versions, input directory, selection and energy reference",
+      "physical_risk": "misreporting band gaps, orbital character, spin texture or phonon dispersion",
+      "do_not_generalize": true,
+      "vasp_version": "varies",
+      "build_context": "PyProcar b28717fc and Sumo 00b90745",
+      "evidence_ids": [
+        "pyprocar-sumo-postprocess-selection"
+      ]
+    },
+    {
+      "case_id": "vaspup-path-collision",
+      "source_type": "maintainer_project",
+      "status": "reported_pitfall",
+      "system": "convergence helper scripts",
+      "objective": "distinguish shell helper failure from VASP convergence failure",
+      "input_context": "PATH, executable resolution, CONFIG, generated folders, observable-specific convergence",
+      "symptom": "integer-expression syntax error or unexpected convergence output",
+      "observations": "old vaspup and vaspup2.0 commands on PATH can consume the wrong CONFIG",
+      "confirmed_cause": "wrong helper executable selected",
+      "minimal_discriminating_test": "record resolved executable, script revision and generated INCAR/KPOINTS before inspecting VASP output",
+      "reported_fix": "remove or disambiguate stale helper commands and regenerate the test",
+      "physical_risk": "accepting a convergence curve for the wrong observable or script",
+      "do_not_generalize": true,
+      "vasp_version": "varies",
+      "build_context": "vaspup2.0 f488ba1",
+      "evidence_ids": [
+        "vaspup-path-collision"
+      ]
+    },
+    {
+      "case_id": "amset-hybrid-dfpt-boundary",
+      "source_type": "maintainer_project",
+      "status": "conditional_method_guidance",
+      "system": "transport and polar response",
+      "objective": "choose a response route compatible with the functional",
+      "input_context": "hybrid or semilocal functional, dielectric/Born data, NAC, strain calculations, AMSET inputs",
+      "symptom": "hybrid transport workflow requests standard DFPT or mixes response data",
+      "observations": "AMSET documents a hybrid-functional boundary and requires separate response inputs",
+      "confirmed_cause": "method compatibility and provenance gap",
+      "minimal_discriminating_test": "verify exact VASP route, functional, response tensors and structure identity",
+      "reported_fix": "use the documented compatible route or leave the observable unresolved",
+      "physical_risk": "combining incompatible dielectric, phonon or deformation-potential data",
+      "do_not_generalize": true,
+      "vasp_version": "varies",
+      "build_context": "AMSET input guidance",
+      "evidence_ids": [
+        "amset-dfpt-hybrid-boundary"
+      ]
+    },
+    {
+      "case_id": "quacc-effective-input-precedence",
+      "source_type": "maintainer_project",
+      "status": "negative_case",
+      "system": "generated VASP relaxation or surface workflow",
+      "objective": "recover the effective protocol after presets and automatic helpers mutate inputs",
+      "input_context": "preset, user kwargs, k-point policy, magnetic moments, dipole helper, co-pilot mode, Custodian history",
+      "symptom": "requested Python settings differ from final INCAR/KPOINTS/POSCAR or result cannot be reproduced",
+      "observations": "quacc merges presets and kwargs, may add automatic tags, and can invoke Custodian",
+      "confirmed_cause": "effective-input drift hidden by a high-level recipe",
+      "hypotheses": [
+        "preset override",
+        "automatic dipole or magmom mutation",
+        "recovery mutation",
+        "stale run directory"
+      ],
+      "minimal_discriminating_test": "archive preprocessed and final inputs plus every recovery diff and compare them with the intended recipe",
+      "reported_fix": "treat each mutated stage as a new protocol and block comparisons until reviewed",
+      "physical_risk": "energy or structure comparison across silently different methods",
+      "do_not_generalize": true,
+      "vasp_version": "recipe/build scoped",
+      "build_context": "quacc VASP calculator 5352bfe7",
+      "evidence_ids": [
+        "quacc-effective-input-precedence"
+      ]
+    },
+    {
+      "case_id": "custodian-recovery-protocol-drift",
+      "source_type": "maintainer_project",
+      "status": "negative_case",
+      "system": "VASP job with automatic error recovery",
+      "objective": "distinguish numerical rescue from scientifically comparable continuation",
+      "input_context": "error type, original inputs, handler branch, backup files, restart structure",
+      "symptom": "job finishes after Custodian changes tags or copies CONTCAR",
+      "observations": "handlers may alter ALGO, EDIFF, POTIM, NCORE, KPAR, symmetry, k-points, smearing and NBANDS",
+      "confirmed_cause": "recovery stage uses a modified protocol",
+      "hypotheses": [
+        "handler fixed numerical instability",
+        "handler changed observable settings",
+        "wrong error classification"
+      ],
+      "minimal_discriminating_test": "diff original and post-recovery files and recheck electronic/ionic criteria under the new protocol",
+      "reported_fix": "preserve backups, label stage identity, and reassess scientific objective",
+      "physical_risk": "treating rescued energy as directly comparable to original protocol",
+      "do_not_generalize": true,
+      "vasp_version": "custodian/VASP/build scoped",
+      "build_context": "custodian 312af5eb",
+      "evidence_ids": [
+        "custodian-recovery-protocol-drift"
+      ]
+    },
+    {
+      "case_id": "ase-vasp-directory-restart-boundary",
+      "source_type": "maintainer_project",
+      "status": "negative_case",
+      "system": "ASE VASP calculator continuation",
+      "objective": "verify that parsed output belongs to the intended run directory and parent",
+      "input_context": "directory, label, restart, command environment, stdout path, WAVECAR/CHGCAR/CONTCAR",
+      "symptom": "successful energy or restart read from stale or unexpected directory",
+      "observations": "ASE separates working directory, label and restart state and resolves commands from environment",
+      "confirmed_cause": "directory or restart identity not recorded",
+      "hypotheses": [
+        "stale output",
+        "wrong parent restart",
+        "different command/environment"
+      ],
+      "minimal_discriminating_test": "hash and compare directory-level inputs and output provenance before interpreting the continuation",
+      "reported_fix": "record absolute directory, label, restart source and effective command metadata",
+      "physical_risk": "reusing unrelated energy, structure or wavefunction",
+      "do_not_generalize": true,
+      "vasp_version": "ASE/VASP scoped",
+      "build_context": "ASE 7567b5de",
+      "evidence_ids": [
+        "ase-vasp-directory-restart-boundary"
+      ]
+    },
+    {
+      "case_id": "phonopy-vasprun-data-contract",
+      "source_type": "maintainer_project",
+      "status": "negative_case",
+      "system": "finite-displacement phonon or ML dataset",
+      "objective": "ensure every parsed force set is complete and comparable",
+      "input_context": "vasprun.xml/vaspout.h5, atom count, displacement ledger, energy and stress units, drift",
+      "symptom": "partial force set, broken XML, unexpected atom count or mixed force protocols",
+      "observations": "Phonopy checks force count and rejects broken/divergent parse paths",
+      "confirmed_cause": "dataset violates parser/data contract",
+      "hypotheses": [
+        "interrupted job",
+        "wrong supercell",
+        "mixed POTCAR or settings",
+        "unrecorded drift correction"
+      ],
+      "minimal_discriminating_test": "validate every displacement file, atom ordering, structure identity and units before building force constants",
+      "reported_fix": "rerun or restore missing stage; do not fill gaps with relaxed structures",
+      "physical_risk": "spurious imaginary modes, force constants or ML labels",
+      "do_not_generalize": true,
+      "vasp_version": "Phonopy/VASP output scoped",
+      "build_context": "Phonopy e66b62d2",
+      "evidence_ids": [
+        "phonopy-vasprun-data-contract"
+      ]
+    },
+    {
+      "case_id": "sumo-hybrid-band-split-provenance",
+      "source_type": "maintainer_project",
+      "status": "negative_case",
+      "system": "hybrid-functional band-structure path",
+      "objective": "bind plotted bands to the correct parent charge density and k-point weights",
+      "input_context": "IBZKPT, zero-weight path points, CHGCAR, split folders, labels, functional/SOC",
+      "symptom": "smooth hybrid band plot from wrong weights or unrelated parent files",
+      "observations": "Sumo appends path points with zero weights for hybrid runs and can split paths into folders",
+      "confirmed_cause": "k-point generation or parent provenance mismatch",
+      "hypotheses": [
+        "ordinary NSCF recipe used for hybrid",
+        "wrong split-folder mapping",
+        "stale CHGCAR"
+      ],
+      "minimal_discriminating_test": "inspect KPOINTS/IBZKPT and parent hashes in every split folder",
+      "reported_fix": "regenerate or relabel stages with explicit parent identity",
+      "physical_risk": "wrong gap, dispersion or spin/SOC interpretation",
+      "do_not_generalize": true,
+      "vasp_version": "Sumo/VASP/build scoped",
+      "build_context": "Sumo 00b90745",
+      "evidence_ids": [
+        "sumo-hybrid-band-split-provenance"
+      ]
+    },
+    {
+      "case_id": "handbook-defaults-and-scope",
+      "source_type": "author_document",
+      "status": "conditional_method_guidance",
+      "system": "generic VASP teaching examples",
+      "objective": "use handbook defaults as hypotheses without mistaking them for convergence evidence",
+      "input_context": "observable, system dimensionality, metal/insulator, functional, POTCAR, target tolerance",
+      "symptom": "fixed ENCUT/k-mesh/smearing/POTIM copied into unrelated workflow",
+      "observations": "JKitchin material provides useful staged workflow and triage heuristics but also example-specific values",
+      "confirmed_cause": "scope transfer without observable-specific testing",
+      "hypotheses": [
+        "default is adequate",
+        "default changes physics",
+        "default hides a version/build issue"
+      ],
+      "minimal_discriminating_test": "declare observable and run controlled sensitivity checks with exact effective inputs",
+      "reported_fix": "retain the teaching rationale while replacing universal numbers with evidence",
+      "physical_risk": "false convergence or incomparable energies/forces/frequencies",
+      "do_not_generalize": true,
+      "vasp_version": "examples vary",
+      "build_context": "JKitchin c934e106/b28fcf4c",
+      "evidence_ids": [
+        "handbook-defaults-and-scope"
+      ]
+    }
+  ]
+}

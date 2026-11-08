@@ -1,0 +1,4 @@
+interface:
+  display_name: "VASP Calculation Brain"
+  short_description: "Plan and assess VASP workflows with evidence"
+  default_prompt: "Use $vasp-calculation-brain for scientific VASP planning and assessment, and route project operations through Chem Compute."

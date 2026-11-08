@@ -300,6 +300,80 @@ def test_vasp_local_parsers_refuse_remote_posix_paths_before_windows_localizatio
     assert read_calls == []
 
 
+def test_vasp_remote_parsers_snapshot_before_local_parse(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    vasp = importlib.import_module("servers.vasp")
+    snapshot_workdir = tmp_path / "snapshot"
+    snapshot_workdir.mkdir()
+    (snapshot_workdir / "OUTCAR").write_text(
+        "vasp.6.4.0\nreached required accuracy\n"
+        "General timing and accounting informations for this job:\n",
+        encoding="utf-8",
+    )
+    (snapshot_workdir / "OSZICAR").write_text(
+        " 1 F= -1.0 E0= -1.0 d E =-.1\n", encoding="utf-8"
+    )
+    (snapshot_workdir / "vasprun.xml").write_text(
+        '<modeling><generator><i name="version">6.4.0</i></generator>'
+        "<calculation></calculation></modeling>",
+        encoding="utf-8",
+    )
+
+    def fake_snapshot(**kwargs: object) -> dict[str, object]:
+        assert kwargs["source_workdir"] == "/home/gengzi/yzw/project/run"
+        assert kwargs["target"] == "yzw-cluster"
+        return {
+            "status": "ok",
+            "source_workdir": kwargs["source_workdir"],
+            "local_workdir": str(snapshot_workdir),
+            "files": [
+                {
+                    "name": name,
+                    "exists": True,
+                    "fetched": True,
+                    "size": (snapshot_workdir / name).stat().st_size,
+                }
+                for name in ["OUTCAR", "OSZICAR", "vasprun.xml"]
+            ],
+            "execution": {"status": "completed"},
+        }
+
+    monkeypatch.setattr(vasp, "snapshot_remote_single_vasp_workdir", fake_snapshot)
+    arguments = {
+        "backend": "remote",
+        "target": "yzw-cluster",
+        "remote_max_file_bytes": 8_000_000,
+    }
+    outcar = vasp.vasp_parse_outcar_summary(
+        {**arguments, "path": "/home/gengzi/yzw/project/run/OUTCAR"}
+    )
+    oszicar = vasp.vasp_parse_oszicar(
+        {**arguments, "path": "/home/gengzi/yzw/project/run/OSZICAR"}
+    )
+    vasprun = vasp.vasp_parse_vasprun(
+        {**arguments, "path": "/home/gengzi/yzw/project/run/vasprun.xml"}
+    )
+
+    for payload, logical_name in [
+        (outcar, "OUTCAR"),
+        (oszicar, "OSZICAR"),
+        (vasprun, "vasprun.xml"),
+    ]:
+        assert payload["status"] == "ok"
+        assert payload["backend"] == "remote"
+        assert payload["target"] == "yzw-cluster"
+        assert payload["path"] == f"/home/gengzi/yzw/project/run/{logical_name}"
+        assert payload["execution_location"] == "local_snapshot"
+        assert payload["transport"] == "snapshot_replay"
+        observation = payload["transport_receipt"]["observations"][0]
+        assert observation["logical_name"] == logical_name
+        assert observation["path_domain"] == "remote_posix"
+        assert observation["requested_path"] == payload["path"]
+        assert observation["exists"] is True
+
+
 def test_vasp_neb_remote_snapshot_parser_never_localizes_posix_workdir(
     monkeypatch: Any,
 ) -> None:
@@ -1021,6 +1095,42 @@ def test_vasp_acceptance_check_accepts_complete_clean_fixture(tmp_path: Path) ->
         assert family_payload["can_promote_to_success"] is False
         assert family_payload["can_promote_to_claim_evidence"] is False
         assert family_payload["publication_ready"] is False
+    finally:
+        process.kill()
+
+
+def test_vasp_acceptance_check_uses_frequency_profile_without_ionic_accuracy_marker(
+    tmp_path: Path,
+) -> None:
+    write_minimal_vasp_input_set(tmp_path)
+    (tmp_path / "INCAR").write_text(
+        "ENCUT=400\nEDIFF=1E-6\nIBRION=5\nNFREE=2\nPOTIM=0.015\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "runbook.md").write_text("method_profile: phonon\n", encoding="utf-8")
+    (tmp_path / "OSZICAR").write_text("", encoding="utf-8")
+    (tmp_path / "OUTCAR").write_text(
+        "vasp.6.2.1\n"
+        "frequency dependent dielectric matrix\n"
+        "General timing and accounting informations for this job:\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "vasp.err").write_text("", encoding="utf-8")
+
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "vasp_acceptance_check",
+            {"workdir": str(tmp_path), "task_type": "frequency"},
+        )
+        assert payload["status"] == "rejected"
+        assert "frequency_acceptance_policy_missing" in payload["blockers"]
+        assert payload["missing_outputs"] == []
+        assert payload["checks"]["contcar_parseable"] is True
+        assert payload["diagnosis"]["convergence"]["mode"] == "frequency_output"
+        assert payload["profile_summary"]["profile"] == "phonon"
     finally:
         process.kill()
 

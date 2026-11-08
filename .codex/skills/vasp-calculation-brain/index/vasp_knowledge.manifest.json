@@ -1,0 +1,14 @@
+{
+  "schema_version": "1",
+  "indexed": 2376,
+  "skipped": 21,
+  "sources": 2370,
+  "official": 1469,
+  "reviewed": 907,
+  "database": "index/vasp_knowledge.sqlite3",
+  "database_bytes": 36548608,
+  "database_sha256": "2b9ae6b2603c9321760e32f70fc28d149cd08db6a9fbf26c79392539ca50f03b",
+  "database_content_sha256": "8fa137683c51dc8cbb4481eb92fe61d16230f2911c95928edf7d9297a3d5fbd2",
+  "built_at": "2026-11-08T07:33:05.674882+00:00",
+  "redistribution": "internal-use; review source terms before redistribution"
+}

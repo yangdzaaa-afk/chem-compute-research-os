@@ -2503,6 +2503,44 @@ def test_snapshot_remote_vasp_workdir_binds_remote_source_to_local_materializati
     assert (snapshot_root / "INCAR").read_bytes() == data
 
 
+def test_remote_vasp_audit_forwards_explicit_remote_root(monkeypatch, tmp_path):
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import vasp_remote_audit
+
+    captured = {}
+
+    def fake_snapshot(**kwargs):
+        captured.update(kwargs)
+        local_workdir = Path(kwargs["snapshot_root"])
+        local_workdir.mkdir(parents=True, exist_ok=True)
+        return {
+            "status": "ok",
+            "source_workdir": kwargs["source_workdir"],
+            "local_workdir": local_workdir,
+            "local_campaign_root": local_workdir.parent,
+            "files": [],
+            "execution": {"status": "fixture"},
+        }
+
+    monkeypatch.setattr(vasp_remote_audit, "snapshot_remote_vasp_workdir", fake_snapshot)
+    result = vasp_remote_audit.run_remote_compute_task_audit(
+        {
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "workdir": "/home/gengzi/yzw/zzh/task",
+            "remote_root": "/home/gengzi/yzw/zzh",
+        },
+        local_audit=lambda arguments: {"status": "PASS", "remote": {}, "arguments": arguments},
+        read_metadata=lambda _path, _metadata=None: {},
+        collect_dependencies=lambda _metadata, _arguments: [],
+        slugify=lambda value: value.replace("/", "-"),
+    )
+
+    assert result["status"] == "PASS"
+    assert captured["remote_root"] == "/home/gengzi/yzw/zzh"
+    assert captured["source_workdir"] == "/home/gengzi/yzw/zzh/task"
+
+
 def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -193,6 +195,33 @@ def install(install_root: Path) -> Path:
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
     return root
+
+
+def install_overwrite(install_root: Path) -> Path:
+    """Replace an existing managed Chem Compute install safely."""
+
+    root = install_root.expanduser().absolute()
+    if root.is_symlink():
+        raise ValueError("install_root_must_not_be_symlink")
+    if not root.exists():
+        return install(root)
+    if not root.is_dir():
+        raise ValueError("install_root_must_be_directory")
+    if not (root / "install-manifest.json").is_file() or not (root / "launch.py").is_file():
+        raise ValueError("install_root_not_managed_chem_compute_install")
+
+    backup = Path(tempfile.mkdtemp(prefix=f".{root.name}.backup-", dir=str(root.parent)))
+    backup.rmdir()
+    os.replace(root, backup)
+    try:
+        installed = install(root)
+    except Exception:
+        if root.exists():
+            shutil.rmtree(root)
+        os.replace(backup, root)
+        raise
+    shutil.rmtree(backup)
+    return installed
 
 
 def main() -> None:

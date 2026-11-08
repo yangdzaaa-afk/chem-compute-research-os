@@ -1,8 +1,8 @@
 """Evidence-bound scientific observations for long-running VASP jobs.
 
-This module deliberately implements only the declared intact-adsorbate
-identity criterion. It does not infer chemical bonds or turn a monitor result
-into scientific acceptance.
+This module implements an evidence-bound intact-adsorbate criterion plus an
+optional conservative covalent graph observation. The graph is a candidate
+connectivity signal, not a chemical name or scientific acceptance decision.
 """
 
 from __future__ import annotations
@@ -74,6 +74,8 @@ class IntactAdsorbateMonitorProfile(_FrozenModel):
     required_bonds: tuple[RequiredAdsorbateBond, ...] = Field(min_length=1, max_length=1024)
     confirm_observations: int = Field(default=2, ge=1, le=8)
     evidence_refs: tuple[ScientificEvidenceReference, ...] = Field(min_length=1, max_length=32)
+    auto_species_graph: bool = True
+    graph_distance_scale: float = Field(default=1.25, gt=0.5, le=2.0)
 
     @field_validator("workdir")
     @classmethod
@@ -143,6 +145,44 @@ def _parse_poscar(text: str):
     return atoms, tuple(atoms.get_chemical_symbols())
 
 
+def _species_components(atoms, indices: tuple[int, ...], scale: float) -> list[list[int]]:
+    """Return conservative covalent components for the declared adsorbate atoms.
+
+    Only atoms in the caller's adsorbate map participate, so metal-surface
+    coordination cannot silently turn the whole slab into one molecule. The
+    result is deliberately a graph observation; bond order and formal charge
+    are outside this geometric detector's evidence.
+    """
+    from ase.data import covalent_radii
+
+    selected = sorted(set(indices))
+    adjacency = {index: set() for index in selected}
+    for offset, atom_i in enumerate(selected):
+        for atom_j in selected[offset + 1 :]:
+            radius_i = float(covalent_radii[atoms[atom_i].number])
+            radius_j = float(covalent_radii[atoms[atom_j].number])
+            cutoff = scale * (radius_i + radius_j)
+            distance = float(atoms.get_distance(atom_i, atom_j, mic=True))
+            if distance > 1e-8 and distance <= cutoff:
+                adjacency[atom_i].add(atom_j)
+                adjacency[atom_j].add(atom_i)
+    components: list[list[int]] = []
+    remaining = set(selected)
+    while remaining:
+        root = min(remaining)
+        pending = [root]
+        component: list[int] = []
+        while pending:
+            current = pending.pop()
+            if current not in remaining:
+                continue
+            remaining.remove(current)
+            component.append(current)
+            pending.extend(adjacency[current] & remaining)
+        components.append(sorted(component))
+    return sorted(components, key=lambda item: (item[0], len(item)))
+
+
 def observe_intact_adsorbate(
     *,
     poscar_text: str | None,
@@ -163,6 +203,11 @@ def observe_intact_adsorbate(
         "profile_version": profile.profile_version,
         "workdir": profile.workdir,
         "criterion": "all_declared_required_bonds_within_configured_max_distance",
+        "species_graph_rule": (
+            "covalent-radii candidate graph over declared adsorbate atoms"
+            if profile.auto_species_graph
+            else None
+        ),
         "evidence_refs": [item.model_dump(mode="json") for item in profile.evidence_refs],
         "can_promote_to_success": False,
     }
@@ -270,15 +315,37 @@ def observe_intact_adsorbate(
             "contcar_sha256": contcar_sha,
         }
 
+    graph_observation = None
+    graph_changed = False
+    if profile.auto_species_graph:
+        indices = tuple(atom.index for atom in profile.adsorbate_atoms)
+        initial_components = _species_components(
+            input_atoms, indices, profile.graph_distance_scale
+        )
+        current_components = _species_components(
+            current_atoms, indices, profile.graph_distance_scale
+        )
+        graph_changed = initial_components != current_components
+        graph_observation = {
+            "initial_components": initial_components,
+            "current_components": current_components,
+            "initial_fragment_count": len(initial_components),
+            "current_fragment_count": len(current_components),
+            "changed": graph_changed,
+            "distance_scale": profile.graph_distance_scale,
+            "indices": list(indices),
+        }
+    status = "criterion_violated" if violated else ("species_graph_changed" if graph_changed else "intact_observed")
     return {
         **base,
-        "status": "criterion_violated" if violated else "intact_observed",
+        "status": status,
         "poscar_sha256": poscar_sha,
         "contcar_sha256": contcar_sha,
         "atom_count": len(input_species),
         "adsorbate_atom_indices": [atom.index for atom in profile.adsorbate_atoms],
         "bonds": bonds,
         "violated_bonds": violated,
+        "species_graph": graph_observation,
         "confidence_note": (
             "Explicit distance criterion only; requires persistence and agent review."
             if violated

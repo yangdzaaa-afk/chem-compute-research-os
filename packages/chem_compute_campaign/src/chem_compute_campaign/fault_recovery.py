@@ -389,7 +389,11 @@ class FaultRecoveryManager:
         return {
             "total_recoveries": self._total_recoveries,
             "recovered_tasks": self._total_recoveries,
-            "failed_recoveries": 0,
+            "failed_recoveries": {
+                "count": None,
+                "status": "not_observed",
+                "reason": "recovery failures are retained in task reconciliation records",
+            },
             "stale_tasks": {
                 "threshold_seconds": self._stale_task_threshold,
                 "dispatched_count": metrics.dispatched_count,
@@ -398,7 +402,9 @@ class FaultRecoveryManager:
             },
             "stale_runners": {
                 "threshold_seconds": self._stale_runner_threshold,
-                # Would query runner health from dispatcher
+                "count": None,
+                "status": "not_observed",
+                "reason": "runner heartbeat counts require a dispatcher health snapshot",
             },
             "checkpoints": {
                 "total_count": len(self._checkpoints),

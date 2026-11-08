@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -125,6 +127,7 @@ def call_with_output_guard(handler: Callable[..., JsonDict], arguments: JsonDict
         and not staged.is_symlink()
         and status not in {"block", "blocked", "failed", "error", "invalid"}
     ):
+        publication_method = "hardlink"
         try:
             os.link(staged, destination)
         except FileExistsError:
@@ -133,15 +136,80 @@ def call_with_output_guard(handler: Callable[..., JsonDict], arguments: JsonDict
                 "blockers": ["local_output_exists"],
                 "staged_output": str(staged),
             }
+        except OSError as exc:
+            # exFAT and some mounted filesystems do not implement hard links.
+            # Fall back to an exclusive create so we retain the no-clobber
+            # guarantee while still publishing the requested output path.
+            if destination.exists() or destination.is_symlink():
+                return {
+                    "status": "BLOCK",
+                    "blockers": ["local_output_exists"],
+                    "staged_output": str(staged),
+                }
+            descriptor = -1
+            try:
+                publication_method = "exclusive_copy"
+                with staged.open("rb") as source:
+                    descriptor = os.open(
+                        destination,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                        0o600,
+                    )
+                    with os.fdopen(descriptor, "wb") as target:
+                        descriptor = -1
+                        shutil.copyfileobj(source, target)
+                        target.flush()
+                        os.fsync(target.fileno())
+            except FileExistsError:
+                return {
+                    "status": "BLOCK",
+                    "blockers": ["local_output_exists"],
+                    "staged_output": str(staged),
+                }
+            except OSError as copy_exc:
+                if descriptor >= 0:
+                    with contextlib.suppress(OSError):
+                        os.close(descriptor)
+                return {
+                    "status": "BLOCK",
+                    "blockers": ["local_output_materialization_failed"],
+                    "staged_output": str(staged),
+                    "error_type": type(copy_exc).__name__,
+                    "error_message": str(copy_exc)[:240],
+                    "hardlink_error_type": type(exc).__name__,
+                }
+
+        staged_aliases = {
+            str(staged),
+            str(staged.absolute()),
+            str(staged.resolve()),
+            os.path.realpath(staged),
+        }
+        staged_realpath = os.path.realpath(staged)
 
         def remap(value):
             if isinstance(value, dict):
                 return {key: remap(item) for key, item in value.items()}
             if isinstance(value, list):
                 return [remap(item) for item in value]
-            return str(destination) if value == str(staged) else value
+            if isinstance(value, str) and (
+                value in staged_aliases or os.path.realpath(value) == staged_realpath
+            ):
+                return str(destination)
+            return value
 
         result = remap(result)
+        materialized = destination.read_bytes()
+        result["output_receipt"] = {
+            "schema_version": "chem.compute.local-output-materialization.v1",
+            "status": "materialized",
+            "requested_output_path": str(destination),
+            "materialized_output_path": str(destination),
+            "byte_size": len(materialized),
+            "sha256": hashlib.sha256(materialized).hexdigest(),
+            "publication_method": publication_method,
+            "scientific_success": False,
+        }
         shutil.rmtree(staging)
     elif not any(staging.iterdir()):
         staging.rmdir()

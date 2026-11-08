@@ -1,0 +1,45 @@
+{
+  "schema_version": "2",
+  "policy": "Dynamic official VASP pages are represented by dated MediaWiki revision snapshots with evidence hashes. The offline audit reports expiry; --check-online compares current page revision IDs and the Known Issues top issue number. Neither mode proves the behavior of an arbitrary local VASP build.",
+  "checked_at": "2026-10-24",
+  "refresh_interval_days": 30,
+  "sources": [
+    {
+      "source_id": "vasp-known-issues",
+      "page_title": "Known_issues",
+      "url": "https://www.vasp.at/wiki/Known_issues?oldid=38249",
+      "checked_at": "2026-10-24",
+      "revision": "issue-114",
+      "revision_id": 38249,
+      "top_issue_id": 114,
+      "status": "current_snapshot",
+      "manual_refresh_required": true,
+      "evidence_file": "references/evidence/vasp-known-issues-112-114.md",
+      "evidence_sha256": "3e1a6934d0a1cf18f2144d6e08768835fd5913380bf2b93807d77d270951b90b"
+    },
+    {
+      "source_id": "vasp-changelog",
+      "page_title": "Changelog",
+      "url": "https://www.vasp.at/wiki/Changelog?oldid=37817",
+      "checked_at": "2026-10-24",
+      "revision": "6.6.1-entry",
+      "revision_id": 37817,
+      "status": "current_snapshot",
+      "manual_refresh_required": true,
+      "evidence_file": "references/evidence/vasp-changelog-6.6.1-snapshot.md",
+      "evidence_sha256": "0d4457e2da23f32dbea0abce304182c6d62e5db18b04df22a9c1aaff1b84abd5"
+    },
+    {
+      "source_id": "vasp-toolchains",
+      "page_title": "Toolchains",
+      "url": "https://www.vasp.at/wiki/Toolchains?oldid=37799",
+      "checked_at": "2026-10-24",
+      "revision": "6.6.1-toolchain-entry",
+      "revision_id": 37799,
+      "status": "current_snapshot",
+      "manual_refresh_required": true,
+      "evidence_file": "references/evidence/vasp-toolchains-6.6.1-snapshot.md",
+      "evidence_sha256": "a3a0a688241db542a207a7825333a0d7626e29a478397a0b0325af5da47398b2"
+    }
+  ]
+}

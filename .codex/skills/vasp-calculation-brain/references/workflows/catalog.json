@@ -1,0 +1,813 @@
+{
+  "schema_version": "1",
+  "workflows": [
+    {
+      "workflow_id": "charged_system",
+      "objective": "charged periodic cell, slab, molecule, or Coulomb-truncation model",
+      "prerequisites": [
+        "charge convention",
+        "cell dimensionality",
+        "electrostatic model",
+        "version"
+      ],
+      "steps": [
+        "neutral/reference setup",
+        "charged calculation",
+        "finite-size/dipole/truncation audit",
+        "comparison"
+      ],
+      "acceptance": [
+        "charge and reference stated",
+        "geometry/vacuum condition",
+        "correction scope",
+        "version issue check"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Charged_systems_with_density_functional_theory"
+      ]
+    },
+    {
+      "workflow_id": "advanced_md",
+      "objective": "biased MD, collective-variable, or free-energy sampling workflow",
+      "prerequisites": [
+        "collective variable",
+        "ensemble",
+        "bias/window/path",
+        "sampling target"
+      ],
+      "steps": [
+        "equilibrate",
+        "bias/reference setup",
+        "production windows",
+        "overlap/statistics",
+        "free-energy estimate"
+      ],
+      "acceptance": [
+        "coverage/overlap",
+        "autocorrelation",
+        "hysteresis/uncertainty",
+        "restart provenance"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Molecular-dynamics_calculations"
+      ]
+    },
+    {
+      "workflow_id": "bader_charge",
+      "objective": "density-based Bader charge partitioning",
+      "prerequisites": [
+        "CHGCAR provenance",
+        "grid policy",
+        "valence/all-electron reference",
+        "analysis version"
+      ],
+      "steps": [
+        "prepare density",
+        "run partitioning",
+        "grid sensitivity",
+        "charge interpretation"
+      ],
+      "acceptance": [
+        "charge balance",
+        "grid stability",
+        "reference convention",
+        "qualitative scope"
+      ],
+      "evidence_ids": [
+        "henkelman:bader"
+      ]
+    },
+    {
+      "workflow_id": "bonding",
+      "objective": "orbital projection and chemical-bonding analysis",
+      "prerequisites": [
+        "converged electronic structure",
+        "projection basis",
+        "wavefunction files",
+        "analysis tool"
+      ],
+      "steps": [
+        "projection setup",
+        "spilling/overlap audit",
+        "COHP/ICOHP analysis",
+        "sensitivity"
+      ],
+      "acceptance": [
+        "charge spilling",
+        "basis provenance",
+        "band overlap",
+        "comparison scope"
+      ],
+      "evidence_ids": [
+        "jcliu:lobster-quality"
+      ]
+    },
+    {
+      "workflow_id": "structure_geometry",
+      "objective": "periodic-cell geometry, minimum-image, and structure continuity checks",
+      "prerequisites": [
+        "cell matrix",
+        "coordinates",
+        "species/order",
+        "coordinate convention"
+      ],
+      "steps": [
+        "parse structure",
+        "apply periodic images",
+        "compute distances/continuity",
+        "report ambiguity"
+      ],
+      "acceptance": [
+        "image convention",
+        "coordinate mapping",
+        "atom identity",
+        "no silent reordering"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:POSCAR"
+      ]
+    },
+    {
+      "workflow_id": "input_audit",
+      "objective": "validate POSCAR/INCAR/KPOINTS/POTCAR consistency and restart provenance",
+      "prerequisites": [
+        "POSCAR",
+        "INCAR",
+        "KPOINTS",
+        "local POTCAR metadata",
+        "VASP version"
+      ],
+      "steps": [
+        "parse file contracts",
+        "compare species/order and functional metadata",
+        "check coupled INCAR tags",
+        "audit restart provenance",
+        "report blocking unknowns"
+      ],
+      "acceptance": [
+        "no species/order mismatch",
+        "effective settings recorded",
+        "restart compatibility stated",
+        "POTCAR content remains local"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:POSCAR",
+        "vasp-wiki:INCAR",
+        "vasp-wiki:KPOINTS",
+        "vasp-wiki:POTCAR"
+      ]
+    },
+    {
+      "workflow_id": "electronic_settings",
+      "objective": "select and converge electronic minimization and smearing for a declared observable",
+      "prerequisites": [
+        "observable",
+        "metal/insulator assessment",
+        "functional/spin/U/SOC model",
+        "target energy/force tolerance"
+      ],
+      "steps": [
+        "choose electronic model",
+        "baseline SCF",
+        "test EDIFF/mixing/NELM",
+        "test smearing/cutoff/k mesh",
+        "compare energy convention"
+      ],
+      "acceptance": [
+        "electronic convergence evidence",
+        "smearing and entropy reported",
+        "target-specific tolerance",
+        "no NELM-only claim"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:EDIFF",
+        "vasp-wiki:ISMEAR",
+        "vasp-wiki:Electronic_minimization"
+      ]
+    },
+    {
+      "workflow_id": "static_energy",
+      "objective": "produce a comparable static single-point energy from a defined parent structure",
+      "prerequisites": [
+        "validated parent structure",
+        "input provenance",
+        "energy convention",
+        "converged electronic settings"
+      ],
+      "steps": [
+        "freeze parent structure",
+        "run static calculation",
+        "inspect OUTCAR/OSZICAR",
+        "compare energy columns",
+        "record hashes"
+      ],
+      "acceptance": [
+        "parent structure unchanged",
+        "electronic convergence",
+        "energy convention consistent",
+        "comparison invariants fixed"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Structure_optimization",
+        "vasp-wiki:ISMEAR"
+      ]
+    },
+    {
+      "workflow_id": "free_energy",
+      "objective": "choose and validate harmonic, QHA, or thermodynamic-integration free energy",
+      "prerequisites": [
+        "target potential E/F/G",
+        "temperature/pressure or standard state",
+        "reference states",
+        "phonon or sampling method"
+      ],
+      "steps": [
+        "define thermodynamic cycle",
+        "select harmonic/QHA/MD/TI route",
+        "converge volume/lambda/sampling axes",
+        "assemble additive terms",
+        "report uncertainty"
+      ],
+      "acceptance": [
+        "all terms and conventions separated",
+        "stability/sampling evidence",
+        "fit or integration residuals",
+        "conditional status for unresolved anharmonicity"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:thermodynamic-integration",
+        "phonopy:qha"
+      ]
+    },
+    {
+      "workflow_id": "version_diagnostics",
+      "objective": "interpret version-specific VASP issues and release boundaries",
+      "prerequisites": [
+        "exact VASP version/build",
+        "executable flavor/backend",
+        "trigger tags/error",
+        "affected observable"
+      ],
+      "steps": [
+        "match known issue",
+        "check changelog/fix status",
+        "apply only scoped workaround",
+        "run alternate/reference check",
+        "mark result status"
+      ],
+      "acceptance": [
+        "issue ID and scope cited",
+        "workaround not treated as cause",
+        "independent observable check",
+        "unknown build remains conditional"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Known_issues",
+        "vasp-wiki:Changelog"
+      ]
+    },
+    {
+      "workflow_id": "output_assessment",
+      "objective": "separate execution, numerical convergence, and physical adequacy",
+      "prerequisites": [
+        "returned output",
+        "input hashes",
+        "target observable/tolerance",
+        "VASP version"
+      ],
+      "steps": [
+        "check file completeness",
+        "parse electronic/ionic markers",
+        "check target stability",
+        "audit model/physical scope",
+        "emit acceptance decision"
+      ],
+      "acceptance": [
+        "three statuses reported",
+        "warnings preserved",
+        "blocking unknowns explicit",
+        "no unsupported final claim"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:OUTCAR",
+        "vasp-wiki:OSZICAR",
+        "vasp-wiki:EDIFFG"
+      ]
+    },
+    {
+      "workflow_id": "transport",
+      "objective": "transport coefficient, mobility, or scattering observable",
+      "prerequisites": [
+        "tight relaxed structure",
+        "dense uniform k mesh",
+        "band-gap/model policy",
+        "wavefunction or deformation-potential inputs"
+      ],
+      "steps": [
+        "tight relax",
+        "dense bands/wavefunctions",
+        "phonon/dielectric/deformation inputs",
+        "transport sensitivity"
+      ],
+      "acceptance": [
+        "target-specific k-mesh convergence",
+        "input provenance",
+        "uncertainty and model disclosure"
+      ],
+      "evidence_ids": [
+        "amset:inputs"
+      ]
+    },
+    {
+      "workflow_id": "excited_state_defect",
+      "objective": "defect excitation or constrained electronic state",
+      "prerequisites": [
+        "ground-state reference",
+        "target occupation/spin/charge",
+        "state-identifying diagnostics",
+        "version/build"
+      ],
+      "steps": [
+        "ground state",
+        "multiple-state initialization",
+        "Delta-SCF or constrained stage",
+        "state verification"
+      ],
+      "acceptance": [
+        "occupation and spin identity",
+        "electronic convergence",
+        "energy and state sensitivity"
+      ],
+      "evidence_ids": [
+        "paper:2505.04748"
+      ]
+    },
+    {
+      "workflow_id": "occupation_matrix_control",
+      "objective": "search competing DFT+U localized or magnetic states",
+      "prerequisites": [
+        "magnetic hypotheses",
+        "occupation/localization hypotheses",
+        "matched numerical settings"
+      ],
+      "steps": [
+        "unconstrained reference",
+        "multi-start occupations/magnetic starts",
+        "relax and compare",
+        "state characterization"
+      ],
+      "acceptance": [
+        "final occupations",
+        "local moments",
+        "energy and structure comparison",
+        "patch/build provenance if OMC is used"
+      ],
+      "evidence_ids": [
+        "omc:readme"
+      ]
+    },
+    {
+      "workflow_id": "relax_static",
+      "objective": "relaxed structure and comparable energy",
+      "prerequisites": [
+        "POSCAR",
+        "local pseudopotential metadata",
+        "constraints"
+      ],
+      "steps": [
+        "relax",
+        "static"
+      ],
+      "acceptance": [
+        "electronic convergence",
+        "ionic criterion",
+        "matching reference settings"
+      ]
+    },
+    {
+      "workflow_id": "convergence",
+      "objective": "sensitivity of declared target quantity",
+      "prerequisites": [
+        "target quantity",
+        "tolerance",
+        "comparison invariants"
+      ],
+      "steps": [
+        "baseline",
+        "one-variable tests",
+        "selection"
+      ],
+      "acceptance": [
+        "raw values",
+        "differences",
+        "non-monotonic diagnosis"
+      ]
+    },
+    {
+      "workflow_id": "bands_dos",
+      "objective": "electronic structure along a path or mesh",
+      "prerequisites": [
+        "converged SCF",
+        "charge-density provenance",
+        "path/mesh"
+      ],
+      "steps": [
+        "SCF",
+        "non-SCF or DOS"
+      ],
+      "acceptance": [
+        "k-path/mesh",
+        "Fermi level",
+        "spin/U/SOC provenance"
+      ]
+    },
+    {
+      "workflow_id": "spin_u_soc",
+      "objective": "magnetic state or anisotropy",
+      "prerequisites": [
+        "magnetic hypotheses",
+        "U/J source",
+        "VASP version"
+      ],
+      "steps": [
+        "multi-start",
+        "controlled comparison",
+        "SOC directions if needed"
+      ],
+      "acceptance": [
+        "local moments",
+        "symmetry",
+        "energy differences"
+      ]
+    },
+    {
+      "workflow_id": "surface_adsorption",
+      "objective": "surface or adsorption energy/work function",
+      "prerequisites": [
+        "slab",
+        "vacuum",
+        "fixed layers",
+        "reference states"
+      ],
+      "steps": [
+        "slab convergence",
+        "relax",
+        "static",
+        "references"
+      ],
+      "acceptance": [
+        "vacuum/slab convergence",
+        "dipole metadata",
+        "matched references"
+      ]
+    },
+    {
+      "workflow_id": "defect",
+      "objective": "defect formation energy or levels",
+      "prerequisites": [
+        "bulk reference",
+        "supercell",
+        "charge states",
+        "chemical potentials"
+      ],
+      "steps": [
+        "initial structures",
+        "relax",
+        "corrections",
+        "comparison"
+      ],
+      "acceptance": [
+        "alternative minima",
+        "alignment",
+        "finite-size uncertainty"
+      ]
+    },
+    {
+      "workflow_id": "hybrid",
+      "objective": "hybrid or quasiparticle band observable",
+      "prerequisites": [
+        "ground-state provenance",
+        "empty-state/cutoff plan",
+        "official hybrid route"
+      ],
+      "steps": [
+        "ground state",
+        "response/SCF",
+        "bands or target"
+      ],
+      "acceptance": [
+        "self-consistency",
+        "convergence axes",
+        "restart compatibility"
+      ]
+    },
+    {
+      "workflow_id": "neb",
+      "objective": "barrier and transition-state evidence",
+      "prerequisites": [
+        "stable endpoints",
+        "atom mapping",
+        "fixed-cell policy"
+      ],
+      "steps": [
+        "endpoint relax",
+        "path",
+        "NEB",
+        "saddle check"
+      ],
+      "acceptance": [
+        "all image forces/energies",
+        "path continuity",
+        "saddle evidence"
+      ]
+    },
+    {
+      "workflow_id": "phonon",
+      "objective": "frequencies and mode stability",
+      "prerequisites": [
+        "tight forces",
+        "supercell/displacement or DFPT",
+        "k mesh"
+      ],
+      "steps": [
+        "tight relax",
+        "force response",
+        "mode diagnosis"
+      ],
+      "acceptance": [
+        "force evidence",
+        "mode vectors",
+        "imaginary-mode classification"
+      ]
+    },
+    {
+      "workflow_id": "aimd",
+      "objective": "finite-temperature trajectory evidence",
+      "prerequisites": [
+        "ensemble",
+        "temperature",
+        "POTIM",
+        "sampling target"
+      ],
+      "steps": [
+        "equilibrate",
+        "production",
+        "drift and coverage"
+      ],
+      "acceptance": [
+        "actual timestep",
+        "temperature/energy diagnostics",
+        "trajectory completeness"
+      ]
+    },
+    {
+      "workflow_id": "response",
+      "objective": "GW/BSE/NMR/XAS/dielectric response",
+      "prerequisites": [
+        "ground-state provenance",
+        "response target",
+        "empty-state/cutoff plan"
+      ],
+      "steps": [
+        "ground state",
+        "response stages",
+        "target convergence"
+      ],
+      "acceptance": [
+        "peak/onset or shift convergence",
+        "reference convention",
+        "version evidence"
+      ]
+    },
+    {
+      "workflow_id": "solvation",
+      "objective": "solvated or electrochemical energy, structure, or response",
+      "prerequisites": [
+        "explicit or implicit solvent model",
+        "charge/potential convention",
+        "reference thermodynamic cycle",
+        "VASP version"
+      ],
+      "steps": [
+        "vacuum or bulk reference",
+        "solvation model convergence",
+        "relax",
+        "static or response"
+      ],
+      "acceptance": [
+        "matched reference states",
+        "solvent/charge metadata",
+        "model-specific convergence"
+      ],
+      "evidence_ids": [
+        "references:advanced-workflows:solvation"
+      ]
+    },
+    {
+      "workflow_id": "polarization",
+      "objective": "polarization difference or finite-field response",
+      "prerequisites": [
+        "insulating ground state",
+        "continuous structural path",
+        "branch and cell convention",
+        "field direction if applicable"
+      ],
+      "steps": [
+        "ground state",
+        "path or symmetry-related state",
+        "Berry phase or finite-field response",
+        "branch analysis"
+      ],
+      "acceptance": [
+        "polarization quantum handling",
+        "ionic/electronic separation",
+        "version evidence"
+      ],
+      "evidence_ids": [
+        "references:advanced-workflows:polarization"
+      ]
+    },
+    {
+      "workflow_id": "elastic",
+      "objective": "elastic tensor or mechanical response",
+      "prerequisites": [
+        "strain/stress protocol",
+        "linear-response range",
+        "cell relaxation policy",
+        "Pulay-stress convergence"
+      ],
+      "steps": [
+        "reference relax",
+        "strained structures",
+        "internal relaxation or fixed-ion tests",
+        "tensor fit"
+      ],
+      "acceptance": [
+        "full tensor",
+        "fit residuals",
+        "symmetry and stability checks"
+      ],
+      "evidence_ids": [
+        "references:advanced-workflows:elastic"
+      ]
+    },
+    {
+      "workflow_id": "optical",
+      "objective": "dielectric, optical, or loss spectrum",
+      "prerequisites": [
+        "converged ground state",
+        "empty-state plan",
+        "frequency/broadening convention",
+        "k-point and SOC policy"
+      ],
+      "steps": [
+        "ground state",
+        "independent-particle or RPA response",
+        "GW/BSE if needed",
+        "spectrum convergence"
+      ],
+      "acceptance": [
+        "peak/onset convergence",
+        "method-stage provenance",
+        "broadening disclosure"
+      ],
+      "evidence_ids": [
+        "references:advanced-workflows:optical"
+      ]
+    },
+    {
+      "workflow_id": "constrained",
+      "objective": "constrained magnetic, occupation, or charge-transfer state",
+      "prerequisites": [
+        "constraint definition",
+        "target moment/occupation",
+        "release protocol",
+        "multiple initial states"
+      ],
+      "steps": [
+        "unconstrained reference",
+        "constrained state",
+        "constraint verification",
+        "release or comparison"
+      ],
+      "acceptance": [
+        "constraint satisfaction",
+        "state provenance",
+        "physical interpretation"
+      ],
+      "evidence_ids": [
+        "references:advanced-workflows:constrained"
+      ]
+    },
+    {
+      "workflow_id": "mlff",
+      "objective": "train, validate, or use a machine-learned force field",
+      "prerequisites": [
+        "training coverage",
+        "held-out structures",
+        "extrapolation indicator",
+        "reference DFT settings"
+      ],
+      "steps": [
+        "define configuration domain",
+        "train or select model",
+        "held-out force/energy validation",
+        "short production test",
+        "monitor extrapolation"
+      ],
+      "acceptance": [
+        "held-out error",
+        "coverage evidence",
+        "extrapolation behavior",
+        "reference-method provenance"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Best_practices_for_machine-learned_force_fields"
+      ]
+    },
+    {
+      "workflow_id": "dimer",
+      "objective": "locate and validate a transition state with the improved dimer method",
+      "prerequisites": [
+        "single starting structure",
+        "reaction coordinate hypothesis",
+        "MODECAR/DIMCAR policy",
+        "force and curvature target"
+      ],
+      "steps": [
+        "prepare initial mode",
+        "run dimer search",
+        "monitor projected force and curvature",
+        "follow or relax candidate",
+        "validate saddle connectivity"
+      ],
+      "acceptance": [
+        "projected-force residual",
+        "negative-curvature evidence",
+        "endpoint connectivity",
+        "one-mode or pathway validation"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Improved_Dimer_Method",
+        "vtst:projected-force"
+      ]
+    },
+    {
+      "workflow_id": "electron_phonon",
+      "objective": "compute electron-phonon coupling, self-energy, or transport observables",
+      "prerequisites": [
+        "electronic reference",
+        "phonon/q mesh",
+        "band window",
+        "ELPH mode and version",
+        "sampling target"
+      ],
+      "steps": [
+        "converge electronic and phonon references",
+        "generate coupling data",
+        "check band/q ranges",
+        "compute self-energy or transport",
+        "test mesh/window sensitivity"
+      ],
+      "acceptance": [
+        "mesh convergence",
+        "band-window validity",
+        "self-energy/transport provenance",
+        "version and known-issue check"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Electron-phonon_interactions",
+        "vasp-wiki:Known_issues"
+      ]
+    },
+    {
+      "workflow_id": "wannier_crpa",
+      "objective": "construct Wannier representations or perform cRPA/localized-orbital interpolation",
+      "prerequisites": [
+        "target subspace",
+        "disentanglement windows",
+        "k mesh",
+        "projection/LOCPROJ policy",
+        "exact VASP/Wannier version"
+      ],
+      "steps": [
+        "prepare projections",
+        "check spreads and band reproduction",
+        "validate interpolation",
+        "construct cRPA subspace",
+        "test window and mesh sensitivity"
+      ],
+      "acceptance": [
+        "band reproduction",
+        "localized-orbital identity",
+        "window stability",
+        "version-specific issue check"
+      ],
+      "evidence_ids": [
+        "vasp-wiki:Wannier_functions",
+        "vasp-wiki:CRPA",
+        "vasp-wiki:Known_issues"
+      ]
+    }
+  ]
+}

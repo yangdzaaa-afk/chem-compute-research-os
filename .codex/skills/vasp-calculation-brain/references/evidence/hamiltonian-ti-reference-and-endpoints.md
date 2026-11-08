@@ -1,0 +1,25 @@
+---
+title: Hamiltonian TI reference, endpoint and estimator audit
+source_id: hamiltonian-ti-reference-and-endpoints
+source_type: official_plus_method_paper_plus_inferred
+status: conditional
+workflow: advanced_md free_energy aimd
+url: https://vasp.at/wiki/Thermodynamic_integration
+applicability: lambda coupling between Hamiltonians, harmonic/internal-coordinate references and anharmonic corrections
+---
+
+# Hamiltonian TI：参考模型、积分对象与端点
+
+Reviewed 2026-10-20 against [VASP TI theory](https://vasp.at/wiki/Thermodynamic_integration) (oldid 37883), [TI implementation guide](https://vasp.at/wiki/Thermodynamic_integration_calculations), and [Guidelines for the analysis of free energy calculations](https://pmc.ncbi.nlm.nih.gov/articles/PMC4420631/) (TI/overlap/statistical diagnostics). Transfer statistical principles from the latter, not biomolecular software settings. No cited underlying paper is implied fulltext reviewed solely because the VASP pages cite it.
+
+For a specified ensemble the TI integrand is the ensemble average of the Hamiltonian derivative with respect to coupling, <partial H_lambda/partial lambda>_lambda. For linear potential interpolation U_lambda=(1-lambda)U0+lambda U1 with unchanged kinetic/constraint measure, it reduces to <U1-U0>_lambda. Forces drive the mixed-Hamiltonian sampling but a force difference is not the scalar free-energy integrand. Nonlinear coupling, lambda-dependent restraints, masses, temperature or constrained measure require the corresponding derivation; do not reuse the simple difference formula automatically. Reaction-coordinate force integration and Hamiltonian TI integrate different variables and estimands.
+
+VASP describes distinct VCAIMAGES, SCALEE and TILAMBDA implementations. A VCAIMAGES workflow combines image forces/stresses; SCALEE optionally reads DYNMATFULL to use a harmonic reference, otherwise its documented default reference is an ideal gas. DYNMATFULL presence therefore affects model identity, not merely restart performance. TILAMBDA uses an internal-coordinate harmonic reference with ICONST status 3 and a Cartesian HESSEMAT that is transformed internally. Check exact-build support and file semantics rather than treating these routes as interchangeable parameter spellings. The guide explicitly replaces obsolete ISPECIAL=0 in the cited old recipe with PHON_NSTRUCT=-1; do not copy that old tag unchecked.
+
+The official theory warns that a Cartesian harmonic reference is not rotation/translation invariant for gas molecules or adsorbate-substrate systems, and nearly vanishing Hessian eigenvalues can produce unphysical configurations toward lambda=0. Its center-of-mass/thermostat restriction is specific to conventional Cartesian-reference TI; it must not become a blanket prohibition of Langevin for every TI implementation. For internal-coordinate TI, the reference cycle is A1=A0,x+DeltaA0,x->0,q+DeltaA0,q->1. Audit the coordinate-transformation term; the page identifies cases where it vanishes, but an arbitrary coupled/redundant coordinate set is not thereby proven volume preserving. Resolve atom mapping, periodic images and reference origin before combining Hessian and trajectories.
+
+Classical MD TI yields a classical anharmonic free-energy difference under its sampling Hamiltonian. The page's harmonic reference formula is quasi-classical. Combining it with a quantum harmonic reference can be a declared approximation, not a fully quantum anharmonic calculation. Record mode subspace, treatment of translations/rotations and reference normalization; never add a correction to an unrelated quantum/classical baseline without an inclusion ledger.
+
+Derived acceptance: inspect equilibrium integrand time series at every lambda, reference stability and endpoint curvature; refine high-curvature regions and compare quadrature/grid sensitivity separately from statistical error. A small error bar at each point does not bound a missed endpoint feature. Hidden phases or state switches need equilibration/state identification and a reversible path; a visually smooth fit does not prove this. For FEP/BAR/MBAR cross-checks, request the needed cross-Hamiltonian energies and overlap diagnostics; TI itself does not require that every adjacent pair meet an arbitrary universal overlap percentage. These estimators have different data requirements. An endpoint single-point average on cheap-model snapshots is an energy correction, not automatically the free-energy correction; rare reweighting tails require overlap and sensitivity checks.
+
+Minimum evidence: H_lambda formula and ensemble; endpoint/reference identities and free energy; DYNMATFULL/HESSEMAT/ICONST provenance where used; actual integrand and sign; lambda grid and endpoint/quadrature tests; equilibrated blocks and state/phase checks; reference/transformation/quantum-classical correction ledger; cross-energy/overlap data when a reweighting estimator is invoked. This card supplies scientific guidance; authorized scheduler/image operations follow [execution-authorization.md](../execution-authorization.md).

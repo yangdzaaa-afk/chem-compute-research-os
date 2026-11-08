@@ -865,6 +865,68 @@ Current repository source exposes `remote_vasp_monitor_snapshot` on `remote-clus
 
 This is a coherent observation, not a transactional Slurm database snapshot. It cannot authorize execution, submit work, establish durable campaign state, parse per-image energy/force/convergence or magnetism, qualify science, release claims, or promote capability. Installed-copy and live-cluster parity remain a separate authorized validation step.
 
+## Detached VASP Monitor and Codex Follow-up
+
+`chem_compute_background_monitor` starts a bounded local worker for read-only VASP/Slurm observation. It requires one or more explicit Slurm job IDs, a project root, and remote paths under the supplied `remote_root`; it saves state and evidence under the configured external `CHEM_COMPUTE_EVIDENCE_ROOT`. `poll_seconds` controls silent sampling and defaults to 60 (bounded to 15..3600); `max_seconds` defaults to 86400 and is bounded to seven days. A person can set `wake_on` to choose which events resume the bound Codex thread: omit it to wake on terminal, transport/scheduler failures, stalls, and configured scientific anomalies, use `['terminal', 'abnormal']` for task completion or calculation anomalies, or use `[]` to record events without automatic wakeup.
+
+```json
+{
+  "action": "start",
+  "project_root": "/path/to/local/project",
+  "target": "yzw-cluster",
+  "remote_root": "/home/gengzi/yzw/zzh",
+  "queue_workdir_prefix": "/home/gengzi/yzw/zzh",
+  "job_ids": ["41544"],
+  "workdirs": ["/home/gengzi/yzw/zzh/relax"],
+  "poll_seconds": 60,
+  "max_seconds": 86400,
+  "wake_on": ["terminal", "abnormal", "stalled"],
+  "codex_thread_id": "<optional; defaults to CODEX_THREAD_ID>"
+}
+```
+
+When called from Codex, the worker binds the current `CODEX_THREAD_ID` automatically. Sampling remains silent: it does not create or run a heartbeat automation and it does not send periodic status messages. Only event types selected by `wake_on` are queued to the thread with `codex queue --thread <thread> --resume`; all other events remain available in the evidence ledger. The queue batch, event IDs, return code, and any resume warning are recorded in `wakeup_receipts.jsonl`; repeated samples do not wake the thread repeatedly. Definite queue failures are retried up to three times; a timeout is marked uncertain and is not retried to avoid duplicate work. Without a thread binding, or with `wake_on: []`, the worker still records immutable evidence and events, but no agent runs automatically.
+
+Scheduler terminal states, fatal VASP markers, stalled file progress, ambiguous nested-candidate scope, scheduler mismatches, repeated transport failures, permission failures, and monitor deadline/crashes have distinct events. A workdir that contains multiple nested VASP candidates emits `progress_scope_ambiguous`; pass the actual candidate workdirs explicitly before treating progress as stalled. A VASP output with its normal timing/accounting marker is excluded from stall detection. `COMPLETED` is scheduler evidence only; terminal events never claim scientific success. Fatal, stall, and scope events wake the agent when selected by `wake_on`, while the monitor continues running. The worker never submits, cancels, restarts, collects, or writes to remote calculation directories. It observes VASP monitor snapshots only; arbitrary shell commands and non-VASP parser monitoring are not part of this tool.
+
+### Intact adsorbate identity profile
+
+For a selected adsorption relaxation, `start` may include `scientific_profile` with the versioned `vasp.intact-adsorbate-identity` profile. The calling Agent must bind the declared adsorbate atom indices/elements to the exact input POSCAR, list every molecular connection required to retain the declared species, give each connection's evidence-backed maximum distance, and include scoped evidence references. These are task-specific criteria, not universal VASP or chemistry defaults. If the atom map, allowed chemistry, or criterion cannot be sourced from the project intent and reviewed evidence, do not invent one; start without the science profile or ask for the missing decision.
+
+```json
+{
+  "profile_id": "vasp.intact-adsorbate-identity",
+  "profile_version": "1.0.0",
+  "task_intent": "This free-energy node must remain the intact adsorbed molecule.",
+  "workdir": "/home/gengzi/yzw/zzh/project/adsorbate/relax",
+  "adsorbate_atoms": [
+    {"index": 18, "element": "N"},
+    {"index": 19, "element": "O"},
+    {"index": 20, "element": "O"},
+    {"index": 21, "element": "H"}
+  ],
+  "required_bonds": [
+    {"atom_i": 18, "atom_j": 19, "max_distance_angstrom": 1.55, "evidence_ref": "target-species"},
+    {"atom_i": 18, "atom_j": 20, "max_distance_angstrom": 1.55, "evidence_ref": "target-species"},
+    {"atom_i": 20, "atom_j": 21, "max_distance_angstrom": 1.25, "evidence_ref": "target-species"}
+  ],
+  "confirm_observations": 2,
+  "evidence_refs": [
+    {
+      "evidence_id": "target-species",
+      "evidence_kind": "user_intent",
+      "citation": "Selected species and atom mapping from the reviewed reaction-state record.",
+      "scope": "This adsorption free-energy node and this atom ordering.",
+      "version_or_date": "reviewed-2026-11-08"
+    }
+  ]
+}
+```
+
+The monitor reads the input `POSCAR` and latest `CONTCAR` as a bounded stable pair (64 KiB per file), binds the input structure hash, checks atom order/composition, and evaluates the declared required-bond distances with periodic minimum-image distances. A changed independent geometry that first crosses a criterion emits `scientific_identity_suspect`; if the violation persists for the configured number of distinct geometries, it emits `scientific_identity_violation_persistent`. Missing, truncated, changed-input, unmapped, malformed, or unparsable evidence is `unknown` and emits `scientific_monitor_unavailable` when actionable, never an intact pass. The full bounded POSCAR/CONTCAR text, hashes, criteria, evidence citations, distances, and classification are retained in the immutable event snapshot.
+
+This profile only classifies and wakes the Agent. It does not decide that a species is chemically dissociated from one distance alone, cancel or modify the job, repair inputs, or resume a calculation. The Agent must review the observed event and use the caller's previously declared stop/recovery disposition. Scheduler state and this geometric criterion remain separate from full scientific acceptance.
+
 ## Bounded VASP/NEB Parser Observation
 
 Current repository source exposes `chem_compute_vasp.neb_observation.v1` through `vasp_parse_neb` and `vasp_neb_check`, while `vasp_validate_incar_profile` reuses the same bounded root parser-file snapshot for remote validation.
@@ -872,8 +934,40 @@ Current repository source exposes `chem_compute_vasp.neb_observation.v1` through
 - Callers use either local `workdir` or remote `target + remote_workdir`; ambiguous path modes and non-absolute/traversing remote POSIX paths fail before local `Path` construction or transport. Remote calls delegate exactly once to `remote_vasp_monitor_snapshot(include_parser_files=true)`.
 - The parser binds every root and image file to the snapshot transport receipt's single observed absolute `vasp_workdir`. A coherent but out-of-scope alias such as `/tmp/INCAR` plus `/tmp/01/OUTCAR`, a target mismatch, a duplicate/missing trusted workdir, or a symlink/read failure fails closed while retaining sanitized transport evidence.
 - Each image reports bounded observations for the latest ionic step and energy, the last complete force block, required-accuracy marker state, runtime fatal markers, selected structure text, representation fingerprints, and a complete finite `magnetization (x)` table where available. Missing or truncated evidence remains partial, incomplete, or unknown.
+- The direct `vasp_parse_outcar_summary`, `vasp_parse_oszicar`, and `vasp_parse_vasprun` tools accept an explicit `backend=remote`, `target`, and remote POSIX file path. They materialize a bounded snapshot before parsing and emit a remote-path transport observation; remote-style paths without that explicit backend remain blocked instead of being opened as local files.
 
 Representation fingerprints describe the observed text representation only; they are not physical-equivalence hashes. Parser completeness, scheduler completion, required-accuracy text, and local moments do not establish NEB convergence, magnetic-state validity, endpoint consistency, barrier/MEP/TS validity, scientific qualification, claim release, or capability promotion. Installed-copy and live-cluster parity remain WP-11 work.
+
+## Structure-source credentials in Codex
+
+The structure adapters read credentials only from the MCP process environment:
+
+- `CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY` is required for live Materials Project retrieval.
+- `CHEM_COMPUTE_NOMAD_ACCESS_TOKEN` is optional for public NOMAD records and is used as a
+  bearer token when a selected record requires authorization.
+- COD public CIF retrieval needs no credential.
+
+`.env.example` documents the variable names but is not loaded automatically by the MCP.
+For a local stdio server, set the values in the shell that launches Codex and forward only
+the names through `env_vars` in `~/.codex/config.toml`:
+
+```bash
+export CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY="<your-materials-project-key>"
+export CHEM_COMPUTE_NOMAD_ACCESS_TOKEN="<optional-nomad-token>"
+```
+
+```toml
+[mcp_servers.chem-compute]
+env_vars = [
+  "CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY",
+  "CHEM_COMPUTE_NOMAD_ACCESS_TOKEN",
+]
+```
+
+The same names may be placed under `[mcp_servers.chem-compute.env]` with local values,
+but those values then reside in the local Codex configuration. Never commit that file or
+replace the placeholders in repository documentation with real credentials. Restart Codex
+after changing its MCP configuration.
 
 ## Install Into Local Codex
 
@@ -921,7 +1015,7 @@ execution, establish scientific success, or promote a capability.
 
 Run `uv sync --all-packages --all-extras --dev` before installation in a fresh clone so the official `mcp` SDK and test dependencies are available.
 
-Run the installer again after changing files under `tools/mcp/`, otherwise Codex will keep using the older installed copy.
+Run the installer again after changing files under `tools/mcp/`, otherwise Codex will keep using the older installed copy. For an already managed Chem Compute install, pass `--overwrite`; unrelated directories are refused and a failed replacement restores the previous copy.
 
 After installation, verify source/install/new-process parity without remote or
 scientific side effects:
@@ -985,7 +1079,7 @@ Restart Codex after changing MCP configuration.
 - `chem-legacy-reuse-mcp` exposes legacy behavior references; it does not authorize legacy imports as production dependencies.
 - `chem-local-runtime-mcp` runs registered local tools; results are local execution evidence only and cannot be promoted to final scientific success.
 - `chem-wsl-runtime-mcp` runs WSL tools and wrappers directly; results are WSL runtime evidence only.
-- `chem-remote-cluster-mcp` runs SSH/module/scheduler/log commands and exposes stable parsed helpers: `remote_targets`, `remote_slurm_queue`, `remote_node_status`, `remote_job_detail`, `remote_project_tree`, and `remote_vasp_progress`. `remote_targets` exposes the default `yzw-cluster` target and aliases; `remote_job_detail` queries multiple Slurm jobs with separate `scontrol show job <id> -o` calls. These wrap short bounded commands such as `squeue`, `sinfo`, `scontrol show job`, `find`, and `tail`; they do not replace compute authorization or product runner contracts.
+- `chem-remote-cluster-mcp` runs SSH/module/scheduler/log commands and exposes stable parsed helpers: `remote_targets`, `remote_slurm_queue`, `remote_node_status`, `remote_job_detail`, `remote_project_tree`, and `remote_vasp_progress`. `remote_targets` exposes the default `yzw-cluster` target and aliases; `remote_job_detail` queries multiple Slurm jobs with separate `scontrol show job <id> -o` calls. These wrap short bounded commands such as `squeue`, `sinfo`, `scontrol show job`, `find`, and `tail`; they do not replace compute authorization or product runner contracts. Queue responses include raw, parsed, and filtered counts and distinguish `no_jobs`, `parse_empty`, `scheduler_mismatch`, `remote_unreachable`, and `permission_denied`; a successful call with an empty `jobs` list is therefore not sufficient evidence that no scheduler job exists. `remote_vasp_progress` also probes one nested recovery directory when the requested root has no direct VASP output files.
 - Current-source local subprocess, SSH subprocess, guarded tail, VASP progress, remote snapshot, and local VASP parser adapters emit `chem_compute_core.transport_observation.v1`. The receipt keeps `client_workdir`, remote requested/resolved POSIX paths, and `local_materialization_path` separate; records `required`, `report`, or `not_applicable` missing policy; and never upgrades scheduler, parser, scientific, claim, or promotion status. Installed/live parity is not implied until WP-11 validation.
 - Gaussian submit/cancel/scratch cleanup tools require an authorization ticket. With a ticket they execute real scheduler/file operations; without one they return `BLOCK` rather than a pretend dry-run success.
 - `chem-remote-transfer-mcp` moves and verifies bytes; it does not promote artifacts into the product artifact/evidence system.
@@ -1001,6 +1095,7 @@ Restart Codex after changing MCP configuration.
 - `prepare_vasp_restart` is backend-aware: local paths are read locally, while `backend=remote|ssh` snapshots the remote workdir before producing restart/continuation plans. Explicit `write=true` can apply the bounded remote plan for safe file operations such as `CONTCAR -> POSCAR`, failed-start cleanup, and declared INCAR overrides.
 - `generate_potcar_default` builds an ordered local POTCAR from POSCAR element order and a caller-provided POTCAR root, or returns/executes a remote VASPKIT-backed command path when explicitly requested. POTCAR generation is auditable and order-verified when output exists.
 - Deep structure checks should use `chem-structure-mcp` with ASE/pymatgen-backed tools such as `structure_scientific_preflight_by_task_family`, `structure_adsorption_preflight`, `structure_remote_adsorption_batch_preflight`, and `structure_build_slab`. VASP audit findings for structure sections are routing/gating signals, not a replacement for those tools.
-- `structure_provider_catalog` and `structure_resolve_source_record` expose provider/source metadata for Materials Project, OPTIMADE index, COD, OQMD, JARVIS, NOMAD, AFLOW, C2DB, PubChem, and RCSB PDB. They support dry-run, fixture replay, and live provider metadata retrieval. Live retrieval hashes bounded provider responses and records adapter/status metadata, but returns no raw payload preview. When explicitly requested with `write_source_artifact=true`, source resolution can write a bounded local source artifact snapshot for MCP handoff and return its path/hash/ref; this is still a developer-tool snapshot, not a product artifact-store record. They return only secret environment-variable names and existence status, never secret values. Source records have `source_metadata_only` evidence ceilings and cannot replace `ResearchDecisionPackage`, canonical structures, conversion receipts, structure gates, engine preflight, final input approval, or claim evidence.
-- `structure_prepare_canonical_package` can consume either an explicit local structure path or a source record that carries a local source artifact snapshot path. Its package includes source artifact, canonical object, conversion receipt, lineage, task-family gate, and a compact handoff manifest for submit-gate verification. `submit_canonical_vasp_task` requires structure package refs for structure-sensitive families and verifies any supplied structure package refs against that compact summary before scheduler submission. These checks still do not resolve refs through persistent stores, approve final inputs, expose POTCAR content, run VASP, or promote scientific success.
+- `structure_provider_catalog` and `structure_resolve_source_record` expose provider/source metadata and live structure retrieval for Materials Project, COD, JARVIS, and NOMAD, plus the existing metadata-only provider registrations. Materials Project uses `CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY`; COD's public CIF endpoint needs no key; JARVIS-DFT public `JVASP-*` records use the stable NIST CIF route and need no key; NOMAD uses the record-specific `/systems/{entry_id}` endpoint and optionally `CHEM_COMPUTE_NOMAD_ACCESS_TOKEN`. A live MP, JARVIS, or NOMAD response is materialized as CIF when the provider returns a structure payload. `write_source_artifact=true` writes the source file under `<project_root>/structures/sources/` (or an explicit `source_artifact_dir`) and writes a matching `.source.json` provenance sidecar containing provider, record, URL, format, hash, and path, never credentials. OPTIMADE, OQMD, AFLOW, C2DB, and RCSB remain explicitly `metadata_only` and block live structure retrieval until a record-specific structure adapter is implemented. Source records have `source_metadata_only` evidence ceilings and cannot replace `ResearchDecisionPackage`, canonical structures, conversion receipts, structure gates, engine preflight, final input approval, or claim evidence.
+- `structure_prepare_canonical_package` can consume either an explicit local structure path or a source record that carries a local source artifact snapshot path. Its package includes source artifact, canonical object, conversion receipt, lineage, task-family gate, and a compact handoff manifest for submit-gate verification. Pass the returned `canonical_object.canonical_structure_path` to `vasp_input_bundle_compile` as `poscar_path`, together with the user's existing licensed `potcar_path`, to generate `INCAR`, `KPOINTS`, and `runbook.md` in a new work directory. On filesystems without hard-link support (for example macOS exFAT volumes), the compiler reports `publication_mode=exclusive_create` and uses exclusive creation for this local generated bundle; conflicts still fail closed. `submit_canonical_vasp_task` requires structure package refs for structure-sensitive families and verifies any supplied structure package refs against that compact summary before scheduler submission. These checks still do not resolve refs through persistent stores, approve final inputs, expose POTCAR content, run VASP, or promote scientific success.
+- A source-to-input sequence is: call `structure_resolve_source_record` in live mode with a record ID, `project_root`, and `write_source_artifact=true`; pass its returned `source_record` to `structure_prepare_canonical_package`; then use the returned canonical POSCAR with `structure_build_slab`, `structure_build_adsorption_sites`, or `vasp_input_bundle_compile`. For example, a COD fetch of record `9008467` or a JARVIS fetch of `JVASP-1002` needs no key and stores the CIF plus a `.source.json` provenance sidecar under `<project_root>/structures/sources/`. CIF input is converted to a sibling `*.canonical.vasp`; an existing local CIF/POSCAR/CONTCAR can be passed directly with `structure_path`. PubChem 3D records are stored as XYZ and feed the `adsorbate_path` argument of `structure_build_adsorption_sites`. `structure_resolve_source_record.next_steps` reflects the returned structure format. For VASP inputs, compile into a new `workdir` with the chosen task family and the user's existing POTCAR, and set `write=true` to materialize the generated bundle. If no project root is configured or supplied, source files are written into a temporary local directory, so pass `project_root` when the user needs a predictable location.
 - `chem-structure-mcp`, `chem-defect-mcp`, `chem-electronic-post-mcp`, and `chem-visualization-mcp` expose installed local/WSL scientific utilities for controlled developer calls; product workflows must still route accepted state, artifacts, gates, and claims through Chem Compute contracts.

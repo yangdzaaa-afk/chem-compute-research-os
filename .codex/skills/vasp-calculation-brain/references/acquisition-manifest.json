@@ -1,0 +1,659 @@
+{
+  "schema_version": "1",
+  "date_basis": "user_assigned_batch_date",
+  "note": "2026-10-12 is the user-assigned date for the existing download batch, not a reconstructed per-request timestamp. Applies only to listed source IDs with previously unknown dates; it is not a default for future downloads.",
+  "records": [
+    {
+      "source_id": "adsorption-thermochemistry-gates",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "aimd-diffusion-gates",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "atomate2-vasp-input-sets",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "bse-optical-convergence",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "defect-efnv-correction-scope",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "free-energy-thermochemistry",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "ishikawa-md-teaching",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "jcliu-lobster-quality",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "kitchin-surface-reference",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "materials-project-magnetism-scope",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "mironenko-adsorption-sites",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "mm-convergence-relaxation-order",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "phonopy-static-force-contract",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "polar-phonon-nac-gates",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "pygwbse-paper",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-00925ac9c6874dd4",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-00be8c606007bdbd",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-063f609285bd27ce",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-0738f3c8da4e0310",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-0ac1bba899fa3a69",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-0b791e5d9f0481fc",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-0cc858d2ba699ba7",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-0cf79228fa8cb403",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-0e261ae22edfc0a6",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-10843658a0456e04",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-11407dbc82a2cdd6",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-11e21dea7d314d84",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-140319dbbe9f9c32",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-14e822851b83001e",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-187323ec7b8057d6",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-190d15e7b2acbb04",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-1dcc95b149c96597",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-210ee6b4bf3798fc",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-22783e73516eb21d",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-23b723e6944ad21a",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-256cf3f782cf2ff4",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-2790b81b7616ed45",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-2956fb15cb77f3bd",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-2d51795c6ba70e8e",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-2f9ce7814684c8b3",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-31634d75271e2c96",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-31ef62c05f2d570b",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-3286b85c0005dc59",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-34d33fa2f5d577d3",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-37b0c514114a5c3a",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-37d090ffa295d32c",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-3ad226d8f6f368f2",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-3b477ed30aaf2b96",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-3e1d6174756e2a82",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-41e01cb01d56c382",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-479e11ae591ceece",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-4881f1ec5cecae44",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-48ffa68fdfc3027b",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-490829dd2cd6b2dc",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-4a49582d56b7c3ff",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-4a62c59b5b152c69",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-503f2902ca72864b",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-53b5e3a03b8e45e1",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-53d05cc0507bdab5",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-56fef2b3fb156f5a",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-58031c022cac0032",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-590fe4d413b8d978",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-5ef1db50784243b7",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6008e8ed7aa86358",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6276af38419fbb64",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6794890221bcc5c7",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-681533718d7a699b",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6a03ae30f28cae06",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6a54992d4bb5859a",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6c96e12ed9f37a06",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6cb6fea540d1699d",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-6ed9f0eeab77fadd",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-753773c6452c7c21",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-779205c109f3255c",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-78d69c5235cf7ed8",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-79b60065da401f5e",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-79fba09a61632dc8",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-7a0170f93f6d08d2",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-7efef135effe16d5",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-8494f0d4d2d9b0cd",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-88bdca7e98625fff",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-8b3fe1bd379f9cbc",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-8ba418f243d27a6e",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-8d84b5b8dede4f8e",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-8e8b60f64796a153",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-98cc0d8647d089d8",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-9d9e05bdcaaaf09d",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-a0d73508705db9fe",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-a3a41c3273f80c0f",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-a447e4726fa62a1d",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-a477ea7f5bc082ba",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-a6e3f237b73974cf",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-aa263ecd4a7260f2",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-aa81888c6b4f17aa",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-ab3b352c829c6e5c",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-aba13df83a1ec397",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-abcbcd421e5ff2b6",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-ac80a136518501df",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-acbcb7387a5bdc3f",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-adf98dcc7e7d95a9",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-af2faffef60f8005",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-b367e3d4a903e58e",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-b4f592e2ca768fd2",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-b5c78ddcdb488c76",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-b8899dd07cedc192",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-baafe536b813490d",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-bb24647288cb9dda",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-bba90eac2333e272",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-bc87d87cb03f7b7e",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-bd52c7f19738d68a",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-bf909d254a7e9894",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-c0d5a5a2ca7abe13",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-c167dfd249b3e68f",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-c3ec193ff2c2440b",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-c66b588d9330f06c",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-c72bced93a8f0ce7",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-c7a526c5409d18cd",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-c98b2b4c24af5ebe",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-cd47d35589d0b712",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-cec3720948029fed",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-cf677264e8b8b3e5",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-d0452b1fd2cfafd7",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-d0a006ad8924e9a3",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-d7059412cbb60e57",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-d80c48f310c83392",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-d8b0ab389cb58f64",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-dbee7a59b39499bc",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-dc7fcfc4ae23912f",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-dd024205d0a74a88",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-de29a0c790a87e43",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-deecd6b8ee2f18b0",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-e1397f704c5123c7",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-e35e53a5b14c2184",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-e8678bb64cd606ea",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-ee5640176d08789d",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-f02b8d28a1360f5a",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-f22320a728b337f2",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-f5955067265fee71",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-f5e6bbc3989d1db9",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-f6e3f30b4019332b",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-f7616782d1dab0cd",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-fa3f2391b2d10618",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-fe9985748158ce5f",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "src-fee50d1636b7f457",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-aimd-equilibration",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-forum-edwav-20734",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-forum-md-18455",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-free-energy-method-selection",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-imaginary-phonon-diagnosis",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-known-issues-2026-boundaries",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-known-issues-2026-constrained-gw",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-known-issues-2026-electron-phonon",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-known-issues-2026-gpu-meta-gga",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-known-issues-2026-wannier-response",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-md-ensemble-sampling",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-md-phonon-spectrum",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-mlff-production-gates",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-oom-resource-diagnosis",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-soc-mae",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vasp-workfunction",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vaspup-observable-convergence",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "vtst-force-optimizer-boundary",
+      "retrieved_at": "2026-10-12"
+    },
+    {
+      "source_id": "wolverton-phonon-instability",
+      "retrieved_at": "2026-10-12"
+    }
+  ]
+}

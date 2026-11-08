@@ -1,0 +1,403 @@
+{
+  "schema_version": "1",
+  "rules": [
+    {
+      "rule_id": "execution-is-not-convergence",
+      "claim": "A normal process exit, CONTCAR, or reached NSW/NELM is not numerical convergence.",
+      "status": "confirmed",
+      "source_type": "official_plus_case",
+      "evidence_ids": [
+        "vasp-wiki:EDIFFG",
+        "case:kitchin-iteration-limit"
+      ],
+      "applies_to": [
+        "all"
+      ],
+      "conditions": [
+        "inspect electronic and ionic residuals"
+      ]
+    },
+    {
+      "rule_id": "nelm-breach-diagnostic",
+      "claim": "Reaching NELM is a diagnostic signal requiring electronic convergence inspection.",
+      "status": "confirmed",
+      "source_type": "case_plus_parser",
+      "evidence_ids": [
+        "case:kitchin-iteration-limit"
+      ],
+      "applies_to": [
+        "electronic-convergence"
+      ],
+      "conditions": [
+        "do not label the run converged without a convergence marker"
+      ]
+    },
+    {
+      "rule_id": "ediffg-sign",
+      "claim": "Positive EDIFFG and negative EDIFFG represent different stopping criteria.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:EDIFFG"
+      ],
+      "applies_to": [
+        "relaxation"
+      ],
+      "conditions": [
+        "interpret the sign before assessing forces"
+      ]
+    },
+    {
+      "rule_id": "potcar-comparison-invariant",
+      "claim": "Comparable energies require consistent POTCAR family/order and ENCUT metadata.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:ENCUT"
+      ],
+      "applies_to": [
+        "comparison",
+        "convergence"
+      ],
+      "conditions": [
+        "read local metadata only; never redistribute pseudopotential content"
+      ]
+    },
+    {
+      "rule_id": "ldau-lmaxmix",
+      "claim": "DFT+U restarts and band calculations require compatible CHGCAR provenance and LMAXMIX for d/f elements.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:LMAXMIX",
+        "vasp-wiki:ICHARG"
+      ],
+      "applies_to": [
+        "dft+u",
+        "bands"
+      ],
+      "conditions": [
+        "check actual interpreted settings"
+      ]
+    },
+    {
+      "rule_id": "hybrid-no-ordinary-icharg11",
+      "claim": "Ordinary-DFT fixed-density ICHARG=11 is not a universal hybrid band recipe.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:hybrid-band-structure"
+      ],
+      "applies_to": [
+        "hybrid",
+        "bands"
+      ],
+      "conditions": [
+        "follow the current hybrid workflow"
+      ]
+    },
+    {
+      "rule_id": "noncollinear-version-gate",
+      "claim": "Noncollinear ISPIN/MAGMOM syntax is version-sensitive and must be checked against the returned VASP version.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:LNONCOLLINEAR",
+        "vasp-wiki:MAGMOM"
+      ],
+      "applies_to": [
+        "soc",
+        "noncollinear"
+      ],
+      "conditions": [
+        "VASP 6.5.0 rejects the old ISPIN=2/MAGMOM combination"
+      ]
+    },
+    {
+      "rule_id": "slab-vacuum-cell",
+      "claim": "Slab vacuum and fixed cell directions must be preserved while relaxing the slab.",
+      "status": "confirmed",
+      "source_type": "official_plus_case",
+      "evidence_ids": [
+        "vasp-wiki:IDIPOL",
+        "case:rosen-slab"
+      ],
+      "applies_to": [
+        "surface",
+        "adsorption"
+      ],
+      "conditions": [
+        "check dipole direction and center"
+      ]
+    },
+    {
+      "rule_id": "imaginary-phonon-scope",
+      "claim": "An imaginary phonon requires mode-level diagnosis; a harmonic calculation alone does not prove finite-temperature stability.",
+      "status": "confirmed",
+      "source_type": "official_plus_developer",
+      "evidence_ids": [
+        "vasp-wiki:imaginary-phonons",
+        "forum:20049"
+      ],
+      "applies_to": [
+        "phonon"
+      ],
+      "conditions": [
+        "retain mode vectors and test numerical and structural explanations"
+      ]
+    },
+    {
+      "rule_id": "md-ediffg-scope",
+      "claim": "EDIFFG is not an MD structural stopping criterion.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:EDIFFG",
+        "vasp-wiki:MD"
+      ],
+      "applies_to": [
+        "aimd"
+      ],
+      "conditions": [
+        "assess timestep, ensemble, drift, and sampling"
+      ]
+    },
+    {
+      "rule_id": "defect-search-not-single-relax",
+      "claim": "A single defect relaxation does not establish the lowest-energy configuration.",
+      "status": "reported_guideline",
+      "source_type": "method_project",
+      "evidence_ids": [
+        "doped:gga-workflow",
+        "shakenbreak:method"
+      ],
+      "applies_to": [
+        "defect"
+      ],
+      "conditions": [
+        "use multiple starts or a documented structure search"
+      ]
+    },
+    {
+      "rule_id": "reported-workaround-is-not-cause",
+      "claim": "A forum workaround remains unconfirmed until controlled comparisons support a causal explanation.",
+      "status": "confirmed_scope",
+      "source_type": "forum",
+      "evidence_ids": [
+        "forum:18165"
+      ],
+      "applies_to": [
+        "diagnosis"
+      ],
+      "conditions": [
+        "preserve the author and system conditions"
+      ]
+    },
+    {
+      "rule_id": "free-energy-is-observable-specific",
+      "claim": "A 0 K total-energy difference is not a finite-temperature free-energy difference; select and converge the vibrational, configurational, electronic, or thermodynamic-integration terms required by the target potential.",
+      "status": "conditional",
+      "source_type": "official_plus_maintainer",
+      "evidence_ids": [
+        "vasp-wiki:thermodynamic-integration",
+        "phonopy:qha"
+      ],
+      "applies_to": [
+        "free_energy",
+        "thermochemistry",
+        "qha"
+      ],
+      "conditions": [
+        "report temperature/pressure, reference states, grid, fit/statistical uncertainty"
+      ]
+    },
+    {
+      "rule_id": "charged-defect-correction-geometry-gate",
+      "claim": "eFNV/FNV charged-defect corrections are conditional on a compatible bulk geometry, dielectric response, potential alignment, and localized charge; do not transfer them to slabs or molecules by analogy.",
+      "status": "conditional",
+      "source_type": "maintainer_project",
+      "evidence_ids": [
+        "pydefect:efnv-scope",
+        "spinney:fnv-scope"
+      ],
+      "applies_to": [
+        "defect",
+        "charged_system"
+      ],
+      "conditions": [
+        "preserve raw and corrected energies and correction uncertainty"
+      ]
+    },
+    {
+      "rule_id": "bse-spectrum-own-convergence",
+      "claim": "BSE optical onset and excitonic peaks require convergence of their own k mesh, valence/conduction states, frequency grid, broadening, and response setup; a converged DFT band gap is insufficient.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:bse-optical-convergence"
+      ],
+      "applies_to": [
+        "bse",
+        "optics",
+        "response"
+      ],
+      "conditions": [
+        "return peak/onset changes and a stated spectral tolerance"
+      ]
+    },
+    {
+      "rule_id": "mlff-domain-and-extrapolation-gate",
+      "claim": "A low MLFF training error does not establish transferability; the deployment domain, held-out errors, and extrapolation indicators must be checked before prediction-only production.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:mlff-production-gates"
+      ],
+      "applies_to": [
+        "mlff",
+        "aimd"
+      ],
+      "conditions": [
+        "retain model/database hashes and stop or retrain outside the declared domain"
+      ]
+    },
+    {
+      "rule_id": "md-ensemble-sampling-gate",
+      "claim": "MDALGO, POTIM, NSW, TEBEG/TEEND, ISIF, and ISYM jointly define the sampled dynamics; equilibration and temperature control do not by themselves establish independent production statistics.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:md-ensemble-sampling"
+      ],
+      "applies_to": [
+        "aimd",
+        "mlff",
+        "advanced_md"
+      ],
+      "conditions": [
+        "return ensemble, restart, drift, block/autocorrelation, and trajectory completeness evidence"
+      ]
+    },
+    {
+      "rule_id": "known-issue-exact-build-gate",
+      "claim": "A VASP Known Issues entry is an exact-version and route gate: match the executable flavor, tags, backend, and affected observable before applying its workaround or rejecting a result.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues"
+      ],
+      "applies_to": [
+        "all"
+      ],
+      "conditions": [
+        "return version, build/backend, trigger tags, issue status, and independent check"
+      ]
+    },
+    {
+      "rule_id": "wannier-interpolation-cross-check",
+      "claim": "Wannier SCDM selection and KPOINTS_WAN interpolation require an explicit comparison to ab-initio eigenvalues when the lattice symmetry or energy-window route matches a known issue.",
+      "status": "conditional",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue105",
+        "vasp-wiki:Known_issues#KnownIssue106"
+      ],
+      "applies_to": [
+        "wannier",
+        "bands"
+      ],
+      "conditions": [
+        "retain raw window and path settings; compare selected k points"
+      ]
+    },
+    {
+      "rule_id": "elph-window-and-communication-gate",
+      "claim": "ELPH self-energy and transport runs must validate both the selected band window and the wavefunction communication mode; restrictive windows and high-k-point two-sided communication can cause crashes independent of physical convergence.",
+      "status": "conditional",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue104",
+        "vasp-wiki:Known_issues#KnownIssue68"
+      ],
+      "applies_to": [
+        "electron_phonon",
+        "transport"
+      ],
+      "conditions": [
+        "report band tags, k mesh, ELPH_WF_COMM_OPT, MPI tag limit"
+      ]
+    },
+    {
+      "rule_id": "accelerator-observable-cross-check",
+      "claim": "GPU completion is not evidence of correct forces, stress, Born charges, optical matrix elements, or excitonic wavefunctions when the executable backend and tags match a known GPU issue.",
+      "status": "conditional",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue96",
+        "vasp-wiki:Known_issues#KnownIssue97",
+        "vasp-wiki:Known_issues#KnownIssue99",
+        "vasp-wiki:Known_issues#KnownIssue103"
+      ],
+      "applies_to": [
+        "gpu",
+        "response",
+        "relaxation",
+        "phonon"
+      ],
+      "conditions": [
+        "compare CPU, alternate offload, or fixed release for the affected observable"
+      ]
+    },
+    {
+      "rule_id": "constrained-state-identity-gate",
+      "claim": "FERWE/FERDO constrained-occupation calculations require state identity checks across ionic steps; a converged SCF residual does not establish that the intended state remained occupied.",
+      "status": "conditional",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue60",
+        "vasp-wiki:Known_issues#KnownIssue58"
+      ],
+      "applies_to": [
+        "constrained",
+        "excited_state_defect"
+      ],
+      "conditions": [
+        "record occupations, eigenvalue ordering, LDIAG, and ionic-step mapping"
+      ]
+    },
+    {
+      "rule_id": "gw-band-parallelization-boundary",
+      "claim": "Do not use NPAR or NCORE band parallelization in GW unless the exact VASP release explicitly supports it; older single-k-point runs could continue with incorrect results or hangs.",
+      "status": "confirmed",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue59"
+      ],
+      "applies_to": [
+        "gw",
+        "response"
+      ],
+      "conditions": [
+        "inspect effective parallel layout before interpreting GW output"
+      ]
+    },
+    {
+      "rule_id": "truncated-kernel-stress-boundary",
+      "claim": "KERNEL_TRUNCATION can define an electrostatic model for reduced-dimensional systems, but its stress contribution and geometric thickness prerequisites must be checked before using cell relaxation or force comparisons.",
+      "status": "conditional",
+      "source_type": "official",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue40",
+        "vasp-wiki:Known_issues#KnownIssue32"
+      ],
+      "applies_to": [
+        "charged_system",
+        "surface",
+        "stress"
+      ],
+      "conditions": [
+        "report material thickness, normal cell vector, exact release, and whether stress is used"
+      ]
+    }
+  ]
+}

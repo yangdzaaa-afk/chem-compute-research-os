@@ -35,6 +35,7 @@ def file_hashes(root: Path) -> dict[str, str]:
         for path in sorted(root.rglob("*"))
         if path.is_file()
         and path.name != "install-manifest.json"
+        and not path.name.startswith("._")
         and "__pycache__" not in path.parts
         and path.suffix not in {".pyc", ".pyo"}
     }
@@ -67,6 +68,7 @@ def compare_runtime_files(source_root: Path, installed_root: Path) -> dict[str, 
 
 def probe_new_process(installed_root: Path, python_executable: str | None = None) -> dict[str, Any]:
     """Import the installed router in a fresh process and return its metadata."""
+    installed_root = installed_root.resolve()
     environment = os.environ.copy()
     extra_paths = [str(installed_root)]
     packages_root = installed_root.resolve().parents[1] / "packages"
@@ -80,8 +82,11 @@ def probe_new_process(installed_root: Path, python_executable: str | None = None
             *(part for part in environment.get("PYTHONPATH", "").split(os.pathsep) if part),
         ]
     )
+    probe_path = installed_root / "runtime_probe.py"
+    if not probe_path.is_file() and (installed_root / "tools" / "mcp" / "runtime_probe.py").is_file():
+        probe_path = installed_root / "tools" / "mcp" / "runtime_probe.py"
     completed = subprocess.run(
-        [python_executable or sys.executable, str(installed_root / "runtime_probe.py")],
+        [python_executable or sys.executable, str(probe_path)],
         cwd=installed_root,
         env=environment,
         capture_output=True,

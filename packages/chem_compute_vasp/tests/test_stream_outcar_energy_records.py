@@ -102,3 +102,18 @@ def test_last_marker_on_the_same_line_clears_earlier_valid_energy(tmp_path):
     result = _parse(tmp_path, "free energy TOTEN = -12 eV free energy TOTEN = NaN eV")
 
     assert result["total_energy_ev"] is None
+
+
+def test_frequency_modes_and_imaginary_modes_are_summarized(tmp_path):
+    result = _parse(
+        tmp_path,
+        "NIONS = 10\n"
+        "  1 f  =   1.000000 THz   33.356410 cm-1\n"
+        "  2 f  =  -0.500000 THz  -16.678205 cm-1\n"
+        "  2 f  =  -0.500000 THz  -16.678205 cm-1\n",
+    )
+
+    assert result["nions"] == 10
+    assert result["frequency_mode_count"] == 2
+    assert result["frequency_imaginary_mode_count"] == 1
+    assert result["frequency_imaginary_modes_cm1"] == pytest.approx([-16.678205])

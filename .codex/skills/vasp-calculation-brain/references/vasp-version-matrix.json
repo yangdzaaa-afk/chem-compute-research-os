@@ -1,0 +1,930 @@
+{
+  "schema_version": "1",
+  "policy": "Version records gate interpretation; they do not replace version-specific official documentation.",
+  "records": [
+    {
+      "record_id": "vasp-6.6.1-partial-hessian-checkpoint",
+      "versions": [
+        "6.6.0",
+        "6.6.1"
+      ],
+      "topics": [
+        "phonon",
+        "restart",
+        "partial_hessian"
+      ],
+      "status": "maintainer_confirmed_version_scope",
+      "claim": "Moderator replies on 2026-03-13 and 2026-07-30 distinguish IBRION=6 finite-difference checkpointing from IBRION=5, whose checkpoint support was not included in 6.6.1. A promised next release is not evidence of availability; later builds need current release verification. WAVECAR initialization is not displacement checkpointing.",
+      "evidence_ids": [
+        "https://vasp.at/forum/viewtopic.php?t=20595"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "all-version-gate",
+      "versions": [
+        "unknown"
+      ],
+      "topics": [
+        "all"
+      ],
+      "status": "verification_required",
+      "claim": "Do not infer tag syntax, defaults, or restart compatibility without the returned VASP version.",
+      "evidence_ids": [
+        "vasp-wiki:version",
+        "vasp-wiki:INCAR"
+      ]
+    },
+    {
+      "record_id": "vasp-6.5-noncollinear-input",
+      "versions": [
+        "6.5.0"
+      ],
+      "topics": [
+        "soc",
+        "noncollinear",
+        "magnetism"
+      ],
+      "status": "confirmed",
+      "claim": "The old ISPIN=2/MAGMOM combination is rejected for the documented VASP 6.5.0 noncollinear route; use current version-specific syntax.",
+      "evidence_ids": [
+        "vasp-wiki:LNONCOLLINEAR",
+        "vasp-wiki:MAGMOM"
+      ]
+    },
+    {
+      "record_id": "vasp-6-mlff-tags",
+      "versions": [
+        "6.0+"
+      ],
+      "topics": [
+        "mlff",
+        "aimd"
+      ],
+      "status": "version_scoped",
+      "claim": "MLFF tags and output conventions must be checked against the installed VASP 6 documentation before drafting inputs.",
+      "evidence_ids": [
+        "vasp-wiki:MLFF",
+        "vasp-wiki:Machine-learned_force_fields"
+      ]
+    },
+    {
+      "record_id": "vasp-6.4-oom-case",
+      "versions": [
+        "6.4.0"
+      ],
+      "topics": [
+        "phonon",
+        "memory",
+        "execution"
+      ],
+      "status": "reported_case",
+      "claim": "A 1536-atom Gamma-point force calculation reported out-of-memory behavior even after ENCUT reduction; memory diagnosis is architecture- and build-dependent.",
+      "evidence_ids": [
+        "forum:20158"
+      ],
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "isif-8-availability",
+      "versions": [
+        "6.4.1+"
+      ],
+      "topics": [
+        "relaxation",
+        "elastic",
+        "stress"
+      ],
+      "status": "confirmed",
+      "claim": "ISIF=8 is available only from VASP 6.4.1 onward.",
+      "evidence_ids": [
+        "vasp-wiki:ISIF"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "wrt-potential-availability",
+      "versions": [
+        "6.4.3+"
+      ],
+      "topics": [
+        "surface",
+        "electrochemistry",
+        "potential"
+      ],
+      "status": "confirmed",
+      "claim": "WRT_POTENTIAL can be used as a post-processing step from a converged CHGCAR with ALGO=None and is available from VASP 6.4.3 onward.",
+      "evidence_ids": [
+        "vasp-wiki:WRT_POTENTIAL",
+        "vasp-wiki:Vacuum_reference"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "kernel-truncation-availability-and-boundary",
+      "versions": [
+        "6.5.0+"
+      ],
+      "topics": [
+        "charged_system",
+        "surface",
+        "defect",
+        "electrostatics"
+      ],
+      "status": "confirmed_with_limitations",
+      "claim": "KERNEL_TRUNCATION/LTRUNCATE is available from VASP 6.5.0 and removes Coulomb interactions along selected non-periodic directions for 2D and 0D models. The current Known issues page still lists the truncated-kernel stress contribution as unimplemented; do not trust stress-driven cell relaxation without exact-version confirmation.",
+      "evidence_ids": [
+        "vasp-wiki:KERNEL_TRUNCATION/LTRUNCATE",
+        "vasp-wiki:Charged_systems_with_density_functional_theory",
+        "vasp-wiki:Known_issues#KnownIssue40"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "kernel-truncation-65x-numerical-bugs",
+      "versions": [
+        "6.5.0",
+        "6.5.1"
+      ],
+      "topics": [
+        "charged_system",
+        "surface",
+        "phonon",
+        "electrostatics"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "The VASP Known issues page records NaN energies and a surface-normal Ewald-force sign error for 2D KERNEL_TRUNCATION/IDIMENSIONALITY=2, first seen in 6.5.0 and fixed in 6.6.0. Check exact build and returned forces before reusing older results.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue63",
+        "vasp-wiki:Known_issues#KnownIssue62",
+        "vasp-wiki:Changelog"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "kernel-truncation-66-noisy-potential",
+      "versions": [
+        "6.6.0"
+      ],
+      "topics": [
+        "charged_system",
+        "surface",
+        "electrostatics"
+      ],
+      "status": "fixed_in_6.6.1",
+      "claim": "VASP 6.6.0 has a known noisy electrostatic potential for 2D Coulomb truncation, with affected potential and minor total-energy/force errors; the issue is listed as fixed in 6.6.1.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue72",
+        "vasp-wiki:Changelog"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "charged-slab-legacy-background-limit",
+      "versions": [
+        "all"
+      ],
+      "topics": [
+        "charged_system",
+        "surface",
+        "electrostatics"
+      ],
+      "status": "confirmed_scope_limit",
+      "claim": "The legacy uniform-background treatment of charged slabs has vacuum-dependent energies and no simple a-posteriori VASP correction. Treat a charged slab as a distinct electrostatic model; do not present LDIPOL alone as a charge correction.",
+      "evidence_ids": [
+        "vasp-wiki:NELECT",
+        "vasp-wiki:Electrostatic_corrections",
+        "vasp-wiki:Charged_systems_with_density_functional_theory"
+      ],
+      "do_not_generalize": false,
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "grace-model-availability-and-compatibility",
+      "versions": [
+        "6.6.0+"
+      ],
+      "topics": [
+        "mlff",
+        "aimd",
+        "relaxation"
+      ],
+      "status": "version_scoped",
+      "claim": "ML_GRACE_MODEL is available from VASP 6.6.0 and requires a VASPml build with GRACE support. VASP 6.6.0 is incompatible with GRACE models generated by tensorpotential >=0.5.8; VASP lists this as fixed in 6.6.1 and tested with tensorpotential 0.5.9 and 0.6.0. Older model packages may require metadata.json.",
+      "evidence_ids": [
+        "vasp-wiki:ML_GRACE_MODEL",
+        "vasp-wiki:Running_GRACE_force_fields_in_VASP",
+        "vasp-wiki:Known_issues#KnownIssue95"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "efield-inversion-symmetry-old-builds",
+      "versions": [
+        "5.4.4..6.6.0"
+      ],
+      "topics": [
+        "polarization",
+        "electric_field"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "For builds before VASP 6.6.0, the EFIELD route could retain inversion symmetry along the field direction specified by IDIPOL and suppress the induced dipole; the official workaround was ISYM=0. Verify this against the exact minor release and do not apply the workaround blindly to unrelated routes.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue50",
+        "vasp-wiki:Berry_phases_and_finite_electric_fields"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "meta-gga-noncollinear-optics-66x",
+      "versions": [
+        "6.6.0+"
+      ],
+      "topics": [
+        "optics",
+        "response",
+        "soc",
+        "meta_gga"
+      ],
+      "status": "open_known_issue",
+      "claim": "The VASP Known issues page reports incorrect optical matrix elements for kinetic-energy-density meta-GGA functionals with LOPTICS and noncollinear/SOC calculations in VASP 6.6.0; LPEAD=.TRUE. avoids the affected path. Check whether the installed release lists a fix before accepting the spectrum.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue100"
+      ],
+      "verified_at": "2026-10-14",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "born-charges-lcalceps-gpu-old-builds",
+      "versions": [
+        "6.3.0..6.6.1"
+      ],
+      "topics": [
+        "dielectric",
+        "phonon",
+        "polarization",
+        "gpu"
+      ],
+      "status": "fixed_in_6.6.1",
+      "claim": "Born effective charges from the LCALCEPS/PEAD path were wrong on GPU/OpenACC before 6.6.1; the dielectric tensor itself was unaffected, and LEPSILON DFPT results were not affected by this issue.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue93",
+        "vasp-wiki:Known_issues#KnownIssue92"
+      ],
+      "verified_at": "2026-10-14"
+    },
+    {
+      "record_id": "born-charge-asr-charged-cells",
+      "versions": [
+        "6.0.0+"
+      ],
+      "topics": [
+        "dielectric",
+        "phonon",
+        "polarization",
+        "charged_system"
+      ],
+      "status": "open_known_issue",
+      "claim": "The VASP Known issues page reports that enforcing the Born-charge acoustic sum rule to zero is invalid for charged cells; the issue affects LCALCEPS under some symmetry settings and LEPSILON regardless of ISYM. Check the current status before using Born charges from charged-cell calculations.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue92"
+      ],
+      "verified_at": "2026-10-14",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "phonon-interpolation-low-symmetry-supercell",
+      "versions": [
+        "6.2.0+"
+      ],
+      "topics": [
+        "phonon",
+        "electron_phonon"
+      ],
+      "status": "open_known_issue",
+      "claim": "The VASP Known issues page reports that Fourier interpolation from elongated or low-symmetry supercells can be wrong away from commensurate q-points because equally short atom-pair vectors may be missed. Cubic and hexagonal n x n x n supercells are explicitly listed as unaffected by this issue.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue110",
+        "vasp-wiki:Phonons_from_finite_differences",
+        "phonopy:formulation"
+      ],
+      "verified_at": "2026-10-14",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "electron-phonon-magnetic-self-energy",
+      "versions": [
+        "6.5.0+"
+      ],
+      "topics": [
+        "electron_phonon",
+        "magnetism"
+      ],
+      "status": "open_known_issue",
+      "claim": "The VASP Known issues page reports incorrect ELPH_SELFEN_FAN results for ISPIN=2 systems with moment-reversing symmetry (including many antiferromagnets); ISYM=0 is the listed workaround. Check for a release-specific fix and validate magnetic symmetry before reusing affected results.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue109"
+      ],
+      "verified_at": "2026-10-14",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-111-algo-all-edwav",
+      "versions": [
+        "6.1.0+"
+      ],
+      "topics": [
+        "convergence",
+        "electronic",
+        "large_system"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 111: ALGO=All from random wavefunctions can fail at the first conjugate-gradient step with rot.F/EDWAV gradient-not-orthogonal errors, especially for large systems. A documented workaround is to converge with ALGO=Normal and restart ALGO=All from WAVECAR; confirm the exact build and preserve the failing evidence.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue111"
+      ],
+      "verified_at": "2026-10-24",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-108-metagga-sregtm2l",
+      "versions": [
+        "6.4.3+"
+      ],
+      "topics": [
+        "meta_gga",
+        "functional"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 108: the functional derivative of METAGGA=SREGTM2L (v2-sregTM-L) is incorrect. Do not use this functional for quantitative forces or response properties until the exact release records a fix.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue108"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-107-wanproj-parallel-io",
+      "versions": [
+        "6.2.0+"
+      ],
+      "topics": [
+        "wannier",
+        "io",
+        "parallel"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 107: LWRITE_WANPROJ=True can abort a parallel run because all MPI ranks delete and recreate WANPROJ. LH5=True writing to vaspwave.h5 is not affected; treat the result as an I/O failure, not a scientific convergence signal.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue107"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-106-scdm-window",
+      "versions": [
+        "6.5.0+"
+      ],
+      "topics": [
+        "wannier",
+        "scdm"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 106: with LSCDM=True and the in-VASP CUTOFF_TYPE route, the energy window weights projections twice, effectively squaring the intended window. Results may remain useful but do not claim documented SCDM behavior without exact-version verification.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue106"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-105-kpoints-wan-symmetry",
+      "versions": [
+        "6.2.0+"
+      ],
+      "topics": [
+        "wannier",
+        "bands",
+        "symmetry"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 105: Wannier-interpolated bands along KPOINTS_WAN can be wrong for highly symmetric lattices because equally short lattice vectors are not all averaged. Increase validation against ab-initio points and check the exact fix status.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue105"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-104-elph-band-range",
+      "versions": [
+        "6.5.0+"
+      ],
+      "topics": [
+        "electron_phonon",
+        "transport",
+        "crash"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 104: ELPH_SELFEN_GAPS or ELPH_TRANSPORT with restrictive ELPH_SELFEN_BAND_START/STOP (including _KP variants) can access bands outside the allocated range and crash. Keep the band window broad enough for all relevant states or verify a fixed release.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue104"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-103-lnoaugxc-spin-fft",
+      "versions": [
+        "6.4.3+"
+      ],
+      "topics": [
+        "meta_gga",
+        "spin",
+        "parallel",
+        "fft"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 103: LNOAUGXC=True with ISPIN=2 and unevenly divided FFT grids can produce wrong potentials, energies, and forces. Compare a serial/even-grid or LNOAUGXC=False calculation before trusting results.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue103"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-102-msdgw-compression",
+      "versions": [
+        "6.6.1"
+      ],
+      "topics": [
+        "gw",
+        "stochastic",
+        "compression"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 102: mixed-stochastic deterministic compression can fail during Cholesky orthonormalization because the compression matrix is passed with an incorrect stride. Treat MSDGW_F/MSDGW_NXI runs as version-sensitive and retain an uncompressed cross-check.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue102"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-101-gamma-timmev-complex",
+      "versions": [
+        "5.4.4+"
+      ],
+      "topics": [
+        "tddft",
+        "timedev",
+        "gamma"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 101: the Gamma executable with ALGO=TIMEEV silently truncates complex transition coefficients to their real part. Use a non-gammareal build for TDDFT time propagation unless the exact release documents a fix.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue101"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-99-gpu-hybrid-dav",
+      "versions": [
+        "6.6.0"
+      ],
+      "topics": [
+        "gpu",
+        "hybrid",
+        "convergence",
+        "crash"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 99: hybrid calculations using ALGO=Normal/DAV can randomly crash on Nvidia GPUs due to an OpenACC async race. The listed workarounds are ALGO=Damped or disabling asynchronous execution; verify on the licensed build.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue99"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-98-unsorted-eigenvalues",
+      "versions": [
+        "6.4.3..6.6.0"
+      ],
+      "topics": [
+        "bands",
+        "convergence",
+        "crash"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "Known issue 98: band-gap detection can abort on unsorted eigenvalues with an internal bandgap_tools error; the page lists this issue as fixed in 6.6.0. Preserve the exact output before attributing it to input convergence.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue98"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-97-gpu-bse-wavefunction",
+      "versions": [
+        "6.6.0+"
+      ],
+      "topics": [
+        "gpu",
+        "bse",
+        "tdhf",
+        "response"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 97: BSE/TDHF excitonic-wavefunction calculations can crash with an OpenACC fatal error on GPU. Validate on CPU or a fixed build before interpreting missing excitonic wavefunctions as physics.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue97"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-96-amd-vdw-stress",
+      "versions": [
+        "6.6.0"
+      ],
+      "topics": [
+        "gpu",
+        "amd",
+        "vdw",
+        "stress"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 96: AMD GPU OpenMP-target calculations with Cray and LUSE_VDW=True can yield wrong stress tensors. Compare OMP_TARGET_OFFLOAD=DISABLED or a CPU reference before cell relaxation.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue96"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-95-grace-tensorpotential",
+      "versions": [
+        "6.6.0"
+      ],
+      "topics": [
+        "mlff",
+        "grace",
+        "compatibility"
+      ],
+      "status": "fixed_in_6.6.1",
+      "claim": "Known issue 95: GRACE models generated by tensorpotential >=0.5.8 are incompatible with VASPml in 6.6.0; the page lists the issue as fixed in 6.6.1. Check model metadata and the exact VASPml build.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue95",
+        "vasp-wiki:Changelog"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-94-spin-mgga-forces",
+      "versions": [
+        "6.6.0"
+      ],
+      "topics": [
+        "meta_gga",
+        "spin",
+        "forces"
+      ],
+      "status": "fixed_in_6.6.1",
+      "claim": "Known issue 94: spin-polarized meta-GGA forces are wrong in VASP 6.6.0 and listed as fixed in 6.6.1. Do not reuse 6.6.0 force-driven relaxations without a controlled recheck.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue94",
+        "vasp-wiki:Changelog"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-91-libmbd-kmesh",
+      "versions": [
+        "6.4.3+"
+      ],
+      "topics": [
+        "libmbd",
+        "vdw",
+        "kpoints"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 91: libMBD receives the default KSPACING=0.5 mesh instead of the KPOINTS or KSPACING mesh requested by the user. Check the effective mesh before comparing libMBD energies.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue91"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-74-libmbd-neb",
+      "versions": [
+        "6.4.3+"
+      ],
+      "topics": [
+        "libmbd",
+        "neb",
+        "vdw"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 74: NEB calculations do not run properly and can produce wrong results when libMBD is compiled with ScaLAPACK/MPI. Confirm the library build boundary before using libMBD in NEB.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue74"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-68-elph-mpi-tag",
+      "versions": [
+        "6.5.0+"
+      ],
+      "topics": [
+        "electron_phonon",
+        "mpi",
+        "transport"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 68: ELPH_WF_COMM_OPT=0 with many k points can overflow MPI_TAG_UB. The listed alternatives are ELPH_WF_COMM_OPT=1 or, if needed, ELPH_WF_REDISTRIBUTE=False; verify communication settings on the target build.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue68"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-67-ldau-rpaforce",
+      "versions": [
+        "6.1.0..6.6.0"
+      ],
+      "topics": [
+        "rpa",
+        "dft_u",
+        "forces"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "Known issue 67: LDAU with LRPAFORCE=True had a double-counting error in RPA forces; the page lists this as fixed in 6.6.0. Treat older RPA+U relaxations as version-sensitive.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue67"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-66-kpar-deadlock",
+      "versions": [
+        "6.1.0..6.6.0"
+      ],
+      "topics": [
+        "parallel",
+        "kpar",
+        "convergence"
+      ],
+      "status": "partially_fixed_in_6.6.0",
+      "claim": "Known issue 66: KPAR>1 can rarely make MPI groups take inconsistent SCF break decisions and deadlock. Keep a reproducible serial/KPAR=1 check for unexplained hangs and consult the exact patch status.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue66"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-64-wannier90-win-length",
+      "versions": [
+        "6.2.0+"
+      ],
+      "topics": [
+        "wannier",
+        "io"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 64: WANNIER90_WIN is hard-limited to 8192 characters. Long Wannier90 inputs need a shorter generated file or an exact-build patch review.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue64"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-60-constrained-occupation-order",
+      "versions": [
+        "6.0.0+"
+      ],
+      "topics": [
+        "constrained_occupation",
+        "delta_scf",
+        "ionic"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "Known issue 60: FERWE/FERDO constrained occupations with ISMEAR=-2 may not preserve state order between ionic steps even with LDIAG=False. Check the release status before using delta-SCF relaxations or MD.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue60"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-59-gw-band-parallel",
+      "versions": [
+        "5.4.1..6.6.0"
+      ],
+      "topics": [
+        "gw",
+        "parallel",
+        "ncore",
+        "npar"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "Known issue 59: GW does not support NPAR/NCORE band parallelization; some single-k-point older runs continued silently with wrong results or hangs. Remove these tags or use the exact release guard before trusting GW output.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue59"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-58-fixed-occupation-ionic",
+      "versions": [
+        "6.2.1..6.4.0"
+      ],
+      "topics": [
+        "constrained_occupation",
+        "ionic",
+        "aimd"
+      ],
+      "status": "fixed_in_6.4.0",
+      "claim": "Known issue 58: VASP 6.2.1–6.3.x mishandled FERWE/FERDO fixed occupations between ionic steps, affecting relaxations and MD. Recheck affected trajectories with a fixed release.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue58"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-56-elph-transport-mobility",
+      "versions": [
+        "6.5.0..6.6.0"
+      ],
+      "topics": [
+        "electron_phonon",
+        "transport",
+        "mobility"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "Known issue 56: ELPH_TRANSPORT_DRIVER=1 reported wrong mobilities because electron- and hole-resolved Onsager coefficients were not computed. Verify the exact driver and fixed release before comparing mobility.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue56"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-54-elph-magnetic-matrix",
+      "versions": [
+        "6.5.0..6.6.0"
+      ],
+      "topics": [
+        "electron_phonon",
+        "magnetism"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "Known issue 54: magnetic ISPIN=2 electron-phonon matrix elements used only the first spin component. Treat older magnetic ELPH results as version-sensitive.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue54"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-50-efield-symmetry",
+      "versions": [
+        "5.4.4..6.6.0"
+      ],
+      "topics": [
+        "polarization",
+        "electric_field",
+        "symmetry"
+      ],
+      "status": "fixed_in_6.6.0",
+      "claim": "Known issue 50: older EFIELD calculations could retain inversion symmetry along the field and suppress dipole formation. The official workaround was ISYM=0; verify the exact release and field direction before applying it.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue50"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-40-kernel-truncation-stress",
+      "versions": [
+        "6.5.0+"
+      ],
+      "topics": [
+        "kernel_truncation",
+        "stress",
+        "surface",
+        "charged_system"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 40: stress from KERNEL_TRUNCATION is not implemented. Do not use truncated-kernel stress as the sole cell-relaxation criterion without an exact official update.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue40"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-32-kernel-truncation-vacuum",
+      "versions": [
+        "all"
+      ],
+      "topics": [
+        "kernel_truncation",
+        "surface",
+        "charged_system"
+      ],
+      "status": "confirmed_scope_limit",
+      "claim": "Known issue 32: 2D Coulomb truncation requires the normal lattice vector to be at least twice the material thickness. Treat this as a geometry prerequisite, not as a universal vacuum recommendation.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue32"
+      ],
+      "verified_at": "2026-10-15",
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-112-gamma-crpa",
+      "versions": [
+        "6.1.0+"
+      ],
+      "topics": [
+        "crpa",
+        "dft_u",
+        "response",
+        "executable_flavor"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 112: constrained-RPA (ALGO=CRPA, CRPAR, or 2E4W) with the Gamma-only executable can return incorrect screened U/J or segfault; standard and noncollinear executables are outside the listed issue. Official workaround: run the cRPA step with the standard executable. Check exact flavor and release.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue112"
+      ],
+      "references": [
+        "references/evidence/vasp-known-issues-112-114.md"
+      ],
+      "verified_at": "2026-10-24",
+      "upstream_revision": 38249,
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-113-metal-low-scaling-gw-rpa",
+      "versions": [
+        "6.1.0+"
+      ],
+      "topics": [
+        "gw",
+        "rpa",
+        "metal",
+        "parallel",
+        "response"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 113: low-scaling metallic GW/RPA algorithms G0W0R, ACFDTR, or RPAR can produce a wrong long-wavelength polarizability head and wrong quasiparticle/correlation energies; at zero temperature the error can depend on MPI rank count. LFINITE_TEMPERATURE omits the Drude term. Insulators and constrained-RPA are explicitly not affected; no workaround is listed.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue113"
+      ],
+      "references": [
+        "references/evidence/vasp-known-issues-112-114.md"
+      ],
+      "verified_at": "2026-10-24",
+      "upstream_revision": 38249,
+      "do_not_generalize": true
+    },
+    {
+      "record_id": "known-issue-114-noncollinear-linear-response-gpu-omp",
+      "versions": [
+        "6.2.0+"
+      ],
+      "topics": [
+        "phonon",
+        "dielectric",
+        "response",
+        "gpu",
+        "openmp",
+        "noncollinear"
+      ],
+      "status": "open_known_issue",
+      "claim": "Known issue 114: noncollinear GPU linear-response calculations (LEPSILON or IBRION=7/8) can be wrong due to a race condition in the first-order spinor potential. LEPSILON on CPUs with multiple OpenMP threads is also affected. Listed workaround: CPU with OMP_NUM_THREADS=1. Check exact backend, spin mode, release and response path.",
+      "evidence_ids": [
+        "vasp-wiki:Known_issues#KnownIssue114"
+      ],
+      "references": [
+        "references/evidence/vasp-known-issues-112-114.md"
+      ],
+      "verified_at": "2026-10-24",
+      "upstream_revision": 38249,
+      "do_not_generalize": true
+    }
+  ]
+}

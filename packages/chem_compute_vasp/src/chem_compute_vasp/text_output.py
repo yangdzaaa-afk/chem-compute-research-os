@@ -20,6 +20,18 @@ AIMD_TEMPERATURE_PATTERN = re.compile(
 )
 _OUTCAR_TOTAL_ENERGY_RECORD = re.compile(r"free[ \t]+energy[ \t]+TOTEN[ \t]*=[ \t]*(\S*)")
 _OUTCAR_ENERGY_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
+_OUTCAR_NIONS_RECORD = re.compile(r"\bNIONS\s*=\s*(\d+)", re.IGNORECASE)
+_VASP_FREQUENCY_MODE_RECORD = re.compile(
+    r"^\s*(\d+)\s+f\s*=\s*"
+    r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?)\s+THz\b"
+    r"(.*)$",
+    re.IGNORECASE,
+)
+_VASP_FREQUENCY_CM_RECORD = re.compile(
+    r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?)\s*cm\s*[-^]?\s*1\b",
+    re.IGNORECASE,
+)
+_THZ_TO_CM1 = 33.3564095198152
 
 
 def _finite_outcar_energy_number(token: str) -> float | None:
@@ -71,7 +83,12 @@ def stream_outcar_summary(
         "max_force_ev_per_ang": None,
         "aimd_temperature_history_schema_version": AIMD_TEMPERATURE_HISTORY_SCHEMA_VERSION,
         "aimd_temperature_history": [],
+        "nions": None,
+        "frequency_mode_count": 0,
+        "frequency_imaginary_mode_count": 0,
+        "frequency_imaginary_modes_cm1": [],
     }
+    frequency_modes: dict[int, float] = {}
     tail = ""
     structure = poscar_path or path.parent / "POSCAR"
     mask = None
@@ -98,6 +115,26 @@ def stream_outcar_summary(
         if summary["version_line"] is None:
             summary["version_line"] = first_matching_line(text, "vasp.")
         for line in text.splitlines():
+            nions_match = _OUTCAR_NIONS_RECORD.search(line)
+            if nions_match:
+                summary["nions"] = int(nions_match[1])
+            frequency_match = _VASP_FREQUENCY_MODE_RECORD.match(line)
+            if frequency_match:
+                try:
+                    mode_index = int(frequency_match[1])
+                    frequency_thz = float(frequency_match[2])
+                except ValueError:
+                    mode_index = 0
+                    frequency_thz = math.nan
+                if mode_index > 0 and math.isfinite(frequency_thz):
+                    cm_match = _VASP_FREQUENCY_CM_RECORD.search(frequency_match[3])
+                    frequency_cm1 = (
+                        float(cm_match[1])
+                        if cm_match is not None
+                        else frequency_thz * _THZ_TO_CM1
+                    )
+                    if math.isfinite(frequency_cm1):
+                        frequency_modes[mode_index] = frequency_cm1
             for energy in _OUTCAR_TOTAL_ENERGY_RECORD.finditer(line):
                 # The last record is authoritative even if it is empty or
                 # malformed: never retain an older energy or a numeric prefix.
@@ -119,6 +156,11 @@ def stream_outcar_summary(
 
     summary.update(scan_text_log(path, consume, buffer_bytes=buffer_bytes))
     summary.update(forces.result())
+    frequencies = [frequency_modes[index] for index in sorted(frequency_modes)]
+    imaginary = [value for value in frequencies if value < 0]
+    summary["frequency_mode_count"] = len(frequencies)
+    summary["frequency_imaginary_mode_count"] = len(imaginary)
+    summary["frequency_imaginary_modes_cm1"] = imaginary[:20]
     return summary
 
 

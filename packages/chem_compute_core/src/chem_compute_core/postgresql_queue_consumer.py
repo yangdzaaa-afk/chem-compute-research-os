@@ -21,10 +21,11 @@ try:
 except ImportError:
     PSYCOPG2_AVAILABLE = False
 
-from chem_compute_core.authorization import (
-    evaluate_authorization_ticket_for_side_effect,
+from chem_compute_core._queue_authorization import (
+    AuthorizationTicketResolver,
+    LocalOperationAuthorization,
 )
-from chem_compute_core.contracts import DomainRef, GateStatus, RunnerQueueState
+from chem_compute_core.contracts import DomainRef, RunnerQueueState
 from chem_compute_core.metadata_store import MetadataStoreProfile
 from chem_compute_core.queue_consumer import (
     QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION,
@@ -54,6 +55,9 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         *,
         profile: MetadataStoreProfile,
         connection_pool_size: int = 5,
+        skip_authorization: bool = False,
+        authorization_ticket_resolver: AuthorizationTicketResolver | None = None,
+        target_environment: str | None = None,
     ) -> None:
         """Initialize PostgreSQL queue consumer.
 
@@ -79,6 +83,11 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         self._connections: list[Any] = []
         self._lock = threading.RLock()
         self._initialized = False
+        self._authorization = LocalOperationAuthorization(
+            skip_authorization=skip_authorization,
+            authorization_ticket_resolver=authorization_ticket_resolver,
+            target_environment=target_environment or profile.target_environment,
+        )
 
     def _get_connection(self) -> Any:
         """Get a database connection from the pool."""
@@ -251,28 +260,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
 
         Validates authorization before enqueueing.
         """
-        # Validate authorization ticket before enqueueing
-        # Note: In production, spec.authorization_ref (DomainRef) should be resolved
-        # to an actual AuthorizationTicketModel via a ticket store lookup.
-        # For now, we pass None to allow testing without full authorization infrastructure.
-        auth_evaluation = evaluate_authorization_ticket_for_side_effect(
-            ticket=None,  # TODO: Resolve spec.authorization_ref to AuthorizationTicketModel
-            action="queue.enqueue",
-            target_environment="development",
-            operator="campaign_queue_orchestrator",
-            purpose=f"Enqueue task {spec.task_id} for campaign {spec.campaign_id}",
-            authoritative_refs=[
-                spec.campaign_id,
-                spec.graph_id,
-                spec.task_id,
-                spec.authorization_ref.ref_id,
-            ],
-            runner_profile_ref=spec.runner_profile_ref,
-        )
-
-        if auth_evaluation.gate.status != GateStatus.PASS:
-            blockers = ", ".join(auth_evaluation.gate.blockers)
-            raise ValueError(f"Authorization denied for task {spec.task_id}: {blockers}")
+        self._authorization.authorize(spec, action="queue.enqueue")
 
         conn = self._get_connection()
         try:
@@ -398,7 +386,9 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         if result["completed_count"] != len(depends_on):
                             continue  # Not all dependencies completed
 
-                    records.append(self._row_to_record(row))
+                    record = self._row_to_record(row)
+                    if self._authorization.can_dispatch(record.spec):
+                        records.append(record)
 
                 conn.commit()
                 return tuple(records)
@@ -444,8 +434,11 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 if row is None:
                     raise ValueError(f"Task {task_id} not found or not in READY state")
 
+                record = self._row_to_record(row)
+                self._authorization.authorize(record.spec, action="queue.dispatch")
+
                 conn.commit()
-                return self._row_to_record(row)
+                return record
 
         except Exception:
             conn.rollback()

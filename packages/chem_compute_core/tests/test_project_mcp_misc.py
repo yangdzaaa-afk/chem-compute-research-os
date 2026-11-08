@@ -446,14 +446,58 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
     ).hexdigest()[:16]
     assert root_b == evidence_root / "projects" / project_b_id / "authorization_tickets"
     assert policy_b != policy_a
-    with pytest.raises(authorization.AuthorizationTicketRootPolicyError) as error:
-        authorization.authorization_check_ticket(
-            {
-                "ticket_path": str(ticket_path),
-                "command": "hostname",
-            }
+    checked = authorization.authorization_check_ticket(
+        {"ticket_path": str(ticket_path), "command": "hostname"}
+    )
+    assert checked["status"] == "authorized"
+    assert Path(str(checked["ticket_path"])) == ticket_path
+    recorded = authorization.authorization_record_execution(
+        {
+            "ticket_path": str(ticket_path),
+            "run_id": "project-a-lifecycle",
+            "command": "hostname",
+            "status": "completed",
+        }
+    )
+    assert recorded["status"] == "ok"
+    assert Path(str(recorded["record_path"])).is_file()
+
+
+def test_authorization_record_execution_reuses_ticket_project_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.mcp.servers import authorization
+
+    project_a = tmp_path / "project-a"
+    project_b = tmp_path / "project-b"
+    project_a.mkdir()
+    project_b.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    monkeypatch.delenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", raising=False)
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_a))
+
+    root_a, _policy_a = authorization.configured_approved_ticket_root()
+    created = authorization.authorization_create_ticket(
+        ticket_arguments(
+            root_a,
+            ticket_id="PROJECT-A-RECORD",
         )
-    assert error.value.code == "authorization_ticket_path_out_of_scope"
+    )
+    ticket_path = Path(str(created["ticket_path"]))
+
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_b))
+    recorded = authorization.authorization_record_execution(
+        {
+            "ticket_path": str(ticket_path),
+            "run_id": "project-a-record",
+            "command": "hostname",
+            "status": "completed",
+        }
+    )
+    assert recorded["status"] == "ok"
+    assert Path(str(recorded["record_path"])).is_file()
 
 
 def test_authorization_project_lease_is_user_facing_and_project_scoped(tmp_path: Path) -> None:

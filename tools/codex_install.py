@@ -193,7 +193,12 @@ def _load_installer(source_root: Path):
     return installer
 
 
-def install_project(install_root: Path, source_root: Path = ROOT) -> dict[str, Any]:
+def install_project(
+    install_root: Path,
+    source_root: Path = ROOT,
+    *,
+    overwrite: bool = False,
+) -> dict[str, Any]:
     source_root = source_root.expanduser().resolve()
     install_root = install_root.expanduser().absolute()
     report = build_check_report(source_root)
@@ -214,7 +219,8 @@ def install_project(install_root: Path, source_root: Path = ROOT) -> dict[str, A
 
     try:
         installer = _load_installer(source_root)
-        installed = Path(installer.install(install_root))
+        install_function = installer.install_overwrite if overwrite else installer.install
+        installed = Path(install_function(install_root))
     except Exception as exc:  # pragma: no cover - exact installer errors vary by platform
         return {
             **report,
@@ -262,6 +268,7 @@ def install_project(install_root: Path, source_root: Path = ROOT) -> dict[str, A
             if report["missing_python_dependencies"]
             else "installed",
             "install_root": str(installed),
+            "overwrite": overwrite,
             "launch_argv": launch_argv,
             "launch_command": _command(launch_argv),
             "verify_argv": verify_argv,
@@ -360,6 +367,11 @@ def main(argv: list[str] | None = None) -> int:
     install = subparsers.add_parser("install", help="安装当前项目的独立运行副本")
     install.add_argument("--install-root", type=Path, required=True)
     install.add_argument("--source-root", type=Path, default=ROOT)
+    install.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="仅覆盖已有的 Chem Compute manifest 安装目录, 并在失败时恢复",
+    )
     install.add_argument("--json", action="store_true", dest="as_json")
 
     verify = subparsers.add_parser("verify", help="验证已安装副本的完整性和运行依赖")
@@ -370,7 +382,11 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.operation == "check":
         payload = build_check_report(arguments.source_root)
     elif arguments.operation == "install":
-        payload = install_project(arguments.install_root, arguments.source_root)
+        payload = install_project(
+            arguments.install_root,
+            arguments.source_root,
+            overwrite=arguments.overwrite,
+        )
     else:
         payload = verify_install(arguments.install_root)
     _emit(payload, arguments.as_json)

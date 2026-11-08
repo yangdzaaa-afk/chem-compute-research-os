@@ -1,0 +1,1785 @@
+{
+  "schema_version": "4",
+  "purpose": "Registered cases test route discrimination, prerequisite references, and explicit composition assertions. A pass establishes only that these named queries retrieve configured anchors and produce the asserted conditional plan behavior; it is not exhaustive scientific validation.",
+  "policy": "Single-capability checks cover route, evidence-pool anchors, optional pinned evidence-source requirements, and listed plan assertions. Composition checks cover only their explicit nodes, edges, blockers, conflicts, and negative assertions. Neither proves every workflow, every method combination, numerical convergence, or physical adequacy.",
+  "operational_policy": {
+    "capability_id": "authorized_cluster_execution",
+    "route_kind": "skill_instruction_alongside_scientific_routes",
+    "triggers": [
+      "cluster files",
+      "SSH",
+      "vasp_std launch",
+      "Slurm submission or monitoring",
+      "job cancellation",
+      "bounded recovery"
+    ],
+    "references": [
+      "references/execution-authorization.md"
+    ],
+    "minimum_returned_evidence": [
+      "session authorization scope",
+      "host and canonical project root",
+      "bounded resources and retry limits",
+      "exact verified job identity for cancellation",
+      "input and parent artifact hashes",
+      "separate execution, numerical and physical result status",
+      "geometry gate report (check_geometry.py) on the exact submitted bytes with declared substrate and displacement intent",
+      "measured wall-time estimate (review_runtime.py walltime) within authorized and site limits",
+      "active force-history classification (review_runtime.py forces) at each monitoring check"
+    ],
+    "regression_cases": "Behavioral review cases in references/execution-authorization.md",
+    "verification_scope": "manual operational review; not authorization enforcement by route_intent, the planner, or audit_capabilities.py"
+  },
+  "capabilities": [
+    {
+      "capability_id": "terminology_education",
+      "intent_id": "terminology_lookup",
+      "workflow_id": "convergence",
+      "task": "我看不懂你的输出 EDIFF 是啥",
+      "references": [
+        "references/terminology.md"
+      ],
+      "must_find": [
+        "电子自洽能量阈值",
+        "不负责停止离子几何优化"
+      ],
+      "minimum_returned_evidence": [
+        "Explain in plain Chinese that EDIFF stops the electronic self-consistency loop, distinguish it from ionic stopping, and give the relevant evidence to inspect."
+      ],
+      "route_kind": "knowledge_answer",
+      "expected_route_workflow": "knowledge"
+    },
+    {
+      "capability_id": "teaching_rationale",
+      "intent_id": "teaching_why",
+      "workflow_id": "convergence",
+      "task": "为什么比较结构时要统一 ENCUT",
+      "references": [
+        "references/teaching-cards.md"
+      ],
+      "must_find": [
+        "平面波基组",
+        "比较更公平，但不等于已经收敛"
+      ],
+      "minimum_returned_evidence": [
+        "Explain basis-set comparability and still require target-quantity convergence; ENMAX multipliers are examples, not universal proof."
+      ]
+    },
+    {
+      "capability_id": "irc_path_validation",
+      "intent_id": "irc_path_validation",
+      "workflow_id": "advanced_md",
+      "task": "IRC_DIRECTION 双向 IRC_STOP IRC_VNORM0 终点连接",
+      "references": [
+        "references/evidence/irc-path-validation.md"
+      ],
+      "must_find": [
+        "IRC_DIRECTION",
+        "endpoints",
+        "fixed cell"
+      ],
+      "minimum_returned_evidence": [
+        "Require both signed branches from a verified saddle, build-specific tags, complete structures/energies, continuity, and chemically checked endpoints; IRC does not validate finite-temperature kinetics."
+      ]
+    },
+    {
+      "capability_id": "mlff_metadynamics_failure",
+      "intent_id": "mlff_metadynamics_failure",
+      "workflow_id": "advanced_md",
+      "task": "MLFF metadynamics SFF=1 post-failure HILLSPOT retraining",
+      "references": [
+        "references/evidence/mlff-metadynamics-failure-boundaries.md"
+      ],
+      "must_find": [
+        "spilling factor",
+        "not automatically valid",
+        "post-failure"
+      ],
+      "minimum_returned_evidence": [
+        "Time-align model extrapolation, structures, and bias history; validate candidate retraining structures with reference calculations and exclude invalid post-failure sampling."
+      ]
+    },
+    {
+      "capability_id": "ionic_force_history",
+      "intent_id": "ionic_force_history",
+      "workflow_id": "convergence",
+      "task": "结构优化过程中最大力先下降后升高，IBRION POTIM EDIFF，诊断力波动",
+      "references": [
+        "references/evidence/ionic-force-history-diagnosis.md"
+      ],
+      "must_find": [
+        "trial/corrector",
+        "maximum gradient"
+      ],
+      "minimum_returned_evidence": [
+        "Inspect complete step-linked active force, max-force atom/role, SCF, optimizer stages and chemistry; neither a single rise nor fall proves a trend."
+      ]
+    },
+    {
+      "capability_id": "evidence_integrity",
+      "intent_id": "evidence_integrity",
+      "workflow_id": "output_assessment",
+      "task": "原子角色空集合与位移覆盖审查",
+      "references": [
+        "references/evidence/role-mapping-and-displacement-evidence.md"
+      ],
+      "must_find": [
+        "empty selection",
+        "count screens"
+      ],
+      "minimum_returned_evidence": [
+        "Require nonempty reviewed role maps and explicit expected/observed displacement evidence; flag gaps despite matching counts or generic supported reviews."
+      ]
+    },
+    {
+      "capability_id": "committor_validation",
+      "intent_id": "committor_validation",
+      "workflow_id": "advanced_md",
+      "task": "committor distribution at PMF maximum",
+      "references": [
+        "references/evidence/committor-dividing-surface-validation.md"
+      ],
+      "must_find": [
+        "pooled",
+        "unresolved"
+      ],
+      "minimum_returned_evidence": [
+        "Inspect per-configuration first-hit distributions with uncertainty, unbiased dynamical model and unresolved outcomes; a pooled mean cannot validate the dividing surface."
+      ]
+    },
+    {
+      "capability_id": "infrequent_metadynamics_rates",
+      "intent_id": "infrequent_metadynamics_rates",
+      "workflow_id": "advanced_md",
+      "task": "infrequent metadynamics first-passage kinetics",
+      "references": [
+        "references/evidence/infrequent-metadynamics-rate-validation.md"
+      ],
+      "must_find": [
+        "censored",
+        "ACCELERATION_RFILE"
+      ],
+      "minimum_returned_evidence": [
+        "Preserve complete independent first-passage/censoring and cumulative bias ledgers, test transition-region assumptions and use appropriate fitted-survival uncertainty; KS nonrejection is not proof."
+      ]
+    },
+    {
+      "capability_id": "hamiltonian_ti_audit",
+      "intent_id": "hamiltonian_ti_audit",
+      "workflow_id": "advanced_md",
+      "task": "Hamiltonian TI lambda grid harmonic reference",
+      "references": [
+        "references/evidence/hamiltonian-ti-reference-and-endpoints.md"
+      ],
+      "must_find": [
+        "force difference",
+        "DYNMATFULL",
+        "quantum"
+      ],
+      "minimum_returned_evidence": [
+        "Use the Hamiltonian derivative, identify Cartesian/internal-coordinate reference and correction cycle, and separate endpoint quadrature from correlated sampling error."
+      ]
+    },
+    {
+      "capability_id": "blue_moon_estimator",
+      "intent_id": "blue_moon_estimator",
+      "workflow_id": "advanced_md",
+      "task": "blue moon b_m> constraint force",
+      "references": [
+        "references/evidence/blue-moon-estimator-and-barrier.md"
+      ],
+      "must_find": [
+        "ratio of averages",
+        "reactant"
+      ],
+      "minimum_returned_evidence": [
+        "Use paired numerator/denominator averages at each fixed coordinate, separate constraints, assess metric terms and uncertainty; rate inference needs reactant normalization."
+      ]
+    },
+    {
+      "capability_id": "umbrella_validation",
+      "intent_id": "umbrella_validation",
+      "workflow_id": "advanced_md",
+      "task": "umbrella WHAM hidden slow modes",
+      "references": [
+        "references/evidence/umbrella-overlap-and-cv-validation.md"
+      ],
+      "must_find": [
+        "overlap",
+        "basin populations"
+      ],
+      "minimum_returned_evidence": [
+        "Check overlap connectivity and orthogonal-state mixing; use integrated basin populations with a declared measure, not only PMF minimum heights."
+      ]
+    },
+    {
+      "capability_id": "metadynamics_reweighting",
+      "intent_id": "metadynamics_reweighting",
+      "workflow_id": "advanced_md",
+      "task": "metadynamics HILLSPOT PENALTYPOT",
+      "references": [
+        "references/evidence/metadynamics-bias-and-reweighting.md"
+      ],
+      "must_find": [
+        "bias continuity",
+        "final-bias"
+      ],
+      "minimum_returned_evidence": [
+        "Bind native/external algorithm, continuous bias ledger and estimator assumptions; biased crossing times do not directly give unbiased rates."
+      ]
+    },
+    {
+      "capability_id": "partial_hessian_subspace",
+      "intent_id": "partial_hessian",
+      "workflow_id": "phonon",
+      "task": "partial Hessian displacement checkpoint",
+      "references": [
+        "references/evidence/partial-hessian-and-displacement-restart.md"
+      ],
+      "must_find": [
+        "Cartesian",
+        "6.6.1"
+      ],
+      "minimum_returned_evidence": [
+        "active Cartesian subspace",
+        "actual displacements",
+        "versioned checkpoint support",
+        "force ledger"
+      ]
+    },
+    {
+      "capability_id": "kinetic_claims",
+      "intent_id": "kinetic_claims",
+      "workflow_id": "free_energy",
+      "task": "rate determining step and forward reverse barrier",
+      "references": [
+        "references/evidence/kinetic-claims-and-barrier-references.md"
+      ],
+      "must_find": [
+        "rate control",
+        "intercept"
+      ],
+      "minimum_returned_evidence": [
+        "network and conditions",
+        "common TS reference",
+        "explicit versus fitted barriers",
+        "sensitivity"
+      ]
+    },
+    {
+      "capability_id": "coverage_energy",
+      "intent_id": "coverage_energy",
+      "workflow_id": "surface_adsorption",
+      "task": "average adsorption incremental adsorption",
+      "references": [
+        "references/evidence/coverage-and-adsorption-energy-definitions.md"
+      ],
+      "must_find": [
+        "incremental",
+        "coverage denominator"
+      ],
+      "minimum_returned_evidence": [
+        "site convention",
+        "ordered structures",
+        "energy definition",
+        "cross interactions"
+      ]
+    },
+    {
+      "capability_id": "chemical_potential_limits",
+      "intent_id": "chemical_potential_limits",
+      "workflow_id": "defect",
+      "task": "chemical potential limits competing phases",
+      "references": [
+        "references/evidence/chemical-potential-phase-stability.md"
+      ],
+      "must_find": [
+        "precipitation",
+        "formula unit"
+      ],
+      "minimum_returned_evidence": [
+        "elemental references",
+        "candidate phases",
+        "feasible constraints",
+        "metastability assumptions"
+      ]
+    },
+    {
+      "capability_id": "molecular_reference_ledger",
+      "intent_id": "molecular_reference_ledger",
+      "workflow_id": "free_energy",
+      "task": "gas reference CO2 correction borrowed frequencies",
+      "references": [
+        "references/evidence/molecular-reference-and-correction-ledger.md"
+      ],
+      "must_find": [
+        "degeneracy",
+        "reference zeros"
+      ],
+      "minimum_returned_evidence": [
+        "energy level",
+        "correction ledger",
+        "balanced cycles",
+        "frequency source and multiplicity"
+      ]
+    },
+    {
+      "capability_id": "restart_state_provenance",
+      "intent_id": "restart_state_provenance",
+      "workflow_id": "output_assessment",
+      "task": "磁性续算 md chgcar ISTART=2 lmaxmix生成端",
+      "references": [
+        "references/evidence/restart-state-provenance.md"
+      ],
+      "must_find": [
+        "extrapolated",
+        "producer",
+        "constant basis"
+      ],
+      "minimum_returned_evidence": [
+        "parent electronic state",
+        "basis restart purpose",
+        "density producer and occupancies",
+        "snapshot SCF provenance"
+      ]
+    },
+    {
+      "capability_id": "generated_input_provenance",
+      "intent_id": "generated_input_audit",
+      "workflow_id": "input_audit",
+      "task": "VASP_INCAR_UPDATES auto_ismear 参数被覆盖",
+      "references": [
+        "references/evidence/generated-input-and-recovery-audit.md",
+        "references/input-consistency.md"
+      ],
+      "must_find": [
+        "VASP_INCAR_UPDATES",
+        "IncorrectSmearingHandler"
+      ],
+      "minimum_returned_evidence": [
+        "generator/version",
+        "actual input/output",
+        "global overrides",
+        "recovery action history",
+        "declared versus written correction and restart settings"
+      ]
+    },
+    {
+      "capability_id": "density_difference",
+      "intent_id": "density_difference",
+      "workflow_id": "output_assessment",
+      "task": "差分电荷密度 charge density difference",
+      "references": [
+        "references/evidence/density-difference-and-electrode-ensemble.md"
+      ],
+      "must_find": [
+        "density difference",
+        "grid",
+        "electron-count"
+      ],
+      "minimum_returned_evidence": [
+        "common cell/grid",
+        "fragment geometry and charge",
+        "density channel",
+        "integral sum-rule"
+      ]
+    },
+    {
+      "capability_id": "electrode_ensemble",
+      "intent_id": "electrode_ensemble",
+      "workflow_id": "solvation",
+      "task": "恒电位 constant potential CP-VASP",
+      "references": [
+        "references/evidence/density-difference-and-electrode-ensemble.md"
+      ],
+      "must_find": [
+        "electrode ensemble",
+        "CP-VASP",
+        "constant potential"
+      ],
+      "minimum_returned_evidence": [
+        "implementation/build",
+        "potential scale",
+        "charge control",
+        "thermodynamic ensemble"
+      ]
+    },
+    {
+      "capability_id": "reaction_state_campaign_audit",
+      "intent_id": "output_assessment",
+      "workflow_id": "output_assessment",
+      "task": "结构身份 质子转移 冻结基底 历史结果复用 最小重算",
+      "references": [
+        "references/reaction-state-audit.md"
+      ],
+      "must_find": [
+        "proton",
+        "constraint",
+        "recomputation"
+      ],
+      "minimum_returned_evidence": [
+        "actual selected candidate",
+        "identity/isomer/proton review",
+        "for an intact-only target, monitor newest complete relaxation geometry with the reviewed atom-role map and apply the recorded identity-stop disposition",
+        "do not emit an accepted reaction-edge delta G when any included state has unresolved identity, pairing, constraint, numerical or thermochemistry gaps",
+        "three-stage constraint provenance",
+        "signed reaction ledger",
+        "refutable causal hypotheses",
+        "existing candidate reuse review"
+      ]
+    },
+    {
+      "capability_id": "input_audit",
+      "intent_id": "input_audit",
+      "workflow_id": "input_audit",
+      "task": "POSCAR INCAR KPOINTS POTCAR input consistency",
+      "references": [
+        "references/fundamentals.md",
+        "references/input-consistency.md"
+      ],
+      "must_find": [
+        "POSCAR",
+        "POTCAR",
+        "species order"
+      ],
+      "minimum_returned_evidence": [
+        "file hashes",
+        "species/count/order",
+        "local POTCAR metadata",
+        "coupled tags",
+        "VASP version"
+      ]
+    },
+    {
+      "capability_id": "electronic_settings",
+      "intent_id": "electronic_settings",
+      "workflow_id": "electronic_settings",
+      "task": "ISMEAR SIGMA metallic free energy entropy T*S",
+      "references": [
+        "references/fundamentals.md",
+        "references/evidence/free-energy-method-selection.md"
+      ],
+      "must_find": [
+        "ISMEAR",
+        "SIGMA",
+        "entropy"
+      ],
+      "minimum_returned_evidence": [
+        "metal/insulator rationale",
+        "energy convention",
+        "T*S",
+        "EDIFF/electronic convergence"
+      ]
+    },
+    {
+      "capability_id": "static_energy",
+      "intent_id": "static_energy",
+      "workflow_id": "static_energy",
+      "task": "relaxation followed by static single point TOTEN",
+      "references": [
+        "references/fundamentals.md",
+        "references/workflow-routing.md"
+      ],
+      "must_find": [
+        "static",
+        "comparable energy",
+        "parent structure"
+      ],
+      "minimum_returned_evidence": [
+        "parent hash",
+        "effective settings",
+        "energy column",
+        "smearing convention"
+      ]
+    },
+    {
+      "capability_id": "relax_static",
+      "intent_id": "relax_static",
+      "workflow_id": "relax_static",
+      "task": "structure geometry optimization ISIF EDIFFG relaxation",
+      "references": [
+        "references/workflow-routing.md",
+        "references/convergence.md"
+      ],
+      "must_find": [
+        "relax",
+        "EDIFFG",
+        "static"
+      ],
+      "minimum_returned_evidence": [
+        "cell/atom constraints",
+        "force criterion",
+        "electronic convergence",
+        "restart provenance"
+      ]
+    },
+    {
+      "capability_id": "electronic_convergence",
+      "intent_id": "convergence",
+      "workflow_id": "convergence",
+      "task": "SCF BRMIX EDDDAV NELM electronic convergence",
+      "references": [
+        "references/convergence.md",
+        "references/diagnostics-and-pitfalls.md"
+      ],
+      "must_find": [
+        "NELM",
+        "electronic convergence",
+        "BRMIX"
+      ],
+      "minimum_returned_evidence": [
+        "OSZICAR/OUTCAR markers",
+        "residual trend",
+        "changed variable",
+        "fresh comparison",
+        "current-cycle energy and charge-residual history before the first ionic step"
+      ]
+    },
+    {
+      "capability_id": "cutoff_kpoint_convergence",
+      "intent_id": "convergence",
+      "workflow_id": "convergence",
+      "task": "ENCUT KPOINTS cutoff and k point convergence",
+      "references": [
+        "references/convergence.md",
+        "references/input-consistency.md"
+      ],
+      "must_find": [
+        "ENCUT",
+        "KPOINTS",
+        "target quantity"
+      ],
+      "minimum_returned_evidence": [
+        "one-variable test",
+        "raw values",
+        "reference difference",
+        "tolerance"
+      ]
+    },
+    {
+      "capability_id": "bands_dos",
+      "intent_id": "bands_dos",
+      "workflow_id": "bands_dos",
+      "task": "band structure DOS band gap Fermi level",
+      "references": [
+        "references/input-consistency.md",
+        "references/workflow-routing.md"
+      ],
+      "must_find": [
+        "band",
+        "DOS",
+        "charge density"
+      ],
+      "minimum_returned_evidence": [
+        "SCF provenance",
+        "path/mesh",
+        "spin/U/SOC",
+        "Fermi-level convention"
+      ]
+    },
+    {
+      "capability_id": "hybrid_bands",
+      "intent_id": "hybrid",
+      "workflow_id": "hybrid",
+      "task": "HSE hybrid band structure restart",
+      "references": [
+        "references/fundamentals.md",
+        "references/evidence/hybrid-band-restart.md"
+      ],
+      "must_find": [
+        "hybrid",
+        "HSE",
+        "restart"
+      ],
+      "minimum_returned_evidence": [
+        "hybrid settings",
+        "restart compatibility",
+        "empty-state/cutoff plan",
+        "path provenance"
+      ]
+    },
+    {
+      "capability_id": "magnetism",
+      "intent_id": "spin_u_soc",
+      "workflow_id": "spin_u_soc",
+      "task": "ferromagnetic antiferromagnetic magnetic order MAGMOM",
+      "references": [
+        "references/magnetism-u-soc.md"
+      ],
+      "must_find": [
+        "magnetic",
+        "MAGMOM",
+        "multiple"
+      ],
+      "minimum_returned_evidence": [
+        "magnetic starts",
+        "moments",
+        "symmetry",
+        "matched energy comparison"
+      ]
+    },
+    {
+      "capability_id": "soc_mae",
+      "intent_id": "spin_u_soc",
+      "workflow_id": "spin_u_soc",
+      "task": "SOC noncollinear SAXIS magnetocrystalline anisotropy MAE",
+      "references": [
+        "references/magnetism-u-soc.md",
+        "references/evidence/soc-mae-convergence.md"
+      ],
+      "must_find": [
+        "SOC",
+        "SAXIS",
+        "anisotropy"
+      ],
+      "minimum_returned_evidence": [
+        "spin axis",
+        "k mesh",
+        "energy difference tolerance",
+        "version"
+      ]
+    },
+    {
+      "capability_id": "surface_adsorption",
+      "intent_id": "surface_adsorption",
+      "workflow_id": "surface_adsorption",
+      "task": "slab adsorption vacuum work function dipole correction",
+      "references": [
+        "references/surfaces-defects.md",
+        "references/electrostatics-and-charged-systems.md",
+        "references/evidence/workfunction-slab-audit.md"
+      ],
+      "must_find": [
+        "slab",
+        "vacuum",
+        "work function"
+      ],
+      "minimum_returned_evidence": [
+        "slab/vacuum convergence",
+        "fixed layers",
+        "dipole direction",
+        "matched reference",
+        "dipole-center derivation and vacuum/cut review",
+        "conditional startup validation and restart-file strategy"
+      ]
+    },
+    {
+      "capability_id": "defect",
+      "intent_id": "defect",
+      "workflow_id": "defect",
+      "task": "vacancy defect formation energy charge state",
+      "references": [
+        "references/surfaces-defects.md",
+        "references/evidence/defect-search-and-corrections.md"
+      ],
+      "must_find": [
+        "defect",
+        "formation energy",
+        "charge"
+      ],
+      "minimum_returned_evidence": [
+        "bulk reference",
+        "chemical potentials",
+        "multiple starts",
+        "finite-size plan"
+      ]
+    },
+    {
+      "capability_id": "defect_correction",
+      "intent_id": "defect_charge_correction",
+      "workflow_id": "defect",
+      "task": "charged defect eFNV Kumagai Oba potential alignment",
+      "references": [
+        "references/evidence/defect-efnv-correction-scope.md"
+      ],
+      "must_find": [
+        "eFNV",
+        "Kumagai",
+        "potential alignment"
+      ],
+      "minimum_returned_evidence": [
+        "dielectric tensor",
+        "alignment region",
+        "raw/corrected energy",
+        "correction uncertainty"
+      ]
+    },
+    {
+      "capability_id": "charged_system",
+      "intent_id": "charged_system",
+      "workflow_id": "charged_system",
+      "task": "charged slab NELECT KERNEL_TRUNCATION electrostatics",
+      "references": [
+        "references/electrostatics-and-charged-systems.md",
+        "references/evidence/vasp-known-issues-2026-boundaries.md"
+      ],
+      "must_find": [
+        "NELECT",
+        "KERNEL_TRUNCATION",
+        "charged"
+      ],
+      "minimum_returned_evidence": [
+        "charge convention",
+        "cell/vacuum geometry",
+        "correction model",
+        "version boundary"
+      ]
+    },
+    {
+      "capability_id": "phonon",
+      "intent_id": "phonon",
+      "workflow_id": "phonon",
+      "task": "phonon DFPT finite displacement frequencies",
+      "references": [
+        "references/phonons-md-mlff.md"
+      ],
+      "must_find": [
+        "phonon",
+        "finite displacement",
+        "frequency"
+      ],
+      "minimum_returned_evidence": [
+        "DFPT/frozen displacement route",
+        "supercell/q mesh",
+        "force convergence",
+        "mode table"
+      ]
+    },
+    {
+      "capability_id": "imaginary_phonon",
+      "intent_id": "phonon",
+      "workflow_id": "phonon",
+      "task": "imaginary phonon soft mode f/i eigenvector diagnosis",
+      "references": [
+        "references/evidence/imaginary-phonon-diagnosis.md"
+      ],
+      "must_find": [
+        "imaginary phonon",
+        "eigenvector",
+        "f/i="
+      ],
+      "minimum_returned_evidence": [
+        "q point",
+        "mode eigenvector",
+        "force/stress residual",
+        "direct/interpolated origin",
+        "recomputed spectrum"
+      ]
+    },
+    {
+      "capability_id": "qha",
+      "intent_id": "thermochemistry_free_energy",
+      "workflow_id": "free_energy",
+      "task": "QHA vibrational free energy zero point entropy volume grid",
+      "references": [
+        "references/evidence/free-energy-method-selection.md",
+        "references/evidence/qha-multivolume.md"
+      ],
+      "must_find": [
+        "QHA",
+        "volume grid",
+        "vibrational"
+      ],
+      "minimum_returned_evidence": [
+        "fixed-volume structures",
+        "phonons per volume",
+        "EOS/free-energy fit",
+        "unstable-volume policy"
+      ]
+    },
+    {
+      "capability_id": "thermodynamic_integration",
+      "intent_id": "thermochemistry_free_energy",
+      "workflow_id": "free_energy",
+      "task": "thermodynamic integration lambda reference Hamiltonian free energy",
+      "references": [
+        "references/evidence/free-energy-method-selection.md",
+        "references/evidence/free-energy-thermochemistry-route.md"
+      ],
+      "must_find": [
+        "lambda",
+        "reference Hamiltonian",
+        "reversibility"
+      ],
+      "minimum_returned_evidence": [
+        "reference state",
+        "lambda grid",
+        "ensemble",
+        "block statistics",
+        "integration uncertainty"
+      ]
+    },
+    {
+      "capability_id": "reaction_free_energy",
+      "intent_id": "thermochemistry_free_energy",
+      "workflow_id": "free_energy",
+      "task": "adsorption reaction free energy ZPE entropy solvation standard state",
+      "references": [
+        "references/evidence/free-energy-method-selection.md"
+      ],
+      "must_find": [
+        "reaction",
+        "ZPE",
+        "standard state"
+      ],
+      "minimum_returned_evidence": [
+        "thermodynamic cycle",
+        "all additive terms",
+        "reference states",
+        "double-counting check"
+      ]
+    },
+    {
+      "capability_id": "aimd",
+      "intent_id": "aimd",
+      "workflow_id": "aimd",
+      "task": "AIMD NVT NVE POTIM ensemble temperature",
+      "references": [
+        "references/phonons-md-mlff.md",
+        "references/evidence/vasp-md-ensemble-sampling.md"
+      ],
+      "must_find": [
+        "ensemble",
+        "POTIM",
+        "temperature"
+      ],
+      "minimum_returned_evidence": [
+        "MDALGO/ISIF/ISYM",
+        "timestep",
+        "equilibration",
+        "trajectory completeness"
+      ]
+    },
+    {
+      "capability_id": "md_sampling",
+      "intent_id": "aimd",
+      "workflow_id": "aimd",
+      "task": "AIMD trajectory equilibration autocorrelation production sampling",
+      "references": [
+        "references/evidence/vasp-md-ensemble-sampling.md"
+      ],
+      "must_find": [
+        "equilibration",
+        "autocorrelation",
+        "production"
+      ],
+      "minimum_returned_evidence": [
+        "block statistics",
+        "independent samples",
+        "drift",
+        "restart provenance"
+      ]
+    },
+    {
+      "capability_id": "advanced_md",
+      "intent_id": "advanced_md_sampling",
+      "workflow_id": "advanced_md",
+      "task": "metadynamics umbrella sampling ICONST free energy",
+      "references": [
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "ICONST",
+        "free energy",
+        "collective"
+      ],
+      "minimum_returned_evidence": [
+        "collective variable",
+        "window/hill schedule",
+        "overlap/hysteresis",
+        "uncertainty"
+      ]
+    },
+    {
+      "capability_id": "mlff",
+      "intent_id": "mlff",
+      "workflow_id": "mlff",
+      "task": "MLFF training held out validation extrapolation",
+      "references": [
+        "references/evidence/vasp-mlff-production-gates.md",
+        "references/phonons-md-mlff.md"
+      ],
+      "must_find": [
+        "held-out",
+        "extrapolation",
+        "training"
+      ],
+      "minimum_returned_evidence": [
+        "dataset domain",
+        "held-out metrics",
+        "model hash",
+        "stop/retrain rule"
+      ]
+    },
+    {
+      "capability_id": "neb",
+      "intent_id": "neb",
+      "workflow_id": "neb",
+      "task": "NEB endpoint images transition state migration barrier",
+      "references": [
+        "references/neb.md",
+        "references/evidence/transition-state-practical-considerations.md"
+      ],
+      "must_find": [
+        "NEB",
+        "endpoint",
+        "image"
+      ],
+      "minimum_returned_evidence": [
+        "endpoint minima",
+        "atom mapping",
+        "image forces",
+        "saddle evidence"
+      ]
+    },
+    {
+      "capability_id": "dimer",
+      "intent_id": "dimer_transition",
+      "workflow_id": "dimer",
+      "task": "improved dimer IBRION 44 MODECAR negative curvature",
+      "references": [
+        "references/neb.md",
+        "references/evidence/vtst-force-optimizer-boundary.md"
+      ],
+      "must_find": [
+        "Improved Dimer",
+        "MODECAR",
+        "negative curvature"
+      ],
+      "minimum_returned_evidence": [
+        "initial direction",
+        "curvature",
+        "projected force",
+        "version/build"
+      ]
+    },
+    {
+      "capability_id": "gw",
+      "intent_id": "response",
+      "workflow_id": "response",
+      "task": "GW quasiparticle band gap NBANDS NOMEGA convergence",
+      "references": [
+        "references/gw-bse-nmr-xas.md",
+        "references/evidence/gw-rpa-convergence.md"
+      ],
+      "must_find": [
+        "GW",
+        "NBANDS",
+        "convergence"
+      ],
+      "minimum_returned_evidence": [
+        "empty states",
+        "frequency/cutoff",
+        "k mesh",
+        "QP shifts"
+      ]
+    },
+    {
+      "capability_id": "bse",
+      "intent_id": "bse_optics",
+      "workflow_id": "response",
+      "task": "BSE optical absorption exciton frequency grid broadening",
+      "references": [
+        "references/evidence/bse-optical-convergence.md"
+      ],
+      "must_find": [
+        "BSE",
+        "excitonic",
+        "frequency grid"
+      ],
+      "minimum_returned_evidence": [
+        "valence/conduction bands",
+        "k mesh",
+        "broadening",
+        "peak/onset tolerance"
+      ]
+    },
+    {
+      "capability_id": "optical",
+      "intent_id": "bse_optics",
+      "workflow_id": "optical",
+      "task": "BSE-only optical absorption spectrum convergence",
+      "references": [
+        "references/evidence/bse-optical-convergence.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "BSE",
+        "frequency grid",
+        "peak"
+      ],
+      "minimum_returned_evidence": [
+        "state whether the target is independent-particle optics or excitonic BSE",
+        "state k-mesh, empty-state and spectral-grid convergence criteria",
+        "preserve method and exact-build scope"
+      ]
+    },
+    {
+      "capability_id": "nmr_xas",
+      "intent_id": "response",
+      "workflow_id": "response",
+      "task": "NMR chemical shielding XAS core hole absorption",
+      "references": [
+        "references/evidence/nmr-post-scf.md",
+        "references/evidence/xas-core-hole-bse.md"
+      ],
+      "must_find": [
+        "NMR",
+        "XAS",
+        "response"
+      ],
+      "minimum_returned_evidence": [
+        "post-SCF provenance",
+        "core-hole/model choice",
+        "SOC/spin",
+        "energy alignment"
+      ]
+    },
+    {
+      "capability_id": "transport",
+      "intent_id": "transport",
+      "workflow_id": "transport",
+      "task": "AMSET mobility scattering dense uniform k mesh",
+      "references": [
+        "references/evidence/transport-amset-convergence.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "AMSET",
+        "mobility",
+        "uniform"
+      ],
+      "minimum_returned_evidence": [
+        "uniform mesh",
+        "wavefunction/deformation inputs",
+        "scattering model",
+        "uncertainty"
+      ]
+    },
+    {
+      "capability_id": "electron_phonon",
+      "intent_id": "electron_phonon",
+      "workflow_id": "electron_phonon",
+      "task": "ELPH self energy transport PHON_LMC PHON_NSTRUCT",
+      "references": [
+        "references/phonons-md-mlff.md",
+        "references/evidence/vasp-known-issues-2026-electron-phonon.md"
+      ],
+      "must_find": [
+        "ELPH",
+        "PHON_LMC",
+        "PHON_NSTRUCT"
+      ],
+      "minimum_returned_evidence": [
+        "stochastic/perturbative route",
+        "k/q mesh",
+        "band window",
+        "version issue check"
+      ]
+    },
+    {
+      "capability_id": "wannier_crpa",
+      "intent_id": "wannier_crpa",
+      "workflow_id": "wannier_crpa",
+      "task": "Wannier cRPA disentanglement interpolation",
+      "references": [
+        "references/advanced-workflows.md",
+        "references/evidence/vasp-known-issues-2026-wannier-response.md"
+      ],
+      "must_find": [
+        "Wannier",
+        "cRPA",
+        "disentanglement"
+      ],
+      "minimum_returned_evidence": [
+        "target subspace",
+        "window/bands",
+        "interpolation error",
+        "q/k mesh"
+      ]
+    },
+    {
+      "capability_id": "solvation",
+      "intent_id": "solvation_electrochem",
+      "workflow_id": "solvation",
+      "task": "VASPsol implicit solvent electrochemistry constant potential",
+      "references": [
+        "references/advanced-workflows.md",
+        "references/evidence/vaspsol-boundary-and-convergence.md"
+      ],
+      "must_find": [
+        "VASPsol",
+        "implicit",
+        "patched"
+      ],
+      "minimum_returned_evidence": [
+        "model/build",
+        "charge/potential convention",
+        "thermodynamic cycle",
+        "solvent convergence"
+      ]
+    },
+    {
+      "capability_id": "polarization",
+      "intent_id": "polarization_field",
+      "workflow_id": "polarization",
+      "task": "Berry phase finite field polarization branch",
+      "references": [
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "Berry",
+        "polarization",
+        "branch"
+      ],
+      "minimum_returned_evidence": [
+        "insulating state",
+        "continuous path",
+        "polarization quantum",
+        "field convention"
+      ]
+    },
+    {
+      "capability_id": "elastic",
+      "intent_id": "elastic_thermo",
+      "workflow_id": "elastic",
+      "task": "elastic constants strain stress Pulay convergence",
+      "references": [
+        "references/evidence/elastic-and-pulay-stress.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "elastic",
+        "strain",
+        "stress"
+      ],
+      "minimum_returned_evidence": [
+        "strain range",
+        "cell/internal relaxation policy",
+        "tensor fit",
+        "residuals"
+      ]
+    },
+    {
+      "capability_id": "constrained",
+      "intent_id": "constrained_state",
+      "workflow_id": "constrained",
+      "task": "FERWE FERDO constrained occupation state identity",
+      "references": [
+        "references/evidence/vasp-known-issues-2026-constrained-gw.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "FERWE",
+        "FERDO",
+        "state order"
+      ],
+      "minimum_returned_evidence": [
+        "target occupation",
+        "state identity",
+        "ionic-step mapping",
+        "LDIAG/version"
+      ]
+    },
+    {
+      "capability_id": "occupation_matrix",
+      "intent_id": "occupation_matrix_control",
+      "workflow_id": "occupation_matrix_control",
+      "task": "DFT+U occupation matrix localized metastable states",
+      "references": [
+        "references/evidence/occupation-matrix-metastability.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "occupation matrix",
+        "metastable",
+        "DFT+U"
+      ],
+      "minimum_returned_evidence": [
+        "multi-starts",
+        "projected occupations",
+        "moments",
+        "matched energies"
+      ]
+    },
+    {
+      "capability_id": "excited_defect",
+      "intent_id": "excited_state_defect",
+      "workflow_id": "excited_state_defect",
+      "task": "Delta-SCF excited defect occupation spin state identity",
+      "references": [
+        "references/evidence/delta-scf-excited-defect.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "Delta-SCF",
+        "state identity",
+        "occupation"
+      ],
+      "minimum_returned_evidence": [
+        "ground-state reference",
+        "target spin/charge",
+        "projected occupations",
+        "multiple starts"
+      ]
+    },
+    {
+      "capability_id": "bader",
+      "intent_id": "bader_charge",
+      "workflow_id": "bader_charge",
+      "task": "Bader CHGCAR ZVAL grid charge partition",
+      "references": [
+        "references/evidence/bader-grid-and-reference.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "Bader",
+        "CHGCAR",
+        "ZVAL"
+      ],
+      "minimum_returned_evidence": [
+        "grid",
+        "valence/all-electron reference",
+        "tool version",
+        "charge balance"
+      ]
+    },
+    {
+      "capability_id": "bonding",
+      "intent_id": "bonding_analysis",
+      "workflow_id": "bonding",
+      "task": "LOBSTER COHP charge spilling projection quality",
+      "references": [
+        "references/evidence/lobster-projection-spilling.md",
+        "references/advanced-workflows.md"
+      ],
+      "must_find": [
+        "LOBSTER",
+        "charge spilling",
+        "projection"
+      ],
+      "minimum_returned_evidence": [
+        "basis/projection setup",
+        "spilling",
+        "band overlap",
+        "COHP provenance"
+      ]
+    },
+    {
+      "capability_id": "version_issues",
+      "intent_id": "version_diagnostics",
+      "workflow_id": "version_diagnostics",
+      "task": "VASP 6.6.0 known issues changelog exact build",
+      "references": [
+        "references/vasp-version-matrix.json",
+        "references/evidence/vasp-known-issues-2026-wannier-response.md"
+      ],
+      "must_find": [
+        "Known issues",
+        "exact version",
+        "workaround"
+      ],
+      "minimum_returned_evidence": [
+        "issue ID",
+        "first/fixed version",
+        "trigger tags",
+        "independent check"
+      ]
+    },
+    {
+      "capability_id": "output_assessment",
+      "intent_id": "output_assessment",
+      "workflow_id": "output_assessment",
+      "task": "VASP result assessment execution numerical physical adequacy",
+      "references": [
+        "references/fundamentals.md",
+        "references/diagnostics-and-pitfalls.md"
+      ],
+      "must_find": [
+        "execution",
+        "numerical",
+        "physical"
+      ],
+      "minimum_returned_evidence": [
+        "file completeness",
+        "convergence markers",
+        "target stability",
+        "blocking unknowns"
+      ]
+    },
+    {
+      "capability_id": "geometry",
+      "intent_id": "structure_geometry",
+      "workflow_id": "structure_geometry",
+      "task": "periodic boundary minimum image interatomic distance MIC",
+      "references": [
+        "references/input-consistency.md",
+        "references/surfaces-defects.md"
+      ],
+      "must_find": [
+        "periodic",
+        "minimum image",
+        "MIC"
+      ],
+      "minimum_returned_evidence": [
+        "cell convention",
+        "fractional/cartesian coordinates",
+        "image choice",
+        "distance definition"
+      ]
+    },
+    {
+      "capability_id": "memory",
+      "intent_id": "convergence",
+      "workflow_id": "convergence",
+      "task": "large supercell OOM memory requirements",
+      "references": [
+        "references/convergence.md",
+        "references/diagnostics-and-pitfalls.md",
+        "references/evidence/oom-resource-diagnosis.md"
+      ],
+      "must_find": [
+        "memory",
+        "OOM",
+        "resource"
+      ],
+      "minimum_returned_evidence": [
+        "system size",
+        "parallel/build context",
+        "memory observation",
+        "tested change"
+      ]
+    },
+    {
+      "capability_id": "implicit_interface_validation",
+      "intent_id": "solvation_electrochem",
+      "workflow_id": "solvation",
+      "task": "PZC 空腔参数 implicit solvent",
+      "references": [
+        "references/evidence/implicit-interface-model-validation.md"
+      ],
+      "must_find": [
+        "transferability",
+        "reference offset"
+      ],
+      "minimum_returned_evidence": [
+        "model parameter domain",
+        "potential scale and calibration",
+        "ensemble and reservoir accounting",
+        "candidate space"
+      ]
+    },
+    {
+      "capability_id": "volume_relaxation_example",
+      "intent_id": "volume_relaxation_audit",
+      "workflow_id": "relax_static",
+      "task": "volume relaxation ENMAX=240",
+      "references": [
+        "references/evidence/volume-relaxation-example-audit.md"
+      ],
+      "must_find": [
+        "ENMAX=240",
+        "interpreted"
+      ],
+      "minimum_returned_evidence": [
+        "actual ENCUT",
+        "force and stress",
+        "cutoff sensitivity",
+        "static provenance"
+      ]
+    },
+    {
+      "capability_id": "smearing_selection",
+      "intent_id": "electronic_settings",
+      "workflow_id": "electronic_settings",
+      "task": "ISMEAR SIGMA EFERMI 展宽怎么选，金属和半导体有什么区别",
+      "references": [
+        "references/evidence/smearing-and-fermi-level-selection.md",
+        "references/evidence/free-energy-method-selection.md"
+      ],
+      "must_find": [
+        "ISMEAR",
+        "SIGMA",
+        "EFERMI",
+        "T*S"
+      ],
+      "minimum_returned_evidence": [
+        "metallic or gapped classification",
+        "target observable",
+        "smearing and k-point sensitivity",
+        "free-energy and entropy columns"
+      ]
+    },
+    {
+      "capability_id": "dfpt_response",
+      "intent_id": "response",
+      "workflow_id": "response",
+      "task": "LEPSILON 和 LCALCEPS 怎么算介电张量 Born 电荷 压电张量",
+      "references": [
+        "references/evidence/dfpt-dielectric-born-piezo.md"
+      ],
+      "must_find": [
+        "LEPSILON",
+        "LCALCEPS",
+        "Born",
+        "ionic"
+      ],
+      "minimum_returned_evidence": [
+        "response route and exact build",
+        "electronic versus ionic contribution",
+        "tensor and sum-rule checks",
+        "k-point/cutoff/field convergence"
+      ]
+    },
+    {
+      "capability_id": "charged_coulomb_truncation",
+      "intent_id": "charged_system",
+      "workflow_id": "charged_system",
+      "task": "带电 slab 或带电分子要不要 KERNEL_TRUNCATION",
+      "references": [
+        "references/evidence/charged-coulomb-truncation.md"
+      ],
+      "must_find": [
+        "KERNEL_TRUNCATION",
+        "compensating",
+        "dimensionality"
+      ],
+      "minimum_returned_evidence": [
+        "cell dimensionality and charge convention",
+        "NELECT and truncation settings",
+        "energy/force/stress sensitivity",
+        "exact VASP release and known issues"
+      ]
+    },
+    {
+      "capability_id": "dftu_provenance",
+      "intent_id": "spin_u_soc",
+      "workflow_id": "spin_u_soc",
+      "task": "DFT+U 的 U J LDAUTYPE 怎么选，磁性多起点怎么比较",
+      "references": [
+        "references/evidence/dftu-method-and-provenance.md"
+      ],
+      "must_find": [
+        "LDAUTYPE",
+        "U-J",
+        "occupation",
+        "LMAXMIX"
+      ],
+      "minimum_returned_evidence": [
+        "U/J provenance and functional flavor",
+        "magnetic/occupation multi-start ledger",
+        "matched energy and moment comparison",
+        "producer/consumer restart provenance"
+      ]
+    },
+    {
+      "capability_id": "potcar_provenance",
+      "intent_id": "input_audit",
+      "workflow_id": "input_audit",
+      "task": "POTCAR 的 TITEL LEXCH PAW family ENMAX 怎么检查，meta-GGA 需不需要专用 POTCAR",
+      "references": [
+        "references/evidence/paw-functional-provenance.md",
+        "references/input-consistency.md"
+      ],
+      "must_find": [
+        "TITEL",
+        "LEXCH",
+        "PAW",
+        "ENMAX"
+      ],
+      "minimum_returned_evidence": [
+        "metadata-only POTCAR ledger",
+        "POSCAR/POTCAR species order",
+        "functional and PAW family",
+        "ENCUT sensitivity and method-specific gates"
+      ]
+    },
+    {
+      "capability_id": "real_case_error_triage",
+      "intent_id": "convergence",
+      "workflow_id": "convergence",
+      "task": "EDWAV EDDDAV ZBRENT ZPOTRF BRMIX DENTET 真实案例错误诊断",
+      "references": [
+        "references/evidence/custodian-edwav-build-boundary.md",
+        "references/evidence/custodian-edddav-parallel-layout.md",
+        "references/evidence/custodian-zbrent-force-noise.md",
+        "references/evidence/custodian-zpotrf-close-contact.md",
+        "references/evidence/custodian-brmix-restart-state.md",
+        "references/evidence/custodian-dentet-smearing-case.md"
+      ],
+      "must_find": [
+        "EDWAV",
+        "EDDDAV",
+        "ZBRENT",
+        "ZPOTRF",
+        "BRMIX",
+        "DENTET"
+      ],
+      "minimum_returned_evidence": [
+        "Classify the exact symptom and restart/build context, propose a minimal discriminating test, and label handler actions as scoped reported workarounds rather than universal fixes."
+      ]
+    },
+    {
+      "capability_id": "real_case_phonon_supercell",
+      "intent_id": "phonon",
+      "workflow_id": "phonon",
+      "task": "WS2 2D 声子超胞变大但虚频不单调，真实论坛案例怎么判断",
+      "references": [
+        "references/evidence/forum-ws2-phonon-supercell.md",
+        "references/evidence/imaginary-phonon-diagnosis.md"
+      ],
+      "must_find": [
+        "non-monotonic",
+        "supercell",
+        "imaginary"
+      ],
+      "minimum_returned_evidence": [
+        "Separate mode identity, supercell, k-point, ENCUT, smearing and mixing convergence; do not infer stability from one favorable supercell."
+      ]
+    },
+    {
+      "capability_id": "real_case_aimd_ensemble",
+      "intent_id": "aimd",
+      "workflow_id": "aimd",
+      "task": "AIMD NVT 到 NVE 温度不等于目标值，真实论坛案例",
+      "references": [
+        "references/evidence/forum-md-equilibration-nve.md",
+        "references/evidence/vasp-md-ensemble-sampling.md"
+      ],
+      "must_find": [
+        "NVE",
+        "equilibration",
+        "not a single-point"
+      ],
+      "minimum_returned_evidence": [
+        "Explain ensemble semantics and require equilibration, drift, autocorrelation and block-statistics evidence before production claims."
+      ]
+    },
+    {
+      "capability_id": "real_case_late_oom",
+      "intent_id": "convergence",
+      "workflow_id": "convergence",
+      "task": "大超胞声子 SCF 收敛后 vdW 阶段 OOM，真实案例",
+      "references": [
+        "references/evidence/forum-vdw-late-oom.md",
+        "references/evidence/oom-resource-diagnosis.md"
+      ],
+      "must_find": [
+        "late memory peak",
+        "IVDW=12",
+        "ENCUT"
+      ],
+      "minimum_returned_evidence": [
+        "Separate stage-local memory diagnosis from target-quantity convergence and treat changing vdW correction as a new physical branch."
+      ]
+    },
+    {
+      "capability_id": "real_case_dftu_forum",
+      "intent_id": "input_audit",
+      "workflow_id": "input_audit",
+      "task": "LaFeO3 DFT+U 电子振荡，论坛说换 POTCAR 有效是否可信",
+      "references": [
+        "references/evidence/forum-lafoo3-dftu-oscillation.md",
+        "references/evidence/dftu-method-and-provenance.md"
+      ],
+      "must_find": [
+        "reported workaround",
+        "magnetic",
+        "POTCAR"
+      ],
+      "minimum_returned_evidence": [
+        "Keep POTCAR, U/J, magnetic starts, occupation and restart provenance separate; label the reported POTCAR fix unconfirmed."
+      ]
+    }
+  ],
+  "composition_cases": [
+    {
+      "case_id": "gw_bse_soc_charged_defect",
+      "task": "SOC GW BSE optical spectrum and charged vacancy eFNV correction",
+      "vasp_version": "unknown",
+      "required_route_workflows": [
+        "response",
+        "bse_optics",
+        "defect_charge_correction",
+        "magnetism"
+      ],
+      "required_nodes": [
+        "response:gw",
+        "decision:bse_reference",
+        "response:bse",
+        "result:defect_charge_correction",
+        "artifact:validated_spin_soc_reference_model"
+      ],
+      "required_edges": [
+        [
+          "response:bse",
+          "artifact:validated_spin_soc_reference_model"
+        ],
+        [
+          "result:defect_charge_correction",
+          "artifact:validated_spin_soc_reference_model"
+        ],
+        [
+          "artifact:validated_quasiparticles_and_screening",
+          "response:gw"
+        ]
+      ],
+      "required_blockers": [
+        "VASP exact version/build",
+        "validated_spin_soc_reference_model"
+      ],
+      "require_acyclic": true
+    },
+    {
+      "case_id": "qha_with_imaginary_phonons",
+      "task": "QHA free energy with imaginary phonon modes; classify instability before fitting",
+      "vasp_version": "unknown",
+      "choices": {
+        "free_energy_method": "qha"
+      },
+      "required_route_workflows": [
+        "phonon",
+        "free_energy"
+      ],
+      "required_nodes": [
+        "decision:method_conflicts",
+        "decision:free_energy_method",
+        "result:free_energy"
+      ],
+      "required_conflicts": [
+        "HARMONIC_UNSTABLE_REFERENCE"
+      ],
+      "required_blockers": [
+        "HARMONIC_UNSTABLE_REFERENCE"
+      ],
+      "require_acyclic": true
+    },
+    {
+      "case_id": "mlff_metadynamics_failure_alignment",
+      "task": "AIMD MLFF metadynamics SFF=1 HILLSPOT retraining after model failure",
+      "vasp_version": "unknown",
+      "required_route_workflows": [
+        "advanced_md",
+        "aimd",
+        "mlff"
+      ],
+      "required_nodes": [
+        "artifact:validated_mlff_model",
+        "artifact:validated_mlff_bias_time_alignment",
+        "sampling:advanced_md"
+      ],
+      "required_edges": [
+        [
+          "prepare:equilibrated_trajectory",
+          "artifact:validated_mlff_model"
+        ],
+        [
+          "result:advanced_md",
+          "artifact:validated_mlff_bias_time_alignment"
+        ],
+        [
+          "artifact:validated_mlff_bias_time_alignment",
+          "artifact:validated_mlff_model"
+        ]
+      ],
+      "required_blockers": [
+        "validated_mlff_model",
+        "validated_mlff_bias_time_alignment"
+      ],
+      "require_acyclic": true
+    },
+    {
+      "case_id": "constant_potential_with_reference_scale",
+      "task": "constant potential electrode free energy with PZC and SHE/RHE reference scale",
+      "vasp_version": "unknown",
+      "required_route_workflows": [
+        "solvation"
+      ],
+      "required_nodes": [
+        "artifact:validated_electrode_ensemble",
+        "artifact:validated_constant_potential_implementation",
+        "artifact:validated_electrochemical_reference_scale",
+        "result:solvation"
+      ],
+      "required_edges": [
+        [
+          "result:solvation",
+          "artifact:validated_electrode_ensemble"
+        ],
+        [
+          "result:solvation",
+          "artifact:validated_constant_potential_implementation"
+        ],
+        [
+          "result:solvation",
+          "artifact:validated_electrochemical_reference_scale"
+        ]
+      ],
+      "required_blockers": [
+        "validated_electrode_ensemble",
+        "validated_constant_potential_implementation",
+        "validated_electrochemical_reference_scale"
+      ],
+      "require_acyclic": true
+    },
+    {
+      "case_id": "neb_free_energy_kinetics",
+      "task": "Reaction profile: NEB forward reverse barrier, rate-determining step, and free energy",
+      "vasp_version": "unknown",
+      "required_route_workflows": [
+        "neb",
+        "free_energy"
+      ],
+      "required_nodes": [
+        "search:neb",
+        "artifact:saddle_modes_and_connectivity:neb",
+        "artifact:selected_state_identity_constraints_and_reaction_ledger",
+        "artifact:kinetic_claim_basis",
+        "result:free_energy"
+      ],
+      "required_edges": [
+        [
+          "result:free_energy",
+          "result:neb"
+        ],
+        [
+          "result:free_energy",
+          "artifact:kinetic_claim_basis"
+        ],
+        [
+          "prepare:saddle_modes_and_connectivity:neb",
+          "search:neb"
+        ],
+        [
+          "artifact:saddle_modes_and_connectivity:neb",
+          "prepare:saddle_modes_and_connectivity:neb"
+        ]
+      ],
+      "required_blockers": [
+        "choose free_energy_method",
+        "kinetic_claim_basis"
+      ],
+      "require_acyclic": true
+    },
+    {
+      "case_id": "bse_only_keeps_reference_gate_without_forcing_gw",
+      "task": "BSE-only optical spectrum with no new GW calculation",
+      "vasp_version": "unknown",
+      "required_route_workflows": [
+        "bse_optics",
+        "response"
+      ],
+      "required_nodes": [
+        "decision:bse_reference",
+        "response:bse"
+      ],
+      "required_blockers": [
+        "choose bse_reference"
+      ],
+      "negative": [
+        "bse_only_no_gw"
+      ],
+      "require_acyclic": true
+    }
+  ]
+}

@@ -86,10 +86,13 @@ def run_remote_compute_task_audit(
             snapshot_root=snapshot_root,
             target=target,
             fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
-            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            max_file_bytes=int(
+                arguments.get("remote_max_file_bytes") or MAX_REMOTE_SNAPSHOT_FILE_BYTES
+            ),
             arguments=arguments,
             read_metadata=read_metadata,
             collect_dependencies=collect_dependencies,
+            remote_root=optional_string(arguments.get("remote_root")),
         )
         local_arguments = dict(arguments)
         local_arguments["backend"] = "local"

@@ -175,6 +175,9 @@ def test_install_manifest_catches_tampering_and_ships_daily_assets(tmp_path: Pat
     assert manifest["package_versions"]["chem-compute-core"]
     assert (root / "docs/MCP_DAILY_USE.md").is_file()
     assert (root / "skills/chem-real-compute-orchestration/SKILL.md").is_file()
+    assert (root / "skills/vasp-calculation-brain/SKILL.md").is_file()
+    assert (root / "skills/vasp-calculation-brain/references/execution-authorization.md").is_file()
+    assert (root / "skills/vasp-calculation-brain/index/vasp_knowledge.sqlite3").is_file()
     assert not (root / "prompts").exists()
     assert "--hash=sha256:" in (root / "requirements.txt").read_text()
     assert "mcp>=1.28.0,<2" in (root / "requirements.in").read_text()

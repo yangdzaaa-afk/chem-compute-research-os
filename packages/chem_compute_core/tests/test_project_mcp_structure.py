@@ -4,6 +4,8 @@ import base64
 import hashlib
 import json
 import os
+import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,7 @@ import pytest
 from _mcp_test_helpers import (
     call_mcp_tool,
     import_structure_server,
+    import_vasp_server,
     initialize_mcp,
     mcp_request,
     start_mcp_server,
@@ -613,6 +616,7 @@ def test_structure_source_record_fixture_replay_emits_hash_and_canonical_ref() -
     assert payload["conversion_readiness"]["source_artifact_ref_required"] is True
     assert payload["conversion_readiness"]["conversion_receipt_required"] is True
     assert payload["qualification_boundary"].startswith("provider response is source metadata")
+    assert payload["next_steps"][0]["tool"] == "structure_prepare_canonical_package"
 
 
 def test_structure_prepare_canonical_package_links_source_receipt_lineage_and_gate(
@@ -687,6 +691,46 @@ def test_structure_prepare_canonical_package_links_source_receipt_lineage_and_ga
     }
     assert package["can_promote_to_success"] is False
     assert package["publication_ready"] is False
+
+
+def test_existing_local_structure_file_can_enter_canonical_handoff(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    poscar = tmp_path / "saved" / "POSCAR"
+    poscar.parent.mkdir()
+    poscar.write_text(
+        "\n".join(
+            [
+                "saved local structure",
+                "1.0",
+                "6 0 0",
+                "0 6 0",
+                "0 0 6",
+                "Cu",
+                "1",
+                "Direct",
+                "0 0 0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    payload = structure.structure_prepare_canonical_package(
+        {
+            "structure_path": str(poscar),
+            "source_record": {},
+            "task_family": "static",
+        }
+    )
+
+    package = payload["structure_package"]
+    assert payload["status"] == "ok"
+    assert package["source_artifact"]["snapshot_path"] == str(poscar.resolve())
+    assert package["source_artifact"]["content_format"] == "poscar"
+    assert package["source_artifact"]["content_hash"].startswith("sha256:")
+    assert package["canonical_object"]["canonical_structure_path"] == str(poscar.resolve())
+    assert package["domain_readiness"]["status"] == "PASS"
 
 
 def test_structure_source_record_writes_snapshot_and_canonicalizes_from_source_artifact(
@@ -832,6 +876,72 @@ def test_structure_cif_source_artifact_canonicalizes_with_domain_readiness(
     assert readiness["can_promote_to_claim_evidence"] is False
 
 
+def test_saved_structure_can_continue_to_vasp_input_bundle(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    vasp = import_vasp_server()
+    source_payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "cod-nacl",
+            "project_root": str(tmp_path),
+            "fixture": {
+                "record_id": "cod-nacl",
+                "content": "\n".join(
+                    [
+                        "data_NaCl",
+                        "_symmetry_space_group_name_H-M 'P 1'",
+                        "_cell_length_a 5.6402",
+                        "_cell_length_b 5.6402",
+                        "_cell_length_c 5.6402",
+                        "_cell_angle_alpha 90",
+                        "_cell_angle_beta 90",
+                        "_cell_angle_gamma 90",
+                        "_symmetry_Int_Tables_number 1",
+                        "loop_",
+                        "_symmetry_equiv_pos_as_xyz",
+                        "'x, y, z'",
+                        "loop_",
+                        "_atom_site_label",
+                        "_atom_site_type_symbol",
+                        "_atom_site_fract_x",
+                        "_atom_site_fract_y",
+                        "_atom_site_fract_z",
+                        "Na1 Na 0 0 0",
+                        "Cl1 Cl 0.5 0.5 0.5",
+                        "",
+                    ]
+                ),
+                "content_format": "cif",
+            },
+            "write_source_artifact": True,
+        }
+    )
+    package_payload = structure.structure_prepare_canonical_package(
+        {"source_record": source_payload["source_record"], "task_family": "static"}
+    )
+    canonical_path = Path(
+        package_payload["structure_package"]["canonical_object"]["canonical_structure_path"]
+    )
+    potcar = tmp_path / "POTCAR"
+    potcar.write_text("VRHFIN =Na: s1\nVRHFIN =Cl: s2\n", encoding="utf-8")
+    compiled = vasp.vasp_input_bundle_compile(
+        {
+            "project_root": str(tmp_path),
+            "workdir": str(tmp_path / "vasp-input"),
+            "task_family": "static",
+            "poscar_path": str(canonical_path),
+            "potcar_path": str(potcar),
+            "write": True,
+        }
+    )
+
+    assert compiled["status"] == "compiled"
+    assert (tmp_path / "vasp-input" / "POSCAR").read_bytes() == canonical_path.read_bytes()
+    assert (tmp_path / "vasp-input" / "INCAR").exists()
+    assert (tmp_path / "vasp-input" / "KPOINTS").exists()
+    assert compiled["submit_handoff"]["input_bundle_gate_status"] == "PASS"
+
+
 def test_structure_source_record_live_mode_uses_registered_adapter_without_secret_leak(
     monkeypatch: Any,
 ) -> None:
@@ -869,7 +979,431 @@ def test_structure_source_record_live_mode_uses_registered_adapter_without_secre
     assert payload["can_promote_to_claim_evidence"] is False
 
 
-def test_structure_provider_catalog_declares_live_provider_adapter_statuses() -> None:
+def test_failed_live_source_without_body_has_no_content_hash(monkeypatch: Any) -> None:
+    structure = import_structure_server()
+
+    def fake_fetch(url: str, timeout_seconds: int) -> dict[str, Any]:
+        assert url.endswith("/9008467.cif")
+        assert timeout_seconds == 3
+        return {
+            "status_code": None,
+            "raw_content": None,
+            "content_type": None,
+            "content_length": None,
+            "bytes_hashed": None,
+            "error_type": "URLError",
+            "error_message": "connection timed out",
+        }
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "9008467",
+            "mode": "live",
+            "timeout_seconds": 3,
+        }
+    )
+
+    assert payload["status"] == "review"
+    assert payload["retrieval_status"] == "live_failed"
+    assert payload["source_record"]["raw_hash"] is None
+
+
+def test_structure_source_artifact_defaults_to_project_root_and_writes_provenance(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    cif_text = "\n".join(
+        [
+            "data_NaCl",
+            "_symmetry_space_group_name_H-M 'P 1'",
+            "_cell_length_a 5.6402",
+            "_cell_length_b 5.6402",
+            "_cell_length_c 5.6402",
+            "_cell_angle_alpha 90",
+            "_cell_angle_beta 90",
+            "_cell_angle_gamma 90",
+            "_symmetry_Int_Tables_number 1",
+            "loop_",
+            "_symmetry_equiv_pos_as_xyz",
+            "'x, y, z'",
+            "loop_",
+            "_atom_site_label",
+            "_atom_site_type_symbol",
+            "_atom_site_fract_x",
+            "_atom_site_fract_y",
+            "_atom_site_fract_z",
+            "Na1 Na 0 0 0",
+            "Cl1 Cl 0.5 0.5 0.5",
+            "",
+        ]
+    )
+    payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "9008467",
+            "project_root": str(tmp_path),
+            "fixture": {
+                "record_id": "9008467",
+                "content": cif_text,
+                "content_format": "cif",
+            },
+            "write_source_artifact": True,
+        }
+    )
+
+    artifact = payload["source_artifact"]
+    snapshot = Path(artifact["snapshot_path"])
+    provenance = Path(artifact["provenance_path"])
+    assert snapshot.parent == tmp_path / "structures" / "sources"
+    assert snapshot.exists()
+    assert provenance.exists()
+    metadata = json.loads(provenance.read_text(encoding="utf-8"))
+    assert metadata["provider_id"] == "provider.cod"
+    assert metadata["record_id"] == "9008467"
+    assert metadata["content_hash"] == artifact["content_hash"]
+    assert metadata["secret_values_exposed"] is False
+
+    repeated = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.cod",
+            "record_id": "9008467",
+            "project_root": str(tmp_path),
+            "fixture": {
+                "record_id": "9008467",
+                "content": cif_text,
+                "content_format": "cif",
+            },
+            "write_source_artifact": True,
+        }
+    )
+    assert repeated["source_artifact"]["status"] == "reused"
+    assert repeated["source_record"]["source_artifact_snapshot_path"] == str(snapshot)
+
+
+def test_nomad_live_record_uses_record_specific_system_endpoint(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    structure = import_structure_server()
+    calls: list[tuple[str, dict[str, str]]] = []
+
+    def fake_fetch(url: str, timeout_seconds: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
+        calls.append((url, headers or {}))
+        assert timeout_seconds == 3
+        return {
+            "status_code": 200,
+            "raw_content": "data_nomad\n_cell_length_a 5.64\n",
+            "content_type": "chemical/x-cif",
+            "content_length": 34,
+            "bytes_hashed": 34,
+        }
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.delenv("CHEM_COMPUTE_NOMAD_ACCESS_TOKEN", raising=False)
+    payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.nomad",
+            "record_id": "entry-123",
+            "mode": "live",
+            "timeout_seconds": 3,
+            "project_root": str(tmp_path),
+            "write_source_artifact": True,
+        }
+    )
+
+    assert calls == [
+        (
+            "https://nomad-lab.eu/prod/v1/api/v1/systems/entry-123?format=cif",
+            {"Accept": "chemical/x-cif"},
+        )
+    ]
+    assert payload["status"] == "ok"
+    assert payload["source_record"]["content_format"] == "cif"
+    assert Path(payload["source_record"]["source_artifact_snapshot_path"]).exists()
+
+
+def test_nomad_streamed_octet_structure_uses_requested_cif_format(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    structure = import_structure_server()
+
+    def fake_fetch(url: str, timeout_seconds: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
+        assert url.endswith("/systems/entry-123?format=cif")
+        assert timeout_seconds == 3
+        assert headers == {"Accept": "chemical/x-cif"}
+        return {
+            "status_code": 200,
+            "raw_content": "data_nomad\n_cell_length_a 5.64\n",
+            "content_type": "application/octet-stream",
+            "content_length": 34,
+            "bytes_hashed": 34,
+        }
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.nomad",
+            "record_id": "entry-123",
+            "mode": "live",
+            "timeout_seconds": 3,
+            "project_root": str(tmp_path),
+            "write_source_artifact": True,
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["source_record"]["content_format"] == "cif"
+    assert Path(payload["source_record"]["source_artifact_snapshot_path"]).suffix == ".cif"
+
+
+def test_nomad_optional_token_is_sent_only_as_bearer_header(
+    monkeypatch: Any,
+) -> None:
+    structure = import_structure_server()
+    captured: list[dict[str, str]] = []
+
+    def fake_fetch(url: str, timeout_seconds: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
+        captured.append(headers or {})
+        return {
+            "status_code": 200,
+            "raw_content": "data_nomad\n_cell_length_a 5.64\n",
+            "content_type": "chemical/x-cif",
+            "content_length": 34,
+            "bytes_hashed": 34,
+        }
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setenv("CHEM_COMPUTE_NOMAD_ACCESS_TOKEN", "configured-token-placeholder")
+    payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.nomad",
+            "record_id": "entry-123",
+            "mode": "live",
+        }
+    )
+
+    assert payload["status"] == "ok"
+    assert captured == [
+        {
+            "Accept": "chemical/x-cif",
+            "Authorization": "Bearer configured-token-placeholder",
+        }
+    ]
+    assert "configured-token-placeholder" not in json.dumps(payload, ensure_ascii=False)
+
+
+def test_materials_project_rest_structure_payload_is_materialized_as_cif() -> None:
+    structure = import_structure_server()
+    from pymatgen.core import Lattice, Structure
+
+    pmg_structure = Structure(
+        Lattice.cubic(3.6),
+        ["Cu"],
+        [[0, 0, 0]],
+    )
+    result = structure._live_result_from_fetch(
+        {
+            "status_code": 200,
+            "raw_content": json.dumps(
+                {"data": [{"material_id": "mp-1", "structure": pmg_structure.as_dict()}]}
+            ),
+            "content_type": "application/json",
+        },
+        url="https://api.materialsproject.org/materials/summary/",
+        adapter="materials_project_rest",
+        provider=next(
+            item
+            for item in structure.STRUCTURE_PROVIDER_CATALOG
+            if item["provider_id"] == "provider.materials-project"
+        ),
+        expected_record_id="mp-1",
+    )
+
+    assert result["content_format"] == "cif"
+    assert result["raw_content"].startswith("# generated using pymatgen")
+    assert result["raw_hash"].startswith("sha256:")
+
+
+def test_materials_project_rest_rejects_unmatched_or_missing_structure() -> None:
+    structure = import_structure_server()
+    provider = next(
+        item
+        for item in structure.STRUCTURE_PROVIDER_CATALOG
+        if item["provider_id"] == "provider.materials-project"
+    )
+
+    unmatched = structure._live_result_from_fetch(
+        {
+            "status_code": 200,
+            "raw_content": json.dumps(
+                {"data": [{"material_id": "mp-other", "structure": {}}]}
+            ),
+            "content_type": "application/json",
+        },
+        url="https://api.materialsproject.org/materials/summary/",
+        adapter="materials_project_rest",
+        provider=provider,
+        expected_record_id="mp-requested",
+    )
+    missing = structure._live_result_from_fetch(
+        {
+            "status_code": 200,
+            "raw_content": json.dumps({"data": [{"material_id": "mp-requested"}]}),
+            "content_type": "application/json",
+        },
+        url="https://api.materialsproject.org/materials/summary/",
+        adapter="materials_project_rest",
+        provider=provider,
+        expected_record_id="mp-requested",
+    )
+
+    for result in (unmatched, missing):
+        assert result["status"] == "review"
+        assert result["retrieval_status"] == "live_failed"
+        assert result["raw_content"] is None
+        assert result["live_request"]["error_type"] == "ValueError"
+        assert "material_id" in result["live_request"]["error_message"]
+
+
+def test_materials_project_mp_api_receives_configured_key_and_materializes_structure(
+    monkeypatch: Any,
+) -> None:
+    structure = import_structure_server()
+    from pymatgen.core import Lattice, Structure
+
+    captured: list[str | None] = []
+    pmg_structure = Structure(Lattice.cubic(3.6), ["Cu"], [[0, 0, 0]])
+
+    class FakeSummary:
+        def search(self, **kwargs: Any) -> list[Any]:
+            assert kwargs["material_ids"] == ["mp-1"]
+            assert "structure" in kwargs["fields"]
+            return [types.SimpleNamespace(material_id="mp-1", formula_pretty="Cu", structure=pmg_structure)]
+
+    class FakeMPRester:
+        def __init__(self, api_key: str) -> None:
+            captured.append(api_key)
+            self.materials = types.SimpleNamespace(summary=FakeSummary())
+
+        def __enter__(self) -> FakeMPRester:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+    mp_module = types.ModuleType("mp_api")
+    client_module = types.ModuleType("mp_api.client")
+    client_module.MPRester = FakeMPRester
+    mp_module.client = client_module
+    monkeypatch.setitem(sys.modules, "mp_api", mp_module)
+    monkeypatch.setitem(sys.modules, "mp_api.client", client_module)
+    monkeypatch.setenv("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY", "configured-key-placeholder")
+
+    result = structure._resolve_materials_project_live(
+        next(
+            item
+            for item in structure.STRUCTURE_PROVIDER_CATALOG
+            if item["provider_id"] == "provider.materials-project"
+        ),
+        "mp-1",
+        timeout_seconds=3,
+    )
+
+    assert captured == ["configured-key-placeholder"]
+    assert result["status"] == "ok"
+    assert result["content_format"] == "cif"
+    assert "configured-key-placeholder" not in json.dumps(result, ensure_ascii=False)
+
+
+def test_pubchem_record_is_saved_as_adsorbate_xyz_and_used_for_model_building(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    structure = import_structure_server()
+    source_payload = {
+        "PC_Compounds": [
+            {
+                "id": {"id": {"cid": 2244}},
+                "atoms": {"element": [8, 1, 1]},
+                "coords": [
+                    {
+                        "type": [{"text": "3D"}],
+                        "conformers": [
+                            {"x": [0.0, 0.9, -0.3], "y": [0.0, 0.0, 0.8], "z": [0.0, 0.0, 0.0]}
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+
+    def fake_fetch(url: str, timeout_seconds: int) -> dict[str, Any]:
+        assert url.endswith("/compound/cid/2244/record/JSON?record_type=3d")
+        assert timeout_seconds == 3
+        raw = json.dumps(source_payload)
+        return {
+            "status_code": 200,
+            "raw_content": raw,
+            "content_type": "application/json",
+            "content_length": len(raw),
+            "bytes_hashed": len(raw),
+        }
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    resolved = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.pubchem",
+            "record_id": "2244",
+            "mode": "live",
+            "timeout_seconds": 3,
+            "project_root": str(tmp_path),
+            "write_source_artifact": True,
+        }
+    )
+
+    adsorbate = Path(resolved["source_record"]["source_artifact_snapshot_path"])
+    assert resolved["status"] == "ok"
+    assert resolved["source_record"]["content_format"] == "xyz"
+    assert adsorbate.parent == tmp_path / "structures" / "sources"
+    assert adsorbate.read_text(encoding="utf-8").splitlines()[0] == "3"
+    assert resolved["next_steps"][0]["tool"] == "structure_build_adsorption_sites"
+
+    slab = tmp_path / "POSCAR.slab"
+    slab.write_text(
+        "\n".join(
+            [
+                "Cu slab",
+                "1.0",
+                "6 0 0",
+                "0 6 0",
+                "0 0 12",
+                "Cu",
+                "1",
+                "Cartesian",
+                "0 0 2",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    built = structure.structure_build_adsorption_sites(
+        {
+            "slab_path": str(slab),
+            "adsorbate_path": str(adsorbate),
+            "output_dir": str(tmp_path / "adsorption-candidates"),
+            "site_types": ["top"],
+        }
+    )
+
+    assert built["status"] == "ok"
+    assert len(built["candidates"]) == 1
+    candidate = Path(built["candidates"][0]["path"])
+    assert candidate.exists()
+    candidate_structure = structure.parse_poscar(candidate)
+    assert set(candidate_structure["symbols"]) == {"Cu", "H", "O"}
+
+
+def test_structure_provider_catalog_distinguishes_canonical_and_metadata_sources() -> None:
     structure = import_structure_server()
     payload = structure.structure_provider_catalog({})
     providers = {provider["provider_id"]: provider for provider in payload["providers"]}
@@ -877,8 +1411,75 @@ def test_structure_provider_catalog_declares_live_provider_adapter_statuses() ->
     assert providers["provider.cod"]["adapter_status"] == "live_http_available"
     assert providers["provider.materials-project"]["adapter_status"] == "live_http_requires_secret"
     assert providers["provider.jarvis"]["adapter_status"] == "live_http_available"
+    assert providers["provider.oqmd"]["adapter_status"] == "metadata_only"
+    assert providers["provider.aflow"]["adapter_status"] == "metadata_only"
+    assert providers["provider.c2db"]["adapter_status"] == "metadata_only"
+    assert providers["provider.rcsb-pdb"]["adapter_status"] == "metadata_only"
     assert providers["provider.nomad"]["adapter_status"] == "live_http_available"
     assert providers["provider.pubchem"]["adapter_status"] == "live_http_available"
+
+
+def test_jarvis_live_record_uses_public_cif_adapter(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    structure = import_structure_server()
+    calls: list[str] = []
+
+    def fake_fetch(url: str, timeout_seconds: int) -> dict[str, Any]:
+        calls.append(url)
+        assert timeout_seconds == 3
+        return {
+            "status_code": 200,
+            "raw_content": "data_Si\n_cell_length_a 5.43\n",
+            "content_type": "chemical/x-cif",
+            "content_length": 31,
+            "bytes_hashed": 31,
+        }
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    payload = structure.structure_resolve_source_record(
+        {
+            "provider_id": "provider.jarvis",
+            "record_id": "JVASP-1002",
+            "mode": "live",
+            "timeout_seconds": 3,
+            "project_root": str(tmp_path),
+            "write_source_artifact": True,
+        }
+    )
+
+    assert calls == [
+        "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/"
+        "JVASP-1002/JVASP-1002_prem.cif"
+    ]
+    assert payload["status"] == "ok"
+    assert payload["retrieval_status"] == "live_retrieved"
+    assert payload["source_record"]["content_format"] == "cif"
+    assert payload["next_steps"][0]["tool"] == "structure_prepare_canonical_package"
+    snapshot = Path(payload["source_record"]["source_artifact_snapshot_path"])
+    assert snapshot.parent == tmp_path / "structures" / "sources"
+    assert snapshot.suffix == ".cif"
+    assert snapshot.exists()
+
+
+def test_jarvis_invalid_record_id_is_blocked_without_network(monkeypatch: Any) -> None:
+    structure = import_structure_server()
+    calls: list[str] = []
+
+    def fake_fetch(url: str, timeout_seconds: int) -> dict[str, Any]:
+        calls.append(url)
+        raise AssertionError("invalid JARVIS IDs must not trigger a request")
+
+    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    payload = structure.structure_resolve_source_record(
+        {"provider_id": "provider.jarvis", "record_id": "../JVASP-1002", "mode": "live"}
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["retrieval_status"] == "blocked_invalid_record_id"
+    assert payload["live_request"]["network_call_performed"] is False
+    assert payload["source_artifact"]["status"] == "not_written"
+    assert calls == []
 
 
 def test_structure_adsorption_preflight_checks_height_lateral_and_potcar(tmp_path: Path) -> None:
@@ -1623,3 +2224,42 @@ def test_structure_build_slab_blocks_instead_of_writing_fallback(
     assert "fallback_slab_disabled" in payload["blockers"]
     assert payload["output_written"] is False
     assert not output.exists()
+
+
+def test_structure_build_slab_writes_a_real_vasp_candidate(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    base = tmp_path / "POSCAR.base"
+    output = tmp_path / "POSCAR.slab"
+    base.write_text(
+        "\n".join(
+            [
+                "Pt bulk",
+                "1.0",
+                "4 0 0",
+                "0 4 0",
+                "0 0 4",
+                "Pt",
+                "1",
+                "Cartesian",
+                "0 0 0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    payload = structure.structure_build_slab(
+        {
+            "input_path": str(base),
+            "output_path": str(output),
+            "miller_index": [1, 0, 0],
+            "layers": 2,
+            "vacuum": 10,
+        }
+    )
+
+    assert payload["status"] == "completed"
+    assert output.exists()
+    parsed = structure.parse_poscar(output)
+    assert len(parsed["atom_symbols"]) == 2
+    assert parsed["atom_symbols"] == ["Pt", "Pt"]

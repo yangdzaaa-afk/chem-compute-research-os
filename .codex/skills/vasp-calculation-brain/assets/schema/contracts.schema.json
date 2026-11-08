@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/vasp-calculation-brain/contracts.schema.json",
+  "oneOf": [
+    {"$ref": "#/$defs/calculationPlan"},
+    {"$ref": "#/$defs/runFeedback"},
+    {"$ref": "#/$defs/assessment"}
+  ],
+  "$defs": {
+    "calculationPlan": {
+      "type": "object",
+      "required": ["plan_id", "objective", "workflow", "steps", "required_return", "blocking_unknowns"],
+      "properties": {"plan_id": {"type": "string", "minLength": 1}, "objective": {"type": "string", "minLength": 1}, "workflow": {"type": "string"}, "steps": {"type": "array"}, "required_return": {"type": "array"}, "blocking_unknowns": {"type": "array"}}
+    },
+    "runFeedback": {
+      "type": "object",
+      "required": ["run_id", "execution", "inputs", "observations", "files", "diagnostics"],
+      "properties": {"run_id": {"type": "string", "minLength": 1}, "execution": {"type": "object"}, "inputs": {"type": "object"}, "observations": {"type": "object"}, "files": {"type": "object"}, "diagnostics": {"type": "array"}}
+    },
+    "assessment": {
+      "type": "object",
+      "required": ["run_id", "execution", "numerical", "physical", "findings", "next_actions", "blocking_unknowns"],
+      "properties": {"run_id": {"type": "string", "minLength": 1}, "execution": {"type": "object"}, "numerical": {"type": "object"}, "physical": {"type": "object"}, "findings": {"type": "array"}, "next_actions": {"type": "array"}, "blocking_unknowns": {"type": "array"}}
+    }
+  }
+}

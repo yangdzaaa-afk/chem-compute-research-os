@@ -75,7 +75,7 @@ STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
         "source_url_template": "https://providers.optimade.org/providers.json",
         "live_url_template": "https://providers.optimade.org/v1/links",
         "license_note": "Check OPTIMADE provider index terms and cache policy.",
-        "adapter_status": "live_http_available",
+        "adapter_status": "metadata_only",
     },
     {
         "provider_id": "provider.cod",
@@ -99,21 +99,27 @@ STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
         "source_url_template": "https://oqmd.org/materials/entry/{record_id}",
         "live_url_template": "https://oqmd.org/oqmdapi/formationenergy?limit=1",
         "license_note": "Check OQMD terms and citation requirements.",
-        "adapter_status": "live_http_available",
+        "adapter_status": "metadata_only",
     },
     {
         "provider_id": "provider.jarvis",
         "name": "JARVIS-DFT",
         "kind": "structure_database",
-        "capabilities": ["structure_search", "property_reference_metadata"],
+        "capabilities": ["structure_search", "structure_retrieval", "cif_retrieval"],
         "official_reference": "https://jarvis.nist.gov/",
         "auth_requirement": {
-            "scheme": "contact_email_optional",
+            "scheme": "none",
             "required": False,
-            "secret_env_vars": ["CHEM_COMPUTE_JARVIS_CONTACT_EMAIL"],
+            "secret_env_vars": [],
         },
-        "source_url_template": "https://jarvis.nist.gov/jarvisdft/jid?jid={record_id}",
-        "live_url_template": "https://jarvis.nist.gov/optimade/jarvisdft/v1/structures?page_limit=1",
+        # The record page and its public CIF route are stable for the
+        # JVASP identifiers used by JARVIS.  The OPTIMADE collection endpoint
+        # does not provide a reliable single-record response for these IDs.
+        "source_url_template": "https://www.ctcms.nist.gov/~knc6/jsmol/{record_id}.html",
+        "live_url_template": (
+            "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/"
+            "{record_id}/{record_id}_prem.cif"
+        ),
         "license_note": "Check JARVIS/NIST terms and polite usage guidance.",
         "adapter_status": "live_http_available",
     },
@@ -129,7 +135,10 @@ STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
             "secret_env_vars": ["CHEM_COMPUTE_NOMAD_ACCESS_TOKEN"],
         },
         "source_url_template": "https://nomad-lab.eu/prod/v1/gui/search/entries/entry/id/{record_id}",
-        "live_url_template": "https://nomad-lab.eu/prod/v1/optimade/v1/structures?page_limit=1",
+        # NOMAD's systems endpoint returns a structure file only when the
+        # requested format is explicit.  Keep the URL record-specific so the
+        # saved artifact can be handed directly to the local structure tools.
+        "live_url_template": "https://nomad-lab.eu/prod/v1/api/v1/systems/{record_id}?format=cif",
         "license_note": "Public entries may need no token; private access needs authorization.",
         "adapter_status": "live_http_available",
     },
@@ -143,7 +152,7 @@ STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
         "source_url_template": "https://aflowlib.org/material/?id={record_id}",
         "live_url_template": "https://aflow.org/API/aflux/?paging(1)",
         "license_note": "Check AFLOW API, citation, and redistribution terms.",
-        "adapter_status": "live_http_available",
+        "adapter_status": "metadata_only",
     },
     {
         "provider_id": "provider.c2db",
@@ -155,7 +164,7 @@ STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
         "source_url_template": "https://cmr.fysik.dtu.dk/c2db/row/{record_id}",
         "live_url_template": "https://cmr.fysik.dtu.dk/c2db/c2db.html",
         "license_note": "Check C2DB download terms before production ingestion.",
-        "adapter_status": "live_http_available",
+        "adapter_status": "metadata_only",
     },
     {
         "provider_id": "provider.pubchem",
@@ -179,7 +188,7 @@ STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
         "source_url_template": "https://www.rcsb.org/structure/{record_id}",
         "live_url_template": "https://data.rcsb.org/rest/v1/core/entry/{record_id}",
         "license_note": "Check RCSB PDB usage and citation policy before production ingestion.",
-        "adapter_status": "live_http_available",
+        "adapter_status": "metadata_only",
     },
 ]
 
@@ -248,7 +257,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_resolve_source_record",
-            description="Resolve one provider/record request into a source record using dry-run, fixture replay, or live provider metadata retrieval.",
+            description="Resolve one provider/record request and optionally save its structure file and provenance for local modeling handoff.",
             input_schema=object_schema(
                 {
                     "provider_id": {"type": "string"},
@@ -258,6 +267,7 @@ def tools() -> list[ToolSpec]:
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 120},
                     "write_source_artifact": {"type": "boolean"},
                     "source_artifact_dir": {"type": "string"},
+                    "project_root": {"type": "string"},
                 },
                 required=["provider_id"],
             ),
@@ -1231,6 +1241,8 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
         source_record["source_artifact_ref"] = source_artifact["source_artifact_ref"]
     if source_artifact["snapshot_path"]:
         source_record["source_artifact_snapshot_path"] = source_artifact["snapshot_path"]
+    if source_artifact.get("provenance_path"):
+        source_record["source_provenance_path"] = source_artifact["provenance_path"]
     if source_artifact["content_hash"]:
         source_record["raw_hash"] = source_artifact["content_hash"]
     if source_artifact["content_format"]:
@@ -1259,8 +1271,65 @@ def structure_resolve_source_record(arguments: JsonDict) -> JsonDict:
             "provider response is source metadata only; it cannot become claim evidence, "
             "final input approval, or a ResearchDecisionPackage substitute"
         ),
+        "next_steps": _source_record_next_steps(
+            _optional_string(source_record.get("content_format"))
+            or _optional_string(source_artifact.get("content_format"))
+        ),
         "can_promote_to_claim_evidence": False,
     }
+
+
+def _source_record_next_steps(content_format: str | None) -> list[JsonDict]:
+    if content_format == "xyz":
+        return [
+            {
+                "tool": "structure_build_adsorption_sites",
+                "purpose": "将已保存的 XYZ 分子作为吸附物, 放到已有 slab POSCAR 上生成吸附候选 POSCAR",
+                "required_arguments": {
+                    "adsorbate_path": "source_record.source_artifact_snapshot_path",
+                    "slab_path": "已有 slab POSCAR 路径",
+                    "output_dir": "项目内新的候选输出目录",
+                },
+            },
+            {
+                "tool": "vasp_input_bundle_compile",
+                "purpose": "为选中的吸附候选 POSCAR 生成 VASP INCAR、KPOINTS 和 runbook",
+                "required_arguments": {
+                    "workdir": "项目内新的 VASP 工作目录",
+                    "task_family": "adsorption",
+                    "poscar_path": "选中的 adsorption candidate.path",
+                    "potcar_path": "用户已有的 POTCAR 路径",
+                },
+            },
+        ]
+    return [
+        {
+            "tool": "structure_prepare_canonical_package",
+            "purpose": "读取保存的 CIF/POSCAR 并生成 canonical POSCAR、转换回执和结构门禁",
+            "required_arguments": {
+                "source_record": "source_record",
+                "task_family": "bulk|slab|adsorption|...",
+            },
+        },
+        {
+            "tool": "structure_build_slab",
+            "purpose": "从 canonical POSCAR 构建 slab; 若任务需要表面吸附, 可继续用 structure_build_adsorption_sites",
+            "required_arguments": {
+                "input_path": "structure_package.canonical_object.canonical_structure_path",
+                "output_path": "项目内新的 slab POSCAR 路径",
+            },
+        },
+        {
+            "tool": "vasp_input_bundle_compile",
+            "purpose": "使用 canonical POSCAR 和现有 POTCAR 生成 INCAR/KPOINTS/runbook",
+            "required_arguments": {
+                "workdir": "项目内新的 VASP 工作目录",
+                "task_family": "所需 VASP 任务类型",
+                "poscar_path": "structure_package.canonical_object.canonical_structure_path",
+                "potcar_path": "用户已有的 POTCAR 路径",
+            },
+        },
+    ]
 
 
 def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
@@ -1268,6 +1337,14 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
     structure_path = source_structure_path(arguments, source_record)
     family = str(arguments.get("task_family") or "unknown").lower().replace("-", "_")
     prepared = prepare_structure_for_canonical_package(structure_path, source_record)
+    # An explicitly supplied local file is already the immutable input snapshot
+    # for this handoff.  Keep the same source-artifact/readiness contract used
+    # by provider downloads, while allowing users to continue from a POSCAR or
+    # CIF they already saved without first fabricating a provider record.
+    if not _optional_string(source_record.get("source_artifact_snapshot_path")):
+        source_record["source_artifact_snapshot_path"] = str(structure_path)
+        source_record["raw_hash"] = file_sha256_ref(structure_path)
+        source_record["content_format"] = prepared["source_content_format"]
     canonical_structure_path = Path(str(prepared["canonical_structure_path"])).resolve()
     structure = parse_poscar(canonical_structure_path)
     structure_hash = file_sha256_ref(canonical_structure_path)
@@ -1277,6 +1354,7 @@ def structure_prepare_canonical_package(arguments: JsonDict) -> JsonDict:
     source_artifact = {
         "source_artifact_ref": source_artifact_ref,
         "snapshot_path": _optional_string(source_record.get("source_artifact_snapshot_path")),
+        "provenance_path": _optional_string(source_record.get("source_provenance_path")),
         "content_hash": _optional_string(source_record.get("raw_hash")) or structure_hash,
         "content_format": _optional_string(source_record.get("content_format")) or "poscar",
         "provider_id": source_record.get("provider_id"),
@@ -1501,8 +1579,18 @@ def _resolve_live_source_record(
     provider: JsonDict, record_id: str | None, *, timeout_seconds: int
 ) -> JsonDict:
     provider_id = str(provider["provider_id"])
+    if str(provider.get("adapter_status") or "") == "metadata_only":
+        return {
+            "status": "blocked",
+            "retrieval_status": "blocked_metadata_only_provider",
+            "raw_hash": None,
+            "canonical_candidate_ref": None,
+            "live_request": _empty_live_request(provider),
+        }
     if provider_id == "provider.materials-project":
         return _resolve_materials_project_live(provider, record_id, timeout_seconds=timeout_seconds)
+    if provider_id == "provider.jarvis":
+        return _resolve_jarvis_live(provider, record_id, timeout_seconds=timeout_seconds)
     url = _live_url(provider, record_id)
     if not url:
         return {
@@ -1518,29 +1606,38 @@ def _resolve_live_source_record(
         if headers
         else _fetch_live_source(url, timeout_seconds)
     )
-    raw_hash = _live_fetch_hash(fetch)
-    response_status = int(fetch.get("status_code") or 0)
-    ok = 200 <= response_status < 300
-    return {
-        "status": "ok" if ok else "review",
-        "retrieval_status": "live_retrieved" if ok else "live_failed",
-        "raw_hash": raw_hash,
-        "raw_content": _optional_string(fetch.get("raw_content")),
-        "content_format": infer_source_content_format(provider, fetch),
-        "canonical_candidate_ref": None,
-        "live_request": {
-            "network_call_performed": True,
-            "url": url,
-            "response_status_code": response_status,
-            "content_type": fetch.get("content_type"),
-            "content_length": fetch.get("content_length"),
-            "bytes_hashed": fetch.get("bytes_hashed"),
-            "adapter": fetch.get("adapter") or "http",
-            "error_type": fetch.get("error_type"),
-            "error_message": fetch.get("error_message"),
-            "secret_values_exposed": False,
-        },
-    }
+    return _live_result_from_fetch(
+        fetch,
+        url=url,
+        adapter=str(fetch.get("adapter") or "http"),
+        provider=provider,
+        expected_record_id=record_id,
+    )
+
+
+def _resolve_jarvis_live(
+    provider: JsonDict, record_id: str | None, *, timeout_seconds: int
+) -> JsonDict:
+    normalized_record_id = _jarvis_record_id(record_id)
+    if normalized_record_id is None:
+        return {
+            "status": "blocked",
+            "retrieval_status": "blocked_invalid_record_id",
+            "raw_hash": None,
+            "raw_content": None,
+            "content_format": None,
+            "canonical_candidate_ref": None,
+            "live_request": _empty_live_request(provider) | {"url": None},
+        }
+    url = _jarvis_cif_url(normalized_record_id)
+    fetch = _fetch_live_source(url, timeout_seconds)
+    return _live_result_from_fetch(
+        fetch,
+        url=url,
+        adapter="jarvis_cif",
+        provider=provider,
+        expected_record_id=normalized_record_id,
+    )
 
 
 def _resolve_materials_project_live(
@@ -1564,7 +1661,13 @@ def _resolve_materials_project_live(
             timeout_seconds,
             headers={"X-API-KEY": api_key},
         )
-        return _live_result_from_fetch(rest, url=url, adapter="materials_project_rest")
+        return _live_result_from_fetch(
+            rest,
+            url=url,
+            adapter="materials_project_rest",
+            provider=provider,
+            expected_record_id=record_id or "mp-149",
+        )
     try:
         with MPRester(api_key=api_key) as mpr:
             docs = mpr.materials.summary.search(
@@ -1579,11 +1682,40 @@ def _resolve_materials_project_live(
             }
             for doc in docs
         ]
-        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        if not payload:
+            return {
+                "status": "review",
+                "retrieval_status": "live_empty",
+                "raw_hash": None,
+                "canonical_candidate_ref": None,
+                "live_request": {
+                    "network_call_performed": True,
+                    "url": url,
+                    "response_status_code": 200,
+                    "content_type": "application/json",
+                    "content_length": 0,
+                    "bytes_hashed": 0,
+                    "adapter": "materials_project_mp_api",
+                    "error_type": None,
+                    "error_message": None,
+                    "secret_values_exposed": False,
+                },
+            }
+        requested_id = record_id or "mp-149"
+        matching_docs = [doc for doc in docs if str(doc.material_id) == requested_id]
+        if not matching_docs:
+            raise ValueError(f"Materials Project response did not match requested record {requested_id}")
+        structure = next((doc.structure for doc in matching_docs if getattr(doc, "structure", None)), None)
+        if structure is None:
+            raise ValueError("Materials Project response did not include a structure")
+        raw_content = structure_to_cif(structure)
+        raw = raw_content.encode("utf-8")
         return {
-            "status": "ok" if payload else "review",
-            "retrieval_status": "live_retrieved" if payload else "live_empty",
-            "raw_hash": "sha256:" + hashlib.sha256(raw).hexdigest() if payload else None,
+            "status": "ok",
+            "retrieval_status": "live_retrieved",
+            "raw_hash": "sha256:" + hashlib.sha256(raw).hexdigest(),
+            "raw_content": raw_content,
+            "content_format": "cif",
             "canonical_candidate_ref": None,
             "live_request": {
                 "network_call_performed": True,
@@ -1613,19 +1745,47 @@ def _resolve_materials_project_live(
                 "bytes_hashed": None,
                 "adapter": "materials_project_mp_api",
                 "error_type": type(exc).__name__,
-                "error_message": str(exc)[:240],
+                "error_message": _redact_configured_secrets(
+                    str(exc), provider=provider
+                )[:240],
                 "secret_values_exposed": False,
             },
         }
 
 
-def _live_result_from_fetch(fetch: JsonDict, *, url: str | None, adapter: str) -> JsonDict:
+def _live_result_from_fetch(
+    fetch: JsonDict,
+    *,
+    url: str | None,
+    adapter: str,
+    provider: JsonDict | None = None,
+    expected_record_id: str | None = None,
+) -> JsonDict:
     response_status = int(fetch.get("status_code") or 0)
     ok = 200 <= response_status < 300
+    raw_content, content_format = _live_structure_content(
+        provider, fetch, expected_record_id=expected_record_id
+    )
+    mp_structure_missing = bool(
+        ok and provider and provider.get("provider_id") == "provider.materials-project"
+        and raw_content is None
+    )
+    pubchem_structure_missing = bool(
+        ok and provider and provider.get("provider_id") == "provider.pubchem"
+        and raw_content is None
+    )
+    structure_missing = mp_structure_missing or pubchem_structure_missing
+    content_hash = (
+        "sha256:" + hashlib.sha256(raw_content.encode("utf-8")).hexdigest()
+        if raw_content is not None
+        else None if mp_structure_missing else _live_fetch_hash(fetch)
+    )
     return {
-        "status": "ok" if ok else "review",
-        "retrieval_status": "live_retrieved" if ok else "live_failed",
-        "raw_hash": _live_fetch_hash(fetch),
+        "status": "ok" if ok and not structure_missing else "review",
+        "retrieval_status": "live_retrieved" if ok and not structure_missing else "live_failed",
+        "raw_hash": content_hash,
+        "raw_content": raw_content,
+        "content_format": content_format,
         "canonical_candidate_ref": None,
         "live_request": {
             "network_call_performed": True,
@@ -1635,8 +1795,19 @@ def _live_result_from_fetch(fetch: JsonDict, *, url: str | None, adapter: str) -
             "content_length": fetch.get("content_length"),
             "bytes_hashed": fetch.get("bytes_hashed"),
             "adapter": adapter,
-            "error_type": fetch.get("error_type"),
-            "error_message": fetch.get("error_message"),
+            "error_type": (
+                "ValueError" if structure_missing else fetch.get("error_type")
+            ),
+            "error_message": (
+                "Materials Project response did not match the requested material_id "
+                "or did not include its structure"
+                if mp_structure_missing
+                else "PubChem response did not match the requested CID or include 3D coordinates"
+                if pubchem_structure_missing
+                else _redact_configured_secrets(
+                    str(fetch.get("error_message") or ""), provider=provider
+                ) or None
+            ),
             "secret_values_exposed": False,
         },
     }
@@ -1646,11 +1817,138 @@ def _live_fetch_hash(fetch: JsonDict) -> str | None:
     raw_hash = _optional_string(fetch.get("raw_hash"))
     if raw_hash:
         return raw_hash
-    if "content" not in fetch:
+    if "content" not in fetch and "raw_content" not in fetch:
         return None
-    content = fetch.get("content")
+    content = fetch.get("content", fetch.get("raw_content"))
+    if content is None:
+        return None
     raw = content if isinstance(content, bytes) else str(content or "").encode("utf-8")
     return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def _live_structure_content(
+    provider: JsonDict | None,
+    fetch: JsonDict,
+    *,
+    expected_record_id: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Return a provider response in a format the local structure handoff can read."""
+    raw_content = _optional_string(fetch.get("raw_content", fetch.get("content")))
+    if raw_content is None:
+        return None, None
+    if provider and provider.get("provider_id") == "provider.materials-project":
+        try:
+            payload = json.loads(raw_content)
+        except json.JSONDecodeError:
+            return None, None
+        structure_data = _materials_project_structure_data(
+            payload, expected_record_id=expected_record_id
+        )
+        if structure_data is None:
+            return None, None
+        try:
+            from pymatgen.core import Structure
+
+            return structure_to_cif(Structure.from_dict(structure_data)), "cif"
+        except Exception:
+            return None, None
+    if provider and provider.get("provider_id") == "provider.pubchem":
+        try:
+            return pubchem_json_to_xyz(raw_content, expected_cid=expected_record_id), "xyz"
+        except (KeyError, TypeError, ValueError, IndexError):
+            return None, None
+    return raw_content, infer_source_content_format(provider or {}, fetch)
+
+
+def _materials_project_structure_data(
+    payload: object, *, expected_record_id: str | None = None
+) -> dict[str, object] | None:
+    candidates: list[object] = []
+    if isinstance(payload, dict):
+        data = payload.get("data")
+        candidates.extend(data if isinstance(data, list) else [data])
+        candidates.append(payload)
+    elif isinstance(payload, list):
+        candidates.extend(payload)
+    for item in candidates:
+        if isinstance(item, dict):
+            if expected_record_id and str(item.get("material_id") or "") != expected_record_id:
+                continue
+            structure = item.get("structure")
+            if isinstance(structure, dict):
+                return structure
+    return None
+
+
+def pubchem_json_to_xyz(raw_content: str, *, expected_cid: str | None) -> str:
+    """Convert the requested PubChem 3D record conformer to an adsorbate XYZ file."""
+    payload = json.loads(raw_content)
+    compounds = payload.get("PC_Compounds") if isinstance(payload, dict) else None
+    if not isinstance(compounds, list):
+        raise ValueError("PubChem response has no compound record list")
+    for compound in compounds:
+        if not isinstance(compound, dict):
+            continue
+        cid = str(
+            ((compound.get("id") or {}).get("id") or {}).get("cid") or ""
+        )
+        if expected_cid and cid != str(expected_cid):
+            continue
+        atomic_numbers = (compound.get("atoms") or {}).get("element")
+        coordinate_sets = compound.get("coords")
+        if not isinstance(atomic_numbers, list) or not isinstance(coordinate_sets, list):
+            continue
+        selected = next(
+            (
+                coords
+                for coords in coordinate_sets
+                if any(
+                    "3d" in str(item.get("text") or "").lower()
+                    for item in coords.get("type", [])
+                    if isinstance(item, dict)
+                )
+            ),
+            coordinate_sets[0] if coordinate_sets else None,
+        )
+        conformers = selected.get("conformers") if isinstance(selected, dict) else None
+        if not isinstance(conformers, list) or not conformers:
+            continue
+        conformer = conformers[0]
+        axes = [conformer.get(axis) for axis in ("x", "y", "z")]
+        if any(not isinstance(axis, list) for axis in axes):
+            continue
+        if any(len(axis) != len(atomic_numbers) for axis in axes):
+            continue
+        from pymatgen.core import Element
+
+        symbols = [Element.from_Z(int(number)).symbol for number in atomic_numbers]
+        lines = [str(len(symbols)), f"PubChem CID {cid} 3D conformer"]
+        lines.extend(
+            f"{symbol} {float(x):.10f} {float(y):.10f} {float(z):.10f}"
+            for symbol, x, y, z in zip(symbols, *axes, strict=True)
+        )
+        return "\n".join(lines) + "\n"
+    raise ValueError("PubChem response did not match requested CID or include 3D coordinates")
+
+
+def _redact_configured_secrets(value: str, *, provider: JsonDict | None) -> str:
+    redacted = value
+    if provider is None:
+        return redacted
+    for name in provider.get("auth_requirement", {}).get("secret_env_vars") or []:
+        secret = os.environ.get(str(name))
+        if secret:
+            redacted = redacted.replace(secret, "[REDACTED]")
+    return redacted
+
+
+def structure_to_cif(structure: object) -> str:
+    try:
+        from pymatgen.io.cif import CifWriter
+
+        return str(CifWriter(structure))
+    except Exception as exc:
+        raise ValueError(f"failed to serialize provider structure as CIF: {exc}") from exc
 
 
 def infer_source_content_format(provider: JsonDict, fetch: JsonDict) -> str | None:
@@ -1659,8 +1957,20 @@ def infer_source_content_format(provider: JsonDict, fetch: JsonDict) -> str | No
     provider_id = str(provider.get("provider_id") or "")
     if "cif" in content_type or url.endswith(".cif"):
         return "cif"
-    if provider_id == "provider.cod":
+    if provider_id in {"provider.cod", "provider.jarvis"}:
         return "cif"
+    if provider_id == "provider.nomad":
+        if "cif" in content_type:
+            return "cif"
+        if "xyz" in content_type:
+            return "xyz"
+        # NOMAD may label the streamed structure as octet-stream.  The
+        # format query is still an authoritative part of this adapter's
+        # request contract.
+        if "format=cif" in url:
+            return "cif"
+        if "format=xyz" in url:
+            return "xyz"
     if "json" in content_type:
         return "json"
     return None
@@ -1733,13 +2043,18 @@ def _ssl_context() -> ssl.SSLContext:
 def _live_headers(provider: JsonDict) -> dict[str, str]:
     provider_id = str(provider["provider_id"])
     if provider_id == "provider.nomad":
+        headers = {"Accept": "chemical/x-cif"}
         token = os.environ.get("CHEM_COMPUTE_NOMAD_ACCESS_TOKEN")
         if token:
-            return {"Authorization": f"Bearer {token}"}
+            headers["Authorization"] = f"Bearer {token}"
+        return headers
     return {}
 
 
 def _live_url(provider: JsonDict, record_id: str | None) -> str | None:
+    if str(provider.get("provider_id") or "") == "provider.jarvis":
+        normalized_record_id = _jarvis_record_id(record_id)
+        return _jarvis_cif_url(normalized_record_id) if normalized_record_id else None
     template = str(provider.get("live_url_template") or "")
     if not template:
         return None
@@ -1748,6 +2063,21 @@ def _live_url(provider: JsonDict, record_id: str | None) -> str | None:
     if "{record_id}" in template:
         return template.format(record_id=record_id or _default_record_id(provider))
     return template
+
+
+def _jarvis_record_id(record_id: str | None) -> str | None:
+    """Validate a JARVIS public record identifier before putting it in a URL."""
+    value = _optional_string(record_id)
+    if value is None or re.fullmatch(r"JVASP-\d+", value, flags=re.IGNORECASE) is None:
+        return None
+    return "JVASP-" + value.split("-", 1)[1]
+
+
+def _jarvis_cif_url(record_id: str) -> str:
+    return (
+        "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/"
+        f"{record_id}/{record_id}_prem.cif"
+    )
 
 
 def _materials_project_rest_url(record_id: str | None) -> str:
@@ -1792,6 +2122,11 @@ def _empty_live_request(provider: JsonDict) -> JsonDict:
 
 
 def _source_url(provider: JsonDict, record_id: str | None) -> str | None:
+    if str(provider.get("provider_id") or "") == "provider.jarvis":
+        normalized_record_id = _jarvis_record_id(record_id)
+        if normalized_record_id is None:
+            return None
+        return f"https://www.ctcms.nist.gov/~knc6/jsmol/{normalized_record_id}.html"
     template = str(provider.get("source_url_template") or "")
     if not template:
         return None
@@ -1863,6 +2198,7 @@ def build_source_artifact_snapshot(
         ),
         "can_promote_to_claim_evidence": False,
         "publication_ready": False,
+        "provenance_path": None,
     }
     if not arguments.get("write_source_artifact"):
         return artifact
@@ -1871,9 +2207,14 @@ def build_source_artifact_snapshot(
         artifact["blockers"] = ["source_artifact_content_unavailable"]
         return artifact
     artifact_dir_arg = _optional_string(arguments.get("source_artifact_dir"))
+    project_root = _optional_string(arguments.get("project_root")) or _optional_string(
+        os.environ.get("CHEM_COMPUTE_PROJECT_ROOT")
+    )
     artifact_dir = (
         Path(artifact_dir_arg).resolve()
         if artifact_dir_arg
+        else (Path(project_root).resolve() / "structures" / "sources")
+        if project_root
         else Path(tempfile.mkdtemp(prefix="chem_structure_source_artifacts_")).resolve()
     )
     artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -1883,15 +2224,32 @@ def build_source_artifact_snapshot(
         artifact_dir
         / f"{source_artifact_ref.removeprefix('source-artifact:')}_{safe_record}{suffix}"
     )
-    write_text_lf(snapshot_path, raw_content)
+    snapshot_reused = write_text_lf_or_reuse(snapshot_path, raw_content)
     content_hash = file_sha256_ref(snapshot_path)
+    provenance_path = snapshot_path.with_name(snapshot_path.name + ".source.json")
+    provenance = {
+        "provider_id": provider["provider_id"],
+        "record_id": source_record.get("record_id"),
+        "source_url": source_record.get("source_url"),
+        "retrieval_status": source_record.get("retrieval_status"),
+        "content_format": content_format,
+        "content_hash": content_hash,
+        "snapshot_path": str(snapshot_path),
+        "secret_values_exposed": False,
+    }
+    provenance_reused = write_new_text_or_reuse(
+        provenance_path,
+        json.dumps(provenance, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+    )
     artifact.update(
         {
-            "status": "written",
+            "status": "reused" if snapshot_reused and provenance_reused else "written",
             "snapshot_path": str(snapshot_path),
+            "provenance_path": str(provenance_path),
             "content_hash": content_hash,
             "byte_size": snapshot_path.stat().st_size,
             "side_effect_level": "P2_local_file_write",
+            "reused_existing": snapshot_reused and provenance_reused,
         }
     )
     return artifact
@@ -1921,6 +2279,23 @@ def source_artifact_suffix(content_format: str | None) -> str:
 
 def write_text_lf(path: Path, text: str) -> None:
     write_new_text(path, text.replace("\r\n", "\n").replace("\r", "\n"), encoding="utf-8")
+
+
+def write_text_lf_or_reuse(path: Path, text: str) -> bool:
+    """Create a text snapshot, or reuse it when the exact bytes already exist."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return write_new_text_or_reuse(path, normalized)
+
+
+def write_new_text_or_reuse(path: Path, text: str, *, encoding: str = "utf-8") -> bool:
+    if path.is_symlink():
+        raise FileExistsError(f"existing structure artifact is a symlink: {path}")
+    if path.exists():
+        if not path.is_file() or path.read_text(encoding=encoding) != text:
+            raise FileExistsError(f"existing structure artifact conflicts: {path}")
+        return True
+    write_new_text(path, text, encoding=encoding)
+    return False
 
 
 def source_structure_path(arguments: JsonDict, source_record: JsonDict) -> Path:
@@ -2150,7 +2525,7 @@ def structure_convert_with_ase(arguments: JsonDict) -> JsonDict:
     code = (
         _ASE_EXCLUSIVE_WRITE
         + """
-from ase.io import read
+from ase.io import read, write
 import sys
 input_path, output_path, input_format, output_format = sys.argv[1:5]
 atoms = read(input_path, format=input_format or None)
@@ -3666,7 +4041,65 @@ def read_xyz(path):
     for line in lines[2:2 + count]:
         parts = line.split()
         atoms.append((parts[0], [float(parts[1]), float(parts[2]), float(parts[3])]))
-    return atoms
+    if len(atoms) != count:
+        raise ValueError("xyz_atom_count_mismatch")
+    return atoms, {"input_format": "xyz", "periodic": False, "lattice": None}
+
+def read_poscar(path):
+    lines = [line.strip() for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines()]
+    if len(lines) < 8:
+        raise ValueError("poscar_too_short")
+    scale = float(lines[1].split()[0])
+    lattice = [[float(value) * scale for value in lines[index].split()[:3]] for index in range(2, 5)]
+    symbols = lines[5].split()
+    counts_line = lines[6].split()
+    try:
+        counts = [int(float(value)) for value in counts_line]
+    except ValueError as exc:
+        raise ValueError("poscar_symbol_count_line_invalid") from exc
+    if len(symbols) != len(counts) or not symbols or sum(counts) < 1:
+        raise ValueError("poscar_symbol_count_mismatch")
+    cursor = 7
+    if lines[cursor].lower().startswith("s"):
+        cursor += 1
+    coordinate_mode = lines[cursor].lower()
+    cursor += 1
+    atom_count = sum(counts)
+    if len(lines) < cursor + atom_count:
+        raise ValueError("poscar_coordinates_missing")
+    fractional = []
+    for index in range(atom_count):
+        parts = lines[cursor + index].split()
+        if len(parts) < 3:
+            raise ValueError("poscar_coordinate_invalid")
+        fractional.append([float(value) for value in parts[:3]])
+    if coordinate_mode.startswith("d"):
+        cartesian = [
+            [
+                frac[0] * lattice[0][axis]
+                + frac[1] * lattice[1][axis]
+                + frac[2] * lattice[2][axis]
+                for axis in range(3)
+            ]
+            for frac in fractional
+        ]
+    elif coordinate_mode.startswith(("c", "k")):
+        cartesian = [[value * scale for value in coord] for coord in fractional]
+    else:
+        raise ValueError("poscar_coordinate_mode_invalid")
+    atom_symbols = [symbol for symbol, count in zip(symbols, counts) for _ in range(count)]
+    return list(zip(atom_symbols, cartesian)), {
+        "input_format": "poscar",
+        "periodic": True,
+        "lattice": lattice,
+    }
+
+def read_structure(path, input_format=None):
+    requested = str(input_format or "").strip().lower()
+    name = Path(path).name.lower()
+    if requested in {"poscar", "vasp", "contcar"} or name in {"poscar", "contcar"}:
+        return read_poscar(path)
+    return read_xyz(path)
 
 request = json.loads(sys.argv[1])
 action = request["action"]
@@ -3674,7 +4107,9 @@ args = request["arguments"]
 try:
     from rdkit import Chem
     if action in {"check_bond_lengths", "check_clashes", "check_connectivity"}:
-        atoms = read_xyz(args["structure_path"])
+        atoms, structure_info = read_structure(
+            args["structure_path"], args.get("input_format")
+        )
         distances = []
         for i, (_si, ci) in enumerate(atoms):
             for j, (_sj, cj) in enumerate(atoms):
@@ -3684,7 +4119,37 @@ try:
                 distances.append((i, j, d))
         min_distance = min((d for _i, _j, d in distances), default=None)
         max_distance = max((d for _i, _j, d in distances), default=None)
+        periodic_table = Chem.GetPeriodicTable()
+        covalent_radii = []
+        for symbol, _coord in atoms:
+            atomic_number = periodic_table.GetAtomicNumber(symbol)
+            if not atomic_number:
+                raise ValueError(f"unknown_element:{symbol}")
+            radius = float(periodic_table.GetRcovalent(atomic_number))
+            covalent_radii.append(radius if radius > 0 else 0.8)
+        bond_pairs = [
+            (i, j, d)
+            for i, j, d in distances
+            if d <= covalent_radii[i] + covalent_radii[j] + 0.45
+        ]
+        adjacency = {index: set() for index in range(len(atoms))}
+        for i, j, _d in bond_pairs:
+            adjacency[i].add(j)
+            adjacency[j].add(i)
+        components = 0
+        unseen = set(adjacency)
+        while unseen:
+            components += 1
+            pending = [unseen.pop()]
+            while pending:
+                current = pending.pop()
+                for neighbor in adjacency[current] & unseen:
+                    unseen.remove(neighbor)
+                    pending.append(neighbor)
         blockers = []
+        warnings = []
+        if structure_info["periodic"]:
+            warnings.append("periodic_boundary_conditions_ignored")
         if action == "check_clashes":
             threshold = float(args.get("min_distance") or 0.55)
             if min_distance is not None and min_distance < threshold:
@@ -3692,22 +4157,28 @@ try:
         if action == "check_bond_lengths":
             low = float(args.get("min_bond_length") or 0.5)
             high = float(args.get("max_bond_length") or 2.5)
-            if any(d < low or d > high for _i, _j, d in distances if d < 2.8):
+            if any(d < low or d > high for _i, _j, d in bond_pairs):
                 blockers.append("bond_length_outlier")
         print(json.dumps(boundary({
             "structure_path": args["structure_path"],
+            "input_format": structure_info["input_format"],
+            "periodic": structure_info["periodic"],
             "input_refs": [args["structure_path"]],
             "atom_count": len(atoms),
             "pair_count": len(distances),
+            "bond_count": len(bond_pairs),
             "min_distance": min_distance,
             "max_distance": max_distance,
-            "component_count": 1 if atoms else 0,
+            "component_count": components,
+            "warnings": warnings,
             "blockers": blockers,
         }, status="ok" if not blockers else "REVIEW", side_effect_level="P0_readonly")))
         sys.exit(0)
     if action == "align_atom_order":
-        reference = read_xyz(args["reference_path"])
-        target = read_xyz(args["target_path"])
+        reference, _reference_info = read_structure(
+            args["reference_path"], args.get("input_format")
+        )
+        target, _target_info = read_structure(args["target_path"], args.get("input_format"))
         ref_symbols = [symbol for symbol, _coord in reference]
         buckets = {}
         for atom in target:

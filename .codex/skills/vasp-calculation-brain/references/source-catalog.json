@@ -1,0 +1,353 @@
+{
+  "catalog_version": "2026-10-25",
+  "purpose": "Provenance and coverage summary for the locally collected VASP calculation corpus.",
+  "complete_manifests": [
+    {
+      "name": "VASP Wiki text pages",
+      "count": 1709,
+      "usable_main_namespace_pages": 1289,
+      "placeholder_or_nonarticle_records": 310,
+      "indexed_unique_page_urls": 1400,
+      "manifest": "work/research/full-scrape/manifests/wiki-manifest.json",
+      "indexable": "only after namespace and content validation",
+      "redistribution": "review_required"
+    },
+    {
+      "name": "Official tutorial HTML pages",
+      "count": 57,
+      "indexed_unique_page_urls": 57,
+      "manifest": "work/research/full-scrape/manifests/tutorial-manifest.json",
+      "indexable": true,
+      "redistribution": "review_required"
+    },
+    {
+      "name": "Official tutorial ZIP attachments",
+      "manifest": "work/research/downloads/official-tutorial-zips/official-tutorial-zips-manifest.json",
+      "validation": "all 41 discovered archives are present locally and pass ZIP integrity testing",
+      "potcar_policy": "exclude_entries",
+      "discovered": 41,
+      "locally_present_and_validated": 41,
+      "newly_downloaded_this_run": 39
+    },
+    {
+      "name": "Official Wiki computational attachments",
+      "count": 99,
+      "manifest": "work/research/downloads/official-wiki-files/wiki-file-assets-download-manifest.json",
+      "validation": "archive-or-pdf-validated",
+      "potcar_policy": "exclude_entries"
+    },
+    {
+      "name": "LVASPTHW selected VASP teaching notes",
+      "count": 92,
+      "manifest": "work/research/lvthw-selected",
+      "indexable": true,
+      "source_type": "author_document",
+      "redistribution": "internal_use_review_required",
+      "selection": "VASP input/output, convergence, structure, surfaces, adsorption, phonons, AIMD, NEB/IDM, Bader, and periodic-geometry notes",
+      "excluded": "installation, Slurm/scheduler, cluster operation, POTCAR generation, scripts, binaries, and unrelated posts"
+    }
+  ],
+  "source_projects": [
+    {
+      "project": "jkitchin/vasp",
+      "commit": "c934e1066e9eb1de8a9648f7fe301674c3ee76c1",
+      "license": "MIT",
+      "role": "parameter metadata and parser ideas"
+    },
+    {
+      "project": "jkitchin/skillz",
+      "commit": "b28fcf4c9f882cd890a3b59a160a2ff1b7d3e3de",
+      "license": "MIT",
+      "role": "VASP guidance and troubleshooting cases"
+    },
+    {
+      "project": "materialsproject/custodian",
+      "commit": "312af5eb4d7bc94d76b7cd731fe6b317ff6f28e0",
+      "license": "MIT",
+      "role": "pure validation ideas; no handlers"
+    },
+    {
+      "project": "aiida-vasp",
+      "commit": "ead52f5ed230678a6704d90a1a917a4f97b5b77d",
+      "license": "MIT",
+      "role": "field-level parser ideas"
+    },
+    {
+      "project": "phonopy/phonopy",
+      "commit": "e66b62d2689b699190606c14a172ebec4dbd86b0",
+      "license": "BSD-3-Clause",
+      "role": "phonon interface semantics"
+    },
+    {
+      "project": "SMTG-Bham/sumo",
+      "commit": "00b907454bb0df49049f4b21f6b6aed7cb8b70a5",
+      "license": "MIT",
+      "role": "band/DOS parsing ideas"
+    },
+    {
+      "project": "SMTG-Bham/doped",
+      "commit": "9f08c3e18e7326b4973402e41bdc97cfdd11b31e",
+      "license": "MIT",
+      "role": "defect result schema and caveats"
+    },
+    {
+      "project": "SMTG-Bham/ShakeNBreak",
+      "commit": "8d715442ab4452cf4d15e5413465d75a0938c0e3",
+      "license": "see upstream LICENSE",
+      "role": "defect structure search guidance"
+    },
+    {
+      "project": "romerogroup/pyprocar",
+      "commit": "b28717fc49d9ceee2832da78122de84a55d76321",
+      "license": "GPL-3.0",
+      "role": "linked knowledge only; code excluded"
+    },
+    {
+      "project": "Quantum-Accelerators/quacc",
+      "commit": "5352bf7e2221c3018db4f476f4f63d3ac2331c9",
+      "license": "BSD-3-Clause",
+      "role": "input snapshot concepts; execution excluded"
+    },
+    {
+      "project": "dorianbrown/rank_bm25",
+      "commit": "47aa3ddf8dc1ebeb7ef4e65f2b4536af44594099",
+      "license": "Apache-2.0",
+      "role": "benchmark reference; not default runtime"
+    },
+    {
+      "project": "ase/ase",
+      "commit": "7567b5def37c084544dd59aaae85e98db4fea5a",
+      "license": "LGPL-2.1",
+      "role": "linked interface knowledge; execution excluded"
+    },
+    {
+      "project": "vasp-dev/py4vasp",
+      "commit": "5bb2fa0abb703a733f9798f9c0f81490447088ca",
+      "license": "see upstream LICENSE",
+      "role": "result interpretation reference"
+    },
+    {
+      "project": "materialsproject/jobflow",
+      "commit": "0d5e97c7a629dc2aeaeda248a2bbd48bcbb3c4c0",
+      "license": "see upstream LICENSE",
+      "role": "workflow boundary reference; runtime excluded"
+    },
+    {
+      "project": "materialsproject/fireworks",
+      "commit": "eb655c8ce933e8a2722775120cf5f3f6fed74070",
+      "license": "see upstream LICENSE",
+      "role": "scheduler boundary reference; runtime excluded"
+    },
+    {
+      "project": "materialsproject/pymatgen",
+      "commit": "975fed926f3b2606648ddb57679ddceaeac10d8a",
+      "license": "see upstream LICENSE",
+      "role": "linked ecosystem reference; full dependency excluded"
+    },
+    {
+      "project": "materialsproject/atomate2",
+      "commit": "b89fe6d226534e3f548f87433fbefc4d36e31b3d",
+      "license": "see upstream LICENSE",
+      "role": "workflow reference; execution and scheduler excluded"
+    },
+    {
+      "project": "VASPsol/VASPsol",
+      "commit": "fea27ab64f4dde872d5df5b1f7d6fcc95338f7ca",
+      "license": "see upstream repository; documentation-only use",
+      "role": "VASPsol++ implicit-electrolyte and constant-potential model scope; patched-build compatibility"
+    },
+    {
+      "project": "henniggroup/VASPsol",
+      "commit": "1521557fce359c5ae1456efaf87d62464ef5a03f",
+      "license": "Apache-2.0",
+      "role": "original VASPsol continuum-solvent model and version-specific patch boundary"
+    },
+    {
+      "project": "BigBroSci-LVTHW/LVTHW",
+      "revision": "local snapshot; upstream commit unavailable",
+      "license": "no repository license file found in supplied snapshot; verify upstream terms before redistribution",
+      "role": "author teaching notes and reported VASP practice covering convergence, structures, slabs/adsorption, phonons, AIMD, NEB/IDM, Bader, and periodic geometry",
+      "url": "https://github.com/BigBroSci-LVTHW/LVTHW",
+      "local_path": "work/research/lvthw-selected",
+      "snapshot_sha256": "139f3bc30a119f68f33824d80f2de0b803e755543713c60d36bd4f52faa82"
+    }
+  ],
+  "experience_sources": [
+    {
+      "name": "Kitchin",
+      "role": "iteration-limit diagnostic; reported historical case"
+    },
+    {
+      "name": "Rosen group Assorted Wisdom",
+      "role": "conditional author observations"
+    },
+    {
+      "name": "Danny Vanpoucke convergence notes",
+      "role": "conditional convergence observations"
+    },
+    {
+      "name": "VASP Forum threads 18165, 19754, 20049, 20158, 14855",
+      "role": "case reports and developer scope statements"
+    },
+    {
+      "name": "VASP Known issues and Changelog (checked 2026-10-15)",
+      "role": "version-scoped bug and fix records; not universal rules"
+    },
+    {
+      "name": "LVASPTHW / BigBroSci-LVTHW",
+      "role": "92 selected author documents; reported teaching examples and troubleshooting observations; verify against current official documentation",
+      "source_type": "author_document",
+      "local_path": "work/research/lvthw-selected"
+    },
+    {
+      "name": "Materials Project custodian VASP handlers",
+      "role": "maintainer-coded error triage branches for EDWAV, EDDDAV, ZBRENT, ZPOTRF, BRMIX and DENTET; no automatic execution is packaged"
+    },
+    {
+      "name": "VASP Forum threads 18165, 18455, 19754, 20049, 20158",
+      "role": "real case reports with developer/maintainer replies; reported fixes remain scoped and often unconfirmed"
+    },
+    {
+      "name": "LVASPTHW / BigBroSci-LVTHW geometry notes",
+      "role": "author teaching examples emphasizing initial-structure and periodic-image checks before parameter escalation"
+    }
+  ],
+  "known_limits": [
+    "Historical revisions and login-only VASP Portal material are not mirrored.",
+    "A source record or case report is not a universal scientific rule.",
+    "The packaged index contains normalized text and reviewed cards; raw repositories and binary/tutorial archives remain outside the runtime skill.",
+    "LVTHW material is an author teaching corpus without a license file in the supplied snapshot; preserve attribution and use it as conditional evidence until upstream redistribution terms are verified.",
+    "Real-case cards preserve reported versus confirmed status; a larger case count improves diagnosis coverage but does not certify arbitrary systems or method combinations.",
+    "Current packaged metadata audit reports 1631 source rows with unknown license and 9 with unknown retrieval date; this is an internal provenance gap, not a scientific validation."
+  ],
+  "packaged_index": {
+    "path": "index/vasp_knowledge.sqlite3",
+    "documents": 2373,
+    "unique_source_ids": 2367,
+    "unique_nonempty_urls": 1609,
+    "sources": 2367,
+    "database_bytes": 20807680,
+    "database_sha256": "6d5995194aa077d0e8b80b0e557ac2018ed50c16488bc0cd6c156e1c6bd97c59",
+    "contents": [
+      "2373 indexed normalized documents",
+      "1469 official documents; searchable implementation and context supplements are separately tiered",
+      "106 evidence-card Markdown files",
+      "72 curated planning/regression cases",
+      "34 workflow catalog entries",
+      "78 capability declarations",
+      "556 implementation-evidence records and 112 raw-context records"
+    ],
+    "format": "SQLite FTS5",
+    "runtime": "single-process cursor queries; no embedding service",
+    "database_content_sha256": "fd61a857d62acc073a8637b55bb7daed4225fa6fb1815061af2aa93e8bea5826",
+    "inventory_report": "references/corpus-inventory.json",
+    "official_records": 1469,
+    "non_official_records": 904,
+    "expanded_evidence_records": 104,
+    "evidence_card_files": 106,
+    "curated_cases": 72,
+    "workflow_catalog_entries": 34,
+    "capability_declarations": 78,
+    "unknown_license_rows": 2300,
+    "unknown_retrieved_at_rows": 677
+  },
+  "expanded_evidence": {
+    "manifest": "references/expanded-source-manifest.json",
+    "reviewed_cards": 106,
+    "source_types": [
+      "maintainer_project",
+      "method_paper",
+      "research_group_note",
+      "community_case",
+      "official_guideline",
+      "author_observation"
+    ],
+    "statuses": [
+      "reported_guideline",
+      "conditional",
+      "reported_workaround_unconfirmed"
+    ],
+    "topics": [
+      "2D soft-mode supercell convergence",
+      "AIMD ensemble sampling",
+      "AIMD equilibration and NVT/NVE",
+      "ASE directory and restart provenance",
+      "BSE optics",
+      "Bader",
+      "Custodian protocol drift",
+      "DENTET smearing resolution",
+      "DFT+U occupation metastability",
+      "Delta-SCF",
+      "MLFF extrapolation",
+      "NEB",
+      "POTCAR and DFT+U forum cases",
+      "Phonopy parser data contract",
+      "Sumo hybrid band split",
+      "custodian error triage",
+      "defect-search",
+      "eFNV charged-defect correction",
+      "finite-size-correction",
+      "free-energy/QHA",
+      "handbook defaults scope control",
+      "initial-geometry diagnostics",
+      "late-stage OOM",
+      "quacc effective input precedence",
+      "transport"
+    ],
+    "raw_material_policy": "Raw archives remain outside runtime; selected text, source, tests and notebooks are packaged as tiered searchable records with provenance. Binary files, POTCAR paths, VASP executables and acquisition bookkeeping remain excluded."
+  },
+  "coverage_semantics": {
+    "capability_matrix_count": 78,
+    "passing_audit_means": "registered task routes to an existing workflow/reference and retrieves its declared evidence anchors in the top result set",
+    "does_not_mean": "scientific completeness, universal applicability, or a substitute for exact-version primary-source verification",
+    "real_case_count": 72,
+    "retrieval_tiers": {
+      "verified": "direct recommendation evidence",
+      "implementation": "source/parser/test behavior; not physical proof",
+      "context": "scoped reports and hypotheses; not independently validated"
+    }
+  },
+  "real_case_evidence": {
+    "reviewed_cards_added_this_pass": 18,
+    "cards": [
+      "ase-vasp-directory-restart-boundary",
+      "custodian-brmix-restart-state",
+      "custodian-dentet-smearing-case",
+      "custodian-edddav-parallel-layout",
+      "custodian-edwav-build-boundary",
+      "custodian-recovery-protocol-drift",
+      "custodian-zbrent-force-noise",
+      "custodian-zpotrf-close-contact",
+      "forum-imaginary-phonon-anharmonicity",
+      "forum-lafoo3-dftu-oscillation",
+      "forum-md-equilibration-nve",
+      "forum-vdw-late-oom",
+      "forum-ws2-phonon-supercell",
+      "handbook-defaults-and-scope",
+      "lvthw-geometry-before-parameters",
+      "phonopy-vasprun-data-contract",
+      "quacc-effective-input-precedence",
+      "sumo-hybrid-band-split-provenance"
+    ],
+    "case_layers": [
+      "case_report",
+      "maintainer_confirmed_scope",
+      "reported_workaround",
+      "negative_case",
+      "author_observation"
+    ],
+    "extraction_contract": [
+      "reported_context",
+      "symptom",
+      "observations",
+      "hypotheses",
+      "confirmed_cause",
+      "minimal_discriminating_test",
+      "reported_fix",
+      "physical_risk",
+      "do_not_generalize",
+      "version_build_scope"
+    ],
+    "runtime_policy": "Package reviewed structured cards and concise indexed text; keep raw repositories and forum HTML outside runtime."
+  }
+}

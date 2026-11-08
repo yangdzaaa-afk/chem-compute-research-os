@@ -111,7 +111,7 @@ Windows 的解释器通常位于独立环境的 `Scripts/python.exe`。客户端
 
 核心依赖使用带版本和分发文件哈希的通用锁定清单，适用范围为 Python 3.11/3.12。当前工具注册方式使用 MCP SDK 1.x，依赖范围明确限制为 `mcp>=1.28.0,<2`；SDK 2.x 需要另行迁移，不能直接升级。开发者修改运行依赖后，应更新 `tools/mcp/portable-requirements.in`，再用 `uv pip compile ... --universal --python-version 3.11 --generate-hashes` 重新生成 `portable-requirements.lock`。安装器会检查声明依赖是否与输入清单一致。
 
-随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的五个计算技能；不打包开发工作流提示词。科学可选依赖按当前包声明导出到 `requirements-extras/`，每组都有版本和分发文件哈希锁，包含结构建模、缺陷、声子、机器学习势、搜索、结构审查、Gaussian 的 cclib 解析和可视化。只在隔离科学环境中用 `python -m pip install --require-hashes -r <选择的文件>` 安装实际需要的集合。锁文件不代表对应平台或科学流程已经验收；互斥依赖应保留独立环境。更新包的可选依赖时也要更新 `tools/mcp/portable-extras/` 中对应的 `.in` 与 `.lock`，安装器拒绝过期声明。
+随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的六个计算技能，其中 `vasp-calculation-brain` 是 VASP 科学规划与证据审查补充包，包含检索索引和辅助脚本；不打包开发工作流提示词。该技能中的来源资料按其 `NOTICE` 和来源许可说明保留，未完成逐来源再分发审查前仅限本项目内部使用，不得作为公开发行包发布。科学可选依赖按当前包声明导出到 `requirements-extras/`，每组都有版本和分发文件哈希锁，包含结构建模、缺陷、声子、机器学习势、搜索、结构审查、Gaussian 的 cclib 解析和可视化。只在隔离科学环境中用 `python -m pip install --require-hashes -r <选择的文件>` 安装实际需要的集合。锁文件不代表对应平台或科学流程已经验收；互斥依赖应保留独立环境。更新包的可选依赖时也要更新 `tools/mcp/portable-extras/` 中对应的 `.in` 与 `.lock`，安装器拒绝过期声明。
 
 ### 科学库的平台兼容
 

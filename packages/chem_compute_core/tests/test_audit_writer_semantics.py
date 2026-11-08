@@ -133,6 +133,59 @@ def test_router_success_remaps_published_paths(tmp_path):
     assert result["output_path"] == str(destination)
     assert result["output_refs"] == [str(destination)]
     assert destination.read_text() == "result"
+    assert result["output_receipt"]["status"] == "materialized"
+    assert result["output_receipt"]["materialized_output_path"] == str(destination)
+    assert result["output_receipt"]["byte_size"] == len("result")
+
+
+def test_router_success_remaps_resolved_staging_aliases(tmp_path):
+    load_chem_mcp_server()
+    from daily_execution import call_with_output_guard
+
+    destination = tmp_path / "claim.json"
+
+    def renderer(arguments):
+        staged = Path(arguments["output_path"])
+        staged.write_text("result")
+        resolved = str(staged.resolve())
+        return {
+            "status": "ok",
+            "packet_path": resolved,
+            "output_refs": [resolved],
+        }
+
+    result = call_with_output_guard(renderer, {"output_path": str(destination)})
+    assert result["packet_path"] == str(destination)
+    assert result["output_refs"] == [str(destination)]
+    assert destination.read_text() == "result"
+
+
+def test_router_falls_back_to_exclusive_copy_when_hard_links_are_unavailable(
+    tmp_path, monkeypatch
+):
+    load_chem_mcp_server()
+    from daily_execution import call_with_output_guard
+
+    destination = tmp_path / "plot.png"
+    import daily_execution
+
+    original_link = daily_execution.os.link
+
+    def unsupported_link(*args, **kwargs):
+        raise OSError(45, "Operation not supported")
+
+    monkeypatch.setattr(daily_execution.os, "link", unsupported_link)
+
+    def renderer(arguments):
+        Path(arguments["output_path"]).write_bytes(b"new-render")
+        return {"status": "completed", "output_path": arguments["output_path"]}
+
+    result = call_with_output_guard(renderer, {"output_path": str(destination)})
+    assert result["status"] == "completed"
+    assert destination.read_bytes() == b"new-render"
+    assert result["output_receipt"]["publication_method"] == "exclusive_copy"
+    assert not any(path.name.startswith(".chem-output-") for path in tmp_path.iterdir())
+    monkeypatch.setattr(daily_execution.os, "link", original_link)
 
 
 def test_direct_qc_manifest_rejects_dangling_symlink(tmp_path):

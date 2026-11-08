@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import errno
 import hashlib
 import importlib
 import importlib.util
@@ -18,7 +19,7 @@ from types import ModuleType
 from typing import Literal, Protocol
 
 from chem_compute_core.contracts import ArtifactReceipt
-from chem_compute_core.file_output import publish_new_bytes
+from chem_compute_core.file_output import publish_new_bytes, write_new_bytes
 from chem_compute_core.monitor_snapshot import MonitorLogObservation, MonitorSnapshotReceipt
 from chem_compute_core.text_hygiene import write_text_lf
 from chem_compute_core.transport_observation import (
@@ -76,6 +77,7 @@ from chem_compute_vasp.text_output import (
 )
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
+    MAX_REMOTE_SNAPSHOT_FILE_BYTES,
     PROJECT_ROOT,
     REMOTE_PROJECT_ROOT,
     JsonDict,
@@ -318,6 +320,7 @@ def tools() -> list[ToolSpec]:
                     "site_spec": {"type": "object"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
                 },
@@ -333,6 +336,7 @@ def tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
                 },
@@ -343,14 +347,31 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="vasp_parse_oszicar",
             description="Parse VASP OSZICAR ionic energy summary.",
-            input_schema=object_schema({"path": {"type": "string"}}, required=["path"]),
+            input_schema=object_schema(
+                {
+                    "path": {"type": "string"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
+                },
+                required=["path"],
+            ),
             handler=vasp_parse_oszicar,
         ),
         ToolSpec(
             name="vasp_parse_outcar_summary",
             description="Parse a bounded VASP OUTCAR completion and error summary.",
             input_schema=object_schema(
-                {"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]
+                {
+                    "path": {"type": "string"},
+                    "max_bytes": {"type": "integer"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
+                },
+                required=["path"],
             ),
             handler=vasp_parse_outcar_summary,
         ),
@@ -358,7 +379,15 @@ def tools() -> list[ToolSpec]:
             name="vasp_parse_vasprun",
             description="Parse a bounded vasprun.xml summary using lightweight XML inspection.",
             input_schema=object_schema(
-                {"path": {"type": "string"}, "max_bytes": {"type": "integer"}}, required=["path"]
+                {
+                    "path": {"type": "string"},
+                    "max_bytes": {"type": "integer"},
+                    "backend": {"type": "string"},
+                    "target": {"type": "string"},
+                    "remote_fixture_mode": {"type": "string"},
+                    "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
+                },
+                required=["path"],
             ),
             handler=vasp_parse_vasprun,
         ),
@@ -391,6 +420,9 @@ def tools() -> list[ToolSpec]:
                     "runbook": {"type": "string"},
                     "require_contcar": {"type": "boolean"},
                     "max_err_bytes": {"type": "integer"},
+                    "expected_frequency_modes": {"type": "integer", "minimum": 1},
+                    "allowed_imaginary_mode_count": {"type": "integer", "minimum": 0},
+                    "imaginary_mode_tolerance_cm1": {"type": "number", "minimum": 0},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
                 },
@@ -1021,6 +1053,7 @@ def tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer", "minimum": 1024},
                     "task_family": {"type": "string"},
@@ -1268,6 +1301,7 @@ def vasp_task_readiness_audit(arguments: JsonDict) -> JsonDict:
         fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
         max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
         prefix="chem_compute_vasp_readiness_",
+        remote_root=optional_string(arguments.get("remote_root")),
     )
     if snapshot.get("status") != "ok":
         return {
@@ -1948,6 +1982,7 @@ def _publish_vasp_compiled_inputs(workdir: Path, planned: dict[str, bytes]) -> J
     for name, raw in planned.items():
         _vasp_compiled_input_exists(workdir / name, raw)
     written, reused = [], []
+    publication_modes: set[str] = set()
     for name, raw in planned.items():
         path = workdir / name
         if _vasp_compiled_input_exists(path, raw):
@@ -1959,13 +1994,47 @@ def _publish_vasp_compiled_inputs(workdir: Path, planned: dict[str, bytes]) -> J
             if not _vasp_compiled_input_exists(path, raw):
                 raise
             reused.append(name)
+        except OSError as exc:
+            # The workspace may live on exFAT, whose macOS driver does not
+            # implement hard links.  Keep the normal hard-link publication on
+            # filesystems that support it; for this local, generated input
+            # bundle only, fall back to exclusive creation so the existing
+            # project remains usable.  Other I/O errors still fail closed.
+            unsupported_link_errors = {
+                error
+                for error in (errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", None), errno.EXDEV)
+                if error is not None
+            }
+            if exc.errno not in unsupported_link_errors:
+                raise
+            try:
+                write_new_bytes(path, raw)
+            except FileExistsError:
+                if not _vasp_compiled_input_exists(path, raw):
+                    raise
+                reused.append(name)
+            else:
+                written.append(name)
+            publication_modes.add("exclusive_create")
         else:
             written.append(name)
+            publication_modes.add("hard_link")
     # No successful handoff if a file was removed or changed during publication.
     for name, raw in planned.items():
         if not _vasp_compiled_input_exists(workdir / name, raw):
             raise FileExistsError(f"VASP input destination disappeared: {name}")
-    return {"written_files": written, "reused_files": reused, "multi_file_atomic": False}
+    if not publication_modes:
+        publication_mode = "reused"
+    elif len(publication_modes) == 1:
+        publication_mode = next(iter(publication_modes))
+    else:
+        publication_mode = "mixed"
+    return {
+        "written_files": written,
+        "reused_files": reused,
+        "multi_file_atomic": False,
+        "publication_mode": publication_mode,
+    }
 
 
 def vasp_materialize_input_bundle(arguments: JsonDict) -> JsonDict:
@@ -4997,7 +5066,13 @@ def collect_vasp_campaign_failures(dag: JsonDict) -> list[JsonDict]:
 
 def monitor_vasp_warnings(queue: JsonDict, nodes: JsonDict, dag: JsonDict) -> list[str]:
     warnings = []
-    if queue.get("status") not in {"ok", None}:
+    if queue.get("status") in {
+        "parse_empty",
+        "scheduler_mismatch",
+        "remote_unreachable",
+        "permission_denied",
+        "failed",
+    }:
         warnings.append("queue_probe_failed")
     if nodes.get("status") not in {"ok", None}:
         warnings.append("node_probe_failed")
@@ -5007,6 +5082,42 @@ def monitor_vasp_warnings(queue: JsonDict, nodes: JsonDict, dag: JsonDict) -> li
 
 
 def preflight_vasp_submission_strategy(arguments: JsonDict) -> JsonDict:
+    """Return a stable preflight blocker instead of leaking handler exceptions."""
+    try:
+        return _preflight_vasp_submission_strategy(arguments)
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        message = str(exc).strip()
+        lowered = message.lower()
+        if "decision" in lowered or "ref" in lowered:
+            blocker = "preflight_decision_refs_invalid"
+            fix = "provide the current decision/reference chain required by the submission profile"
+        elif "bundle" in lowered:
+            blocker = "preflight_input_bundle_invalid"
+            fix = "rebuild and pass the current project-local input bundle references"
+        elif "canonical" in lowered or "directory" in lowered:
+            blocker = "preflight_canonical_directory_invalid"
+            fix = "use the project-local canonical task directory and rerun preflight"
+        else:
+            blocker = "preflight_input_invalid"
+            fix = "inspect the reported field, correct the request, and rerun preflight"
+        return {
+            "status": "blocked",
+            "backend": optional_string(arguments.get("backend")) or "local",
+            "workdir": optional_string(arguments.get("workdir")),
+            "can_submit": False,
+            "blockers": [blocker],
+            "blocking_reasons": [blocker],
+            "suggested_fix": fix,
+            "error": {
+                "code": blocker,
+                "exception_type": type(exc).__name__,
+                "message": message or blocker,
+            },
+            "can_promote_to_success": False,
+        }
+
+
+def _preflight_vasp_submission_strategy(arguments: JsonDict) -> JsonDict:
     backend = resolve_vasp_backend(arguments)
     remote_backend = is_remote_backend(backend)
     workdir_raw = str(arguments["workdir"])
@@ -8240,8 +8351,179 @@ def recommended_compute_audit_actions(
     return actions[:8]
 
 
+def _remote_parser_snapshot(
+    arguments: JsonDict,
+    *,
+    logical_name: str,
+) -> tuple[Path | None, JsonDict | None, JsonDict | None]:
+    """Materialize one remote parser input before invoking the local parser."""
+
+    if not is_remote_backend(arguments.get("backend")):
+        return None, None, None
+    raw_path = str(arguments["path"])
+    remote_path = PurePosixPath(raw_path)
+    if (
+        "\\" in raw_path
+        or not remote_path.is_absolute()
+        or ".." in remote_path.parts
+        or remote_path.name != logical_name
+    ):
+        return None, None, {
+            "status": "BLOCK",
+            "failure_class": "remote_path_invalid",
+            "blockers": ["remote_path_invalid"],
+            "path": raw_path,
+            "can_promote_to_success": False,
+        }
+    try:
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+    except (TypeError, ValueError) as exc:
+        return None, None, {
+            "status": "BLOCK",
+            "failure_class": "remote_target_invalid",
+            "blockers": ["remote_target_invalid"],
+            "reason": str(exc),
+            "path": raw_path,
+            "can_promote_to_success": False,
+        }
+    try:
+        snapshot = snapshot_remote_single_vasp_workdir(
+            source_workdir=str(remote_path.parent),
+            target=target,
+            fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+            max_file_bytes=int(
+                arguments.get("remote_max_file_bytes") or MAX_REMOTE_SNAPSHOT_FILE_BYTES
+            ),
+            prefix="chem_compute_vasp_remote_parser_",
+        )
+    except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        return None, None, {
+            "status": "BLOCK",
+            "failure_class": "remote_snapshot_failed",
+            "blockers": ["remote_snapshot_failed"],
+            "reason": str(exc),
+            "path": raw_path,
+            "target": target,
+            "can_promote_to_success": False,
+        }
+    snapshot_public = json.loads(json.dumps(snapshot, default=str))
+    local_workdir_value = snapshot_public.get("local_workdir")
+    local_workdir = Path(str(local_workdir_value)) if local_workdir_value else None
+    local_path = local_workdir / logical_name if local_workdir is not None else None
+    snapshot_status = str(snapshot_public.get("status") or "failed")
+    files = snapshot_public.get("files") if isinstance(snapshot_public.get("files"), list) else []
+    file_metadata = next(
+        (item for item in files if isinstance(item, dict) and item.get("name") == logical_name),
+        {},
+    )
+    if snapshot_status != "ok" or local_path is None or not local_path.is_file():
+        failure_class = (
+            "remote_snapshot_failed" if snapshot_status != "ok" else "remote_parser_file_missing"
+        )
+        observation = TransportPathObservation(
+            logical_name=logical_name,
+            path_domain=TransportPathDomain.REMOTE_POSIX,
+            requested_path=raw_path,
+            resolved_path=None,
+            local_materialization_path=None,
+            missing_policy=TransportMissingPolicy.REQUIRED,
+            status=TransportPathStatus.FAILED
+            if snapshot_status != "ok"
+            else TransportPathStatus.MISSING,
+            exists=False if snapshot_status == "ok" else None,
+            error=TransportObservationError(
+                failure_class=failure_class,
+                message="remote parser input was not materialized",
+                retryable=failure_class == "remote_snapshot_failed",
+            ),
+        )
+        return None, None, project_transport_receipt(
+            {
+                "status": "BLOCK",
+                "failure_class": failure_class,
+                "blockers": [failure_class],
+                "path": raw_path,
+                "target": target,
+                "remote": snapshot_public,
+                "can_promote_to_success": False,
+            },
+            operation=TransportOperation.PARSER_INPUT,
+            execution_location=TransportExecutionLocation.REMOTE_TARGET,
+            transport=TransportKind.SSH_COMMAND,
+            target=target,
+            client_workdir=str(PROJECT_ROOT),
+            observations=(observation,),
+            limitations=("remote_parser_input_not_materialized",),
+        )
+    observation = TransportPathObservation(
+        logical_name=logical_name,
+        path_domain=TransportPathDomain.REMOTE_POSIX,
+        requested_path=raw_path,
+        resolved_path=raw_path,
+        local_materialization_path=str(local_path.resolve()),
+        missing_policy=TransportMissingPolicy.REQUIRED,
+        status=TransportPathStatus.OBSERVED,
+        exists=True,
+        byte_size=local_path.stat().st_size,
+        content_sha256=file_metadata.get("sha256") if isinstance(file_metadata, dict) else None,
+    )
+    transport_payload = project_transport_receipt(
+        {
+            "status": "ok",
+            "path": raw_path,
+            "source_path": raw_path,
+            "snapshot_workdir": str(local_workdir.resolve()),
+            "remote": snapshot_public,
+        },
+        operation=TransportOperation.PARSER_INPUT,
+        execution_location=TransportExecutionLocation.LOCAL_SNAPSHOT,
+        transport=TransportKind.SNAPSHOT_REPLAY,
+        target=target,
+        client_workdir=str(PROJECT_ROOT),
+        observations=(observation,),
+        limitations=("remote_path_materialized_before_parse",),
+    )
+    return local_path, transport_payload, None
+
+
+def _remote_parser_result(
+    local_payload: JsonDict,
+    *,
+    raw_path: str,
+    transport_payload: JsonDict,
+) -> JsonDict:
+    result = dict(local_payload)
+    result.update(
+        {
+            "backend": "remote",
+            "path": raw_path,
+            "source_path": raw_path,
+            "snapshot_workdir": transport_payload.get("snapshot_workdir"),
+            "remote": transport_payload.get("remote"),
+            "execution_location": transport_payload.get("execution_location"),
+            "transport": transport_payload.get("transport"),
+            "target": transport_payload.get("target"),
+            "client_workdir": transport_payload.get("client_workdir"),
+            "transport_receipt": transport_payload.get("transport_receipt"),
+        }
+    )
+    return result
+
+
 def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
     raw_path = str(arguments["path"])
+    remote_path, transport_payload, remote_blocker = _remote_parser_snapshot(
+        arguments, logical_name="OSZICAR"
+    )
+    if remote_blocker is not None:
+        return remote_blocker
+    if remote_path is not None and transport_payload is not None:
+        local_payload = vasp_parse_oszicar({"path": str(remote_path)})
+        return _remote_parser_result(
+            local_payload,
+            raw_path=raw_path,
+            transport_payload=transport_payload,
+        )
     path, blocker = local_vasp_parser_input(raw_path, logical_name="OSZICAR")
     if blocker is not None:
         return blocker
@@ -8351,7 +8633,11 @@ def vasp_parse_dos_curves(arguments: JsonDict) -> JsonDict:
 def local_vasp_parser_input(
     raw_path: str, *, logical_name: str
 ) -> tuple[Path | None, JsonDict | None]:
-    if WINDOWS_PATHS and "\\" not in raw_path and PurePosixPath(raw_path).is_absolute():
+    if (
+        "\\" not in raw_path
+        and PurePosixPath(raw_path).is_absolute()
+        and (WINDOWS_PATHS or is_absolute_remote_path(raw_path))
+    ):
         observation = TransportPathObservation(
             logical_name=logical_name,
             path_domain=TransportPathDomain.REMOTE_POSIX,
@@ -9041,6 +9327,20 @@ def _blocked_neb_project_qualification(
 
 def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
     raw_path = str(arguments["path"])
+    remote_path, transport_payload, remote_blocker = _remote_parser_snapshot(
+        arguments, logical_name="OUTCAR"
+    )
+    if remote_blocker is not None:
+        return remote_blocker
+    if remote_path is not None and transport_payload is not None:
+        local_payload = vasp_parse_outcar_summary(
+            {"path": str(remote_path), "max_bytes": arguments.get("max_bytes")}
+        )
+        return _remote_parser_result(
+            local_payload,
+            raw_path=raw_path,
+            transport_payload=transport_payload,
+        )
     path, blocker = local_vasp_parser_input(raw_path, logical_name="OUTCAR")
     if blocker is not None:
         return blocker
@@ -9059,6 +9359,20 @@ def vasp_parse_outcar_summary(arguments: JsonDict) -> JsonDict:
 
 def vasp_parse_vasprun(arguments: JsonDict) -> JsonDict:
     raw_path = str(arguments["path"])
+    remote_path, transport_payload, remote_blocker = _remote_parser_snapshot(
+        arguments, logical_name="vasprun.xml"
+    )
+    if remote_blocker is not None:
+        return remote_blocker
+    if remote_path is not None and transport_payload is not None:
+        local_payload = vasp_parse_vasprun(
+            {"path": str(remote_path), "max_bytes": arguments.get("max_bytes")}
+        )
+        return _remote_parser_result(
+            local_payload,
+            raw_path=raw_path,
+            transport_payload=transport_payload,
+        )
     path, blocker = local_vasp_parser_input(raw_path, logical_name="vasprun.xml")
     if blocker is not None:
         return blocker
@@ -9109,6 +9423,20 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
         oszicar_summary=oszicar or {},
         outcar_summary=outcar or {},
     )
+    normalized_task_type = normalize_profile(optional_string(arguments.get("task_type")) or "")
+    inferred_frequency = normalize_incar_value(incar["IBRION"]) in {
+        "5",
+        "6",
+        "7",
+        "8",
+    } if "IBRION" in incar else False
+    frequency_review = frequency_science_review(
+        arguments,
+        outcar or {},
+        is_frequency=normalized_task_type in {"phonon", "frequency", "freq"}
+        or inferred_frequency,
+    )
+    requires_contcar = normalized_task_type not in {"phonon"} and not inferred_frequency
     failure_class = "unknown"
     action = "inspect OUTCAR/OSZICAR and rerun parser with full files"
     if stderr_summary and stderr_summary["markers"]:
@@ -9123,7 +9451,7 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
     elif convergence["status"] == "converged" and outcar and outcar["completed"]:
         failure_class = "converged"
         action = "collect final artifacts and run acceptance check"
-        if not contcar_summary:
+        if requires_contcar and not contcar_summary:
             failure_class = "converged_missing_contcar"
             action = "verify final structure artifact before accepting the run"
     elif outcar and outcar["completed"] and convergence["status"] == "not_converged":
@@ -9148,6 +9476,69 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
         "stderr_summary": stderr_summary,
         "contcar_summary": contcar_summary,
         "runbook_summary": runbook_summary,
+        "frequency_review": frequency_review,
+    }
+
+
+def frequency_science_review(
+    arguments: JsonDict,
+    outcar_summary: JsonDict,
+    *,
+    is_frequency: bool,
+) -> JsonDict | None:
+    if not is_frequency:
+        return None
+    expected = int_or_none(
+        str(arguments["expected_frequency_modes"])
+        if arguments.get("expected_frequency_modes") is not None
+        else None
+    )
+    allowed_imaginary = int_or_none(
+        str(arguments["allowed_imaginary_mode_count"])
+        if arguments.get("allowed_imaginary_mode_count") is not None
+        else None
+    )
+    tolerance = float_or_none(
+        str(arguments["imaginary_mode_tolerance_cm1"])
+        if arguments.get("imaginary_mode_tolerance_cm1") is not None
+        else None
+    )
+    if tolerance is None:
+        tolerance = 1.0
+    observed = int(outcar_summary.get("frequency_mode_count") or 0)
+    imaginary_modes = [
+        float(value)
+        for value in outcar_summary.get("frequency_imaginary_modes_cm1") or []
+        if isinstance(value, (int, float))
+    ]
+    significant_imaginary = [value for value in imaginary_modes if value < -tolerance]
+    mode_count_complete = None if expected is None else observed == expected
+    imaginary_within_policy = (
+        None if allowed_imaginary is None else len(significant_imaginary) <= allowed_imaginary
+    )
+    blockers: list[str] = []
+    if expected is not None and mode_count_complete is False:
+        blockers.append("frequency_mode_count_mismatch")
+    if allowed_imaginary is not None and imaginary_within_policy is False:
+        blockers.append("frequency_imaginary_mode_limit_exceeded")
+    # A frequency result is scientifically qualified only when both policy
+    # dimensions are explicit: expected mode count and tolerated imaginary
+    # modes. Supplying one leaves the physical acceptance decision incomplete.
+    configured = expected is not None and allowed_imaginary is not None
+    if not configured:
+        blockers.append("frequency_acceptance_policy_missing")
+    return {
+        "status": "pass" if configured and not blockers else "needs_review",
+        "policy_configured": configured,
+        "expected_mode_count": expected,
+        "observed_mode_count": observed,
+        "mode_count_complete": mode_count_complete,
+        "allowed_imaginary_mode_count": allowed_imaginary,
+        "imaginary_mode_tolerance_cm1": tolerance,
+        "imaginary_mode_count": len(significant_imaginary),
+        "imaginary_modes_cm1": significant_imaginary[:20],
+        "imaginary_modes_within_policy": imaginary_within_policy,
+        "blockers": blockers,
     }
 
 
@@ -9163,6 +9554,13 @@ def classify_vasp_convergence(
     normalized_task = normalize_profile(task_type) if task_type else ""
     nsw = positive_int(incar.get("NSW"), default=-1)
     is_static = normalized_task in {"static", "single_point", "singlepoint"} or nsw == 0
+    ibrion = normalize_incar_value(incar["IBRION"]) if "IBRION" in incar else None
+    is_frequency = normalized_task in {"phonon", "frequency", "freq"} or ibrion in {
+        "5",
+        "6",
+        "7",
+        "8",
+    }
     ediff = float_or_none(incar.get("EDIFF"))
     ionic_marker = bool(outcar_summary.get("reached_required_accuracy"))
     completed = bool(outcar_summary.get("completed"))
@@ -9189,6 +9587,28 @@ def classify_vasp_convergence(
             "thresholds": {"EDIFF": ediff},
             "evidence": {"nelm_reached": True},
             "reason": "OUTCAR reports that electronic convergence did not finish normally.",
+        }
+    if is_frequency:
+        if completed:
+            return {
+                "status": "converged",
+                "mode": "frequency_output",
+                "criterion": "OUTCAR completed without electronic nonconvergence",
+                "thresholds": {"EDIFF": ediff, "IBRION": ibrion, "NFREE": incar.get("NFREE")},
+                "evidence": {
+                    "outcar_completed": True,
+                    "reached_required_accuracy": ionic_marker,
+                    "nelm_reached": False,
+                },
+                "reason": "Frequency/phonon tasks do not emit the ionic relaxation accuracy marker; completion is assessed from the raw OUTCAR and electronic error markers.",
+            }
+        return {
+            "status": "unknown",
+            "mode": "frequency_output",
+            "criterion": "OUTCAR completion marker is required for frequency qualification",
+            "thresholds": {"EDIFF": ediff, "IBRION": ibrion, "NFREE": incar.get("NFREE")},
+            "evidence": {"outcar_completed": completed, "nelm_reached": False},
+            "reason": "Frequency output is incomplete or lacks the raw OUTCAR completion marker.",
         }
     if is_static and ediff is not None and ediff > 0:
         last_step = oszicar_summary.get("last_electronic_step")
@@ -9247,7 +9667,9 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
             source_workdir=source_workdir,
             target=target,
             fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
-            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            max_file_bytes=int(
+                arguments.get("remote_max_file_bytes") or MAX_REMOTE_SNAPSHOT_FILE_BYTES
+            ),
             prefix="chem_compute_vasp_acceptance_",
         )
         if snapshot.get("status") != "ok" or not snapshot.get("local_workdir"):
@@ -9286,9 +9708,12 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
         }
         result["workdir"] = source_workdir
         return result
-    workdir = Path(str(arguments["workdir"])).resolve()
-    require_contcar = bool(arguments.get("require_contcar", True))
     task_type = optional_string(arguments.get("task_type"))
+    workdir = Path(str(arguments["workdir"])).resolve()
+    normalized_task_type = normalize_profile(task_type) if task_type else ""
+    require_contcar = bool(
+        arguments.get("require_contcar", normalized_task_type not in {"phonon"})
+    )
     input_summary = vasp_validate_input_set(
         {
             "workdir": str(workdir),
@@ -9300,6 +9725,9 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
             "workdir": str(workdir),
             "runbook": arguments.get("runbook"),
             "task_type": task_type,
+            "expected_frequency_modes": arguments.get("expected_frequency_modes"),
+            "allowed_imaginary_mode_count": arguments.get("allowed_imaginary_mode_count"),
+            "imaginary_mode_tolerance_cm1": arguments.get("imaginary_mode_tolerance_cm1"),
         }
     )
     profile_summary = (
@@ -9329,11 +9757,19 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
         "method_profile_valid": profile_summary["status"] == "ok" if profile_summary else True,
     }
     if diagnosis.get("runbook_summary"):
+        runbook_text = diagnosis["runbook_summary"]["lower_text"]
+        declared_task_names = {
+            str(arguments["task_type"]).lower(),
+            normalized_task_type,
+        }
         checks["runbook_mentions_task_type"] = (
             not arguments.get("task_type")
-            or str(arguments["task_type"]).lower() in diagnosis["runbook_summary"]["lower_text"]
+            or any(name in runbook_text for name in declared_task_names)
         )
     blockers = [name for name, passed in checks.items() if not passed]
+    frequency_review = diagnosis.get("frequency_review")
+    if isinstance(frequency_review, dict):
+        blockers.extend(str(item) for item in frequency_review.get("blockers") or [])
     status = (
         "accepted" if not blockers and diagnosis["failure_class"] == "converged" else "rejected"
     )
@@ -9348,6 +9784,7 @@ def vasp_acceptance_check(arguments: JsonDict) -> JsonDict:
         "input_summary": input_summary,
         "profile_summary": profile_summary,
         "diagnosis": diagnosis,
+        "frequency_review": frequency_review,
     }
 
 
@@ -9359,7 +9796,9 @@ def vasp_task_family_check(arguments: JsonDict) -> JsonDict:
             source_workdir=source_workdir,
             target=target,
             fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
-            max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+            max_file_bytes=int(
+                arguments.get("remote_max_file_bytes") or MAX_REMOTE_SNAPSHOT_FILE_BYTES
+            ),
             prefix="chem_compute_vasp_family_",
         )
         if snapshot.get("status") != "ok" or not snapshot.get("local_workdir"):
@@ -10535,6 +10974,8 @@ def normalize_profile(profile: str) -> str:
         "md": "aimd",
         "hse06": "hse",
         "soc_magnetism": "soc",
+        "frequency": "phonon",
+        "freq": "phonon",
     }.get(profile.strip().lower().replace("-", "_"), profile.strip().lower().replace("-", "_"))
 
 
@@ -10591,6 +11032,12 @@ def apply_profile_combination_rules(
             blockers.append("aimd_requires_positive_nsw")
         if float_or_none(incar.get("POTIM")) in {None, 0.0}:
             blockers.append("aimd_requires_positive_potim")
+    if profile == "phonon":
+        if ibrion not in {"5", "6", "7", "8"}:
+            blockers.append("phonon_requires_supported_ibrion")
+        nfree = int_or_none(incar.get("NFREE"))
+        if nfree is not None and nfree <= 0:
+            blockers.append("phonon_requires_positive_nfree")
     if profile == "soc" and not truthy(incar.get("LSORBIT")):
         blockers.append("soc_requires_lsorbit_true")
     if profile == "hse" and not truthy(incar.get("LHFCALC")):
@@ -10672,6 +11119,13 @@ INCAR_PROFILES: dict[str, JsonDict] = {
         "recommended": ["TEEND", "SMASS", "MDALGO"],
         "positive_integer": ["NSW"],
         "minimum_float": {"POTIM": 0.0},
+    },
+    "phonon": {
+        "required": ["ENCUT", "EDIFF", "IBRION", "NFREE"],
+        "recommended": ["POTIM"],
+        "allowed_values": {"IBRION": {"5", "6", "7", "8"}},
+        "positive_integer": ["NFREE"],
+        "nonnegative_float": ["POTIM"],
     },
     "soc": {
         "required": ["ENCUT", "EDIFF", "LSORBIT", "MAGMOM"],

@@ -98,6 +98,42 @@ def router_stub_error(mcp_server, arguments, *, exception_type):
     )
 
 
+@pytest.mark.parametrize(
+    ("raw_status", "expected"),
+    [
+        ("partial", "partial"),
+        ("partial_ok", "partial"),
+        ("parse_empty", "failed"),
+        ("scheduler_mismatch", "failed"),
+        ("remote_unreachable", "failed"),
+        ("no_jobs", "ok"),
+    ],
+)
+def test_router_preserves_monitor_business_status(raw_status: str, expected: str) -> None:
+    mcp_server = load_chem_mcp_server()
+
+    outcome = {
+        "requested_tool": "remote_vasp_monitor_snapshot",
+        "canonical_tool": "remote_vasp_monitor_snapshot",
+        "compatibility_alias_used": False,
+        "handler_executed": True,
+        "call_status": "ok",
+        "result_status": mcp_server.mcp_business_result_status({"status": raw_status}),
+        "payload": {"status": raw_status},
+        "error": None,
+    }
+
+    envelope = mcp_server.mcp_invocation_envelope(
+        outcome,
+        server="remote-cluster",
+        requested_server="remote-cluster",
+        server_alias_used=None,
+    )
+
+    assert envelope["call_status"] == "ok"
+    assert envelope["result_status"] == expected
+
+
 def router_monitor_frame(
     *,
     source: str,
