@@ -118,6 +118,7 @@ from execution_authority import (
 from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_script
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
+from project_background import background_monitor_tools
 from project_tasks import latest_task, project_task_call, project_task_tools
 from pydantic import ValidationError
 from quantum_failure_diagnosis import quantum_failure_diagnosis
@@ -822,8 +823,19 @@ def mcp_business_result_status(payload: JsonDict) -> str:
     )
     if raw_status in {"block", "blocked"}:
         return "blocked"
-    if raw_status in {"error", "failed", "failure", "invalid"}:
+    if raw_status in {
+        "error",
+        "failed",
+        "failure",
+        "invalid",
+        "parse_empty",
+        "remote_unreachable",
+        "permission_denied",
+        "scheduler_mismatch",
+    }:
         return "failed"
+    if raw_status in {"partial", "partial_ok", "partial_failed", "warning", "warn"}:
+        return "partial"
     if raw_status:
         return "ok"
     return "unknown"
@@ -1948,7 +1960,7 @@ def mcp_invocation_envelope(
     result_status = str(outcome["result_status"])
     if call_status == "error":
         status = "error"
-    elif result_status in {"blocked", "failed"}:
+    elif result_status in {"partial", "blocked", "failed"}:
         status = result_status
     else:
         status = "ok"
@@ -2064,6 +2076,7 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_project_cancel",
         "chem_compute_project_tasks",
         "chem_compute_research_orchestrate",
+        "chem_compute_background_monitor",
     }
 )
 
@@ -2102,7 +2115,10 @@ def mcp_invocation_output_schema() -> JsonDict:
     return object_schema(
         {
             "contract_version": {"type": "string", "const": "chem.mcp.invocation.v1"},
-            "status": {"type": "string", "enum": ["ok", "blocked", "failed", "error"]},
+            "status": {
+                "type": "string",
+                "enum": ["ok", "partial", "blocked", "failed", "error"],
+            },
             "requested_server": {"type": ["string", "null"]},
             "server": {"type": "string"},
             "server_alias_used": {"type": ["string", "null"]},
@@ -2113,7 +2129,7 @@ def mcp_invocation_output_schema() -> JsonDict:
             "call_status": {"type": "string", "enum": ["ok", "error"]},
             "result_status": {
                 "type": "string",
-                "enum": ["ok", "blocked", "failed", "unknown"],
+                "enum": ["ok", "partial", "blocked", "failed", "unknown"],
             },
             "result": {"type": ["object", "null"]},
             "error": {"type": ["object", "null"]},
@@ -2386,6 +2402,7 @@ def compute_router_tools() -> list[ToolSpec]:
                 "collect": chem_compute_project_collect,
             },
         ),
+        *background_monitor_tools(),
         ToolSpec(
             name="chem_compute_project_prepare",
             description=(
@@ -2787,6 +2804,8 @@ def compute_router_tools() -> list[ToolSpec]:
                 {
                     "engine": {"type": "string"},
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                    "queue_workdir_prefix": {"type": "string"},
                     "job_ids": {"type": "array", "items": {"type": "string"}},
                     "workdir": {"type": "string"},
                     "workdirs": {"type": "array", "items": {"type": "string"}},
@@ -10341,12 +10360,22 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
         }
         if optional_string(arguments.get("remote_root")):
             snapshot_args["remote_root"] = optional_string(arguments.get("remote_root"))
+        if optional_string(arguments.get("queue_workdir_prefix")):
+            snapshot_args["queue_workdir_prefix"] = optional_string(
+                arguments.get("queue_workdir_prefix")
+            )
         if target is not None:
             snapshot_args["target"] = target
         for key in ("target", "job_ids", "timeout_seconds"):
             if key in scheduler_args and key != "fixture_stdout":
                 snapshot_args[key] = scheduler_args[key]
-        for key in ("target", "workdirs", "lines", "timeout_seconds"):
+        for key in (
+            "target",
+            "workdirs",
+            "lines",
+            "timeout_seconds",
+            "queue_workdir_prefix",
+        ):
             if key in progress_args and key != "fixture_stdout":
                 snapshot_args[key] = progress_args[key]
         if isinstance(arguments.get("snapshot_arguments"), dict):
@@ -14093,8 +14122,13 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ToolSpec(
             name="remote_cluster_profile",
             description="Return the audited remote cluster profile, scheduler, modules, and science command hints.",
-            input_schema=object_schema({"target": {"type": "string"}}),
-            handler=lambda _arguments: remote_cluster_profile(),
+            input_schema=object_schema(
+                {
+                    "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                }
+            ),
+            handler=remote_cluster_profile,
         ),
         ToolSpec(
             name="remote_targets",
@@ -14191,6 +14225,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "states": {"type": "array", "items": {"type": "string"}},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
                     "fixture_stdout": {"type": "string"},
+                    "scheduler_stdout": {"type": "string"},
+                    "scheduler_match_count": {"type": "integer", "minimum": 0},
                 },
             ),
             handler=remote_cluster_tool_handler("remote_slurm_queue"),
@@ -14249,6 +14285,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 {
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "workdirs": {"type": "array", "items": {"type": "string"}},
                     "lines": {"type": "integer", "minimum": 1, "maximum": 500},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
@@ -14283,7 +14320,15 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
                     "fixture_stdout": {"type": "string"},
                     "remote_root": {"type": "string"},
+                    "queue_workdir_prefix": {"type": "string"},
                     "include_parser_files": {"type": "boolean", "default": False},
+                    "include_structure_files": {"type": "boolean", "default": False},
+                    "walltime_minimum_loops": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "default": 10,
+                    },
                 }
             ),
             handler=remote_cluster_tool_handler("remote_vasp_monitor_snapshot"),
@@ -15238,16 +15283,27 @@ def wsl_run_registered_tool(arguments: JsonDict) -> JsonDict:
     raise ValueError(f"unknown audited WSL tool: {tool_id}")
 
 
-def remote_cluster_profile() -> JsonDict:
-    if not REMOTE_DEFAULT_TARGET or not REMOTE_PROJECT_ROOT:
+def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
+    arguments = arguments or {}
+    requested_target = optional_string(arguments.get("target"))
+    if requested_target == "default":
+        effective_target = REMOTE_DEFAULT_TARGET
+    else:
+        effective_target = requested_target or REMOTE_DEFAULT_TARGET
+    effective_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    if not effective_target or not effective_root:
         return {
             "status": "needs_configuration",
             "profile_id": REMOTE_PROFILE_ID,
-            "default_target": REMOTE_DEFAULT_TARGET or None,
-            "remote_root": REMOTE_PROJECT_ROOT or None,
+            "default_target": effective_target or None,
+            "remote_root": effective_root or None,
             "required_configuration": ["CHEM_REMOTE_SSH_TARGET", "CHEM_REMOTE_PROJECT_ROOT"],
             "can_promote_to_success": False,
         }
+    target_aliases = dict(REMOTE_TARGET_ALIASES)
+    target_aliases["default"] = effective_target
+    target_aliases[REMOTE_PROFILE_ID] = effective_target
+    targets = list(dict.fromkeys([REMOTE_PROFILE_ID, effective_target]))
     audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
     scheduler = [
         cmd
@@ -15298,8 +15354,8 @@ def remote_cluster_profile() -> JsonDict:
     ]
     runner_transport_profile = SshSlurmTransportProfile(
         profile_id=f"{REMOTE_PROFILE_ID}.slurm",
-        ssh_target=REMOTE_DEFAULT_TARGET,
-        remote_root=REMOTE_PROJECT_ROOT,
+        ssh_target=effective_target,
+        remote_root=effective_root,
         ssh_executable=local_command_path("ssh"),
         allowed_commands=(
             "sbatch",
@@ -15316,9 +15372,10 @@ def remote_cluster_profile() -> JsonDict:
     return {
         "status": "ok",
         "profile_id": REMOTE_PROFILE_ID,
-        "default_target": REMOTE_DEFAULT_TARGET,
-        "targets": [REMOTE_PROFILE_ID],
-        "target_aliases": REMOTE_TARGET_ALIASES,
+        "default_target": effective_target,
+        "remote_root": effective_root,
+        "targets": targets,
+        "target_aliases": target_aliases,
         "audit_path": str(DEFAULT_AUDIT_ROOT / "cluster-yzw-audit.txt"),
         "scheduler_commands": scheduler,
         "module_hints": modules,

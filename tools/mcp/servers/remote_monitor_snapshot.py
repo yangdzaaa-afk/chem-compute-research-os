@@ -33,7 +33,13 @@ from chem_compute_core.transport_observation import (
     TransportPathStatus,
     TransportReceiptStatus,
 )
+from chem_compute_vasp.custodian_vasp_signatures import CUSTODIAN_VASP_ERROR_PATTERNS
 from chem_compute_vasp.text_output import OUTCAR_ERROR_PATTERNS, STDERR_ERROR_PATTERNS
+from chem_compute_vasp.walltime_monitor import (
+    WALLTIME_RULE_ID,
+    WALLTIME_RULE_VERSION,
+    assess_walltime_budget,
+)
 from chem_mcp_shared import (
     PROJECT_ROOT,
     REMOTE_PROJECT_ROOT,
@@ -50,6 +56,10 @@ MONITOR_FRAME_VERSION = "v1"
 MONITOR_FRAME_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
 MONITOR_MAX_JOB_IDS = 64
 MONITOR_MAX_WORKDIRS = 32
+# Keep the generated shell command below Windows' CreateProcess limit and leave
+# room for the local Python/SSH wrapper. The input cardinality limit remains a
+# separate safety bound; long paths are split into several bounded batches.
+MONITOR_REMOTE_COMMAND_MAX_CHARS = 24_000
 MONITOR_MAX_PARSER_WORKDIRS = 1
 MONITOR_MAX_IMAGES_PER_WORKDIR = 32
 MONITOR_TAIL_MAX_BYTES = 64 * 1024
@@ -60,6 +70,10 @@ MONITOR_ROOT_PARSER_FILES = (
     ("INCAR", 64 * 1024),
     ("runbook.md", 64 * 1024),
     ("neb.dat", 64 * 1024),
+)
+MONITOR_STRUCTURE_FILES = (
+    ("POSCAR", 64 * 1024),
+    ("CONTCAR", 64 * 1024),
 )
 MONITOR_IMAGE_PARSER_FILES = (
     ("POSCAR", 64 * 1024),
@@ -81,6 +95,7 @@ MONITOR_WARNING_PATTERNS = (
 _OUTCAR_FATAL_MARKERS = {marker for marker, _pattern in OUTCAR_ERROR_PATTERNS}
 MONITOR_FATAL_PATTERNS = (
     *OUTCAR_ERROR_PATTERNS,
+    *CUSTODIAN_VASP_ERROR_PATTERNS,
     *(
         (marker, pattern)
         for marker, pattern in STDERR_ERROR_PATTERNS
@@ -258,6 +273,109 @@ def _validated_unique_strings(arguments: JsonDict, field: str) -> list[str]:
     return values
 
 
+def _monitor_request_batches(
+    job_ids: list[str],
+    workdirs: list[str],
+    lines: int,
+    *,
+    include_parser_files: bool,
+    include_structure_files: bool = False,
+) -> list[tuple[list[str], list[str]]]:
+    """Pack monitor inputs into command-size-bounded remote batches."""
+    items = [("job_id", value) for value in job_ids] + [
+        ("workdir", value) for value in workdirs
+    ]
+    if not items:
+        return [([], [])]
+
+    batches: list[tuple[list[str], list[str]]] = []
+    batch_job_ids: list[str] = []
+    batch_workdirs: list[str] = []
+
+    def command_size(candidate_job_ids: list[str], candidate_workdirs: list[str]) -> int:
+        return len(
+            build_remote_vasp_monitor_snapshot_script(
+                candidate_job_ids,
+                candidate_workdirs,
+                lines,
+                include_parser_files=include_parser_files,
+                include_structure_files=include_structure_files,
+            )
+        ) + 128
+
+    for kind, value in items:
+        candidate_job_ids = [*batch_job_ids]
+        candidate_workdirs = [*batch_workdirs]
+        if kind == "job_id":
+            candidate_job_ids.append(value)
+        else:
+            candidate_workdirs.append(value)
+        if (
+            (batch_job_ids or batch_workdirs)
+            and command_size(candidate_job_ids, candidate_workdirs)
+            > MONITOR_REMOTE_COMMAND_MAX_CHARS
+        ):
+            batches.append((batch_job_ids, batch_workdirs))
+            batch_job_ids = []
+            batch_workdirs = []
+            if kind == "job_id":
+                batch_job_ids.append(value)
+            else:
+                batch_workdirs.append(value)
+        else:
+            batch_job_ids = candidate_job_ids
+            batch_workdirs = candidate_workdirs
+    batches.append((batch_job_ids, batch_workdirs))
+    return batches
+
+
+def _merge_monitor_executions(executions: list[JsonDict]) -> JsonDict:
+    """Merge per-batch transport receipts without hiding a failed batch."""
+    if not executions:
+        return {"status": "failed", "failure_class": "monitor_batch_missing"}
+    statuses = [_transport_status(execution.get("status")) for execution in executions]
+    if all(status == TransportReceiptStatus.COMPLETED for status in statuses):
+        status = (
+            "fixture"
+            if all(execution.get("status") == "fixture" for execution in executions)
+            else "completed"
+        )
+    elif any(status == TransportReceiptStatus.BLOCKED for status in statuses):
+        status = "blocked"
+    elif any(
+        status in {TransportReceiptStatus.COMPLETED, TransportReceiptStatus.PARTIAL}
+        for status in statuses
+    ):
+        status = "partial"
+    else:
+        status = "failed"
+    merged: JsonDict = {
+        "status": status,
+        "tool_id": executions[0].get("tool_id", "remote-vasp-monitor-snapshot"),
+        "batch_count": len(executions),
+        "stdout_truncated": any(bool(item.get("stdout_truncated")) for item in executions),
+        "stderr_truncated": any(bool(item.get("stderr_truncated")) for item in executions),
+    }
+    for field in ("client_workdir", "target"):
+        value = next((item.get(field) for item in executions if item.get(field)), None)
+        if value is not None:
+            merged[field] = value
+    stderr = "\n".join(str(item.get("stderr") or "") for item in executions).strip()
+    if stderr:
+        merged["stderr"] = stderr[-MONITOR_TAIL_MAX_BYTES:]
+    failure_class = next(
+        (
+            str(item.get("failure_class"))
+            for item in executions
+            if item.get("failure_class")
+        ),
+        None,
+    )
+    if failure_class:
+        merged["failure_class"] = failure_class
+    return merged
+
+
 _MONITOR_ROOT: contextvars.ContextVar[str] = contextvars.ContextVar(
     "chem_compute_monitor_root", default=REMOTE_PROJECT_ROOT
 )
@@ -276,14 +394,46 @@ def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
 def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     from servers import remote_cluster as cluster
 
-    target = normalize_remote_target(optional_string(arguments.get("target")))
+    requested_target = optional_string(arguments.get("target"))
+    try:
+        target = normalize_remote_target(requested_target)
+    except ValueError as exc:
+        if arguments.get("fixture_stdout") is not None and not requested_target:
+            target = "fixture"
+        elif str(exc).startswith("remote_target_not_configured"):
+            return {
+                "status": "blocked",
+                "target": None,
+                "blockers": ["remote_target_not_configured"],
+                "sources": [],
+                "queue": {"jobs": []},
+                "nodes": [],
+                "jobs": {},
+                "progress": [],
+                "logs": [],
+                "images": [],
+                "warning_classes": [],
+                "fatal_markers": [],
+                "can_promote_to_success": False,
+            }
+        else:
+            raise
     job_ids = _validated_unique_strings(arguments, "job_ids")
     workdirs = _validated_unique_strings(arguments, "workdirs")
+    walltime_minimum_loops = arguments.get("walltime_minimum_loops", 10)
+    if type(walltime_minimum_loops) is not int or not 1 <= walltime_minimum_loops <= 100:
+        raise ValueError("walltime_minimum_loops_out_of_range")
+    queue_workdir_prefix = optional_string(arguments.get("queue_workdir_prefix"))
     include_parser_files = bool(arguments.get("include_parser_files", False))
     parser_scope_failure: str | None = None
     if include_parser_files and len(workdirs) != MONITOR_MAX_PARSER_WORKDIRS:
         parser_scope_failure = MONITOR_PARSER_SCOPE_FAILURE_CLASS
         include_parser_files = False
+    include_structure_files = bool(arguments.get("include_structure_files", False))
+    structure_scope_failure: str | None = None
+    if include_structure_files and len(workdirs) != MONITOR_MAX_PARSER_WORKDIRS:
+        structure_scope_failure = "monitor_structure_files_require_one_workdir"
+        include_structure_files = False
     observed_at = datetime.now(UTC)
     if arguments.get("fixture_stdout") is None:
         blockers = {
@@ -301,35 +451,56 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         run_snapshot_process = getattr(  # noqa: B009 - preserve the monkeypatch seam
             cluster, "run_remote_snapshot_process"
         )
-        execution = run_snapshot_process(
-            target=target,
-            remote_command="bash -lc "
-            + quote_linux(
-                build_remote_vasp_monitor_snapshot_script(
-                    job_ids,
-                    workdirs,
-                    int(arguments.get("lines") or 80),
-                    include_parser_files=include_parser_files,
-                )
-            ),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 60),
-            tool_id="remote-vasp-monitor-snapshot",
-            side_effect_level="P3_remote_read",
-            observed_at=observed_at,
-            preserve_stdout_bytes=True,
-        )
-        raw_stdout = execution.pop("_stdout_bytes", None)
-        stdout: str | bytes = (
-            raw_stdout if isinstance(raw_stdout, bytes) else str(execution.get("stdout") or "")
+        monitor_lines = int(arguments.get("lines") or 80)
+        executions: list[JsonDict] = []
+        batch_outputs: list[str | bytes] = []
+        for batch_job_ids, batch_workdirs in _monitor_request_batches(
+            job_ids,
+            workdirs,
+            monitor_lines,
+            include_parser_files=include_parser_files,
+            include_structure_files=include_structure_files,
+        ):
+            batch_execution = run_snapshot_process(
+                target=target,
+                remote_command="bash -lc "
+                + quote_linux(
+                    build_remote_vasp_monitor_snapshot_script(
+                        batch_job_ids,
+                        batch_workdirs,
+                        monitor_lines,
+                        include_parser_files=include_parser_files,
+                        include_structure_files=include_structure_files,
+                    )
+                ),
+                timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+                tool_id="remote-vasp-monitor-snapshot",
+                side_effect_level="P3_remote_read",
+                observed_at=observed_at,
+                preserve_stdout_bytes=True,
+            )
+            raw_stdout = batch_execution.pop("_stdout_bytes", None)
+            batch_outputs.append(
+                raw_stdout
+                if isinstance(raw_stdout, bytes)
+                else str(batch_execution.get("stdout") or "")
+            )
+            executions.append(batch_execution)
+        execution = _merge_monitor_executions(executions)
+        stdout: str | bytes = b"\n".join(
+            output if isinstance(output, bytes) else output.encode("utf-8")
+            for output in batch_outputs
         )
     else:
         stdout = str(arguments.get("fixture_stdout") or "")
         execution = {
             "status": "fixture",
             "tool_id": "remote-vasp-monitor-snapshot",
+            "batch_count": 1,
             "stdout_truncated": False,
             "stderr_truncated": False,
         }
+        executions = [execution]
     try:
         frames = parse_remote_vasp_monitor_frames(stdout)
     except MonitorFrameDecodeError as exc:
@@ -359,10 +530,29 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                 "payload": "",
             }
         )
+    if structure_scope_failure is not None:
+        frames.append(
+            {
+                "source": "parser_guard",
+                "key": "structure_scope",
+                "source_id": "parser_guard:structure_scope",
+                "status": "failed",
+                "raw_started_at": None,
+                "raw_completed_at": None,
+                "failure_class": structure_scope_failure,
+                "payload": "",
+            }
+        )
     frames = _ensure_frame_coverage(frames, job_ids=job_ids, workdirs=workdirs)
     is_fixture = execution.get("status") == "fixture"
     receipt_status = _transport_status(execution.get("status"))
-    if receipt_status == TransportReceiptStatus.FAILED and any(
+    if (
+        receipt_status == TransportReceiptStatus.FAILED
+        or any(
+            _transport_status(item.get("status")) == TransportReceiptStatus.FAILED
+            for item in executions
+        )
+    ) and any(
         frame.get("status") == "observed" for frame in frames
     ):
         failure_class = str(execution.get("failure_class") or "").strip()
@@ -380,17 +570,26 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         )
         receipt_status = TransportReceiptStatus.PARTIAL
     topology: dict[str, list[str]] = {}
-    queue_jobs: list[JsonDict] = []
+    queue_raw_jobs: list[JsonDict] = []
+    queue_parse_failures: list[str] = []
     raw_nodes: list[JsonDict] = []
     for frame in frames:
         if frame["status"] != "observed":
             continue
         if frame["source"] == "queue":
-            queue_jobs.extend(cluster.parse_squeue_rows(frame["payload"]))
+            queue_payload = str(frame["payload"] or "")
+            parsed_jobs, parse_failures = cluster.parse_squeue_rows_with_diagnostics(queue_payload)
+            queue_raw_jobs.extend(parsed_jobs)
+            queue_parse_failures.extend(parse_failures)
         elif frame["source"] == "nodes":
             raw_nodes.extend(cluster.parse_sinfo_rows(frame["payload"]))
         elif frame["source"] == "partitions":
             topology.update(cluster.parse_partition_topology(frame["payload"]))
+    deduped_queue_jobs = _dedupe_queue_jobs(queue_raw_jobs)
+    queue_jobs = _filter_queue_jobs(
+        deduped_queue_jobs,
+        workdir_prefix=queue_workdir_prefix,
+    )
     try:
         nodes = _node_observations(cluster, raw_nodes, topology)
     except (TypeError, ValueError):
@@ -456,6 +655,14 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     sources = tuple(_source_observation(frame) for frame in frames)
     all_logs = tuple([*logs, *(log for image in images for log in image.logs)])
     warnings, fatals = _classify_markers(all_logs, progress)
+    warnings = (
+        *warnings,
+        *_walltime_budget_warnings(
+            jobs,
+            progress,
+            minimum_electronic_loops=walltime_minimum_loops,
+        ),
+    )
     parser_path_observations = tuple(
         _parser_file_log_observation(frame).path_observation
         for frame in frames
@@ -481,7 +688,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         observations=path_observations,
         observed_at=observed_at,
         receipt_status=receipt_status,
-        limitations=("single_bounded_monitor_batch",),
+        limitations=("bounded_monitor_batches",),
     )["transport_receipt"]
     snapshot = MonitorSnapshotReceipt(
         snapshot_id=f"monitor-snapshot:{observed_at.isoformat()}",
@@ -490,7 +697,17 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         status=_snapshot_status(receipt_status, sources, path_observations),
         transport_receipt=transport,
         sources=sources,
-        queue={"jobs": queue_jobs},
+        queue={
+            "jobs": queue_jobs,
+            "query": {
+                "raw_match_count": len(deduped_queue_jobs) + len(set(queue_parse_failures)),
+                "parsed_job_count": len(deduped_queue_jobs),
+                "filtered_job_count": len(queue_jobs),
+                "parse_failure_count": len(queue_parse_failures),
+                "workdir_prefix": queue_workdir_prefix,
+            },
+            "parse_failures": queue_parse_failures,
+        },
         partition_topology=topology,
         nodes=nodes,
         jobs=jobs,
@@ -509,6 +726,7 @@ def build_remote_vasp_monitor_snapshot_script(
     lines: int,
     *,
     include_parser_files: bool = False,
+    include_structure_files: bool = False,
 ) -> str:
     from servers import remote_cluster as cluster
 
@@ -558,7 +776,11 @@ def build_remote_vasp_monitor_snapshot_script(
                 "progress",
                 workdir,
                 "remote_vasp_progress_failed",
-                cluster.build_remote_vasp_progress_script([workdir], lines),
+                cluster.build_remote_vasp_progress_script(
+                    [workdir],
+                    lines,
+                    remote_root=_MONITOR_ROOT.get(),
+                ),
             )
         )
         commands.append(
@@ -581,6 +803,8 @@ def build_remote_vasp_monitor_snapshot_script(
         if include_parser_files:
             commands.append(_guarded_root_parser_file_frames_script(workdir))
             commands.append(_guarded_image_parser_file_frames_script(workdir))
+        if include_structure_files:
+            commands.append(_guarded_structure_file_frames_script(workdir))
     return "\n".join(
         [
             "set +e",
@@ -604,6 +828,40 @@ def build_remote_vasp_monitor_snapshot_script(
             *commands,
         ]
     )
+
+
+def _dedupe_queue_jobs(jobs: list[JsonDict]) -> list[JsonDict]:
+    """Deduplicate repeated scheduler rows produced by bounded monitor batches."""
+
+    result: list[JsonDict] = []
+    seen: set[str] = set()
+    for job in jobs:
+        job_id = str(job.get("job_id") or "").strip()
+        key = f"job:{job_id}" if job_id else "row:" + "|".join(
+            str(job.get(field) or "")
+            for field in ("user", "name", "state", "workdir")
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(job)
+    return result
+
+
+def _filter_queue_jobs(
+    jobs: list[JsonDict],
+    *,
+    workdir_prefix: str | None,
+) -> list[JsonDict]:
+    if not workdir_prefix:
+        return jobs
+    prefix = workdir_prefix.rstrip("/") or "/"
+    return [
+        job
+        for job in jobs
+        if (workdir := str(job.get("workdir") or "")) == prefix
+        or workdir.startswith(prefix + "/")
+    ]
 
 
 def _emit_command(source: str, key: str, failure_class: str, command: str) -> str:
@@ -670,17 +928,40 @@ def _guarded_image_parser_file_frames_script(workdir: str) -> str:
     )
 
 
+def _guarded_structure_file_frames_script(workdir: str) -> str:
+    return _guarded_parser_file_frames_script(
+        workdir,
+        source="parser_file",
+        file_specs=MONITOR_STRUCTURE_FILES,
+        image_loop=False,
+        stable_read=True,
+    )
+
+
 def _guarded_parser_file_frames_script(
     workdir: str,
     *,
     source: str,
     file_specs: tuple[tuple[str, int], ...],
     image_loop: bool,
+    stable_read: bool = False,
 ) -> str:
     spec_words = " ".join(quote_linux(f"{name}:{limit}") for name, limit in file_specs)
-    capture_command = quote_linux(
-        f'tail -c "$2" -- "$1" && printf {quote_linux(MONITOR_FILE_SENTINEL)}'
-    )
+    if stable_read:
+        capture_command = quote_linux(
+            "before=$(stat -c '%s:%y' -- \"$1\") || exit 46; "
+            "[ \"${before%%:*}\" = \"$3\" ] || exit 46; "
+            "head -c \"$2\" -- \"$1\" || exit 46; "
+            "after=$(stat -c '%s:%y' -- \"$1\") || exit 46; "
+            "[ \"$before\" = \"$after\" ] || exit 46; "
+            f"printf {quote_linux(MONITOR_FILE_SENTINEL)}"
+        )
+        capture_arguments = ' "$resolved_file" "$limit" "$size"'
+    else:
+        capture_command = quote_linux(
+            f'tail -c "$2" -- "$1" && printf {quote_linux(MONITOR_FILE_SENTINEL)}'
+        )
+        capture_arguments = ' "$resolved_file" "$limit"'
     lines = [*_guarded_workdir_prefix(workdir)]
     if image_loop:
         lines.extend(
@@ -782,9 +1063,9 @@ def _guarded_parser_file_frames_script(
             '    key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|$size|$truncated"'
             if image_loop
             else '  key="v1|$(hex_text "$requested_file")|$(hex_text "$resolved_file")|$size|$truncated"',
-            f'    emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {capture_command} _ "$resolved_file" "$limit"'
+            f'    emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {capture_command} _{capture_arguments}'
             if image_loop
-            else f'  emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {capture_command} _ "$resolved_file" "$limit"',
+            else f'  emit_monitor_frame {source} "$key" remote_vasp_parser_file_read_failed bash -c {capture_command} _{capture_arguments}',
             "  done" if image_loop else "done",
         ]
     )
@@ -1305,6 +1586,57 @@ def _classify_markers(
         if hits
     )
     return warnings, fatals
+
+
+def _walltime_budget_warnings(
+    jobs: MonitorJobObservations,
+    progress: tuple[JsonDict, ...],
+    *,
+    minimum_electronic_loops: int,
+) -> tuple[MonitorWarningClass, ...]:
+    """Report a risk only when one job maps to one bounded OUTCAR observation."""
+
+    warnings: list[MonitorWarningClass] = []
+    for job_id, job in jobs.lookup_by_job.items():
+        if not isinstance(job, dict):
+            continue
+        workdir = str(job.get("WorkDir") or "")
+        if not workdir:
+            continue
+        observations = [
+            item
+            for item in progress
+            if str(item.get("workdir") or "") == workdir
+            and str(item.get("resolved_workdir") or "") == workdir
+            and item.get("path_status") == "observed"
+            and item.get("outcar_tail")
+        ]
+        if len(observations) != 1:
+            continue
+        observation = observations[0]
+        assessment = assess_walltime_budget(
+            job,
+            str(observation["outcar_tail"]),
+            minimum_electronic_loops=minimum_electronic_loops,
+        )
+        if assessment.get("status") != "risk":
+            continue
+        sample = (
+            f"[{WALLTIME_RULE_ID}@{WALLTIME_RULE_VERSION}] estimated minimum "
+            "electronic-loop budget exceeds remaining Slurm walltime: "
+            f"{assessment['required_seconds']:.1f}s required for "
+            f"{assessment['minimum_electronic_loops']} loops, "
+            f"{assessment['remaining_seconds']}s remain"
+        )
+        warnings.append(
+            MonitorWarningClass(
+                warning_class="WALLTIME_BUDGET_RISK",
+                count=1,
+                samples=(sample,),
+                source_refs=(f"scontrol:{job_id}", f"progress:{workdir}:outcar_tail"),
+            )
+        )
+    return tuple(warnings)
 
 
 def _transport_status(status: object) -> TransportReceiptStatus:

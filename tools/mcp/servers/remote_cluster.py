@@ -54,7 +54,18 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
         tool_id="squeue",
         side_effect_level="P3_remote_probe",
     )
-    jobs = parse_squeue_rows(stdout)
+    raw_lines = [line for line in stdout.splitlines() if line.strip()]
+    jobs, parse_failures = parse_squeue_rows_with_diagnostics(stdout)
+    raw_scheduler_stdout = arguments.get("scheduler_stdout")
+    scheduler_jobs = (
+        parse_squeue_rows(str(raw_scheduler_stdout))
+        if raw_scheduler_stdout is not None
+        else None
+    )
+    scheduler_match_count = arguments.get("scheduler_match_count")
+    if scheduler_match_count is None and scheduler_jobs is not None:
+        scheduler_match_count = len(scheduler_jobs)
+    parsed_job_count = len(jobs)
     if user:
         jobs = [job for job in jobs if str(job.get("user")) == user]
     if engine:
@@ -81,8 +92,19 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
         ]
     if states:
         jobs = [job for job in jobs if str(job.get("state", "")).upper() in states]
+    execution_ok = execution.get("status") in {"fixture", "completed"}
+    if not execution_ok:
+        status = classify_queue_transport_status(execution)
+    elif scheduler_match_count is not None and int(scheduler_match_count) > 0 and not jobs:
+        status = "scheduler_mismatch"
+    elif raw_lines and parsed_job_count == 0:
+        status = "parse_empty"
+    elif not jobs:
+        status = "no_jobs"
+    else:
+        status = "ok"
     return {
-        "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
+        "status": status,
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
         "filters": {
             "project_filter": project_filter,
@@ -92,6 +114,18 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
             "user": user,
             "states": sorted(states),
         },
+        "query": {
+            "user": user,
+            "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
+            "raw_match_count": len(raw_lines),
+            "parsed_job_count": parsed_job_count,
+            "filtered_job_count": len(jobs),
+            "parse_failure_count": len(parse_failures),
+            "scheduler_match_count": (
+                int(scheduler_match_count) if scheduler_match_count is not None else None
+            ),
+        },
+        "parse_failures": parse_failures,
         "jobs": jobs,
         "execution": execution,
         "boundary": "parsed Slurm queue snapshot only",
@@ -322,12 +356,47 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
             "boundary": "bounded VASP progress snapshot only",
             "can_promote_to_success": False,
         }
-    target = normalize_remote_target(optional_string(arguments.get("target")))
+    target, target_blocker = resolve_remote_observation_target(arguments)
+    if target_blocker is not None:
+        tasks = [
+            project_vasp_progress_task(
+                {
+                    "status": "failed",
+                    "workdir": workdir,
+                    "resolved_workdir": None,
+                    "path_status": "failed",
+                    "files": {},
+                    "outcar_tail": "",
+                    "oszicar_tail": "",
+                    "vasp_err_tail": "",
+                    "error": {
+                        "failure_class": target_blocker,
+                        "message": "remote VASP progress request has no usable target",
+                    },
+                },
+                execution_location=TransportExecutionLocation.REMOTE_TARGET,
+                transport=TransportKind.SSH_COMMAND,
+                target=None,
+                client_workdir=str(PROJECT_ROOT),
+                path_domain=TransportPathDomain.REMOTE_POSIX,
+            )
+            for workdir in workdirs
+        ]
+        return {
+            "status": "BLOCK",
+            "backend": backend,
+            "target": None,
+            "tasks": tasks,
+            "blockers": [target_blocker],
+            "boundary": "bounded VASP progress snapshot only",
+            "can_promote_to_success": False,
+        }
+    remote_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
     blocked_workdirs = (
         {
             workdir: blocker
             for workdir in workdirs
-            if (blocker := remote_read_path_blocker(workdir)) is not None
+            if (blocker := remote_read_path_blocker(workdir, remote_root=remote_root)) is not None
         }
         if arguments.get("fixture_stdout") is None
         else {}
@@ -369,7 +438,11 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
             "boundary": "bounded VASP progress snapshot only",
             "can_promote_to_success": False,
         }
-    remote_script = build_remote_vasp_progress_script(workdirs, lines)
+    remote_script = build_remote_vasp_progress_script(
+        workdirs,
+        lines,
+        remote_root=remote_root,
+    )
     stdout, execution = remote_text_or_fixture(
         arguments,
         "bash -lc " + quote_linux(remote_script),
@@ -399,8 +472,17 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
         )
         for task in parsed_tasks
     ]
+    execution_ok = execution.get("status") in {"fixture", "completed"}
+    task_rows_missing = any(task.get("status") == "failed" for task in tasks)
+    progress_status = (
+        "failed"
+        if not execution_ok
+        else "parse_empty"
+        if task_rows_missing
+        else "ok"
+    )
     return {
-        "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
+        "status": progress_status,
         "backend": backend,
         "target": target,
         "tasks": tasks,
@@ -434,6 +516,27 @@ def remote_text_or_fixture(
         side_effect_level=side_effect_level,
     )
     return str(result.get("stdout") or ""), compact_process_result(result)
+
+
+def resolve_remote_observation_target(
+    arguments: JsonDict,
+) -> tuple[str | None, str | None]:
+    """Resolve a target without leaking target configuration errors from read tools.
+
+    Fixture observations are local and therefore do not need a configured SSH
+    alias. Real remote observations return a stable blocker instead of raising
+    ``ValueError`` before the transport layer can report its own status.
+    """
+    requested = optional_string(arguments.get("target"))
+    if arguments.get("fixture_stdout") is not None and not requested and not REMOTE_DEFAULT_TARGET:
+        return "fixture", None
+    try:
+        return normalize_remote_target(requested), None
+    except ValueError as exc:
+        message = str(exc)
+        if message.startswith("remote_target_not_configured"):
+            return None, "remote_target_not_configured"
+        return None, "remote_target_invalid"
 
 
 def remote_targets(_arguments: JsonDict) -> JsonDict:
@@ -475,18 +578,46 @@ def compact_process_result(result: JsonDict) -> JsonDict:
     }
 
 
+def classify_queue_transport_status(execution: JsonDict) -> str:
+    """Map SSH failures to a user-actionable queue status."""
+    failure_class = str(execution.get("failure_class") or "")
+    stderr = str(execution.get("stderr") or "").lower()
+    if failure_class == "timeout" or any(
+        marker in stderr
+        for marker in (
+            "connection timed out",
+            "connection closed",
+            "could not resolve hostname",
+            "no route to host",
+            "network is unreachable",
+            "connection refused",
+        )
+    ):
+        return "remote_unreachable"
+    if any(marker in stderr for marker in ("permission denied", "access denied")):
+        return "permission_denied"
+    return "failed"
+
+
 def parse_squeue_rows(stdout: str) -> list[JsonDict]:
+    jobs, _parse_failures = parse_squeue_rows_with_diagnostics(stdout)
+    return jobs
+
+
+def parse_squeue_rows_with_diagnostics(stdout: str) -> tuple[list[JsonDict], list[str]]:
     jobs: list[JsonDict] = []
+    parse_failures: list[str] = []
     keys = ["job_id", "partition", "name", "user", "state", "time", "nodes", "reason", "workdir"]
     for line in stdout.splitlines():
         if not line.strip():
             continue
         parts = line.split("|")
         if len(parts) < len(keys):
+            parse_failures.append(line)
             continue
         row = {key: parts[index].strip() for index, key in enumerate(keys)}
         jobs.append(row)
-    return jobs
+    return jobs, parse_failures
 
 
 def queue_job_matches_engine(job: JsonDict, engine: str) -> bool:
@@ -1008,11 +1139,16 @@ def local_vasp_progress(workdir: Path, *, lines: int) -> JsonDict:
     )
 
 
-def build_remote_vasp_progress_script(workdirs: list[str], lines: int) -> str:
+def build_remote_vasp_progress_script(
+    workdirs: list[str],
+    lines: int,
+    *,
+    remote_root: str = REMOTE_PROJECT_ROOT,
+) -> str:
     script_lines = [
         "set -u",
         'hex_path() { printf "%s" "$1" | od -An -tx1 | tr -d " \\n"; }',
-        f"resolved_root=$(readlink -f -- {quote_linux(REMOTE_PROJECT_ROOT)}) || exit 64",
+        f"resolved_root=$(readlink -f -- {quote_linux(remote_root)}) || exit 64",
     ]
     for workdir in workdirs:
         script_lines.extend(
@@ -1041,6 +1177,19 @@ def build_remote_vasp_progress_script(workdirs: list[str], lines: int) -> str:
                 "  printf '__CHEM_TASK_META__|%s|missing||remote_workdir_missing\\n' \"$requested_hex\"",
                 "  continue",
                 "fi",
+                'probe_workdir="$resolved_workdir"',
+                'has_progress_file=0',
+                f"for f in {' '.join(VASP_PROGRESS_FILENAMES)}; do",
+                '  if [ -f "$probe_workdir/$f" ]; then has_progress_file=1; break; fi',
+                'done',
+                'if [ "$has_progress_file" -eq 0 ]; then',
+                '  while IFS= read -r candidate; do',
+                '    for f in OUTCAR OSZICAR vasp.err CONTCAR vasprun.xml; do',
+                '      if [ -f "$candidate/$f" ]; then probe_workdir="$candidate"; has_progress_file=1; break 2; fi',
+                '    done',
+                '  done < <(find "$resolved_workdir" -mindepth 1 -maxdepth 2 -type d -print 2>/dev/null)',
+                'fi',
+                'resolved_workdir="$probe_workdir"',
                 'resolved_hex=$(hex_path "$resolved_workdir")',
                 'printf \'__CHEM_TASK_META__|%s|observed|%s|\\n\' "$requested_hex" "$resolved_hex"',
                 f"for f in {' '.join(VASP_PROGRESS_FILENAMES)}; do",

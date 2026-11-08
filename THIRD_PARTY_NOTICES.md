@@ -2,6 +2,39 @@
 
 This file records third-party code copied, vendored, or substantially derived into this repository.
 
+## Custodian VASP error signatures (adapted subset)
+
+The read-only VASP error-signature catalog in
+`packages/chem_compute_vasp/src/chem_compute_vasp/custodian_vasp_signatures.py`
+is adapted from `VaspErrorHandler.error_msgs` in Custodian's
+`src/custodian/vasp/handlers.py`. The downloaded source declares version
+2026.10.21 and MIT licensing in its `pyproject.toml`; its archive has no Git
+metadata, so the source commit could not be verified. Upstream:
+https://github.com/materialsproject/custodian . Only selected diagnostic
+signatures are reused. Warning-only entries, process control, file mutation,
+recovery handlers, and the rest of the Custodian framework are excluded.
+
+The MIT License (MIT)
+
+Copyright (c) 2011-2012 MIT & LBNL
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## 3Dmol.js 2.5.5
 
 The unmodified official browser bundle is distributed under
