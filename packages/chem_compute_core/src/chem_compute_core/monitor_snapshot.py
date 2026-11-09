@@ -272,6 +272,9 @@ class MonitorSnapshotReceipt(BaseModel):
     warning_classes: tuple[MonitorWarningClass, ...] = ()
     fatal_markers: tuple[MonitorFatalMarker, ...] = ()
     limitations: tuple[str, ...] = (_NON_TRANSACTIONAL_LIMITATION,)
+    terminal_state: Literal["not_established"] = "not_established"
+    freshness_status: Literal["not_assessed"] = "not_assessed"
+    can_unlock_dependencies: Literal[False] = False
     can_promote_to_success: Literal[False] = False
 
     @model_validator(mode="after")

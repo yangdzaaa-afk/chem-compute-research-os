@@ -971,6 +971,7 @@ def validate_authorization_ticket_scope(
     expected_artifacts: list[str] | None = None,
     require_stop_condition: bool = True,
     require_exact_command: bool = False,
+    require_remote_namespace: bool = False,
 ) -> JsonDict:
     try:
         path, _root, _policy_id, ticket = resolve_bound_ticket({"ticket_path": ticket_path})
@@ -1026,6 +1027,8 @@ def validate_authorization_ticket_scope(
     requested_paths = [
         normalize_path_text(path_value) for path_value in remote_paths or [] if path_value
     ]
+    if require_remote_namespace and not requested_paths:
+        blockers.append("authorization_remote_namespace_required")
     path_scopes = extract_scope_paths(scope_text)
     if requested_paths and not path_scopes:
         blockers.append("authorization_remote_path_scope_missing")

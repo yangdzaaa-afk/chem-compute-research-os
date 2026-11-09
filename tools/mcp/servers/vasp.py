@@ -7334,6 +7334,7 @@ def validate_vasp_mutation_authorization(
             remote_paths=[raw_workdir] if raw_workdir else [],
             resources=dict(arguments.get("resources") or {}),
             expected_artifacts=expected_artifacts,
+            require_remote_namespace=is_remote_backend(resolve_vasp_backend(arguments)),
         )
     return {"status": "missing"}
 

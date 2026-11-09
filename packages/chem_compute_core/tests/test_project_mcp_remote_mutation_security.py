@@ -570,6 +570,66 @@ def test_materialize_ticket_covers_every_derived_remote_path(
     assert calls[0]["stdin_text"] == json.dumps(payload["manifest"], indent=2)
 
 
+def test_remote_writes_without_explicit_root_or_namespace_stop_before_transport(
+    monkeypatch: Any,
+) -> None:
+    server = import_mcp_server()
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+    monkeypatch.setattr(
+        server,
+        "run_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
+    )
+
+    missing_root = server.remote_task_materialize_dirs(
+        {
+            "backend": "remote",
+            "target": "yzw-cluster",
+            "engine": "vasp",
+            "logical_task_id": "tp02-missing-root",
+        }
+    )
+    missing_namespace = server.remote_scheduler(
+        {
+            "target": "yzw-cluster",
+            "scheduler_command": "scancel",
+            "args": ["12345"],
+            "authorization_ticket_path": "/tmp/nonexistent-ticket.yaml",
+        }
+    )
+
+    assert missing_root["status"] == "BLOCK"
+    assert "remote_root_required_for_remote_materialization" in missing_root["blockers"]
+    assert missing_namespace["status"] == "BLOCK"
+    assert "authorization_remote_namespace_required" in missing_namespace["blockers"]
+    assert missing_root["side_effects_executed"] is False
+    assert calls == []
+
+
+def test_gaussian_mutation_ticket_requires_namespace_even_when_path_is_missing(
+    tmp_path: Path,
+) -> None:
+    server = import_mcp_server()
+    ticket = write_ticket(
+        tmp_path / "missing-namespace.yaml",
+        command="submit_slurm",
+        scope="/home/gengzi/yzw/security",
+    )
+
+    authorization = server.validate_gaussian_authorization(
+        {"authorization_ticket_path": str(ticket)},
+        action="submit_slurm",
+    )
+
+    assert authorization["status"] == "denied"
+    assert "authorization_remote_namespace_required" in authorization["blockers"]
+
+
 def test_transfer_put_requires_exact_file_ticket_before_transport(
     monkeypatch: Any, tmp_path: Path
 ) -> None:
@@ -1419,11 +1479,12 @@ def test_remote_cancel_gaussian_job_binds_exact_scheduler_job(
 ) -> None:
     server = import_mcp_server()
     resources = {"nodes": 1}
+    remote_workdir = "/home/gengzi/yzw/security/cancel/run-41546"
     candidate = server.canonical_remote_mutation_command(
         "remote_scheduler",
         scheduler_command="scancel",
         args=["41546"],
-        workdir=None,
+        workdir=remote_workdir,
         timeout_seconds=60,
         resources=resources,
         expected_artifacts=[],
@@ -1431,7 +1492,7 @@ def test_remote_cancel_gaussian_job_binds_exact_scheduler_job(
     ticket = write_ticket(
         tmp_path / "cancel.yaml",
         command=candidate,
-        scope="/home/gengzi/yzw",
+        scope=remote_workdir,
     )
     scheduler_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
@@ -1443,6 +1504,7 @@ def test_remote_cancel_gaussian_job_binds_exact_scheduler_job(
         "target": "default",
         "scheduler": "slurm",
         "job_id": "41546",
+        "remote_workdir": remote_workdir,
         "timeout_seconds": 60,
         "resources": resources,
     }

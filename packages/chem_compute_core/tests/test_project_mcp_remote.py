@@ -1588,6 +1588,84 @@ def test_remote_slurm_queue_exposes_empty_and_mismatch_diagnostics() -> None:
     assert mismatch["query"]["scheduler_match_count"] == 1
 
 
+@pytest.mark.parametrize("backend", ["typo", "REMOTE", ""])
+def test_remote_backend_resolvers_fail_closed_without_remote_calls(
+    monkeypatch: Any, backend: str
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    calls: list[str] = []
+    monkeypatch.setattr(
+        remote_cluster,
+        "remote_text_or_fixture",
+        lambda *_args, **_kwargs: calls.append("remote") or ("", {"status": "completed"}),
+    )
+
+    tree = remote_cluster.remote_project_tree({"backend": backend, "project_root": "/tmp/project"})
+    progress = remote_cluster.remote_vasp_progress({"backend": backend, "workdirs": ["/tmp/run"]})
+
+    assert tree["status"] == progress["status"] == "BLOCK"
+    assert tree["failure_class"] == progress["failure_class"] == "backend_invalid"
+    assert calls == []
+
+
+def test_remote_cluster_backend_schema_is_enum_and_router_handler_fails_closed() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    specs = {spec.name: spec for spec in chem_mcp_server.remote_cluster_tools()}
+    for name in ("remote_project_tree", "remote_vasp_progress", "remote_task_materialize_dirs"):
+        assert specs[name].input_schema["properties"]["backend"]["enum"] == ["local", "remote"]
+    payload = specs["remote_project_tree"].handler(
+        {"backend": "typo", "project_root": "/tmp/project"}
+    )
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "backend_invalid"
+    assert payload["side_effects_executed"] is False
+
+
+def test_remote_node_status_classifies_empty_malformed_filtered_warning_and_errors(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+
+    empty = remote_cluster.remote_node_status({"fixture_stdout": ""})
+    malformed = remote_cluster.remote_node_status({"fixture_stdout": "MALFORMED"})
+    mixed = remote_cluster.remote_node_status(
+        {"fixture_stdout": "cn1|idle|52|0/52/0/52|none\nMALFORMED\n"}
+    )
+    filtered = remote_cluster.remote_node_status(
+        {"fixture_stdout": "cn1|idle|52|0/52/0/52|none\n", "nodes": ["cn9"]}
+    )
+    warning = remote_cluster.remote_node_status(
+        {"fixture_stdout": "cn1|idle|52|0/52/0/52|none\nWarning: cached scheduler data\n"}
+    )
+
+    assert empty["status"] == "parse_empty"
+    assert empty["stage"] == "parse"
+    assert malformed["status"] == "format_error"
+    assert malformed["parse_status"] == "invalid"
+    assert mixed["status"] == "parse_warning"
+    assert mixed["query"]["parsed_node_count"] == 1
+    assert filtered["status"] == "no_nodes"
+    assert filtered["stage"] == "filter"
+    assert warning["status"] == "warning"
+    assert all(
+        item["can_promote_to_success"] is False
+        for item in (empty, malformed, mixed, filtered, warning)
+    )
+
+    def failed_execution(*_args: Any, **_kwargs: Any) -> tuple[str, dict[str, Any]]:
+        return "", {"status": "failed", "failure_class": "timeout", "exit_code": None}
+
+    monkeypatch.setattr(remote_cluster, "remote_text_or_fixture", failed_execution)
+    transport_error = remote_cluster.remote_node_status({"fixture_stdout": ""})
+    assert transport_error["status"] == "remote_unreachable"
+    assert transport_error["execution_status"] == "transport_error"
+    assert transport_error["stage"] == "execution"
+
+
 def test_remote_node_status_marks_slurm_idle_all_cpus_free_as_full_node_eligible() -> None:
     process = start_mcp_server("remote-cluster")
     try:

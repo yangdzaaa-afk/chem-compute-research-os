@@ -875,6 +875,7 @@ def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: st
         resources=dict(plan["resources"]),
         expected_artifacts=list(plan["artifact_names"]),
         require_exact_command=False,
+        require_remote_namespace=operation in {"submit", "rerun", "cancel", "stage"},
     )
 
 

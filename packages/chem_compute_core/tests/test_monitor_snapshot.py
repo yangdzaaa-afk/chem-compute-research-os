@@ -100,7 +100,32 @@ def test_monitor_snapshot_serializes_one_timestamp_and_never_promotes() -> None:
     assert payload["observed_at"] == "2026-07-20T14:00:00Z"
     assert payload["transport_receipt"]["observed_at"] == payload["observed_at"]
     assert payload["can_promote_to_success"] is False
+    assert payload["terminal_state"] == "not_established"
+    assert payload["freshness_status"] == "not_assessed"
+    assert payload["can_unlock_dependencies"] is False
     assert payload["limitations"] == ["scheduler_sources_not_transactionally_atomic"]
+
+
+def test_monitor_snapshot_cannot_claim_terminality_or_unlock_dependencies() -> None:
+    with pytest.raises(ValidationError):
+        MonitorSnapshotReceipt(
+            snapshot_id="monitor-snapshot:terminal-forbidden",
+            observed_at=OBSERVED_AT,
+            target="yzw-cluster",
+            status=MonitorSnapshotStatus.COMPLETED,
+            transport_receipt=fixture_transport_receipt(),
+            terminal_state="completed",
+        )
+
+    with pytest.raises(ValidationError):
+        MonitorSnapshotReceipt(
+            snapshot_id="monitor-snapshot:dependency-unlock-forbidden",
+            observed_at=OBSERVED_AT,
+            target="yzw-cluster",
+            status=MonitorSnapshotStatus.COMPLETED,
+            transport_receipt=fixture_transport_receipt(),
+            can_unlock_dependencies=True,
+        )
 
 
 def test_monitor_snapshot_requires_aware_timestamp_bound_to_transport() -> None:

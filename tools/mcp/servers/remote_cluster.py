@@ -39,6 +39,24 @@ from servers.remote_monitor_snapshot import (
     remote_vasp_monitor_snapshot as remote_vasp_monitor_snapshot,
 )
 
+REMOTE_BACKENDS = {"local", "remote"}
+
+
+def resolve_remote_backend(arguments: JsonDict) -> tuple[str | None, JsonDict | None]:
+    if "backend" not in arguments:
+        return "remote", None
+    backend = arguments.get("backend")
+    if isinstance(backend, str) and backend in REMOTE_BACKENDS:
+        return backend, None
+    return None, {
+        "status": "BLOCK",
+        "failure_class": "backend_invalid",
+        "blockers": ["backend_must_be_local_or_remote"],
+        "backend": backend if isinstance(backend, str) else None,
+        "side_effects_executed": False,
+        "can_promote_to_success": False,
+    }
+
 
 def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     project_filter = optional_string(arguments.get("project_filter"))
@@ -150,7 +168,8 @@ def remote_node_status(arguments: JsonDict) -> JsonDict:
         tool_id="sinfo",
         side_effect_level="P3_remote_probe",
     )
-    nodes = parse_sinfo_rows(stdout)
+    nodes, parse_failures = parse_sinfo_rows_with_diagnostics(stdout)
+    raw_node_count = len(nodes)
     partition_topology = load_partition_topology(arguments)
     if requested_nodes:
         wanted = set(requested_nodes)
@@ -160,11 +179,68 @@ def remote_node_status(arguments: JsonDict) -> JsonDict:
     apply_partition_topology(nodes, partition_topology)
     if full_node_only:
         nodes = [node for node in nodes if node_is_full_node_eligible(node)]
+    stderr = str(execution.get("stderr") or "").strip()
+    raw_lines = [line for line in stdout.splitlines() if line.strip()]
+    warnings = [
+        line for line in raw_lines if line.lstrip().lower().startswith(("warning:", "sinfo:"))
+    ]
+    if execution.get("status") not in {"fixture", "completed"}:
+        execution_status = (
+            "command_error"
+            if isinstance(execution.get("exit_code"), int) and execution["exit_code"] != 0
+            else "transport_error"
+        )
+        status = classify_queue_transport_status(execution)
+        stage = "execution"
+    elif not raw_lines:
+        execution_status = "completed"
+        status = "parse_empty"
+        stage = "parse"
+    elif parse_failures and raw_node_count:
+        execution_status = "completed"
+        status = "parse_warning"
+        stage = "parse"
+    elif parse_failures:
+        execution_status = "completed"
+        status = "format_error"
+        stage = "parse"
+    elif warnings or stderr:
+        execution_status = "completed"
+        status = "warning"
+        stage = "execution_warning"
+    elif not nodes:
+        execution_status = "completed"
+        status = "no_nodes"
+        stage = "filter"
+    else:
+        execution_status = "completed"
+        status = "ok"
+        stage = "complete"
+    if not raw_lines:
+        parse_status = "empty"
+    elif parse_failures and not raw_node_count:
+        parse_status = "invalid"
+    elif parse_failures:
+        parse_status = "partial"
+    else:
+        parse_status = "valid"
     return {
-        "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",
+        "status": status,
+        "stage": stage,
+        "execution_status": execution_status,
+        "parse_status": parse_status,
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
         "nodes": nodes,
         "groups": group_nodes_by_cpu_count(nodes),
+        "query": {
+            "raw_line_count": len(raw_lines),
+            "parsed_node_count": raw_node_count,
+            "filtered_node_count": len(nodes),
+            "parse_failure_count": len(parse_failures),
+            "stderr_nonempty": bool(stderr),
+        },
+        "parse_failures": parse_failures,
+        "warnings": warnings + ([stderr] if stderr else []),
         "execution": execution,
         "boundary": "parsed Slurm node snapshot only",
         "can_promote_to_success": False,
@@ -307,7 +383,10 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
 
 
 def remote_project_tree(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
+    backend, blocker = resolve_remote_backend(arguments)
+    if blocker:
+        return blocker
+    assert backend is not None
     project_root = str(arguments["project_root"])
     max_depth = int(arguments.get("max_depth") or 3)
     max_entries = int(arguments.get("max_entries") or 300)
@@ -349,7 +428,10 @@ def remote_project_tree(arguments: JsonDict) -> JsonDict:
 
 
 def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
+    backend, blocker = resolve_remote_backend(arguments)
+    if blocker:
+        return blocker
+    assert backend is not None
     workdirs = [str(path) for path in arguments.get("workdirs") or []]
     lines = int(arguments.get("lines") or 80)
     if not workdirs:
@@ -644,17 +726,27 @@ def queue_job_matches_engine(job: JsonDict, engine: str) -> bool:
 
 
 def parse_sinfo_rows(stdout: str) -> list[JsonDict]:
+    rows, _failures = parse_sinfo_rows_with_diagnostics(stdout)
+    return rows
+
+
+def parse_sinfo_rows_with_diagnostics(stdout: str) -> tuple[list[JsonDict], list[str]]:
     nodes: list[JsonDict] = []
+    failures: list[str] = []
     keys = ["node", "state", "cpus", "cpu_state", "reason"]
     for line in stdout.splitlines():
         if not line.strip():
             continue
         parts = line.split("|")
-        if len(parts) < 4:
+        if line.lstrip().lower().startswith(("warning:", "sinfo:")):
+            continue
+        if len(parts) != len(keys) or not parts[0].strip() or not parts[1].strip():
+            failures.append(line)
             continue
         node_names = expand_sinfo_nodelist(parts[0].strip())
         if not node_names:
-            node_names = [parts[0].strip()]
+            failures.append(line)
+            continue
         row = {
             key: parts[index].strip() if index < len(parts) else ""
             for index, key in enumerate(keys)
@@ -663,7 +755,7 @@ def parse_sinfo_rows(stdout: str) -> list[JsonDict]:
             expanded = dict(row)
             expanded["node"] = node_name
             nodes.append(expanded)
-    return nodes
+    return nodes, failures
 
 
 def dedupe_sinfo_nodes(nodes: list[JsonDict]) -> list[JsonDict]:

@@ -2271,6 +2271,7 @@ def validate_gaussian_smoke_authorization(arguments: JsonDict) -> JsonDict:
             target=normalize_remote_target(optional_string(arguments.get("target"))),
             remote_paths=[str(arguments["workdir"])] if arguments.get("workdir") else [],
             resources=dict(arguments.get("resources") or {}),
+            require_remote_namespace=True,
         )
     return {"status": "missing"}
 

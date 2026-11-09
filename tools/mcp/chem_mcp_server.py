@@ -11509,6 +11509,7 @@ def chem_compute_real_run_cancel(arguments: JsonDict) -> JsonDict:
             "target",
             "scheduler",
             "job_id",
+            "remote_workdir",
             "authorization_ticket",
             "authorization_ticket_path",
             "timeout_seconds",
@@ -13505,6 +13506,70 @@ def remote_cluster_tool_handler(name: str) -> ToolHandler:
     return _handler
 
 
+REMOTE_BACKEND_SELECTOR_TOOLS = {
+    "remote_project_tree",
+    "remote_vasp_progress",
+    "remote_task_path_audit",
+    "remote_task_materialize_dirs",
+    "remote_stage_vasp_input_bundle",
+    "remote_submit_short_smoke_job",
+    "remote_tail_scheduler_logs",
+    "remote_submit_gaussian_slurm",
+    "remote_submit_gaussian_pbs",
+    "remote_gaussian_tail_log",
+    "remote_collect_vasp_artifacts",
+}
+
+
+def remote_cluster_backend_contract(specs: list[ToolSpec]) -> list[ToolSpec]:
+    contracted: list[ToolSpec] = []
+    for spec in specs:
+        properties = spec.input_schema.get("properties")
+        if (
+            spec.name not in REMOTE_BACKEND_SELECTOR_TOOLS
+            or not isinstance(properties, dict)
+            or "backend" not in properties
+        ):
+            contracted.append(spec)
+            continue
+        schema = dict(spec.input_schema)
+        schema_properties = dict(properties)
+        backend_schema = dict(schema_properties["backend"])
+        backend_schema["enum"] = ["local", "remote"]
+        schema_properties["backend"] = backend_schema
+        schema["properties"] = schema_properties
+        handler = spec.handler
+
+        def strict_handler(arguments: JsonDict, *, selected_handler: ToolHandler = handler):
+            if "backend" in arguments and arguments.get("backend") not in {"local", "remote"}:
+                return {
+                    "status": "BLOCK",
+                    "failure_class": "backend_invalid",
+                    "blockers": ["backend_must_be_local_or_remote"],
+                    "backend": (
+                        arguments.get("backend")
+                        if isinstance(arguments.get("backend"), str)
+                        else None
+                    ),
+                    "side_effects_executed": False,
+                    "can_promote_to_success": False,
+                }
+            return selected_handler(arguments)
+
+        contracted.append(
+            ToolSpec(
+                name=spec.name,
+                description=spec.description,
+                input_schema=schema,
+                handler=strict_handler,
+                output_schema=spec.output_schema,
+                annotations=spec.annotations,
+                examples=spec.examples,
+            )
+        )
+    return contracted
+
+
 def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
     return {
         "type": "object",
@@ -14180,7 +14245,7 @@ def wsl_runtime_tools() -> list[ToolSpec]:
 
 
 def remote_cluster_tools() -> list[ToolSpec]:
-    return [
+    specs = [
         ToolSpec(
             name="remote_cluster_profile",
             description="Return the audited remote cluster profile, scheduler, modules, and science command hints.",
@@ -14715,6 +14780,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "scheduler": {"type": "string"},
                     "job_id": {"type": "string"},
+                    "remote_workdir": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
                     "resources": {"type": "object"},
@@ -14806,6 +14872,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         *vasp_remote_cluster_proxy_tools(),
     ]
+    return remote_cluster_backend_contract(specs)
 
 
 def remote_transfer_tools() -> list[ToolSpec]:
@@ -15750,6 +15817,30 @@ def admit_remote_mutation(
     side_effect_level: str,
     expected_artifacts: list[str] | None = None,
 ) -> tuple[JsonDict | None, JsonDict]:
+    namespace_paths = [str(path).strip() for path in remote_paths if str(path).strip()]
+    namespace_blockers: list[str] = []
+    if not namespace_paths:
+        namespace_blockers.append("authorization_remote_namespace_required")
+    is_remote = str(arguments.get("backend") or "remote").strip().lower() != "local"
+    if is_remote:
+        if not REMOTE_PROJECT_ROOT.strip():
+            namespace_blockers.append("remote_root_not_configured")
+        for path in namespace_paths:
+            blocker = remote_read_path_blocker(path)
+            if blocker:
+                namespace_blockers.append(blocker)
+    if namespace_blockers:
+        blocked = {
+            "status": "BLOCK",
+            "failure_class": "remote_namespace_required",
+            "blockers": sorted(set(namespace_blockers)),
+            "action": action,
+            "remote_paths": namespace_paths,
+            "side_effect_level": side_effect_level,
+            "side_effects_executed": False,
+            "can_promote_to_success": False,
+        }
+        return blocked, {"status": "denied", "blockers": blocked["blockers"]}
     token = optional_string(arguments.get("authorization_ticket"))
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if token:
@@ -15776,6 +15867,7 @@ def admit_remote_mutation(
             resources=resources,
             expected_artifacts=expected_artifacts or [],
             require_exact_command=True,
+            require_remote_namespace=True,
         )
     if authorization.get("status") == "authorized":
         return None, authorization
@@ -16053,6 +16145,22 @@ def remote_task_path_audit(arguments: JsonDict) -> JsonDict:
 
 def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
+    if backend not in {"local", "remote"}:
+        return {
+            "status": "BLOCK",
+            "failure_class": "backend_invalid",
+            "blockers": ["backend_must_be_local_or_remote"],
+            "side_effects_executed": False,
+            "can_promote_to_success": False,
+        }
+    if backend == "remote" and not optional_string(arguments.get("remote_root")):
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_namespace_required",
+            "blockers": ["remote_root_required_for_remote_materialization"],
+            "side_effects_executed": False,
+            "can_promote_to_success": False,
+        }
     layout = remote_task_path_plan(arguments)
     plan = layout["plan"]
     directories = [str(path) for path in plan["directories"].values()]
@@ -17399,6 +17507,7 @@ def remote_cancel_own_gaussian_job(arguments: JsonDict) -> JsonDict:
             "target": arguments.get("target"),
             "scheduler_command": command,
             "args": [str(arguments["job_id"])],
+            "workdir": arguments.get("remote_workdir"),
             "timeout_seconds": arguments.get("timeout_seconds") or 120,
             "resources": resources,
             "authorization_ticket": arguments.get("authorization_ticket"),
@@ -19261,6 +19370,7 @@ def validate_gaussian_authorization(arguments: JsonDict, *, action: str) -> Json
                 target=normalize_remote_target(optional_string(arguments.get("target"))),
                 remote_paths=remote_paths,
                 resources=dict(arguments.get("resources") or {}),
+                require_remote_namespace=remote_action_requires_namespace(action),
             ),
             "action": action,
         }
@@ -19295,27 +19405,45 @@ def validate_remote_authorization(arguments: JsonDict, *, action: str) -> JsonDi
             )
         if action == "stage_vasp_input_bundle":
             artifact_names = artifact_names or ["INCAR", "KPOINTS", "POSCAR", "POTCAR"]
-        return {
-            **validate_authorization_ticket_scope(
-                ticket_path=ticket_path,
-                command_candidates=command_candidates,
-                target=normalize_remote_target(optional_string(arguments.get("target"))),
-                remote_paths=[
-                    path_value
-                    for path_value in [
-                        remote_workdir,
-                        remote_path,
-                        workdir,
-                        optional_string(arguments.get("remote_temp_dir")),
-                    ]
-                    if path_value
-                ],
-                resources=dict(arguments.get("resources") or {}),
-                expected_artifacts=artifact_names,
-            ),
-            "action": action,
-        }
+        authorization = validate_authorization_ticket_scope(
+            ticket_path=ticket_path,
+            command_candidates=command_candidates,
+            target=normalize_remote_target(optional_string(arguments.get("target"))),
+            remote_paths=[
+                path_value
+                for path_value in [
+                    remote_workdir,
+                    remote_path,
+                    workdir,
+                    optional_string(arguments.get("remote_temp_dir")),
+                ]
+                if path_value
+            ],
+            resources=dict(arguments.get("resources") or {}),
+            expected_artifacts=artifact_names,
+            require_remote_namespace=remote_action_requires_namespace(action),
+        )
+        return {**authorization, "action": action}
     return {"status": "missing", "action": action}
+
+
+def remote_action_requires_namespace(action: str) -> bool:
+    lowered = action.lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "submit",
+            "stage",
+            "cancel",
+            "cleanup",
+            "collect",
+            "rerun",
+            "rehome",
+            "materialize",
+            "transfer",
+            "resume",
+        )
+    )
 
 
 def remote_authorization_block(
