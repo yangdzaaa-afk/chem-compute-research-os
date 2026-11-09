@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
+from chem_compute_core.stage_response import stage_response_from_payload
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_core import QueueTaskState
@@ -283,6 +284,11 @@ class ResearchWorkbenchProjection(BaseModel):
     stale: bool = False
     stale_reason: str | None = None
     qualification_ceiling: str = "not_qualified"
+    stage_response: dict[str, Any] = Field(
+        default_factory=lambda: stage_response_from_payload(
+            {}, default_source_mode="workbench.projection"
+        )
+    )
     result_state: ResultState = "unavailable"
     result_explanation: WorkbenchResultExplanation | None = None
     blockers: list[str] = Field(default_factory=list)
@@ -300,6 +306,10 @@ class ResearchWorkbenchProjection(BaseModel):
 
     @model_validator(mode="after")
     def derive_result_explanation(self) -> ResearchWorkbenchProjection:
+        self.stage_response = stage_response_from_payload(
+            {"stage_response": self.stage_response},
+            default_source_mode="workbench.projection",
+        )
         self.result_explanation = _derive_result_explanation(self)
         return self
 
@@ -970,6 +980,10 @@ def _operation_projection_update(
             else None
         ),
         qualification_ceiling=qualification,
+        stage_response=stage_response_from_payload(
+            result,
+            default_source_mode="workbench.projection",
+        ),
         result_state=_derive_result_state(
             status=status,
             qualification=qualification,
@@ -2899,6 +2913,7 @@ def merge_workbench_projection(
         "stale",
         "stale_reason",
         "qualification_ceiling",
+        "stage_response",
         "result_state",
         "blockers",
         "warnings",

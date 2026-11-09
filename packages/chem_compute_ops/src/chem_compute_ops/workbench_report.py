@@ -283,6 +283,7 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
             "offline": True,
         },
         "qualification_ceiling": projection.qualification_ceiling,
+        "stage_response": projection.stage_response,
         "result_state": projection.result_state,
         "result_explanation": projection.result_explanation.model_dump(mode="python")
         if projection.result_explanation

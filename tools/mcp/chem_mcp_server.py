@@ -53,6 +53,7 @@ from chem_compute_core.execution_mode import (
 )
 from chem_compute_core.file_output import publish_new_bytes
 from chem_compute_core.monitor_snapshot import MonitorSnapshotReceipt
+from chem_compute_core.stage_response import stage_response_from_payload
 from chem_compute_core.text_hygiene import (
     RESULT_OR_BINARY_NAMES,
     RESULT_OR_BINARY_SUFFIXES,
@@ -1977,6 +1978,8 @@ def mcp_invocation_envelope(
         "error": outcome["error"],
         "can_promote_to_success": False,
     }
+    payload = outcome.get("payload") if call_status == "ok" else None
+    envelope["stage_response"] = stage_response_projection(payload)
     envelope["execution_mode"] = execution_mode or outcome.get("execution_mode")
     envelope["run_id"] = run_id or outcome.get("run_id") or f"run.{uuid.uuid4().hex[:16]}"
     if server is not None:
@@ -2006,6 +2009,24 @@ def mcp_error_call_result(outcome: JsonDict) -> mcp_types.CallToolResult:
 
 def mcp_success_call_result(payload: JsonDict) -> mcp_types.CallToolResult:
     structured_content = dict(payload)
+    stage_fields = {
+        "stage_response",
+        "source_mode",
+        "execution_requested",
+        "execution_performed",
+        "files_written",
+        "process_started",
+        "scheduler_accepted",
+        "execution_completed",
+        "output_collected",
+        "output_parsed",
+        "integrity_passed",
+        "scientific_qualification_passed",
+        "evidence_recorded",
+        "claim_release_allowed",
+    }
+    if stage_fields.intersection(structured_content):
+        structured_content["stage_response"] = stage_response_projection(structured_content)
     rich_content = structured_content.pop("__mcp_content__", ())
     nested_result = structured_content.get("result")
     if isinstance(nested_result, dict) and "__mcp_content__" in nested_result:
@@ -2034,6 +2055,11 @@ def mcp_success_call_result(payload: JsonDict) -> mcp_types.CallToolResult:
         structuredContent=structured_content,
         isError=False,
     )
+
+
+def stage_response_projection(payload: object) -> JsonDict:
+    """Attach the shared conservative stage fields to an MCP payload."""
+    return stage_response_from_payload(payload)
 
 
 def validate_mcp_arguments(schema: JsonDict, value: Any, *, path: str = "arguments") -> list[str]:
@@ -2112,8 +2138,43 @@ def build_tools(server: str) -> dict[str, ToolSpec]:
 
 
 def mcp_invocation_output_schema() -> JsonDict:
+    stage_properties = {
+        "stage_response_version": {"type": "string"},
+        "stage": {"type": "string"},
+        "source_mode": {"type": "string"},
+        "backend": {"type": ["string", "null"]},
+        **{
+            key: {"type": "boolean"}
+            for key in (
+                "execution_requested",
+                "execution_performed",
+                "files_written",
+                "process_started",
+                "scheduler_accepted",
+                "execution_completed",
+                "output_collected",
+                "output_parsed",
+                "integrity_passed",
+                "scientific_qualification_passed",
+                "evidence_recorded",
+                "claim_release_allowed",
+            )
+        },
+        "qualification_ceiling": {"type": "string"},
+        "blockers": {"type": "array", "items": {"type": "string"}},
+        **{
+            key: {"type": ["string", "null"]}
+            for key in ("run_id", "attempt_id", "input_hash", "output_hash")
+        },
+    }
+    stage_required = list(stage_properties)
     return object_schema(
         {
+            "stage_response": {
+                "type": "object",
+                "properties": stage_properties,
+                "required": stage_required,
+            },
             "contract_version": {"type": "string", "const": "chem.mcp.invocation.v1"},
             "status": {
                 "type": "string",
@@ -2154,6 +2215,7 @@ def mcp_invocation_output_schema() -> JsonDict:
             "execution_mode",
             "run_id",
             "can_promote_to_success",
+            "stage_response",
         ],
     )
 

@@ -126,6 +126,11 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
     assert submit_payload["status"] == "submitted"
     assert submit_payload["runner_submit_performed"] is True
     assert submit_payload["queue_status"]["state"] == "submitted"
+    assert submit_payload["stage_response"]["source_mode"] == "local.fake"
+    assert submit_payload["stage_response"]["execution_performed"] is False
+    assert submit_payload["stage_response"]["scheduler_accepted"] is False
+    assert submit_payload["stage_response"]["scientific_qualification_passed"] is False
+    assert submit_payload["stage_response"]["claim_release_allowed"] is False
     run_handle = submit_payload["run_handle"]
     assert run_handle["runner_profile_id"] == "local.fake"
 
@@ -187,6 +192,10 @@ def test_run_fake_runner_submit_observe_logs_collect_and_cancel(tmp_path: Path) 
     assert collect_payload["schema_version"] == "chem_compute.cli.run_collect.v1"
     assert collect_payload["artifact_bundle"]["artifacts"][0]["role"] == "log"
     assert collect_payload["artifact_store_write_performed"] is False
+    assert collect_payload["stage_response"]["source_mode"] == "local.fake"
+    assert collect_payload["stage_response"]["output_collected"] is True
+    assert collect_payload["stage_response"]["qualification_ceiling"] == "fixture_only"
+    assert collect_payload["stage_response"]["claim_release_allowed"] is False
 
     cancelled = runner.invoke(
         app,

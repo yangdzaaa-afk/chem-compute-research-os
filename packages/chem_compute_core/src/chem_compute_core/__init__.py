@@ -498,6 +498,11 @@ from chem_compute_core.sqlite_queue_consumer import (
     SqliteQueueIntegrityError,
     read_sqlite_queue_tasks,
 )
+from chem_compute_core.stage_response import (
+    STAGE_RESPONSE_VERSION,
+    build_stage_response,
+    stage_response_from_payload,
+)
 from chem_compute_core.state_center import (
     ParticipantStatus,
     StateExplanationModel,
@@ -686,6 +691,7 @@ __all__ = [
     # Runner dispatcher
     "RUNNER_DISPATCHER_CONTRACT_VERSION",
     "SQLITE_QUEUE_SCHEMA_VERSION",
+    "STAGE_RESPONSE_VERSION",
     "STRUCTURE_REVIEW_CONTRACT_VERSION",
     "STRUCTURE_REVIEW_REPLAY_SCHEMA_VERSION",
     "STRUCTURE_SCIENTIFIC_VALIDATION_CONTRACT_VERSION",
@@ -1131,6 +1137,7 @@ __all__ = [
     "build_repair_admission_record",
     "build_repair_attempt_record",
     "build_s3_object_store_profile",
+    "build_stage_response",
     "build_state_explanation",
     "build_storage_placement_plan",
     "build_task_graph_seed",
@@ -1211,6 +1218,7 @@ __all__ = [
     "runner_dispatch_request_sha256",
     "scan_text_inputs_in_workdir",
     "scientific_decision_content_sha256",
+    "stage_response_from_payload",
     "structure_review_path_evidence_blockers",
     "structure_review_render_blockers",
     "submission_gate_request_sha256",

@@ -105,6 +105,26 @@ def test_rebuild_projection_discards_stale_tasks_and_uses_authority_records(tmp_
     assert projection.projection_state == "live"
 
 
+def test_workbench_keeps_legacy_completed_status_separate_from_stage_response(tmp_path) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="completed.status",
+        engine="vasp",
+        action="status",
+        result={"status": "completed"},
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text())
+    stage = projection.stage_response
+
+    assert projection.tasks[0].status == "completed"
+    assert stage["source_mode"] == "workbench.projection"
+    assert stage["execution_completed"] is False
+    assert stage["output_collected"] is False
+    assert stage["scientific_qualification_passed"] is False
+    assert stage["claim_release_allowed"] is False
+
+
 def test_authority_rebuild_preserves_results_and_rejects_corrupt_view(tmp_path) -> None:
     path = record_project_operation_result(
         project_root=tmp_path,

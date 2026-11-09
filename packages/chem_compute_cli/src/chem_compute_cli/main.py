@@ -42,6 +42,7 @@ from chem_compute_core.repair_contracts import (
     RepairAdmissionRequest,
     RepairAttemptRecordRequest,
 )
+from chem_compute_core.stage_response import build_stage_response
 from pydantic import ValidationError
 
 from chem_compute_campaign import (
@@ -544,6 +545,15 @@ def run_submit(
         "failure": _failure_payload(submit_result.failure),
         "scientific_success_claimed": False,
         "remote_mutation_performed": False,
+        "stage_response": build_stage_response(
+            source_mode="local.fake",
+            backend="local.fake",
+            execution_requested=True,
+            run_id=(submit_result.run_handle.run_id if submit_result.run_handle else None),
+            blockers=(
+                [submit_result.failure.kind.value] if submit_result.failure is not None else []
+            ),
+        ),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
     if submit_result.failure is not None:
@@ -585,6 +595,13 @@ def run_observe(
         "status": "observed",
         "queue_status": status.model_dump(mode="json"),
         "scientific_success_claimed": False,
+        "stage_response": build_stage_response(
+            source_mode="local.fake",
+            backend="local.fake",
+            execution_requested=True,
+            run_id=run_id,
+            blockers=[],
+        ),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
@@ -628,6 +645,13 @@ def run_logs(
         "chunks": [chunk.model_dump(mode="json") for chunk in chunks],
         "remote_read_performed": False,
         "scientific_success_claimed": False,
+        "stage_response": build_stage_response(
+            source_mode="local.fake",
+            backend="local.fake",
+            execution_requested=True,
+            run_id=run_id,
+            blockers=[],
+        ),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
@@ -682,6 +706,16 @@ def run_collect(
         "failure": _failure_payload(collection.failure),
         "artifact_store_write_performed": False,
         "scientific_success_claimed": False,
+        "stage_response": build_stage_response(
+            source_mode="local.fake",
+            backend="local.fake",
+            execution_requested=True,
+            output_collected=collection.failure is None,
+            run_id=run_id,
+            blockers=(
+                [collection.failure.kind.value] if collection.failure is not None else []
+            ),
+        ),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
     if collection.failure is not None:

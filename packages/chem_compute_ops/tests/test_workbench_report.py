@@ -115,6 +115,9 @@ def test_report_is_a_fixed_exact_snapshot_with_sources_and_missing_values(tmp_pa
     assert payload["manifest"]["claim_release_performed"] is False
     assert payload["manifest"]["raw_artifacts_included"] is False
     assert payload["manifest"]["qualification_ceiling"] == "engineering_validation"
+    assert payload["manifest"]["stage_response"]["source_mode"] == "workbench.projection"
+    assert payload["manifest"]["stage_response"]["scientific_qualification_passed"] is False
+    assert payload["manifest"]["stage_response"]["claim_release_allowed"] is False
     assert payload["manifest"]["result_state"] == "needs_review"
     assert payload["manifest"]["result_explanation"] == payload["projection"]["result_explanation"]
     assert "需复核" in payload["projection"]["result_explanation"]["summary"]

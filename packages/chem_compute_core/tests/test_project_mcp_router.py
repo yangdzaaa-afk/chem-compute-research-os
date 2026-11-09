@@ -98,6 +98,64 @@ def router_stub_error(mcp_server, arguments, *, exception_type):
     )
 
 
+def test_mcp_fixture_payload_keeps_legacy_status_and_adds_stage_response() -> None:
+    mcp_server = load_chem_mcp_server()
+    handler_payload = {
+        "status": "PASS",
+        "source_mode": "fixture",
+        "execution_completed": True,
+        "output_collected": True,
+        "output_parsed": True,
+        "integrity_passed": True,
+        "scientific_qualification_passed": True,
+        "evidence_recorded": True,
+        "claim_release_allowed": True,
+    }
+    outcome = {
+        "requested_tool": "vasp_parse_fixture",
+        "canonical_tool": "vasp_parse_fixture",
+        "compatibility_alias_used": False,
+        "handler_executed": True,
+        "call_status": "ok",
+        "result_status": "ok",
+        "payload": handler_payload,
+        "error": None,
+    }
+
+    envelope = mcp_server.mcp_invocation_envelope(outcome, server="vasp")
+    direct = mcp_server.mcp_success_call_result(handler_payload).structuredContent
+
+    for payload in (envelope, direct):
+        stage = payload["stage_response"]
+        assert stage["source_mode"] == "fixture"
+        assert stage["output_parsed"] is True
+        assert stage["scientific_qualification_passed"] is False
+        assert stage["claim_release_allowed"] is False
+    assert envelope["status"] == "ok"
+    assert envelope["result"]["status"] == "PASS"
+    assert direct["status"] == "PASS"
+
+
+def test_mcp_preview_status_projects_only_plan_created_stage() -> None:
+    mcp_server = load_chem_mcp_server()
+    outcome = {
+        "requested_tool": "vasp_preview",
+        "canonical_tool": "vasp_preview",
+        "compatibility_alias_used": False,
+        "handler_executed": True,
+        "call_status": "ok",
+        "result_status": "ok",
+        "payload": {"status": "preview"},
+        "error": None,
+    }
+
+    payload = mcp_server.mcp_invocation_envelope(outcome, server="vasp")
+
+    assert payload["stage_response"]["stage"] == "plan_created"
+    assert payload["stage_response"]["execution_performed"] is False
+    assert payload["stage_response"]["claim_release_allowed"] is False
+
+
 @pytest.mark.parametrize(
     ("raw_status", "expected"),
     [
