@@ -252,6 +252,164 @@ def quote_linux(value: str) -> str:
     return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
+def gaussian_module_probe_command(*, module: str, utilities: list[str]) -> str:
+    utility_list = " ".join(quote_linux(item) for item in utilities)
+    return "\n".join(
+        [
+            "set +e",
+            "if ! type module >/dev/null 2>&1; then",
+            "  printf '__CHEM_GAUSSIAN_PROBE__|module_command_missing\\n'",
+            "  exit 20",
+            "fi",
+            f"if module load {quote_linux(module)} >/dev/null 2>&1; then",
+            "  printf '__CHEM_GAUSSIAN_PROBE__|module_loaded|%s\\n' \"${GAUSS_EXEDIR-}\"",
+            "else",
+            "  printf '__CHEM_GAUSSIAN_PROBE__|module_load_failed\\n'",
+            "  exit 21",
+            "fi",
+            "missing=0",
+            f"for tool in {utility_list}; do",
+            '  if utility_path=$(command -v "$tool" 2>/dev/null); then',
+            "    if [ -n \"$utility_path\" ]; then",
+            "      printf '__CHEM_GAUSSIAN_PROBE__|utility_available|%s|%s\\n' \"$tool\" \"$utility_path\"",
+            "      continue",
+            "    fi",
+            "  fi",
+            "  printf '__CHEM_GAUSSIAN_PROBE__|utility_missing|%s\\n' \"$tool\"",
+            "  missing=1",
+            "done",
+            "printf '__CHEM_GAUSSIAN_PROBE_DONE__\\n'",
+            'if [ "$missing" -ne 0 ]; then exit 22; fi',
+            "exit 0",
+        ]
+    )
+
+
+def parse_gaussian_module_probe(
+    execution: JsonDict, *, utilities: list[str]
+) -> JsonDict:
+    marker = "__CHEM_GAUSSIAN_PROBE__"
+    lines = [line.strip() for line in str(execution.get("stdout") or "").splitlines()]
+    records = [line for line in lines if line.startswith(marker)]
+    done_count = lines.count("__CHEM_GAUSSIAN_PROBE_DONE__")
+    try:
+        exit_code = int(execution.get("exit_code"))
+    except (TypeError, ValueError):
+        exit_code = None
+
+    result: JsonDict = {
+        "probe_status": "invalid_output",
+        "module_load_status": None,
+        "gauss_exedir": None,
+        "gauss_exedir_status": None,
+        "utilities": utilities,
+        "available_utilities": {},
+        "missing_utilities": [],
+        "utility_statuses": {},
+        "blockers": ["gaussian_probe_output_invalid"],
+    }
+    if execution.get("status") not in {"completed", "failed"}:
+        result.update(
+            probe_status="transport_failed",
+            blockers=["gaussian_probe_transport_failed"],
+        )
+        return result
+    if execution.get("status") == "failed" and not records:
+        result.update(
+            probe_status="transport_failed",
+            blockers=["gaussian_probe_transport_failed"],
+        )
+        return result
+    if not records:
+        return result
+
+    module_failed = [
+        line for line in records if line in {f"{marker}|module_command_missing", f"{marker}|module_load_failed"}
+    ]
+    if module_failed:
+        expected_exit = 20 if module_failed[0].endswith("module_command_missing") else 21
+        if (
+            len(module_failed) == 1
+            and len(records) == 1
+            and exit_code == expected_exit
+            and execution.get("status") == "failed"
+        ):
+            result.update(
+                probe_status="module_load_failed",
+                module_load_status=(
+                    "module_command_missing"
+                    if expected_exit == 20
+                    else "module_load_failed"
+                ),
+                blockers=["module_load_failed"],
+            )
+        return result
+
+    module_records = [line for line in records if line.startswith(f"{marker}|module_loaded|")]
+    if len(module_records) != 1 or done_count != 1 or exit_code not in {0, 22}:
+        if exit_code not in {20, 21, 22} and execution.get("status") == "failed":
+            result.update(
+                probe_status="transport_failed",
+                blockers=["gaussian_probe_transport_failed"],
+            )
+        return result
+
+    module_parts = module_records[0].split("|", 2)
+    if len(module_parts) != 3:
+        return result
+    available: dict[str, str] = {}
+    missing: list[str] = []
+    seen: dict[str, int] = {}
+    utility_records = [line for line in records if "|utility_" in line]
+    for line in utility_records:
+        fields = line.split("|", 3)
+        if len(fields) == 4 and fields[1] == "utility_available" and fields[3]:
+            utility, path = fields[2], fields[3]
+            available[utility] = path
+            seen[utility] = seen.get(utility, 0) + 1
+        elif len(fields) == 3 and fields[1] == "utility_missing":
+            utility = fields[2]
+            missing.append(utility)
+            seen[utility] = seen.get(utility, 0) + 1
+        else:
+            return result
+
+    if any(seen.get(tool, 0) != utilities.count(tool) for tool in set(utilities)):
+        return result
+    if any(tool not in utilities for tool in seen):
+        return result
+    if len(records) != 1 + len(utility_records):
+        return result
+    if (exit_code == 22) != bool(missing) or execution.get("status") != (
+        "failed" if exit_code == 22 else "completed"
+    ):
+        return result
+
+    utility_statuses = {
+        tool: "missing" if tool in missing else "available" for tool in dict.fromkeys(utilities)
+    }
+    result.update(
+        module_load_status="loaded",
+        gauss_exedir=module_parts[2],
+        gauss_exedir_status="present" if module_parts[2] else "missing",
+        available_utilities=available,
+        missing_utilities=missing,
+        utility_statuses=utility_statuses,
+    )
+    blockers = []
+    if not module_parts[2]:
+        blockers.append("gauss_exedir_missing")
+    if missing:
+        blockers.append("executable_missing")
+    if missing:
+        result.update(probe_status="executable_missing", blockers=blockers)
+    elif not module_parts[2]:
+        result.update(probe_status="module_environment_incomplete", blockers=blockers)
+    else:
+        result.update(probe_status="probe_ok", blockers=[])
+    return result
+
+
 def quote_linux_args(values: list[str]) -> str:
     return " ".join(quote_linux(value) for value in values)
 

@@ -13,10 +13,12 @@ from chem_mcp_shared import (
     REMOTE_PROJECT_ROOT,
     JsonDict,
     ToolSpec,
+    gaussian_module_probe_command,
     local_command_path,
     normalize_remote_target,
     object_schema,
     optional_string,
+    parse_gaussian_module_probe,
     quote_linux,
     read_audit_text,
     run_process,
@@ -1029,13 +1031,7 @@ def gaussian_remote_version_smoke(arguments: JsonDict) -> JsonDict:
     target = normalize_remote_target(optional_string(arguments.get("target")))
     module = optional_string(arguments.get("module")) or "Gaussian/16.A03"
     executable = optional_string(arguments.get("executable")) or "g16"
-    command = "\n".join(
-        [
-            "set -e",
-            f"module load {quote_linux(module)} >/dev/null 2>&1 || true",
-            f"command -v {quote_linux(executable)}",
-        ]
-    )
+    command = gaussian_module_probe_command(module=module, utilities=[executable])
     result = run_remote_process(
         target=target,
         remote_command="bash -lc " + quote_linux(command),
@@ -1043,9 +1039,17 @@ def gaussian_remote_version_smoke(arguments: JsonDict) -> JsonDict:
         tool_id=executable,
         side_effect_level="P3_remote_probe",
     )
+    probe = parse_gaussian_module_probe(result, utilities=[executable])
     return toolkit.boundary_payload(
-        result,
-        status="ok" if result.get("status") == "completed" else "BLOCK",
+        {
+            **{key: value for key, value in result.items() if key != "status"},
+            "module": module,
+            "executable": executable,
+            **probe,
+            "execution": result,
+            "claim_release_performed": False,
+        },
+        status="ok" if probe["probe_status"] == "probe_ok" else "BLOCK",
         scheduler_completed=None,
         scientific_gate_status="not_evaluated",
         side_effect_level="P3_remote_probe",

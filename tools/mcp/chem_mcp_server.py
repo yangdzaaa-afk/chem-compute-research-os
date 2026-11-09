@@ -92,7 +92,9 @@ from chem_mcp_shared import (
     ToolSpec,
     build_guarded_remote_tail_command,
     extract_remote_path_probe_marker,
+    gaussian_module_probe_command,
     is_remote_sensitive_content_name,
+    parse_gaussian_module_probe,
     project_transport_receipt,
     remote_read_path_blocker,
 )
@@ -10186,10 +10188,11 @@ def lifecycle_gaussian_remote_environment(
         scratch_check.get("result") if isinstance(scratch_check.get("result"), dict) else {}
     )
     blockers = []
+    module_probe_ok = gaussian_lifecycle_probe_is_valid(module_result)
     if lifecycle_target_result_is_blocking(
         call_status=module_probe.get("call_status"),
         result_status=module_result.get("status"),
-    ):
+    ) or not module_probe_ok:
         blockers.append("gaussian_module_probe_failed")
     if lifecycle_target_result_is_blocking(
         call_status=scratch_check.get("call_status"),
@@ -10203,7 +10206,26 @@ def lifecycle_gaussian_remote_environment(
             "remote_environment_status": "BLOCK" if blockers else "PASS",
             "remote_environment_blockers": blockers,
             "remote_preflight_read_executed": not blockers,
+            "scientific_gate_status": "unknown",
         },
+    )
+
+
+def gaussian_lifecycle_probe_is_valid(result: JsonDict) -> bool:
+    utilities = result.get("utilities")
+    available = result.get("available_utilities")
+    if not isinstance(utilities, list) or not utilities or not isinstance(available, dict):
+        return False
+    return (
+        result.get("status") == "ok"
+        and result.get("probe_status") == "probe_ok"
+        and result.get("module_load_status") == "loaded"
+        and not result.get("missing_utilities")
+        and all(optional_string(available.get(str(tool))) for tool in utilities)
+        and result.get("scientific_gate_status") == "unknown"
+        and result.get("publication_ready") is False
+        and result.get("can_promote_to_success") is False
+        and result.get("can_promote_to_claim_evidence") is False
     )
 
 
@@ -17950,15 +17972,7 @@ def remote_gaussian_module_probe(arguments: JsonDict) -> JsonDict:
         str(item)
         for item in arguments.get("utilities") or ["g16", "formchk", "cubegen", "chkchk", "newzmat"]
     ]
-    command = "\n".join(
-        [
-            f"module load {quote_linux(module)} >/dev/null 2>&1 || true",
-            "printf 'GAUSS_EXEDIR=%s\\n' \"$GAUSS_EXEDIR\"",
-            "for tool in "
-            + " ".join(quote_linux(item) for item in utilities)
-            + '; do command -v "$tool" || true; done',
-        ]
-    )
+    command = gaussian_module_probe_command(module=module, utilities=utilities)
     result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command="bash -lc " + quote_linux(command),
@@ -17967,9 +17981,16 @@ def remote_gaussian_module_probe(arguments: JsonDict) -> JsonDict:
         tool_id="remote-gaussian-module-probe",
         side_effect_level="P3_remote_probe",
     )
+    probe = parse_gaussian_module_probe(result, utilities=utilities)
     return gaussian_remote_boundary(
-        {"module": module, "utilities": utilities, "execution": result},
-        status="ok" if result.get("status") == "completed" else "BLOCK",
+        {
+            "module": module,
+            **probe,
+            "execution": result,
+            "can_promote_to_claim_evidence": False,
+            "claim_release_performed": False,
+        },
+        status="ok" if probe["probe_status"] == "probe_ok" else "BLOCK",
         side_effect_level="P3_remote_probe",
     )
 
