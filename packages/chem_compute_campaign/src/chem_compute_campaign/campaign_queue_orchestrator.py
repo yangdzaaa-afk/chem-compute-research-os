@@ -755,34 +755,50 @@ class CampaignQueueOrchestrator:
     ) -> QueueTaskRecord:
         if task.run_id is None:
             raise ValueError(f"Dispatched task has no run_id: {task.spec.task_id}")
+        expected_run_id = task.run_id
+        expected_attempt_id = task.attempt_id or expected_run_id
         status = _checked_runner_status(
-            self._dispatcher.get_runner_status(run_id=task.run_id), run_id=task.run_id
+            self._dispatcher.get_runner_status(run_id=expected_run_id), run_id=expected_run_id
         )
         if status.state == RunnerQueueState.COMPLETED:
             # Never send COMPLETED through update_runner_state: that releases
             # dependents before their parent's evidence has been collected.
-            evidence_refs = self._dispatcher.collect_artifacts(run_id=task.run_id)
+            evidence_refs = self._dispatcher.collect_artifacts(run_id=expected_run_id)
             if not _evidence_covers_node(evidence_refs, node):
-                return self._queue.mark_failed(
+                try:
+                    return self._queue.mark_failed(
+                        task_id=task.spec.task_id,
+                        failure_message="Collected evidence is empty or missing expected output refs",
+                        retryable=False,
+                        expected_run_id=expected_run_id,
+                        expected_attempt_id=expected_attempt_id,
+                    )
+                except ValueError as exc:
+                    if str(exc) != "queue_attempt_identity_mismatch":
+                        raise
+                    return self._queue.get_task(task.spec.task_id) or task
+            try:
+                return self._queue.mark_completed(
                     task_id=task.spec.task_id,
-                    failure_message="Collected evidence is empty or missing expected output refs",
-                    retryable=False,
+                    evidence_refs=evidence_refs,
+                    expected_run_id=expected_run_id,
+                    expected_attempt_id=expected_attempt_id,
                 )
-            # A fast run can complete between polls. Satisfy the existing queue
-            # transition contract only after collection has succeeded.
-            if task.state == QueueTaskState.DISPATCHED:
-                self._queue.update_runner_state(
-                    task_id=task.spec.task_id,
-                    runner_state=RunnerQueueState.RUNNING,
-                )
-            return self._queue.mark_completed(
+            except ValueError as exc:
+                if str(exc) != "queue_attempt_identity_mismatch":
+                    raise
+                return self._queue.get_task(task.spec.task_id) or task
+        try:
+            return self._queue.update_runner_state(
                 task_id=task.spec.task_id,
-                evidence_refs=evidence_refs,
+                runner_state=status.state,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
             )
-        return self._queue.update_runner_state(
-            task_id=task.spec.task_id,
-            runner_state=status.state,
-        )
+        except ValueError as exc:
+            if str(exc) != "queue_attempt_identity_mismatch":
+                raise
+            return self._queue.get_task(task.spec.task_id) or task
 
     def get_campaign_status(
         self,

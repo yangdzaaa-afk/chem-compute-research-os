@@ -165,17 +165,39 @@ class FaultRecoveryManager:
                     blockers = ("runner_status_unavailable",)
                 else:
                     if status.state == RunnerQueueState.FAILED:
-                        updated = self._queue.mark_failed(
-                            task_id=task.spec.task_id,
-                            failure_message="Confirmed runner failure; prepare recovery in a new directory",
-                            retryable=False,
-                        )
-                        recovered_tasks.append(updated)
-                        disposition = "reconciled_failed"
+                        try:
+                            updated = self._queue.mark_failed(
+                                task_id=task.spec.task_id,
+                                failure_message="Confirmed runner failure; prepare recovery in a new directory",
+                                retryable=False,
+                                expected_run_id=task.run_id,
+                                expected_attempt_id=task.attempt_id or task.run_id,
+                            )
+                        except ValueError as exc:
+                            if str(exc) != "queue_attempt_identity_mismatch":
+                                raise
+                            updated = self._queue.get_task(task.spec.task_id) or task
+                            disposition = "superseded"
+                            blockers = ("queue_attempt_identity_mismatch",)
+                        else:
+                            recovered_tasks.append(updated)
+                            disposition = "reconciled_failed"
                     elif status.state == RunnerQueueState.CANCELLED:
-                        updated = self._queue.cancel_task(task.spec.task_id)
-                        recovered_tasks.append(updated)
-                        disposition = "reconciled_cancelled"
+                        try:
+                            updated = self._queue.cancel_task(
+                                task.spec.task_id,
+                                expected_run_id=task.run_id,
+                                expected_attempt_id=task.attempt_id or task.run_id,
+                            )
+                        except ValueError as exc:
+                            if str(exc) != "queue_attempt_identity_mismatch":
+                                raise
+                            updated = self._queue.get_task(task.spec.task_id) or task
+                            disposition = "superseded"
+                            blockers = ("queue_attempt_identity_mismatch",)
+                        else:
+                            recovered_tasks.append(updated)
+                            disposition = "reconciled_cancelled"
                     elif status.state == RunnerQueueState.COMPLETED:
                         # Queue spec evidence_refs may describe input provenance,
                         # not expected outputs. Only the scoped orchestrator has

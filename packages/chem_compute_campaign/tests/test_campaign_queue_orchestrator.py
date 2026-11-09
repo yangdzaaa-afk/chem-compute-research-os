@@ -20,6 +20,7 @@ from chem_compute_core import (
     QueueTaskState,
     RunnerDispatchFailure,
     RunnerDispatchReceipt,
+    RunnerQueueState,
 )
 
 
@@ -183,6 +184,52 @@ def test_two_engines_progress_only_through_orchestrator(chain: tuple) -> None:
         status.total_tasks,
     ) == (0, 0, 2, 0, 2)
     assert gaussian.collections == [second.run_id]
+
+
+def test_old_run_collection_cannot_complete_new_queue_attempt(chain: tuple, monkeypatch) -> None:
+    orchestrator, queue, dispatcher, (vasp, _), context = chain
+    (old_dispatch,) = orchestrator.dispatch_ready_tasks()
+    assert isinstance(old_dispatch, RunnerDispatchReceipt)
+    complete(vasp, old_dispatch.run_id)
+
+    collect = dispatcher.collect_artifacts
+
+    def collect_after_retry(*, run_id: str) -> tuple[str, ...]:
+        output_refs = collect(run_id=run_id)
+        assert run_id == old_dispatch.run_id
+        current = queue.get_task("campaign.A")
+        retried = queue.mark_failed(
+            task_id="campaign.A",
+            failure_message="retry after old run completed",
+            retryable=True,
+            expected_run_id=current.run_id,
+            expected_attempt_id=current.attempt_id,
+        )
+        assert retried.state == QueueTaskState.READY
+        new_dispatch = queue.mark_dispatched(
+            task_id="campaign.A",
+            run_id="run.new.attempt",
+            runner_profile_ref=current.spec.runner_profile_ref,
+        )
+        queue.update_runner_state(
+            task_id="campaign.A",
+            runner_state=RunnerQueueState.RUNNING,
+            expected_run_id=new_dispatch.run_id,
+            expected_attempt_id=new_dispatch.attempt_id,
+        )
+        return output_refs
+
+    monkeypatch.setattr(dispatcher, "collect_artifacts", collect_after_retry)
+
+    schedule = orchestrator.poll_and_update(**context)
+
+    parent = queue.get_task("campaign.A")
+    child = queue.get_task("campaign.B")
+    assert parent.state == QueueTaskState.RUNNING
+    assert parent.run_id == "run.new.attempt"
+    assert parent.completion_receipt is None
+    assert child.state == QueueTaskState.PENDING
+    assert schedule.runnable_node_ids == ()
 
 
 def test_repeated_poll_and_dispatch_do_not_repeat_work(chain: tuple) -> None:

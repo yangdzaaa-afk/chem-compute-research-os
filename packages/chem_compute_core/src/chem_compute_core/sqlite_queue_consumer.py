@@ -32,6 +32,7 @@ from chem_compute_core.queue_consumer import (
     QueueTaskSpec,
     QueueTaskState,
     _checked_recovery_claim,
+    _require_current_attempt,
     _require_recovery_claim_match,
 )
 from chem_compute_core.recovery_receipts import (
@@ -419,6 +420,8 @@ class SqliteQueueConsumer(QueueConsumerPort):
         task_id: str,
         runner_state: RunnerQueueState,
         failure_message: str | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         state_mapping = {
             RunnerQueueState.RUNNING: QueueTaskState.RUNNING,
@@ -431,6 +434,11 @@ class SqliteQueueConsumer(QueueConsumerPort):
             task = self._load_task(connection, task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
             new_state = state_mapping.get(runner_state, task.state)
             if runner_state == RunnerQueueState.COMPLETED:
                 new_state = task.state
@@ -465,12 +473,23 @@ class SqliteQueueConsumer(QueueConsumerPort):
         task_id: str,
         evidence_refs: tuple[str, ...],
         completion_receipt: CompletionOutputReceipt | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         with self._write_transaction() as connection:
             task = self._load_task(connection, task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
-            if task.state not in {QueueTaskState.RUNNING, QueueTaskState.COMPLETED} or task.completion_receipt:
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
+            if task.state not in {
+                QueueTaskState.DISPATCHED,
+                QueueTaskState.RUNNING,
+                QueueTaskState.COMPLETED,
+            } or task.completion_receipt:
                 raise ValueError(f"Task {task_id} is not awaiting completion collection (current: {task.state})")
             receipt = checked_completion_output_receipt(
                 task_id=task.spec.task_id,
@@ -496,7 +515,13 @@ class SqliteQueueConsumer(QueueConsumerPort):
         return updated
 
     def mark_failed(
-        self, *, task_id: str, failure_message: str, retryable: bool = True
+        self,
+        *,
+        task_id: str,
+        failure_message: str,
+        retryable: bool = True,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         if not failure_message.strip():
             raise ValueError("failure_message must be non-empty")
@@ -504,6 +529,11 @@ class SqliteQueueConsumer(QueueConsumerPort):
             task = self._load_task(connection, task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
             can_retry = retryable and task.retry_count < task.max_retries
             now = datetime.now(UTC)
             if can_retry:
@@ -580,11 +610,22 @@ class SqliteQueueConsumer(QueueConsumerPort):
             observed_at=now,
         )
 
-    def cancel_task(self, task_id: str) -> QueueTaskRecord:
+    def cancel_task(
+        self,
+        task_id: str,
+        *,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
+    ) -> QueueTaskRecord:
         with self._write_transaction() as connection:
             task = self._load_task(connection, task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
             if task.is_terminal:
                 raise ValueError(f"Task {task_id} is already terminal (state: {task.state})")
             now = datetime.now(UTC)

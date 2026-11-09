@@ -93,3 +93,61 @@ def test_memory_terminal_failure_and_cancel_preserve_attempt_lineage() -> None:
 
     assert failed.attempt_id == failed_dispatch.attempt_id
     assert cancelled.attempt_id == cancelled_dispatch.attempt_id
+
+
+@pytest.mark.parametrize("backend", ["memory", "sqlite"])
+def test_stale_attempt_cannot_complete_fail_or_update_retried_task(backend, tmp_path) -> None:
+    queue = (
+        InMemoryQueueConsumer()
+        if backend == "memory"
+        else SqliteQueueConsumer(database_path=tmp_path / "queue.sqlite3")
+    )
+    queue.enqueue_task(_spec("parent"))
+    queue.enqueue_task(_spec("child", depends_on=("parent",)))
+    old_dispatch = queue.mark_dispatched(
+        task_id="parent", run_id="run.old", runner_profile_ref="local.fixture"
+    )
+    queue.update_runner_state(task_id="parent", runner_state=RunnerQueueState.RUNNING)
+    queue.mark_failed(
+        task_id="parent",
+        failure_message="retry old attempt",
+        retryable=True,
+        expected_run_id=old_dispatch.run_id,
+        expected_attempt_id=old_dispatch.attempt_id,
+    )
+    new_dispatch = queue.mark_dispatched(
+        task_id="parent", run_id="run.new", runner_profile_ref="local.fixture"
+    )
+    queue.update_runner_state(task_id="parent", runner_state=RunnerQueueState.RUNNING)
+
+    stale_identity = {
+        "expected_run_id": old_dispatch.run_id,
+        "expected_attempt_id": old_dispatch.attempt_id,
+    }
+    with pytest.raises(ValueError, match="queue_attempt_identity_mismatch"):
+        queue.mark_completed(
+            task_id="parent",
+            evidence_refs=("artifact.from.old.run",),
+            **stale_identity,
+        )
+    with pytest.raises(ValueError, match="queue_attempt_identity_mismatch"):
+        queue.mark_failed(
+            task_id="parent",
+            failure_message="stale old-run failure",
+            retryable=False,
+            **stale_identity,
+        )
+    with pytest.raises(ValueError, match="queue_attempt_identity_mismatch"):
+        queue.update_runner_state(
+            task_id="parent",
+            runner_state=RunnerQueueState.FAILED,
+            **stale_identity,
+        )
+
+    current = queue.get_task("parent")
+    assert current.state == QueueTaskState.RUNNING
+    assert current.run_id == new_dispatch.run_id
+    assert current.attempt_id == new_dispatch.attempt_id
+    assert current.completion_receipt is None
+    assert queue.get_task("child").state == QueueTaskState.PENDING
+    assert queue.get_ready_tasks() == ()

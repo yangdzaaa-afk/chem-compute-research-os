@@ -23,6 +23,7 @@ from chem_compute_core.queue_consumer import (
     QueueTaskSpec,
     QueueTaskState,
     _checked_recovery_claim,
+    _require_current_attempt,
     _require_recovery_claim_match,
 )
 from chem_compute_core.recovery_receipts import (
@@ -272,12 +273,19 @@ class InMemoryQueueConsumer(QueueConsumerPort):
         task_id: str,
         runner_state: RunnerQueueState,
         failure_message: str | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Update task state based on runner feedback."""
         with self._lock:
             task = self._tasks.get(task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
 
             # Map runner state to task state
             if runner_state == RunnerQueueState.RUNNING:
@@ -333,6 +341,8 @@ class InMemoryQueueConsumer(QueueConsumerPort):
         task_id: str,
         evidence_refs: tuple[str, ...],
         completion_receipt: CompletionOutputReceipt | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as successfully completed."""
         with self._lock:
@@ -340,7 +350,16 @@ class InMemoryQueueConsumer(QueueConsumerPort):
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
 
-            if task.state not in {QueueTaskState.RUNNING, QueueTaskState.COMPLETED} or task.completion_receipt:
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
+            if task.state not in {
+                QueueTaskState.DISPATCHED,
+                QueueTaskState.RUNNING,
+                QueueTaskState.COMPLETED,
+            } or task.completion_receipt:
                 raise ValueError(f"Task {task_id} is not awaiting completion collection (current: {task.state})")
             run_id = task.run_id
             attempt_id = task.attempt_id or run_id
@@ -380,12 +399,19 @@ class InMemoryQueueConsumer(QueueConsumerPort):
         task_id: str,
         failure_message: str,
         retryable: bool = True,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as failed."""
         with self._lock:
             task = self._tasks.get(task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
 
             # Check if task can be retried
             can_retry = retryable and task.retry_count < task.max_retries
@@ -469,12 +495,23 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 observed_at=now,
             )
 
-    def cancel_task(self, task_id: str) -> QueueTaskRecord:
+    def cancel_task(
+        self,
+        task_id: str,
+        *,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
+    ) -> QueueTaskRecord:
         """Cancel a pending or running task."""
         with self._lock:
             task = self._tasks.get(task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
+            _require_current_attempt(
+                task,
+                expected_run_id=expected_run_id,
+                expected_attempt_id=expected_attempt_id,
+            )
 
             if task.is_terminal:
                 raise ValueError(f"Task {task_id} is already terminal (state: {task.state})")

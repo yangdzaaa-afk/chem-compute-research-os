@@ -153,6 +153,21 @@ def _require_recovery_claim_match(
         raise ValueError("recovery_claim_snapshot_changed")
 
 
+def _require_current_attempt(
+    current: QueueTaskRecord,
+    *,
+    expected_run_id: str | None,
+    expected_attempt_id: str | None,
+) -> None:
+    if expected_run_id is None and expected_attempt_id is None:
+        return
+    if not expected_run_id or not expected_attempt_id:
+        raise ValueError("queue_attempt_identity_required")
+    current_attempt_id = current.attempt_id or current.run_id
+    if current.run_id != expected_run_id or current_attempt_id != expected_attempt_id:
+        raise ValueError("queue_attempt_identity_mismatch")
+
+
 @runtime_checkable
 class QueueDispatchRecoveryPort(Protocol):
     """Optional atomic binding of an accepted run to a complete original claim."""
@@ -264,6 +279,8 @@ class QueueConsumerPort(QueueTaskReaderPort, Protocol):
         task_id: str,
         runner_state: RunnerQueueState,
         failure_message: str | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Update task state based on runner feedback.
 
@@ -286,6 +303,8 @@ class QueueConsumerPort(QueueTaskReaderPort, Protocol):
         task_id: str,
         evidence_refs: tuple[str, ...],
         completion_receipt: CompletionOutputReceipt | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as successfully completed.
 
@@ -307,6 +326,8 @@ class QueueConsumerPort(QueueTaskReaderPort, Protocol):
         task_id: str,
         failure_message: str,
         retryable: bool = True,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as failed.
 
@@ -335,7 +356,13 @@ class QueueConsumerPort(QueueTaskReaderPort, Protocol):
         """
         ...
 
-    def cancel_task(self, task_id: str) -> QueueTaskRecord:
+    def cancel_task(
+        self,
+        task_id: str,
+        *,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
+    ) -> QueueTaskRecord:
         """Cancel a pending or running task.
 
         Args:

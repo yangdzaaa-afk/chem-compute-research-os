@@ -35,6 +35,7 @@ from chem_compute_core.queue_consumer import (
     QueueTaskRecord,
     QueueTaskSpec,
     QueueTaskState,
+    _require_current_attempt,
 )
 from chem_compute_core.recovery_receipts import (
     CompletionOutputReceipt,
@@ -566,11 +567,27 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         task_id: str,
         runner_state: RunnerQueueState,
         failure_message: str | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Update task state based on runner feedback."""
         conn = self._get_connection()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                cur.execute(
+                    f"SELECT * FROM {self._profile.schema_name}.queue_tasks "
+                    "WHERE task_id = %s FOR UPDATE",
+                    (task_id,),
+                )
+                current_row = cur.fetchone()
+                if current_row is None:
+                    raise ValueError(f"Task {task_id} not found")
+                current = self._row_to_record(current_row)
+                _require_current_attempt(
+                    current,
+                    expected_run_id=expected_run_id,
+                    expected_attempt_id=expected_attempt_id,
+                )
                 # Map runner state to task state
                 state_mapping = {
                     RunnerQueueState.RUNNING: QueueTaskState.RUNNING,
@@ -653,6 +670,8 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         task_id: str,
         evidence_refs: tuple[str, ...],
         completion_receipt: CompletionOutputReceipt | None = None,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as successfully completed."""
         conn = self._get_connection()
@@ -661,7 +680,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 now = datetime.now(UTC)
                 cur.execute(
                     f"SELECT * FROM {self._profile.schema_name}.queue_tasks "
-                    "WHERE task_id = %s AND state IN ('running', 'completed') "
+                    "WHERE task_id = %s AND state IN ('dispatched', 'running', 'completed') "
                     "AND completion_receipt IS NULL FOR UPDATE",
                     (task_id,),
                 )
@@ -669,6 +688,19 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 if current_row is None:
                     raise ValueError(f"Task {task_id} not found or not awaiting completion collection")
                 current = self._row_to_record(current_row)
+                _require_current_attempt(
+                    current,
+                    expected_run_id=expected_run_id,
+                    expected_attempt_id=expected_attempt_id,
+                )
+                if current.state not in {
+                    QueueTaskState.DISPATCHED,
+                    QueueTaskState.RUNNING,
+                    QueueTaskState.COMPLETED,
+                }:
+                    raise ValueError(
+                        f"Task {task_id} is not awaiting completion collection (current: {current.state})"
+                    )
                 receipt = checked_completion_output_receipt(
                     task_id=current.spec.task_id,
                     run_id=current.run_id,
@@ -689,7 +721,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         produced_evidence_refs = %s,
                         attempt_id = %s,
                         completion_receipt = %s::jsonb
-                    WHERE task_id = %s AND state IN ('running', 'completed')
+                    WHERE task_id = %s AND state IN ('dispatched', 'running', 'completed')
                         AND completion_receipt IS NULL
                     RETURNING *
                 """,
@@ -726,6 +758,8 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         task_id: str,
         failure_message: str,
         retryable: bool = True,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as failed."""
         conn = self._get_connection()
@@ -739,6 +773,11 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 row = cur.fetchone()
                 if row is None:
                     raise ValueError(f"Task {task_id} not found")
+                _require_current_attempt(
+                    self._row_to_record(row),
+                    expected_run_id=expected_run_id,
+                    expected_attempt_id=expected_attempt_id,
+                )
 
                 retry_count = row["retry_count"]
                 max_retries = row["max_retries"]
@@ -874,12 +913,31 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         finally:
             self._return_connection(conn)
 
-    def cancel_task(self, task_id: str) -> QueueTaskRecord:
+    def cancel_task(
+        self,
+        task_id: str,
+        *,
+        expected_run_id: str | None = None,
+        expected_attempt_id: str | None = None,
+    ) -> QueueTaskRecord:
         """Cancel a pending or running task."""
         conn = self._get_connection()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 now = datetime.now(UTC)
+                cur.execute(
+                    f"SELECT * FROM {self._profile.schema_name}.queue_tasks "
+                    "WHERE task_id = %s FOR UPDATE",
+                    (task_id,),
+                )
+                current_row = cur.fetchone()
+                if current_row is None:
+                    raise ValueError(f"Task {task_id} not found or already terminal")
+                _require_current_attempt(
+                    self._row_to_record(current_row),
+                    expected_run_id=expected_run_id,
+                    expected_attempt_id=expected_attempt_id,
+                )
 
                 cur.execute(
                     f"""

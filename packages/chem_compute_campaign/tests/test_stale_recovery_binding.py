@@ -235,6 +235,54 @@ def test_confirmed_own_terminal_state_is_recorded_without_retry_and_reports_rese
     assert manager.last_task_reconciliations == ()
 
 
+@pytest.mark.parametrize("storage", ["memory", "sqlite"])
+@pytest.mark.parametrize("state", [RunnerQueueState.FAILED, RunnerQueueState.CANCELLED])
+def test_stale_terminal_observation_cannot_mutate_a_new_attempt(
+    tmp_path, monkeypatch, storage, state
+):
+    queue, dispatcher, manager, _, _ = _scenario(tmp_path, monkeypatch, storage)
+    old_attempt = queue.get_task("campaign.A")
+
+    def retry_while_observing(*, run_id):
+        assert run_id == old_attempt.run_id
+        retried = queue.mark_failed(
+            task_id="campaign.A",
+            failure_message="retry while stale status is in flight",
+            retryable=True,
+            expected_run_id=old_attempt.run_id,
+            expected_attempt_id=old_attempt.attempt_id,
+        )
+        assert retried.state == QueueTaskState.READY
+        new_attempt = queue.mark_dispatched(
+            task_id="campaign.A",
+            run_id="run.synthetic.new",
+            runner_profile_ref="synthetic.runner",
+        )
+        queue.update_runner_state(
+            task_id="campaign.A",
+            runner_state=RunnerQueueState.RUNNING,
+            expected_run_id=new_attempt.run_id,
+            expected_attempt_id=new_attempt.attempt_id,
+        )
+        return RunnerQueueStatus(run_id=run_id, state=state)
+
+    monkeypatch.setattr(dispatcher, "get_runner_status", retry_while_observing)
+
+    assert manager.recover_stale_tasks() == ()
+    current = queue.get_task("campaign.A")
+    assert current.state == QueueTaskState.RUNNING
+    assert current.run_id == "run.synthetic.new"
+    assert current.retry_count == 1
+    assert queue.get_ready_tasks() == ()
+    assert dispatcher.collections == []
+    (report,) = manager.last_task_reconciliations
+    assert report.disposition == "superseded"
+    assert report.blockers == ("queue_attempt_identity_mismatch",)
+    assert report.before_state == QueueTaskState.RUNNING
+    assert report.after_state == QueueTaskState.RUNNING
+    assert manager.get_recovery_statistics()["total_recoveries"] == 0
+
+
 @pytest.mark.parametrize("age", [3599, 3600, 3601])
 def test_age_only_controls_observation_never_creates_retry(tmp_path, monkeypatch, age):
     queue, dispatcher, manager, _, _ = _scenario(tmp_path, monkeypatch)

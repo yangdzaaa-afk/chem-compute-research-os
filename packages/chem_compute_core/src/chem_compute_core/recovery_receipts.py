@@ -76,8 +76,8 @@ class RecoveryProposalReceipt(BaseModel):
             blockers.append("fresh_failure_snapshot_required")
         elif not _is_sha256(self.failure_snapshot_sha256):
             raise ValueError("failure_snapshot_sha256_invalid")
-        if self.attempts_used > self.max_attempts:
-            blockers.append("recovery_attempt_limit_exceeded")
+        if self.attempts_used >= self.max_attempts:
+            blockers.append("recovery_attempt_limit_reached")
         if self.corrections_used > self.correction_budget:
             blockers.append("recovery_correction_budget_exceeded")
         if tuple(dict.fromkeys(blockers)) != self.blockers:

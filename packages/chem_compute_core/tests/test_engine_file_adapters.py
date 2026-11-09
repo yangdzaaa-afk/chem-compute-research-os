@@ -13,6 +13,10 @@ from chem_compute_core.contracts import (
     FailureRecord,
     GateStatus,
 )
+from chem_compute_core.recovery_receipts import (
+    build_recovery_proposal,
+    evaluate_recovery_action,
+)
 
 
 def engines():
@@ -58,6 +62,45 @@ def test_engine_recover_returns_classified_review_only_proposal(family, failure_
     assert proposal.side_effects_performed is False
     assert plan.gate_result is not None
     assert plan.gate_result.status in {GateStatus.BLOCKED, GateStatus.NOT_APPLICABLE}
+
+
+def test_recovery_proposal_blocks_when_attempt_budget_is_exactly_exhausted() -> None:
+    proposal = build_recovery_proposal(
+        parent_task_id="task.parent",
+        parent_run_id="run.parent",
+        parent_attempt_id="attempt.parent.2",
+        failure_class="scf_convergence",
+        suggested_action="retry_after_review",
+        expected_side_effects=("submit a new authorized attempt",),
+        admitted_scopes=("/isolated/recovery/attempt-3",),
+        max_attempts=2,
+        attempts_used=2,
+        correction_budget=1,
+        corrections_used=0,
+        failure_snapshot_id="snapshot.parent",
+        failure_snapshot_sha256="a" * 64,
+    )
+
+    decision = evaluate_recovery_action(
+        proposal,
+        authorization_ref="authorization.parent",
+        isolated_scope="/isolated/recovery/attempt-3",
+        parent_state="failed",
+        failure_snapshot_id="snapshot.parent",
+        failure_snapshot_sha256="a" * 64,
+        snapshot_fresh=True,
+        attempts_used=2,
+        corrections_used=0,
+        new_attempt_id="attempt.parent.3",
+        prior_attempt_ids=("attempt.parent.1", "attempt.parent.2"),
+        parent_task_id="task.parent",
+        parent_run_id="run.parent",
+        parent_attempt_id="attempt.parent.2",
+    )
+
+    assert "recovery_attempt_limit_reached" in proposal.blockers
+    assert decision.status == "blocked"
+    assert "recovery_attempt_limit_reached" in decision.blockers
 
 
 def receipt(path):
