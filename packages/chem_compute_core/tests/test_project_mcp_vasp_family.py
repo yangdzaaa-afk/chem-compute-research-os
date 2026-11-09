@@ -1347,6 +1347,27 @@ def test_vasp_recommend_task_settings_returns_evidence_backed_selective_dynamics
         )
         assert "structure_axis_inferred_from_poscar" in payload["assumptions"]
         assert payload["application_plan"]["writes_files"] is False
+
+        zero_based = call_mcp_tool(
+            process,
+            "vasp_recommend_task_settings",
+            {
+                "workdir": str(tmp_path),
+                "task_family": "adsorption_relax",
+                "system_type": "slab_adsorbate",
+                "structure_path": str(tmp_path / "POSCAR"),
+                "surface_axis": "z",
+                "adsorbate_indices": [2],
+                "atom_indices_index_base": 0,
+                "method_profile": "pbe_d3_relax",
+            },
+        )
+        zero_based_selective = zero_based["recommendation"]["selective_dynamics"]
+        assert zero_based_selective["adsorbate_indices"] == [3]
+        assert zero_based_selective["mobile_atom_indices"] == [3]
+        assert "input_atom_indices_are_zero_based_and_converted_to_one_based" in (
+            zero_based["assumptions"]
+        )
     finally:
         process.kill()
 

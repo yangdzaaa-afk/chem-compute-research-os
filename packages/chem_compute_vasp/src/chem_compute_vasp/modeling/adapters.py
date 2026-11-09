@@ -31,16 +31,20 @@ def snapshot_to_vasp_structure_inputs(
 ) -> VaspStructureInputs:
     """Bind a periodic local snapshot to the shared VASP structure contracts.
 
-    Constraints are retained in metadata because the local modeling snapshot uses
-    index groups while the VASP renderer consumes explicit per-axis flags. The
-    default is therefore fully free coordinates; callers must provide a reviewed
-    flag mapping before rendering a constrained calculation.
+    Constraints are retained in metadata and expanded into explicit per-atom
+    selective-dynamics flags for the VASP renderer. Constraint groups use the
+    snapshot's zero-based atom indices and represent atoms fixed on all axes.
     """
 
     if snapshot.pbc != (True, True, True):
         raise ValueError("VASP re-evaluation requires a fully periodic structure")
     if len(snapshot.species) != len(snapshot.fractional_coordinates):
         raise ValueError("structure species and coordinates must have the same length")
+    fixed_indices = _fixed_atom_indices(snapshot)
+    selective_flags = tuple(
+        (False, False, False) if index in fixed_indices else (True, True, True)
+        for index in range(len(snapshot.species))
+    )
     structure_id = canonical_object_id or f"canonical.vasp.{snapshot.content_sha256}"
     coordinate_set_id = f"coordinates.vasp.{snapshot.content_sha256}"
     canonical = CanonicalStructure(
@@ -88,7 +92,7 @@ def snapshot_to_vasp_structure_inputs(
         canonical_structure=canonical,
         coordinate_set=coordinates,
         lattice_vectors_angstrom=tuple(snapshot.lattice_angstrom),
-        selective_dynamics_flags=tuple((True, True, True) for _ in snapshot.fractional_coordinates),
+        selective_dynamics_flags=selective_flags,
     )
 
 
@@ -119,12 +123,31 @@ def snapshot_to_ase(snapshot: LocalStructureSnapshot) -> Any:
     require_dependency("ase", "ase")
     from ase import Atoms
 
-    return Atoms(
+    atoms = Atoms(
         symbols=list(snapshot.species),
         scaled_positions=list(snapshot.fractional_coordinates),
         cell=snapshot.lattice_angstrom,
         pbc=snapshot.pbc,
     )
+    fixed_indices = _fixed_atom_indices(snapshot)
+    if fixed_indices:
+        from ase.constraints import FixAtoms
+
+        atoms.set_constraint(FixAtoms(indices=sorted(fixed_indices)))
+    return atoms
+
+
+def _fixed_atom_indices(snapshot: LocalStructureSnapshot) -> set[int]:
+    atom_count = len(snapshot.species)
+    fixed: set[int] = set()
+    for group in snapshot.constraints:
+        for index in group:
+            if index < 0 or index >= atom_count:
+                raise ValueError(
+                    f"constraint atom index out of range: {index} for {atom_count} atoms"
+                )
+            fixed.add(int(index))
+    return fixed
 
 
 def snapshot_from_ase(

@@ -83,7 +83,11 @@ def optimize_geometry_candidate(
             steps=request.max_steps,
         )
     )
-    snapshot = snapshot_from_ase(atoms, structure_id=f"{request.request_id}.optimized")
+    snapshot = snapshot_from_ase(
+        atoms,
+        structure_id=f"{request.request_id}.optimized",
+        constraints=request.source_structure.constraints,
+    )
     return LocalModelCandidate.issue(
         candidate_id=f"{request.request_id}.optimized.candidate",
         operation="geometry_preoptimization",

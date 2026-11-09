@@ -2177,6 +2177,90 @@ def test_structure_builders_emit_receipt_lineage_fingerprint_and_selection_polic
     assert defect["can_promote_to_claim_evidence"] is False
 
 
+def test_adsorption_builder_maps_adsorbate_indices_after_element_grouping(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    slab = tmp_path / "POSCAR.slab"
+    slab.write_text(
+        "\n".join(
+            [
+                "AgCu slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 16",
+                "Ag Cu",
+                "1 1",
+                "Cartesian",
+                "0 0 0",
+                "2 2 1.5",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "NO2.xyz"
+    adsorbate.write_text("3\nNO2\nN 0 0 0\nO 0.5 0 0\nO -0.5 0 0\n", encoding="utf-8")
+
+    result = structure.structure_build_adsorption_sites(
+        {
+            "slab_path": str(slab),
+            "adsorbate_path": str(adsorbate),
+            "output_dir": str(tmp_path / "out"),
+            "site_types": ["top"],
+        }
+    )
+    candidate = result["candidates"][0]
+    parsed = structure.parse_poscar(Path(candidate["path"]))
+    indices = candidate["adsorbate_indices"]
+    assert candidate["adsorbate_indices_index_base"] == 0
+    assert [parsed["atom_symbols"][index] for index in indices] == ["N", "O", "O"]
+    assert indices == [2, 3, 4]
+
+
+def test_adsorption_builder_preserves_selective_flags_through_grouping(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    slab = tmp_path / "POSCAR.slab"
+    slab.write_text(
+        "\n".join(
+            [
+                "AgCu slab",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 16",
+                "Ag Cu",
+                "1 1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 F F F",
+                "2 2 1.5 T T T",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "NO2.xyz"
+    adsorbate.write_text("3\nNO2\nN 0 0 0\nO 0.5 0 0\nO -0.5 0 0\n", encoding="utf-8")
+
+    result = structure.structure_build_adsorption_sites(
+        {
+            "slab_path": str(slab),
+            "adsorbate_path": str(adsorbate),
+            "output_dir": str(tmp_path / "out"),
+            "site_types": ["top"],
+        }
+    )
+    parsed = structure.parse_poscar(Path(result["candidates"][0]["path"]))
+    assert parsed["selective_dynamics"] is True
+    assert parsed["selective_flags"] == [
+        [False, False, False],
+        [True, True, True],
+        [True, True, True],
+        [True, True, True],
+        [True, True, True],
+    ]
+
+
 def test_structure_build_slab_blocks_instead_of_writing_fallback(
     monkeypatch: Any, tmp_path: Path
 ) -> None:

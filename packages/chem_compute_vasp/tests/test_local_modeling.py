@@ -505,6 +505,17 @@ def test_ase_optimization_requires_explicit_calculator_and_ranks_deterministical
         ),
         calculator=registry.resolve(calculator_spec),
     )
+    constrained_optimized = optimize_geometry_candidate(
+        GeometryOptimizationRequest(
+            request_id="opt-constrained",
+            decision_context=context,
+            source_structure=_cu_bulk().model_copy(update={"constraints": ((0,),)}),
+            calculator_spec=calculator_spec,
+            max_steps=1,
+        ),
+        calculator=EMT(),
+    )
+    assert constrained_optimized.structure.constraints == ((0,),)
     assert optimized.metadata["calculator_ref"] == "ase.EMT"
     assert optimized.metadata["steps"] <= 2
     with pytest.raises(ValueError, match="registered identity"):
@@ -1007,6 +1018,41 @@ def test_preoptimized_snapshot_binds_to_vasp_structure_contracts() -> None:
     )
     assert len(inputs.selective_dynamics_flags) == len(source.species)
     assert all(flag == (True, True, True) for flag in inputs.selective_dynamics_flags)
+
+
+def test_constrained_snapshot_binds_flags_and_ase_fixatoms() -> None:
+    source = LocalStructureSnapshot.from_payload(
+        structure_id="cu-slab",
+        species=["Cu", "Ag", "O", "N"],
+        lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 16]],
+        fractional_coordinates=[
+            [0, 0, 0.1],
+            [0.5, 0.5, 0.1],
+            [0.5, 0.5, 0.3],
+            [0.6, 0.5, 0.3],
+        ],
+        constraints=((0, 2),),
+    )
+    inputs = snapshot_to_vasp_structure_inputs(source)
+
+    assert inputs.selective_dynamics_flags == (
+        (False, False, False),
+        (True, True, True),
+        (False, False, False),
+        (True, True, True),
+    )
+    atoms = snapshot_to_ase(source)
+    assert atoms.constraints[0].get_indices().tolist() == [0, 2]
+
+
+@pytest.mark.parametrize("constraints", [((-1,),), ((4,),)])
+def test_out_of_range_constraints_are_rejected(constraints) -> None:
+    source = _cu_bulk().model_copy(update={"constraints": constraints})
+
+    with pytest.raises(ValueError, match="constraint atom index out of range"):
+        snapshot_to_ase(source)
+    with pytest.raises(ValueError, match="constraint atom index out of range"):
+        snapshot_to_vasp_structure_inputs(source)
 
 
 def test_preoptimized_snapshot_rejects_nonperiodic_vasp_re_evaluation() -> None:

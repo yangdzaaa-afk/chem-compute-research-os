@@ -798,6 +798,7 @@ def tools() -> list[ToolSpec]:
                     "surface_axis": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
                     "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "atom_indices_index_base": {"type": "integer", "enum": [0, 1]},
                     "fixed_layer_count": {"type": "integer", "minimum": 1},
                     "evidence_mode": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
@@ -1642,6 +1643,7 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
     )
     method_profile = optional_string(arguments.get("method_profile")) or normalize_profile(family)
     structure_summary = vasp_recommend_structure_summary(poscar, surface_axis)
+    atom_indices_index_base = arguments.get("atom_indices_index_base")
     selective = vasp_recommend_selective_dynamics(
         poscar,
         family=family,
@@ -1649,6 +1651,9 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
         surface_axis=surface_axis,
         adsorbate_indices=[int(value) for value in arguments.get("adsorbate_indices") or []],
         slab_indices=[int(value) for value in arguments.get("slab_indices") or []],
+        atom_indices_index_base=(
+            1 if atom_indices_index_base is None else int(atom_indices_index_base)
+        ),
         fixed_layer_count=int(arguments.get("fixed_layer_count") or 1),
     )
     warnings.extend(selective["warnings"])
@@ -1726,6 +1731,7 @@ def vasp_recommend_selective_dynamics(
     surface_axis: str,
     adsorbate_indices: list[int],
     slab_indices: list[int],
+    atom_indices_index_base: int,
     fixed_layer_count: int,
 ) -> JsonDict:
     warnings: list[str] = []
@@ -1760,8 +1766,27 @@ def vasp_recommend_selective_dynamics(
             "warnings": ["cannot_recommend_selective_dynamics_without_parseable_structure"],
             "assumptions": [],
         }
-    valid_adsorbate = sorted({idx for idx in adsorbate_indices if 1 <= idx <= atom_count})
-    if adsorbate_indices and len(valid_adsorbate) != len(set(adsorbate_indices)):
+    if atom_indices_index_base not in {0, 1}:
+        return {
+            "recommendation": {
+                "strategy": "review_required",
+                "fixed_atom_indices": [],
+                "mobile_atom_indices": all_indices,
+                "requires_user_review": True,
+                "confidence": "low",
+                "reason": "Atom index base must be explicitly 0 or 1.",
+            },
+            "warnings": ["atom_indices_index_base_invalid"],
+            "assumptions": [],
+        }
+
+    def normalize_indices(values: list[int]) -> list[int]:
+        return [value + 1 for value in values] if atom_indices_index_base == 0 else list(values)
+
+    normalized_adsorbate_indices = normalize_indices(adsorbate_indices)
+    normalized_slab_indices = normalize_indices(slab_indices)
+    valid_adsorbate = sorted({idx for idx in normalized_adsorbate_indices if 1 <= idx <= atom_count})
+    if normalized_adsorbate_indices and len(valid_adsorbate) != len(set(normalized_adsorbate_indices)):
         warnings.append("adsorbate_indices_out_of_range_ignored")
     if not valid_adsorbate and system_type == "slab_adsorbate":
         warnings.append("adsorbate_indices_missing_selective_dynamics_requires_review")
@@ -1769,7 +1794,7 @@ def vasp_recommend_selective_dynamics(
     slab_candidates = sorted(
         {
             idx
-            for idx in (slab_indices or all_indices)
+        for idx in (normalized_slab_indices or all_indices)
             if 1 <= idx <= atom_count and idx not in set(valid_adsorbate)
         }
     )
@@ -1799,7 +1824,11 @@ def vasp_recommend_selective_dynamics(
     assumptions.extend(
         [
             "bottom_slab_layer_selected_by_lowest_surface_axis_coordinate",
-            "selective_dynamics_indices_are_one_based",
+            (
+                "input_atom_indices_are_zero_based_and_converted_to_one_based"
+                if atom_indices_index_base == 0
+                else "input_atom_indices_are_one_based"
+            ),
         ]
     )
     confidence = "medium" if fixed and valid_adsorbate else "low"
@@ -1811,6 +1840,7 @@ def vasp_recommend_selective_dynamics(
             "fixed_atom_indices": fixed,
             "mobile_atom_indices": mobile,
             "adsorbate_indices": valid_adsorbate,
+            "input_atom_indices_index_base": atom_indices_index_base,
             "slab_indices_considered": slab_candidates,
             "selective_flags_preview": {
                 str(idx): ("F F F" if idx in set(fixed) else "T T T") for idx in all_indices

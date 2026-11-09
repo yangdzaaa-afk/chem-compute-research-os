@@ -3039,6 +3039,15 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
             add_cartesian_atom(candidate, symbol, shifted)
         path = output_dir / f"POSCAR.ads_{index:02d}_{safe_name(site)}"
         write_poscar(path, candidate, f"adsorption candidate {site}")
+        original_adsorbate_indices = set(
+            range(len(candidate["cartesian"]) - len(adsorbates), len(candidate["cartesian"]))
+        )
+        normalized = normalize_structure_order(candidate)
+        output_adsorbate_indices = [
+            output_index
+            for output_index, source_index in enumerate(normalized["source_indices"])
+            if source_index in original_adsorbate_indices
+        ]
         selection_policy = structure_candidate_selection_policy(
             policy="enumerate_requested_adsorption_sites",
             candidate_rank=index,
@@ -3055,12 +3064,8 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
                 extra={
                     "site_type": site,
                     "path": str(path),
-                    "adsorbate_indices": list(
-                        range(
-                            len(candidate["cartesian"]) - len(adsorbates),
-                            len(candidate["cartesian"]),
-                        )
-                    ),
+                    "adsorbate_indices": output_adsorbate_indices,
+                    "adsorbate_indices_index_base": 0,
                 },
             )
         )
@@ -3555,6 +3560,10 @@ def parse_potcar_symbols(path: Path) -> JsonDict:
 
 
 def clone_structure(structure: JsonDict) -> JsonDict:
+    selective_dynamics = bool(structure.get("selective_dynamics"))
+    selective_flags = [list(flags) for flags in structure.get("selective_flags") or []]
+    if selective_dynamics and len(selective_flags) != len(structure["atom_symbols"]):
+        raise ValueError("selective dynamics flags must match atom count")
     return {
         "symbols": list(structure["symbols"]),
         "counts": list(structure["counts"]),
@@ -3563,8 +3572,8 @@ def clone_structure(structure: JsonDict) -> JsonDict:
         "cartesian": [list(row) for row in structure["cartesian"]],
         "fractional": [list(row) for row in structure["fractional"]],
         "coordinate_mode": "cartesian",
-        "selective_dynamics": False,
-        "selective_flags": [],
+        "selective_dynamics": selective_dynamics,
+        "selective_flags": selective_flags,
     }
 
 
@@ -3579,13 +3588,30 @@ def stretch_c_to_vacuum(structure: JsonDict, vacuum: float) -> None:
 
 def write_poscar(path: Path, structure: JsonDict, title: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if structure.get("selective_dynamics") and len(structure.get("selective_flags") or []) != len(
+        structure["atom_symbols"]
+    ):
+        raise ValueError("selective dynamics flags must match atom count")
     normalized = normalize_structure_order(structure)
     lines = [title, "1.0"]
     lines.extend(" ".join(f"{value:.10g}" for value in row) for row in normalized["lattice"])
     lines.append(" ".join(normalized["symbols"]))
     lines.append(" ".join(str(count) for count in normalized["counts"]))
+    if normalized["selective_dynamics"]:
+        lines.append("Selective dynamics")
     lines.append("Cartesian")
-    lines.extend(" ".join(f"{value:.10g}" for value in coord) for coord in normalized["cartesian"])
+    if normalized["selective_dynamics"]:
+        for coord, flags in zip(
+            normalized["cartesian"], normalized["selective_flags"], strict=True
+        ):
+            line = " ".join(f"{value:.10g}" for value in coord)
+            line += " " + " ".join("T" if flag else "F" for flag in flags)
+            lines.append(line)
+    else:
+        lines.extend(
+            " ".join(f"{value:.10g}" for value in coord)
+            for coord in normalized["cartesian"]
+        )
     write_new_text(path, "\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -3710,19 +3736,32 @@ def structure_candidate_fingerprint(
 
 def normalize_structure_order(structure: JsonDict) -> JsonDict:
     symbols: list[str] = []
-    grouped: dict[str, list[list[float]]] = {}
-    for symbol, coord in zip(structure["atom_symbols"], structure["cartesian"], strict=True):
+    grouped: dict[str, list[tuple[int, list[float]]]] = {}
+    for source_index, (symbol, coord) in enumerate(
+        zip(structure["atom_symbols"], structure["cartesian"], strict=True)
+    ):
         if symbol not in grouped:
             grouped[symbol] = []
             symbols.append(symbol)
-        grouped[symbol].append(coord)
-    cartesian = [coord for symbol in symbols for coord in grouped[symbol]]
+        grouped[symbol].append((source_index, coord))
+    source_indices = [
+        source_index for symbol in symbols for source_index, _ in grouped[symbol]
+    ]
+    cartesian = [coord for symbol in symbols for _, coord in grouped[symbol]]
+    selective_dynamics = bool(structure.get("selective_dynamics"))
+    source_flags = structure.get("selective_flags") or []
+    if selective_dynamics and len(source_flags) != len(structure["atom_symbols"]):
+        raise ValueError("selective dynamics flags must match atom count")
+    selective_flags = [list(source_flags[index]) for index in source_indices] if selective_dynamics else []
     return {
         "symbols": symbols,
         "counts": [len(grouped[symbol]) for symbol in symbols],
         "atom_symbols": [symbol for symbol in symbols for _ in grouped[symbol]],
         "lattice": structure["lattice"],
         "cartesian": cartesian,
+        "source_indices": source_indices,
+        "selective_dynamics": selective_dynamics,
+        "selective_flags": selective_flags,
     }
 
 
@@ -3730,6 +3769,8 @@ def add_cartesian_atom(structure: JsonDict, symbol: str, coord: list[float]) -> 
     structure["atom_symbols"].append(symbol)
     structure["cartesian"].append(coord)
     structure["fractional"].append(cart_to_frac(coord, structure["lattice"]))
+    if structure.get("selective_dynamics"):
+        structure.setdefault("selective_flags", []).append([True, True, True])
     if symbol not in structure["symbols"]:
         structure["symbols"].append(symbol)
         structure["counts"].append(0)
@@ -3742,6 +3783,8 @@ def remove_atom(structure: JsonDict, site_index: int) -> None:
     symbol = structure["atom_symbols"].pop(site_index)
     structure["cartesian"].pop(site_index)
     structure["fractional"].pop(site_index)
+    if structure.get("selective_dynamics"):
+        structure["selective_flags"].pop(site_index)
     symbol_index = structure["symbols"].index(symbol)
     structure["counts"][symbol_index] -= 1
     if structure["counts"][symbol_index] == 0:
