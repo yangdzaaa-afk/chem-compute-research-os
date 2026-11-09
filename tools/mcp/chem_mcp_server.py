@@ -22912,6 +22912,12 @@ def collect_named_or_glob_artifacts(
 
 def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
     arguments = arguments or {}
+    requested_target = optional_string(arguments.get("target"))
+    effective_target = (
+        resolve_remote_target(requested_target)
+        if requested_target
+        else REMOTE_DEFAULT_TARGET or None
+    )
     wsl_registry = wsl_command_registry()
     audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
     vtst_tools = [
@@ -22942,7 +22948,7 @@ def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
             ]
         )
         execution = run_remote_process(
-            target=optional_string(arguments.get("target")),
+            target=effective_target,
             remote_command="bash -lc " + quote_linux(probe_script),
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
             expected_outputs=[],
@@ -22988,7 +22994,7 @@ def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
             "bader": wsl_registry.get("bader"),
         },
         "remote": {
-            "target": REMOTE_DEFAULT_TARGET,
+            "target": effective_target,
             "vaspkit_seen": seen,
             "vaspkit_availability": probe["status"],
             "vaspkit_availability_source": "remote_probe"

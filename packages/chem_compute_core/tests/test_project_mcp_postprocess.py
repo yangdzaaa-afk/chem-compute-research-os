@@ -157,13 +157,16 @@ def test_vaspkit_vtst_profile_remote_probe_reports_executable(monkeypatch: Any) 
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     from chem_mcp_server import vaspkit_vtst_profile
 
-    monkeypatch.setattr(
-        "chem_mcp_server.run_remote_process",
-        lambda **_kwargs: {
+    calls = {}
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, object]:
+        calls.update(kwargs)
+        return {
             "status": "completed",
             "stdout": "__CHEM_VASPKIT_PROBE__|module_status=0|path=/opt/vaspkit/vaspkit|version=VASPKIT 1.4.0\n",
-        },
-    )
+        }
+
+    monkeypatch.setattr("chem_mcp_server.run_remote_process", fake_run_remote_process)
 
     payload = vaspkit_vtst_profile({"probe_remote": True, "target": "yzw-cluster"})
 
@@ -171,6 +174,7 @@ def test_vaspkit_vtst_profile_remote_probe_reports_executable(monkeypatch: Any) 
     assert payload["remote"]["vaspkit_availability"] == "available"
     assert payload["remote"]["vaspkit_availability_source"] == "remote_probe"
     assert payload["remote"]["vaspkit_probe"]["path"] == "/opt/vaspkit/vaspkit"
+    assert payload["remote"]["target"] == calls["target"]
 
 
 def test_vaspkit_vtst_required_postprocess_tools_parse_fixtures(tmp_path: Path) -> None:

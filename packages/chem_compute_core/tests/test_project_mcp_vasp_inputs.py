@@ -104,7 +104,7 @@ def test_vasp_submit_preflight_blocks_missing_parameter_reasons(tmp_path: Path) 
         "task_family": "relax",
         **parameter_decision_refs("si-relax"),
         **vasp_submit_structure_package_refs("si-relax", task_family="relax", workdir=workdir),
-        **vasp_submit_input_bundle_refs("si-relax", workdir=workdir),
+        **vasp_submit_input_bundle_refs("si-relax", workdir=workdir, task_family="relax"),
     }
 
     preflight = vasp.build_vasp_submit_preflight(
@@ -391,7 +391,7 @@ def test_relax_preflight_allows_optional_structure_review_without_problems(
         },
         "parameter_reasons": vasp_parameter_reasons_for(workdir),
         **vasp_submit_structure_package_refs("relax-smoke", task_family="relax", workdir=workdir),
-        **vasp_submit_input_bundle_refs("relax-smoke", workdir=workdir),
+        **vasp_submit_input_bundle_refs("relax-smoke", workdir=workdir, task_family="relax"),
     }
     preflight = vasp.build_vasp_submit_preflight(
         arguments,
@@ -1431,7 +1431,7 @@ def test_vasp_submit_preflight_forces_structure_preflight_for_adsorption(
         **vasp_submit_structure_package_refs(
             "adsorption", task_family="adsorption", workdir=workdir
         ),
-        **vasp_submit_input_bundle_refs("adsorption", workdir=workdir),
+        **vasp_submit_input_bundle_refs("adsorption", workdir=workdir, task_family="adsorption"),
     }
 
     preflight = vasp.build_vasp_submit_preflight(

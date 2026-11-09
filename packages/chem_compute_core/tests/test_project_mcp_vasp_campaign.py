@@ -870,8 +870,14 @@ def test_vasp_task_family_check_remote_preflight_accepts_remote_file_metadata(
     workdir = tmp_path / "remote_static"
     write_minimal_vasp_input_set(workdir)
     (workdir / "INCAR").write_text("ENCUT=400\nEDIFF=1E-5\nNSW=0\n", encoding="utf-8")
+    (workdir / "POSCAR").write_text(
+        "Pt H\n1.0\n10 0 0\n0 10 0\n0 0 20\nPt H\n1 1\nCartesian\n0 0 0\n1 1 1\n",
+        encoding="utf-8",
+    )
     (workdir / "POTCAR").write_text(
-        "VRHFIN =Pt: d9s1\n" + ("x" * 4096) + "\nVRHFIN =H: s1\n",
+        "TITEL = PAW_PBE Pt 01Jan2000\nVRHFIN =Pt: d9s1\nEnd of Dataset\n"
+        + ("x" * 4096)
+        + "\nTITEL = PAW_PBE H 01Jan2000\nVRHFIN =H: s1\nEnd of Dataset\n",
         encoding="utf-8",
     )
     process = start_mcp_server("vasp")
@@ -1431,6 +1437,9 @@ def test_vasp_potcar_verify_order_supports_remote_snapshot(tmp_path: Path) -> No
                 "poscar_path": str(workdir / "POSCAR"),
                 "potcar_path": str(workdir / "POTCAR"),
                 "remote_fixture_mode": "local_snapshot",
+                "require_complete": True,
+                "potential_family": "PBE",
+                "potential_mapping": {"H": "H"},
             },
         )
 
@@ -1440,6 +1449,14 @@ def test_vasp_potcar_verify_order_supports_remote_snapshot(tmp_path: Path) -> No
         assert payload["source_potcar_path"] == str(workdir / "POTCAR")
         assert payload["snapshot_potcar_path"].endswith("POTCAR.symbols")
         assert payload["poscar_symbols"] == ["H"]
+        assert payload["potcar_sha256"] == "sha256:" + hashlib.sha256(
+            (workdir / "POTCAR").read_bytes()
+        ).hexdigest()
+        assert payload["potcar_byte_size"] == (workdir / "POTCAR").stat().st_size
+        assert payload["potcar_dataset_end_count"] == 1
+        assert payload["potential_family"] == "PAW_PBE"
+        assert payload["potential_mapping"] == [{"element": "H", "potential": "H"}]
+        assert not (Path(payload["snapshot_potcar_path"]).parent / "POTCAR").exists()
     finally:
         process.kill()
 
@@ -1713,8 +1730,12 @@ def test_generate_potcar_default_local_write_requires_authorization(tmp_path: Pa
     potcar_root = tmp_path / "potpaw"
     (potcar_root / "Pt").mkdir(parents=True)
     (potcar_root / "H").mkdir(parents=True)
-    (potcar_root / "Pt" / "POTCAR").write_text("VRHFIN =Pt: d9s1\n", encoding="utf-8")
-    (potcar_root / "H" / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+    (potcar_root / "Pt" / "POTCAR").write_text(
+        "TITEL = PAW_PBE Pt 01Jan2000\nVRHFIN =Pt: d9s1\nEnd of Dataset\n", encoding="utf-8"
+    )
+    (potcar_root / "H" / "POTCAR").write_text(
+        "TITEL = PAW_PBE H 01Jan2000\nVRHFIN =H: s1\nEnd of Dataset\n", encoding="utf-8"
+    )
     process = start_mcp_server("vasp")
     try:
         initialize_mcp(process)
@@ -1725,6 +1746,7 @@ def test_generate_potcar_default_local_write_requires_authorization(tmp_path: Pa
                 "workdir": str(workdir),
                 "backend": "local",
                 "potcar_root": str(potcar_root),
+                "potential_family": "PBE",
                 "write": True,
             },
         )
@@ -1800,11 +1822,11 @@ def test_generate_potcar_default_remote_write_runs_authorized_vaspkit(
         }
     )
 
-    assert payload["status"] == "written"
-    assert payload["remote_verification"]["status"] == "ok"
-    assert payload["remote_verification"]["byte_size"] == 1456732
-    assert payload["remote_verification"]["sha256"] == "a" * 64
-    assert payload["remote_verification"]["content_redacted"] is True
+    assert payload["status"] == "blocked"
+    assert "remote_vaspkit_command_failed" in payload["blockers"]
+    assert "remote_potcar_missing" in payload["blockers"]
+    assert payload["execution_performed"] is True
+    assert payload["can_promote_to_success"] is False
 
 
 def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: Path) -> None:
@@ -1831,8 +1853,12 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
     potcar_root = tmp_path / "potpaw"
     (potcar_root / "Pt").mkdir(parents=True)
     (potcar_root / "H").mkdir(parents=True)
-    (potcar_root / "Pt" / "POTCAR").write_text("VRHFIN =Pt: d9s1\n", encoding="utf-8")
-    (potcar_root / "H" / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+    (potcar_root / "Pt" / "POTCAR").write_text(
+        "TITEL = PAW_PBE Pt 01Jan2000\nVRHFIN =Pt: d9s1\nEnd of Dataset\n", encoding="utf-8"
+    )
+    (potcar_root / "H" / "POTCAR").write_text(
+        "TITEL = PAW_PBE H 01Jan2000\nVRHFIN =H: s1\nEnd of Dataset\n", encoding="utf-8"
+    )
     evidence_root = tmp_path / "evidence"
     ticket_root = evidence_root / "authorization_tickets"
     ticket_root.mkdir(parents=True)
@@ -1880,6 +1906,7 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
                 "workdir": str(workdir),
                 "backend": "local",
                 "potcar_root": str(potcar_root),
+                "potential_family": "PBE",
                 "write": True,
                 "authorization_ticket_path": str(ticket_path),
             },
@@ -1887,9 +1914,11 @@ def test_generate_potcar_default_local_profile_writes_ordered_entries(tmp_path: 
         assert payload["status"] == "written"
         assert payload["symbols"] == ["Pt", "H"]
         assert payload["verification"]["status"] == "ok"
-        assert (workdir / "POTCAR").read_text(encoding="utf-8") == (
-            "VRHFIN =Pt: d9s1\nVRHFIN =H: s1\n"
+        assert (workdir / "POTCAR").read_bytes() == (
+            b"TITEL = PAW_PBE Pt 01Jan2000\nVRHFIN =Pt: d9s1\nEnd of Dataset\n"
+            b"TITEL = PAW_PBE H 01Jan2000\nVRHFIN =H: s1\nEnd of Dataset\n"
         )
+        assert payload["manifest"]["combined"]["byte_size"] == (workdir / "POTCAR").stat().st_size
     finally:
         process.kill()
 

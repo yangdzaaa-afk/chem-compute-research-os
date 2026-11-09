@@ -1058,6 +1058,8 @@ def build_remote_file_snapshot_script(
             '    case "$normalized_name" in',
             "      POTCAR)",
             '        echo "__CHEM_FILE_META__|$f|$size|metadata_only|$sha256"',
+            '        dataset_end_count=$(grep -Eic "^[[:space:]]*End of Dataset[[:space:]]*$" "$f" || true)',
+            '        printf "__CHEM_POTCAR_META__|dataset_end_count|%s\\n" "$dataset_end_count"',
             '        echo "__CHEM_FILE_SUMMARY__|$f"',
             "        grep -E '^[[:space:]]*(VRHFIN|TITEL)[[:space:]]*=' \"$f\" | base64",
             "        echo '__CHEM_ENDSUMMARY__'",
@@ -1117,6 +1119,23 @@ def decode_remote_snapshot_stdout(
     metadata: JsonDict = {}
     bodies: dict[str, bytes] = {}
     for line in stdout.splitlines():
+        if line.startswith("__CHEM_POTCAR_META__|"):
+            parts = line.split("|", 2)
+            potcar_metadata = metadata.get("POTCAR")
+            if (
+                len(parts) != 3
+                or parts[1] != "dataset_end_count"
+                or not parts[2].isdigit()
+                or int(parts[2]) > 10000
+                or not isinstance(potcar_metadata, dict)
+                or potcar_metadata.get("reason") != "metadata_only"
+                or "dataset_end_count" in potcar_metadata
+                or current_name is not None
+                or summary_name is not None
+            ):
+                raise RemoteSnapshotDecodeError("remote_snapshot_potcar_meta_invalid")
+            potcar_metadata["dataset_end_count"] = int(parts[2])
+            continue
         if line.startswith("__CHEM_FILE_META__|"):
             if current_name is not None or summary_name is not None:
                 raise RemoteSnapshotDecodeError("remote_snapshot_frame_nesting_invalid")

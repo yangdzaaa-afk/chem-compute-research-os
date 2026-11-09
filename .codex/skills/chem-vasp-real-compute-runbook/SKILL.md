@@ -22,6 +22,12 @@ Use the default `assist` mode for daily work; `reproducible` also does not requi
 
 Deletion, overwrite, cancellation, or work outside the existing scope needs its own appropriate authorization. A runtime blocker must be resolved in the supported workflow, not bypassed with a shell command. A missing publication or claim approval does not block an exploratory calculation.
 
+## Remote Inspection and Developer Validation
+
+Read-only remote inspection and input snapshots do not need a run write ticket. Use the current VASP MCP snapshot/audit path to check remote inputs; a transport or snapshot failure is a concrete blocker, while absence of a write ticket is not. Remote snapshot checks must preserve the distinction between the original remote POTCAR metadata (hash, byte size, and dataset terminator count) and the local redacted `POTCAR.symbols` proxy. Use the proxy only for element order and the safe family/mapping summary; never treat its hash, byte size, or missing terminator lines as evidence about the original POTCAR.
+
+For bounded development verification, use an applicable task authorization already supplied by the repository. Before any remote write, confirm the remote user identity and user-owned test root through read-only inspection, then use a unique isolated task directory under that root. Keep writes and any created jobs/artifacts within that directory; this authorization does not cover shared or production paths, or other users' jobs/data. Complete product acceptance through the current MCP tools or public `chem-compute` CLI, and keep its evidence outside the repository in `CHEM_COMPUTE_EVIDENCE_ROOT`.
+
 ## Controlled Work Only
 
 Only `controlled` mode requires durable authority readback containing `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, `TaskCenter` admission, and `StateCenter` snapshot/hash references. A caller-supplied identifier is not persisted approval.

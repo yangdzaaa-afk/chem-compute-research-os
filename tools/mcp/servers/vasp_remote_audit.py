@@ -265,6 +265,12 @@ def copy_vasp_snapshot_tree(
                         "reason": "metadata_only",
                     }
                     if name == "POTCAR":
+                        file_metadata[name]["dataset_end_count"] = len(
+                            re.findall(
+                                r"(?im)^\s*End of Dataset\s*$",
+                                src.read_bytes().decode("latin-1"),
+                            )
+                        )
                         file_metadata[name]["summary"] = [
                             line
                             for line in src.read_text(
@@ -636,6 +642,7 @@ def snapshot_file_manifest(workdir: Path, file_metadata: JsonDict | None = None)
                 "remote_reason": metadata.get("reason"),
                 "sha256": metadata.get("sha256"),
                 "summary": metadata.get("summary"),
+                "dataset_end_count": metadata.get("dataset_end_count"),
             }
         )
     return files

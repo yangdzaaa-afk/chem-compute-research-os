@@ -361,7 +361,10 @@ def vasp_parameter_reasons_for(workdir: Path) -> dict[str, str]:
     return reasons
 
 
-def vasp_submit_input_bundle_refs(ref: str, *, workdir: Path | None = None) -> dict[str, object]:
+def vasp_submit_input_bundle_refs(
+    ref: str, *, workdir: Path | None = None, task_family: str = "unspecified"
+) -> dict[str, object]:
+    input_identity_manifest = None
     file_specs = {
         "INCAR": ("control", f"sha256:{ref}-incar", 24),
         "KPOINTS": ("kpoints", f"sha256:{ref}-kpoints", 26),
@@ -369,12 +372,19 @@ def vasp_submit_input_bundle_refs(ref: str, *, workdir: Path | None = None) -> d
         "POTCAR": ("licensed_potential", f"sha256:{ref}-potcar", 24),
     }
     if workdir is not None:
+        vasp = import_vasp_server()
         file_specs = {
             name: (role, file_sha256_ref(workdir / name), (workdir / name).stat().st_size)
             for name, (role, _hash, _size) in file_specs.items()
         }
         poscar_symbols = vasp_poscar_symbols(workdir / "POSCAR")
         potcar_symbols = vasp_potcar_symbols(workdir / "POTCAR")
+        input_identity_manifest = vasp.build_vasp_input_identity_manifest(
+            file_manifest=vasp.build_vasp_input_file_manifest(workdir),
+            task_family=task_family,
+            poscar_path=workdir / "POSCAR",
+            potcar_path=workdir / "POTCAR",
+        )
     else:
         poscar_symbols = ["Pt", "H"]
         potcar_symbols = ["Pt", "H"]
@@ -420,6 +430,11 @@ def vasp_submit_input_bundle_refs(ref: str, *, workdir: Path | None = None) -> d
                 "materialization_permitted": False,
             },
             "file_manifest": file_manifest,
+            **(
+                {"input_identity_manifest": input_identity_manifest}
+                if input_identity_manifest is not None
+                else {}
+            ),
             "potcar_summary": {
                 "status": "ok",
                 "potcar_spec_ref": f"potcar-spec:{ref}",
@@ -498,7 +513,7 @@ def vasp_submit_structure_package_refs(
 def vasp_submit_preflight_refs(ref: str, *, workdir: Path, task_family: str) -> dict[str, object]:
     return {
         **vasp_submit_structure_package_refs(ref, task_family=task_family, workdir=workdir),
-        **vasp_submit_input_bundle_refs(ref, workdir=workdir),
+        **vasp_submit_input_bundle_refs(ref, workdir=workdir, task_family=task_family),
         **parameter_decision_refs(ref),
         "parameter_reasons": vasp_parameter_reasons_for(workdir),
     }
@@ -579,7 +594,10 @@ def write_minimal_vasp_input_set(workdir: Path) -> None:
         ),
         encoding="utf-8",
     )
-    (workdir / "POTCAR").write_text("VRHFIN =H: s1\n", encoding="utf-8")
+    (workdir / "POTCAR").write_text(
+        "TITEL = PAW_PBE H 01Jan2000\nVRHFIN =H: s1\nEnd of Dataset\n",
+        encoding="utf-8",
+    )
 
 
 def write_adsorption_vasp_input_set(workdir: Path, *, title: str = "adsorption fixture") -> None:

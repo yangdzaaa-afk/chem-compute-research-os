@@ -15,9 +15,9 @@ For daily work, inspect existing files and configuration, prepare/check inputs, 
 
 Keep explicit targets, project directories, input checks, budgets, no-overwrite and duplicate-submission protections. Report scientific warnings honestly; a computed result is not automatically a validated claim. Missing convergence or independent validation limits interpretation rather than blocking ordinary inspection.
 
-The remaining full-packet and research-lifecycle procedure below applies only to explicitly selected `controlled` workflows or formal claim qualification. Bounded developer validation follows the repository's standing developer authority and an external receipt.
+Use the full decision packet and claim-qualification procedure below only for explicitly selected `controlled` workflows or formal claim qualification. Ordinary `assist` / `reproducible` work follows the current project facade and reuses an in-scope project authorization for remote writes; do not create a second ticket for an already authorized operation. Read-only remote inspection and snapshots do not need a run authorization ticket. Bounded developer validation follows the repository's standing developer authority and its task-specific authorization; before remote writes, first confirm the remote identity and user-owned test root by read-only inspection, then keep all changes inside a unique isolated task directory.
 
-The router `decision_context` must include `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.
+Only a `controlled` router call requires `decision_context` to include `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.
 
 This skill applies before any real:
 
@@ -27,9 +27,9 @@ This skill applies before any real:
 - remote file mutation or artifact transfer
 - database, object-store, vector-store, or queue-worker side effect
 
-## Mandatory Authorization Packet
+## Controlled Authorization Packet
 
-Before side effects, require a record with:
+For `controlled` work, require a durable authorization record with:
 
 | Field | Requirement |
 |---|---|
@@ -43,7 +43,7 @@ Before side effects, require a record with:
 | stop condition | budget, safety, error, or scope cutoff |
 | audit destination | registry or authorization record |
 
-Use `chem-authorization.authorization_create_ticket`, `authorization_check_ticket`, `authorization_side_effect_preview`, and `authorization_record_execution` when available.
+Use `chem-authorization.authorization_create_ticket`, `authorization_check_ticket`, `authorization_side_effect_preview`, and `authorization_record_execution` when required by the controlled execution contract. For ordinary project work, follow the router's project-scope authorization flow. For bounded developer validation, follow the current repository developer authorization and isolated-directory protocol; neither case requires inventing a second manual ticket.
 
 ## Cross-Engine Lifecycle
 
@@ -68,13 +68,15 @@ cancelled
 
 The lifecycle is a developer/operator coordination view, not product TaskCenter/StateCenter.
 
+For bounded developer validation, distinguish read-only environment/path discovery, real execution in the authorized isolated test directory, MCP or public CLI acceptance, and scientific qualification. SSH/shell discovery proves only what it directly observed; it does not prove the corresponding MCP/CLI workflow or scientific validity. Record the actual command/tool, absolute isolated path, job ID and scheduler state when applicable, exit code, concise stdout/stderr result, artifact paths and hashes, and cleanup outcome in `CHEM_COMPUTE_EVIDENCE_ROOT` outside the repository.
+
 ## Required MCP Pattern
 
 | Stage | Required behavior | Common MCP surfaces |
 |---|---|---|
-| plan | Identify engine, family, decision refs, expected artifacts, budget | `chem-compute` router, engine profile tools |
+| plan | Identify engine, task family, inputs, expected artifacts, and budget; add decision refs for `controlled` work or formal claim qualification | `chem-compute` router, engine profile tools |
 | prepare | Run engine-specific source/input/readiness gates | `chem-structure`, `chem-vasp`, `chem-gaussian`, `chem-md-engine`, `chem-mlip` |
-| authorize | Create/check ticket and preview side effects | `chem-authorization` |
+| authorize | For a new side effect, check/reuse the applicable project scope and preview it; create a ticket only when the current workflow requires one | `chem-authorization`, project facade |
 | stage | Package and transfer inputs with manifests | `chem-remote-transfer` |
 | submit | Use engine-specific authorized submit only | `chem-vasp`, `chem-remote-cluster`, Gaussian submit tools |
 | monitor | Check scheduler plus engine progress files | `chem-remote-cluster` |
@@ -113,14 +115,14 @@ Use the engine runbook after this cross-engine skill:
 
 ## Real-Compute Stop Conditions
 
-Stop immediately when any of these appear:
+For a side-effecting run, stop immediately when any of these appear:
 
-- no authorization ticket
+- no applicable authorization for the requested write, execution, transfer, cancellation, or cleanup (read-only inspection does not require a run ticket)
 - command outside ticket scope
 - remote target/account/project mismatch
 - budget or walltime exceeded
 - requested operation deletes artifacts, cleans scratch, cancels jobs, or mutates shared data without explicit authorization
-- missing decision refs for final-ish scientific inputs
+- missing decision refs when `controlled` submission or formal claim qualification requires them
 - missing artifact manifest or checksum after transfer
 - parser success being used as scientific acceptance
 - POTCAR content exposure
