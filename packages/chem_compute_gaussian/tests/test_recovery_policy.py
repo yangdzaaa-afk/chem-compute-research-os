@@ -91,3 +91,54 @@ def test_gaussian_recovery_policy_marks_evidence_gaps_non_retryable() -> None:
     assert "authorized_real_compute_required_before_rerun" not in _blockers(
         "thermochemistry_reference_missing"
     )
+
+
+def test_gaussian_recovery_plan_emits_bounded_review_only_proposal() -> None:
+    recovery = gaussian.classify_gaussian_failure(
+        FailureRecord(
+            run_id="run.gaussian.parent",
+            parent_task_id="task.gaussian.parent",
+            attempt_id="attempt.gaussian.parent.1",
+            snapshot_id="snapshot.gaussian.parent",
+            snapshot_sha256="b" * 64,
+            admitted_scopes=("/isolated/gaussian/recovery-1",),
+            max_attempts=3,
+            attempts_used=1,
+            correction_budget=2,
+            corrections_used=1,
+            failure_type="scf_failure",
+            message="fixture failure",
+            evidence_refs=["evidence.gaussian.parent"],
+        )
+    )
+
+    proposal = recovery.proposal_receipt
+    assert proposal is not None
+    assert proposal.parent_task_id == "task.gaussian.parent"
+    assert proposal.parent_run_id == "run.gaussian.parent"
+    assert proposal.parent_attempt_id == "attempt.gaussian.parent.1"
+    assert proposal.failure_class == "scf_convergence"
+    assert proposal.suggested_action == recovery.actions[0]
+    assert proposal.expected_side_effects
+    assert proposal.authorization_required is True
+    assert proposal.admitted_scopes == ("/isolated/gaussian/recovery-1",)
+    assert (proposal.max_attempts, proposal.attempts_used) == (3, 1)
+    assert (proposal.correction_budget, proposal.corrections_used) == (2, 1)
+    assert proposal.evidence_ceiling == "gaussian_recovery_advice_only"
+    assert proposal.blockers == ()
+    assert proposal.side_effects_performed is False
+    assert recovery.gate_result is not None
+    assert recovery.gate_result.status == GateStatus.BLOCKED
+
+
+def test_gaussian_legacy_failure_proposal_blocks_without_scope_and_snapshot() -> None:
+    proposal = _classify("scf_failure").proposal_receipt
+
+    assert proposal is not None
+    assert {
+        "parent_task_id_missing",
+        "parent_attempt_id_missing",
+        "isolated_scope_required",
+        "fresh_failure_snapshot_required",
+    }.issubset(proposal.blockers)
+    assert proposal.side_effects_performed is False

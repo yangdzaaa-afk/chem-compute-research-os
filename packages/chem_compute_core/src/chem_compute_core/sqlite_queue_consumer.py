@@ -34,6 +34,12 @@ from chem_compute_core.queue_consumer import (
     _checked_recovery_claim,
     _require_recovery_claim_match,
 )
+from chem_compute_core.recovery_receipts import (
+    CompletionOutputReceipt,
+    checked_completion_output_receipt,
+    completion_receipt_blockers,
+    new_queue_attempt_id,
+)
 
 SQLITE_QUEUE_SCHEMA_VERSION = "chem_compute_core.sqlite_queue_consumer.v1"
 
@@ -269,7 +275,10 @@ class SqliteQueueConsumer(QueueConsumerPort):
             if record.state == QueueTaskState.READY
             and (engine_family is None or record.spec.engine_family == engine_family)
             and all(
-                dep_id in by_id and by_id[dep_id].state == QueueTaskState.COMPLETED
+                dep_id in by_id
+                and not completion_receipt_blockers(
+                    by_id[dep_id].model_dump(mode="python"), dependency_task_id=dep_id
+                )
                 for dep_id in record.spec.depends_on_task_ids
             )
             and record.dispatch_claim_id is None
@@ -289,7 +298,10 @@ class SqliteQueueConsumer(QueueConsumerPort):
         claim_id: str | None = None,
     ) -> QueueTaskRecord:
         return self._mark_dispatched(
-            task_id=task_id, run_id=run_id, runner_profile_ref=runner_profile_ref, claim_id=claim_id
+            task_id=task_id,
+            run_id=run_id,
+            runner_profile_ref=runner_profile_ref,
+            claim_id=claim_id,
         )
 
     def bind_recovered_dispatch(self, *, expected: QueueTaskRecord, run_id: str) -> QueueTaskRecord:
@@ -336,6 +348,9 @@ class SqliteQueueConsumer(QueueConsumerPort):
                     "state": QueueTaskState.DISPATCHED,
                     "runner_state": RunnerQueueState.SUBMITTED,
                     "run_id": run_id,
+                    "attempt_id": new_queue_attempt_id(),
+                    "completion_receipt": None,
+                    "produced_evidence_refs": (),
                     "dispatched_at": now,
                     "started_at": None,
                     "completed_at": None,
@@ -417,6 +432,8 @@ class SqliteQueueConsumer(QueueConsumerPort):
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
             new_state = state_mapping.get(runner_state, task.state)
+            if runner_state == RunnerQueueState.COMPLETED:
+                new_state = task.state
             now = datetime.now(UTC)
             terminal = new_state in {
                 QueueTaskState.COMPLETED,
@@ -442,13 +459,26 @@ class SqliteQueueConsumer(QueueConsumerPort):
                 self._release_dependents(connection, task_id)
         return updated
 
-    def mark_completed(self, *, task_id: str, evidence_refs: tuple[str, ...]) -> QueueTaskRecord:
+    def mark_completed(
+        self,
+        *,
+        task_id: str,
+        evidence_refs: tuple[str, ...],
+        completion_receipt: CompletionOutputReceipt | None = None,
+    ) -> QueueTaskRecord:
         with self._write_transaction() as connection:
             task = self._load_task(connection, task_id)
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
-            if task.state != QueueTaskState.RUNNING:
-                raise ValueError(f"Task {task_id} is not in RUNNING state (current: {task.state})")
+            if task.state not in {QueueTaskState.RUNNING, QueueTaskState.COMPLETED} or task.completion_receipt:
+                raise ValueError(f"Task {task_id} is not awaiting completion collection (current: {task.state})")
+            receipt = checked_completion_output_receipt(
+                task_id=task.spec.task_id,
+                run_id=task.run_id,
+                attempt_id=task.attempt_id or task.run_id,
+                output_refs=evidence_refs,
+                receipt=completion_receipt,
+            )
             now = datetime.now(UTC)
             updated = task.model_copy(
                 update={
@@ -457,6 +487,8 @@ class SqliteQueueConsumer(QueueConsumerPort):
                     "completed_at": now,
                     "state_updated_at": now,
                     "produced_evidence_refs": tuple(evidence_refs),
+                    "attempt_id": task.attempt_id or task.run_id,
+                    "completion_receipt": receipt,
                 }
             )
             self._store_record(connection, updated)
@@ -480,6 +512,8 @@ class SqliteQueueConsumer(QueueConsumerPort):
                         "state": QueueTaskState.READY,
                         "runner_state": None,
                         "run_id": None,
+                        "attempt_id": None,
+                        "completion_receipt": None,
                         "dispatched_at": None,
                         "started_at": None,
                         "completed_at": None,
@@ -579,7 +613,10 @@ class SqliteQueueConsumer(QueueConsumerPort):
             if completed_task_id not in record.spec.depends_on_task_ids:
                 continue
             if not all(
-                dep_id in by_id and by_id[dep_id].state == QueueTaskState.COMPLETED
+                dep_id in by_id
+                and not completion_receipt_blockers(
+                    by_id[dep_id].model_dump(mode="python"), dependency_task_id=dep_id
+                )
                 for dep_id in record.spec.depends_on_task_ids
             ):
                 continue

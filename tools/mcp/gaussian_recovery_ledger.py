@@ -156,7 +156,16 @@ def recovery_ledger_operation(path_text, scope_text, entry=None):
                 and previous.get("workdir") == entry["workdir"]
                 and previous.get("target", entry["target"]) == entry["target"]
             ):
-                fields = ("supersedes_job_ids", "recovery_reason", "logical_task_id")
+                fields = (
+                    "supersedes_job_ids",
+                    "recovery_reason",
+                    "logical_task_id",
+                    "recovery_proposal_id",
+                    "parent_task_id",
+                    "parent_run_id",
+                    "parent_attempt_id",
+                    "attempt_id",
+                )
                 if any(previous.get(key) != entry.get(key) for key in fields):
                     raise ValueError("recovery_ledger_entry_conflict")
                 return {

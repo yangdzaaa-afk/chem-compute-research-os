@@ -9,6 +9,8 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from chem_compute_core.recovery_receipts import RecoveryProposalReceipt
+
 
 class EngineFamily(StrEnum):
     VASP = "vasp"
@@ -2637,6 +2639,15 @@ class FailureRecord(BaseModel):
     failure_type: str
     message: str
     evidence_refs: list[str] = Field(default_factory=list)
+    parent_task_id: str | None = None
+    attempt_id: str | None = None
+    snapshot_id: str | None = None
+    snapshot_sha256: str | None = None
+    admitted_scopes: tuple[str, ...] = ()
+    max_attempts: int | None = Field(default=None, ge=0)
+    attempts_used: int = Field(default=0, ge=0)
+    correction_budget: int = Field(default=0, ge=0)
+    corrections_used: int = Field(default=0, ge=0)
 
 
 class RecoveryPlan(BaseModel):
@@ -2644,6 +2655,7 @@ class RecoveryPlan(BaseModel):
     strategy: str
     actions: list[str] = Field(default_factory=list)
     gate_result: GateResult | None = None
+    proposal_receipt: RecoveryProposalReceipt | None = None
 
 
 class WorkflowNode(BaseModel):

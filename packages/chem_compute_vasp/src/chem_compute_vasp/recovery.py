@@ -7,6 +7,7 @@ from chem_compute_core.contracts import (
     RecoveryPlan,
     Severity,
 )
+from chem_compute_core.recovery_receipts import RecoveryProposalReceipt, build_recovery_proposal
 
 
 def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
@@ -14,6 +15,7 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
     if "stale" in failure_type and "static" in failure_type:
         return _recovery_review_plan(
             failure,
+            failure_class="stale_static",
             strategy="vasp_static_from_relax_review_required",
             blockers=[
                 "fresh_relax_evidence_required",
@@ -29,6 +31,7 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
     if "missing" in failure_type and "artifact" in failure_type:
         return _recovery_review_plan(
             failure,
+            failure_class="missing_artifact",
             strategy="vasp_artifact_recollection_review_required",
             blockers=[
                 "artifact_manifest_review_required",
@@ -43,6 +46,7 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
     if "queue" in failure_type or "scheduler" in failure_type:
         return _recovery_review_plan(
             failure,
+            failure_class="queue_or_scheduler_failure",
             strategy="vasp_queue_failure_review_required",
             blockers=[
                 "runner_status_evidence_required",
@@ -56,6 +60,7 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
     if "scf" in failure_type or "ionic" in failure_type or "nonconverged" in failure_type:
         return _recovery_review_plan(
             failure,
+            failure_class="scf_or_ionic_nonconvergence",
             blockers=[
                 "method_profile_review_required",
                 "authorization_required_before_retry",
@@ -69,6 +74,7 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
     if "parser" in failure_type:
         return _recovery_review_plan(
             failure,
+            failure_class="parser_failure",
             blockers=["parser_quality_review_required"],
             actions=[
                 "rerun_parser_with_bounded_fixture",
@@ -85,6 +91,17 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
                 blockers=["reference_state_required"],
                 message="VASP result qualification is blocked by missing reference state.",
             ),
+            proposal_receipt=_build_proposal(
+                failure,
+                failure_class="reference_state_missing",
+                suggested_action="return_to_reference_state_review",
+                expected_side_effects=(
+                    "no scheduler stop, input patch, or resubmission",
+                    "scientific review remains required before any new calculation",
+                ),
+                evidence_ceiling="recovery_advice_only",
+                recoverable=False,
+            ),
         )
     return RecoveryPlan(
         recoverable=False,
@@ -95,12 +112,24 @@ def classify_vasp_failure(failure: FailureRecord) -> RecoveryPlan:
             blockers=["unclassified_vasp_failure"],
             message="VASP failure requires operator classification before recovery.",
         ),
+        proposal_receipt=_build_proposal(
+            failure,
+            failure_class="unclassified_vasp_failure",
+            suggested_action="route_failure_to_operator_review",
+            expected_side_effects=(
+                "no scheduler stop, input patch, or resubmission",
+                "operator classification is required before any action",
+            ),
+            evidence_ceiling="recovery_advice_only",
+            recoverable=False,
+        ),
     )
 
 
 def _recovery_review_plan(
     failure: FailureRecord,
     *,
+    failure_class: str,
     strategy: str = "vasp_recovery_review_required",
     blockers: list[str],
     actions: list[str],
@@ -114,6 +143,63 @@ def _recovery_review_plan(
             blockers=blockers,
             message="VASP recovery requires review before any retry or side effect.",
         ),
+        proposal_receipt=_build_proposal(
+            failure,
+            failure_class=failure_class,
+            suggested_action=actions[0],
+            expected_side_effects=_expected_side_effects(actions[0]),
+            evidence_ceiling="recovery_advice_only",
+            recoverable=True,
+        ),
+    )
+
+
+def _build_proposal(
+    failure: FailureRecord,
+    *,
+    failure_class: str,
+    suggested_action: str,
+    expected_side_effects: tuple[str, ...],
+    evidence_ceiling: str,
+    recoverable: bool,
+) -> RecoveryProposalReceipt:
+    return build_recovery_proposal(
+        parent_task_id=failure.parent_task_id,
+        parent_run_id=failure.run_id,
+        parent_attempt_id=failure.attempt_id,
+        failure_class=failure_class,
+        suggested_action=suggested_action,
+        expected_side_effects=expected_side_effects,
+        admitted_scopes=failure.admitted_scopes,
+        max_attempts=(
+            failure.max_attempts
+            if failure.max_attempts is not None
+            else (1 if recoverable else 0)
+        ),
+        attempts_used=failure.attempts_used,
+        correction_budget=failure.correction_budget,
+        corrections_used=failure.corrections_used,
+        evidence_ceiling=evidence_ceiling,
+        failure_snapshot_id=failure.snapshot_id,
+        failure_snapshot_sha256=failure.snapshot_sha256,
+    )
+
+
+def _expected_side_effects(action: str) -> tuple[str, ...]:
+    action_key = action.casefold()
+    if any(term in action_key for term in ("recollect", "artifact")):
+        proposed = "read declared parent artifacts and record a new collection receipt"
+    elif any(term in action_key for term in ("retry", "rerun", "restart", "requeue")):
+        proposed = "create a new isolated attempt and submit it only after authorization"
+    elif any(term in action_key for term in ("patch", "build")):
+        proposed = "prepare changed inputs in a new isolated scope after review"
+    elif "parser" in action_key:
+        proposed = "read existing output and record a bounded parser replay receipt"
+    else:
+        proposed = "read failure evidence and record an operator review decision"
+    return (
+        proposed,
+        "proposal generation performs no remote command, stop, input write, or submission",
     )
 
 

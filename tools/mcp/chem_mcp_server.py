@@ -18,7 +18,7 @@ import tarfile
 import tempfile
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -53,6 +53,13 @@ from chem_compute_core.execution_mode import (
 )
 from chem_compute_core.file_output import publish_new_bytes
 from chem_compute_core.monitor_snapshot import MonitorSnapshotReceipt
+from chem_compute_core.recovery_receipts import (
+    RecoveryActionDecision,
+    RecoveryAttemptReceipt,
+    RecoveryProposalReceipt,
+    completion_receipt_blockers,
+    evaluate_recovery_action,
+)
 from chem_compute_core.stage_response import stage_response_from_payload
 from chem_compute_core.text_hygiene import (
     RESULT_OR_BINARY_NAMES,
@@ -11963,7 +11970,17 @@ def chem_compute_campaign_validate_ledger(arguments: JsonDict) -> JsonDict:
     ready_task_ids: list[str] = []
     blocked_tasks: list[JsonDict] = []
     terminal_states = {"COMPLETED", "DONE", "CLOSED"}
-    active_states = {"RUNNING", "PENDING", "SUBMITTED", "CONFIGURING"}
+    ready_states = {"STAGED", "READY", "PREPARED"}
+    known_states = ready_states | terminal_states | {
+        "PENDING",
+        "SUBMITTED",
+        "CONFIGURING",
+        "RUNNING",
+        "FAILED",
+        "CANCELLED",
+        "CANCELED",
+        "BLOCKED",
+    }
     for index, task in enumerate(tasks):
         task_id = str(task.get("task_id") or f"row-{index}")
         missing_fields = [field for field in required if not optional_string(task.get(field))]
@@ -11984,18 +12001,35 @@ def chem_compute_campaign_validate_ledger(arguments: JsonDict) -> JsonDict:
             if dep in task_by_id
             and str(task_by_id[dep].get("state") or "").upper() not in terminal_states
         ]
-        if missing_deps or incomplete_deps:
+        dependency_blockers = {
+            dep: list(_campaign_completion_receipt_blockers(task_by_id[dep], dep))
+            for dep in deps
+            if dep in task_by_id
+        }
+        dependency_blockers = {
+            dep: blockers for dep, blockers in dependency_blockers.items() if blockers
+        }
+        if missing_deps or incomplete_deps or dependency_blockers:
             blocked_tasks.append(
                 {
                     "task_id": task_id,
                     "missing_deps": missing_deps,
                     "incomplete_deps": incomplete_deps,
+                    "dependency_blockers": dependency_blockers,
                 }
             )
             continue
         state = str(task.get("state") or "").upper()
-        if state not in terminal_states | active_states and not missing_fields:
+        if state in ready_states and not missing_fields:
             ready_task_ids.append(task_id)
+        elif state and state not in known_states:
+            blocked_tasks.append(
+                {
+                    "task_id": task_id,
+                    "state": state,
+                    "blockers": ["task_state_unrecognized"],
+                }
+            )
     return {
         "status": "ok" if not any(item["severity"] == "BLOCK" for item in findings) else "BLOCK",
         "campaign_id": ledger.get("campaign_id"),
@@ -12251,23 +12285,33 @@ def chem_compute_campaign_plan_dag(arguments: JsonDict) -> JsonDict:
     task_by_id = {str(task.get("task_id")): task for task in tasks if task.get("task_id")}
     terminal = {"COMPLETED", "DONE", "CLOSED"}
     active = {"RUNNING", "PENDING", "SUBMITTED", "CONFIGURING"}
+    ready_states = {"STAGED", "READY", "PREPARED"}
     ready: list[str] = []
     blocked: list[str] = []
+    dependency_blockers: dict[str, dict[str, list[str]]] = {}
     active_ids: list[str] = []
     closed: list[str] = []
     for task in tasks:
         task_id = str(task.get("task_id") or "")
         state = str(task.get("state") or "").upper()
         deps = [str(dep) for dep in task.get("deps") or []]
-        deps_satisfied = all(
-            dep in task_by_id and str(task_by_id[dep].get("state") or "").upper() in terminal
+        blockers_by_dependency = {
+            dep: list(_campaign_completion_receipt_blockers(task_by_id[dep], dep))
             for dep in deps
+            if dep in task_by_id
+        }
+        blockers_by_dependency = {
+            dep: blockers for dep, blockers in blockers_by_dependency.items() if blockers
+        }
+        dependency_blockers[task_id] = blockers_by_dependency
+        deps_satisfied = len(deps) == len([dep for dep in deps if dep in task_by_id]) and not any(
+            blockers_by_dependency.values()
         )
         if state in terminal:
             closed.append(task_id)
         elif state in active:
             active_ids.append(task_id)
-        elif deps_satisfied:
+        elif state in ready_states and deps_satisfied:
             ready.append(task_id)
         else:
             blocked.append(task_id)
@@ -12277,8 +12321,28 @@ def chem_compute_campaign_plan_dag(arguments: JsonDict) -> JsonDict:
         "blocked_task_ids": blocked,
         "active_task_ids": active_ids,
         "closed_task_ids": closed,
+        "dependency_blockers": {
+            task_id: blockers
+            for task_id, blockers in dependency_blockers.items()
+            if blockers
+        },
         "can_promote_to_success": False,
     }
+
+
+def _campaign_completion_receipt_blockers(
+    parent: Mapping[str, Any], dependency_task_id: str
+) -> tuple[str, ...]:
+    checked_parent = dict(parent)
+    snapshot = checked_parent.get("monitor_snapshot")
+    if isinstance(snapshot, Mapping):
+        if snapshot.get("snapshot_stale") is True or str(
+            snapshot.get("freshness_status") or ""
+        ).casefold() in {"stale", "expired"}:
+            checked_parent["snapshot_stale"] = True
+        elif snapshot.get("freshness_status") is not None:
+            checked_parent.setdefault("freshness_status", snapshot.get("freshness_status"))
+    return completion_receipt_blockers(checked_parent, dependency_task_id=dependency_task_id)
 
 
 def chem_compute_campaign_evaluate_triggers(arguments: JsonDict) -> JsonDict:
@@ -15068,6 +15132,28 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "render_only": {"type": "boolean"},
                     "supersedes_job_ids": {"type": "array", "items": {"type": "string"}},
                     "recovery_reason": {"type": "string"},
+                    "recovery_proposal": {"type": "object"},
+                    "recovery_parent_task_id": {"type": "string"},
+                    "recovery_parent_run_id": {"type": "string"},
+                    "recovery_parent_attempt_id": {"type": "string"},
+                    "recovery_parent_state": {"type": "string"},
+                    "recovery_dependency_states": {"type": "array", "items": {"type": "string"}},
+                    "recovery_isolated_scope": {"type": "string"},
+                    "recovery_authorization_ref": {"type": "string"},
+                    "recovery_snapshot_id": {"type": "string"},
+                    "recovery_snapshot_sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                    },
+                    "recovery_snapshot_fresh": {"type": "boolean"},
+                    "recovery_new_attempt_id": {"type": "string"},
+                    "recovery_prior_attempt_ids": {"type": "array", "items": {"type": "string"}},
+                    "recovery_attempts_used": {"type": "integer", "minimum": 0},
+                    "recovery_corrections_used": {"type": "integer", "minimum": 0},
+                    "fixture_recovery_input_sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                    },
                     "local_or_remote_ledger_path": {"type": "string"},
                     "ledger_backend": {
                         "type": "string",
@@ -17119,6 +17205,113 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
     )
 
 
+def gaussian_recovery_action_admission(
+    arguments: JsonDict,
+    *,
+    authorization: JsonDict,
+    workdir: str,
+) -> tuple[RecoveryProposalReceipt | None, RecoveryActionDecision | None, tuple[str, ...]]:
+    raw_proposal = arguments.get("recovery_proposal")
+    marked_recovery = bool(
+        raw_proposal
+        or arguments.get("supersedes_job_ids")
+        or optional_string(arguments.get("recovery_reason"))
+    )
+    if not marked_recovery:
+        return None, None, ()
+
+    blockers: list[str] = []
+    try:
+        proposal = RecoveryProposalReceipt.model_validate(raw_proposal)
+    except (TypeError, ValueError):
+        return None, None, ("recovery_proposal_required_or_invalid",)
+
+    authorization_ref = optional_string(arguments.get("recovery_authorization_ref"))
+    if authorization.get("status") != "authorized" or authorization_ref != authorization.get(
+        "ticket_path"
+    ):
+        blockers.append("recovery_authorization_must_match_submit_ticket")
+    isolated_scope = optional_string(arguments.get("recovery_isolated_scope"))
+    new_attempt_id = optional_string(arguments.get("recovery_new_attempt_id"))
+    prior_attempt_ids = tuple(
+        str(attempt_id) for attempt_id in arguments.get("recovery_prior_attempt_ids") or ()
+    )
+    if isolated_scope != workdir:
+        blockers.append("recovery_scope_must_match_workdir")
+    if not new_attempt_id or posixpath.basename(workdir.rstrip("/")) != new_attempt_id:
+        blockers.append("recovery_workdir_must_be_new_attempt_scope")
+    if not prior_attempt_ids or proposal.parent_attempt_id not in prior_attempt_ids:
+        blockers.append("recovery_prior_attempt_lineage_required")
+    for name in ("recovery_attempts_used", "recovery_corrections_used"):
+        if type(arguments.get(name)) is not int:
+            blockers.append(f"{name}_required")
+
+    decision = evaluate_recovery_action(
+        proposal,
+        authorization_ref=authorization_ref,
+        isolated_scope=isolated_scope,
+        parent_state=str(arguments.get("recovery_parent_state") or "unknown"),
+        dependency_states=tuple(
+            str(state) for state in arguments.get("recovery_dependency_states") or ()
+        ),
+        failure_snapshot_id=optional_string(arguments.get("recovery_snapshot_id")),
+        failure_snapshot_sha256=optional_string(arguments.get("recovery_snapshot_sha256")),
+        snapshot_fresh=arguments.get("recovery_snapshot_fresh") is True,
+        attempts_used=(
+            arguments["recovery_attempts_used"]
+            if type(arguments.get("recovery_attempts_used")) is int
+            else proposal.attempts_used
+        ),
+        corrections_used=(
+            arguments["recovery_corrections_used"]
+            if type(arguments.get("recovery_corrections_used")) is int
+            else proposal.corrections_used
+        ),
+        new_attempt_id=new_attempt_id,
+        prior_attempt_ids=prior_attempt_ids,
+        parent_task_id=optional_string(arguments.get("recovery_parent_task_id")),
+        parent_run_id=optional_string(arguments.get("recovery_parent_run_id")),
+        parent_attempt_id=optional_string(arguments.get("recovery_parent_attempt_id")),
+    )
+    blockers.extend(decision.blockers)
+    return proposal, decision, tuple(dict.fromkeys(blockers))
+
+
+def gaussian_recovery_attempt_receipt(
+    *,
+    proposal: RecoveryProposalReceipt,
+    decision: RecoveryActionDecision,
+    logical_task_id: str,
+    input_sha256: str,
+    input_hash_source: str,
+    argv: str,
+    paths: Mapping[str, str],
+    scheduler_job_id: str | None,
+    stdout: str,
+    stderr: str,
+    exit_code: int | None,
+) -> RecoveryAttemptReceipt:
+    return RecoveryAttemptReceipt(
+        attempt_id=str(decision.new_attempt_id),
+        parent_task_id=str(proposal.parent_task_id),
+        parent_run_id=str(proposal.parent_run_id),
+        previous_attempt_id=str(proposal.parent_attempt_id),
+        task_id=logical_task_id,
+        input_sha256=input_sha256,
+        input_hash_source=input_hash_source,  # type: ignore[arg-type]
+        argv=tuple(shlex.split(argv)),
+        paths=dict(paths),
+        scheduler_job_id=scheduler_job_id,
+        stdout=stdout,
+        stderr=stderr,
+        exit_code=exit_code,
+        cleanup_status="not_requested",
+        authorization_ref=str(decision.authorization_ref),
+        isolated_scope=str(decision.isolated_scope),
+        output_hash_status="pending",
+    )
+
+
 def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
     raw_backend = arguments.get("backend", "remote")
     backend = normalize_remote_submit_backend(raw_backend)
@@ -17199,6 +17392,32 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
             side_effect_level="P5_remote_scheduler_write",
         )
+    recovery_proposal, recovery_action, recovery_blockers = gaussian_recovery_action_admission(
+        arguments,
+        authorization=authorization,
+        workdir=raw_workdir,
+    )
+    if recovery_blockers:
+        return gaussian_remote_boundary(
+            {
+                "backend": backend,
+                "target": target,
+                "workdir": raw_workdir,
+                "logical_task_id": logical_task_id,
+                "authorization": authorization,
+                "recovery_action": (
+                    recovery_action.model_dump(mode="json") if recovery_action else None
+                ),
+                "recovery_proposal_id": (
+                    recovery_proposal.proposal_id if recovery_proposal else None
+                ),
+                "remote_preflight_performed": False,
+                "remote_mutation_performed": False,
+                "blockers": list(recovery_blockers),
+            },
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
     lineage_preflight = gaussian_recovery_ledger_preflight(
         arguments, backend=backend, target=target, authorization=authorization
     )
@@ -17224,6 +17443,7 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             workdir=raw_workdir,
             logical_task_id=logical_task_id,
             family=family,
+            require_input_sha256=recovery_action is not None,
         )
     except Exception as exc:
         preflight = {
@@ -17405,6 +17625,12 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
                 },
                 "provenance": provenance,
                 "provenance_path": preview_provenance_path,
+                "recovery_action": (
+                    recovery_action.model_dump(mode="json") if recovery_action else None
+                ),
+                "recovery_proposal_id": (
+                    recovery_proposal.proposal_id if recovery_proposal else None
+                ),
                 "remote_mutation_performed": False,
                 "blockers": [],
             },
@@ -17436,6 +17662,33 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             provenance=provenance,
             ledger_preflight=lineage_preflight,
         )
+        recovery_attempt = None
+        if recovery_proposal and recovery_action:
+            recovery_attempt = gaussian_recovery_attempt_receipt(
+                proposal=recovery_proposal,
+                decision=recovery_action,
+                logical_task_id=logical_task_id,
+                input_sha256=str(preflight["input_sha256"]),
+                input_hash_source=str(preflight["input_hash_source"]),
+                argv=build_gaussian_sbatch_command(
+                    workdir=str(workdir),
+                    script_path=str(script_path),
+                    node=str(node_strategy["node"]),
+                    partition=str(node_strategy["partition"]),
+                    runtime=runtime,
+                    job_name=logical_task_id,
+                ),
+                paths={
+                    "workdir": str(workdir),
+                    "input": str(workdir / input_file),
+                    "script": str(script_path),
+                    "provenance": str(provenance_path),
+                },
+                scheduler_job_id=job_id,
+                stdout=stdout,
+                stderr="",
+                exit_code=0,
+            )
         post_submit = (
             gaussian_post_submit_verification(
                 arguments,
@@ -17497,6 +17750,12 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
                 "provenance": provenance,
                 "provenance_path": str(provenance_path),
                 "recovery_lineage": lineage_execution,
+                "recovery_action": (
+                    recovery_action.model_dump(mode="json") if recovery_action else None
+                ),
+                "recovery_attempt_receipt": (
+                    recovery_attempt.model_dump(mode="json") if recovery_attempt else None
+                ),
                 "post_submit_verification": post_submit,
                 "blockers": submit_blockers,
             },
@@ -17587,6 +17846,26 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         if job_id
         else {"status": "SKIP", "reason": "job_id_missing"}
     )
+    recovery_attempt = None
+    if recovery_proposal and recovery_action and job_id:
+        recovery_attempt = gaussian_recovery_attempt_receipt(
+            proposal=recovery_proposal,
+            decision=recovery_action,
+            logical_task_id=logical_task_id,
+            input_sha256=str(preflight["input_sha256"]),
+            input_hash_source=str(preflight["input_hash_source"]),
+            argv=submit_command,
+            paths={
+                "workdir": str(preflight["resolved_workdir"]),
+                "input": f"{preflight['resolved_workdir'].rstrip('/')}/{input_file}",
+                "script": remote_script_path,
+                "provenance": remote_provenance_path,
+            },
+            scheduler_job_id=job_id,
+            stdout=str(result.get("stdout") or ""),
+            stderr=str(result.get("stderr") or ""),
+            exit_code=0 if result.get("status") == "completed" else None,
+        )
     status = "submitted" if result.get("status") == "completed" and job_id else "BLOCK"
     post_submit_blockers = list(post_submit.get("blockers") or [])
     if status == "submitted" and post_submit.get("status") != "PASS":
@@ -17624,6 +17903,12 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
             "provenance_path": remote_provenance_path,
             "provenance_execution": update_result,
             "recovery_lineage": lineage_execution,
+            "recovery_action": (
+                recovery_action.model_dump(mode="json") if recovery_action else None
+            ),
+            "recovery_attempt_receipt": (
+                recovery_attempt.model_dump(mode="json") if recovery_attempt else None
+            ),
             "post_submit_verification": post_submit,
             "blockers": []
             if status == "submitted"
@@ -18104,6 +18389,7 @@ def build_gaussian_submit_preflight(
     workdir: str,
     logical_task_id: str,
     family: str,
+    require_input_sha256: bool = False,
 ) -> JsonDict:
     canonical = gaussian_canonical_directory_check(
         workdir=workdir,
@@ -18118,6 +18404,8 @@ def build_gaussian_submit_preflight(
             local_workdir
         )
         blockers = []
+        input_sha256 = None
+        input_hash_source = None
         if not local_workdir.exists():
             blockers.append("workdir_missing")
         if not input_file:
@@ -18127,6 +18415,13 @@ def build_gaussian_submit_preflight(
             or (local_workdir / input_file).stat().st_size <= 0
         ):
             blockers.append("gaussian_input_empty_or_missing")
+        elif require_input_sha256:
+            input_path = (local_workdir / input_file).resolve()
+            if not input_path.is_relative_to(local_workdir):
+                blockers.append("gaussian_input_outside_workdir")
+            else:
+                input_sha256 = file_sha256(input_path)
+                input_hash_source = "local_verified"
         if canonical["status"] != "PASS":
             blockers.append("canonical_directory_invalid")
         return {
@@ -18138,6 +18433,8 @@ def build_gaussian_submit_preflight(
             "task_family": family,
             "canonical_directory": canonical,
             "blockers": blockers,
+            "input_sha256": input_sha256,
+            "input_hash_source": input_hash_source,
             "checks": ["workdir_exists", "input_file_exists", "canonical_directory"],
         }
     input_file = optional_string(arguments.get("input_file"))
@@ -18149,9 +18446,16 @@ def build_gaussian_submit_preflight(
                 'workdir="${workdir/#\\~/$HOME}"',
                 'workdir="${workdir//\\$USER/$USER}"',
                 'printf "__WORKDIR__|%s\\n" "$workdir"',
-                f'test -d "$workdir" && test -s "$workdir/{input_file}"',
+                f'test -d "$workdir" && test -s "$workdir"/{quote_linux(input_file)}',
             ]
         )
+        if require_input_sha256:
+            probe_script += "\n" + "\n".join(
+                [
+                    f'input_path="$workdir"/{quote_linux(input_file)}',
+                    'printf "__INPUT_SHA256__|%s\\n" "$(sha256sum -- "$input_path" | awk \'{print $1}\')"',
+                ]
+            )
     else:
         probe_script = "\n".join(
             [
@@ -18165,9 +18469,16 @@ def build_gaussian_submit_preflight(
             ]
         )
     if arguments.get("fixture_preflight_stdout") is not None:
+        fixture_stdout = str(arguments.get("fixture_preflight_stdout") or "")
+        if require_input_sha256 and arguments.get("fixture_recovery_input_sha256"):
+            fixture_stdout += (
+                "\n__INPUT_SHA256__|"
+                + str(arguments.get("fixture_recovery_input_sha256"))
+                + "\n"
+            )
         result = {
             "status": "completed",
-            "stdout": str(arguments.get("fixture_preflight_stdout") or ""),
+            "stdout": fixture_stdout,
             "stderr": "",
             "tool_id": "remote-gaussian-canonical-preflight-fixture",
             "side_effect_level": "P3_remote_read",
@@ -18184,6 +18495,7 @@ def build_gaussian_submit_preflight(
     stdout = str(result.get("stdout") or "")
     resolved = parse_marker(stdout, "__WORKDIR__") or workdir
     discovered = input_file or first_gaussian_input_from_stdout(stdout)
+    input_sha256 = parse_marker(stdout, "__INPUT_SHA256__") if require_input_sha256 else None
     blockers = []
     if result.get("status") != "completed":
         blockers.append("remote_input_probe_failed")
@@ -18191,6 +18503,10 @@ def build_gaussian_submit_preflight(
         blockers.append("gaussian_input_missing")
     if canonical["status"] != "PASS":
         blockers.append("canonical_directory_invalid")
+    if require_input_sha256 and (
+        not input_sha256 or re.fullmatch(r"[0-9a-fA-F]{64}", input_sha256) is None
+    ):
+        blockers.append("gaussian_input_sha256_missing_or_invalid")
     return {
         "status": "PASS" if not blockers else "BLOCK",
         "backend": backend,
@@ -18202,6 +18518,14 @@ def build_gaussian_submit_preflight(
         "canonical_directory": canonical,
         "execution": result,
         "blockers": blockers,
+        "input_sha256": input_sha256.lower() if input_sha256 else None,
+        "input_hash_source": (
+            "fixture_observed"
+            if arguments.get("fixture_preflight_stdout") is not None
+            else "remote_verified"
+        )
+        if require_input_sha256 and input_sha256
+        else None,
         "checks": ["remote_workdir_exists", "input_file_exists", "canonical_directory"],
     }
 
@@ -19267,6 +19591,13 @@ def build_gaussian_submit_provenance(
         "can_promote_to_success": False,
         "supersedes_job_ids": supersedes_job_ids,
         "recovery_reason": recovery_reason,
+        "recovery_proposal_id": optional_string(
+            dict(arguments.get("recovery_proposal") or {}).get("proposal_id")
+        ),
+        "parent_task_id": optional_string(arguments.get("recovery_parent_task_id")),
+        "parent_run_id": optional_string(arguments.get("recovery_parent_run_id")),
+        "parent_attempt_id": optional_string(arguments.get("recovery_parent_attempt_id")),
+        "attempt_id": optional_string(arguments.get("recovery_new_attempt_id")),
     }
 
 
@@ -19356,6 +19687,11 @@ def gaussian_recovery_ledger_remote_operation(
                 "supersedes_job_ids",
                 "recovery_reason",
                 "logical_task_id",
+                "recovery_proposal_id",
+                "parent_task_id",
+                "parent_run_id",
+                "parent_attempt_id",
+                "attempt_id",
             )
         ):
             raise ValueError("recovery_ledger_response_entry_mismatch")
@@ -19414,6 +19750,11 @@ def write_gaussian_recovery_lineage(
         "workdir": provenance.get("workdir"),
         "submitted_at": provenance.get("submitted_at"),
         "target": target,
+        "recovery_proposal_id": provenance.get("recovery_proposal_id"),
+        "parent_task_id": provenance.get("parent_task_id"),
+        "parent_run_id": provenance.get("parent_run_id"),
+        "parent_attempt_id": provenance.get("parent_attempt_id"),
+        "attempt_id": provenance.get("attempt_id"),
     }
     destination = ledger_preflight
     try:

@@ -151,7 +151,6 @@ class GaussianEngine:
         )
 
     def recover(self, failure: FailureRecord) -> RecoveryPlan:
-        return RecoveryPlan(
-            recoverable=False,
-            strategy="Inspect the recorded failure and recover verified inputs into a new project task; automatic method changes/resubmission are disabled.",
-        )
+        from chem_compute_gaussian.recovery import classify_gaussian_failure
+
+        return classify_gaussian_failure(failure)

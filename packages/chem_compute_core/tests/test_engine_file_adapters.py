@@ -10,6 +10,7 @@ from chem_compute_core.contracts import (
     ArtifactReceipt,
     CalculationTask,
     EngineFamily,
+    FailureRecord,
     GateStatus,
 )
 
@@ -21,6 +22,42 @@ def engines():
     from chem_compute_vasp.plugin import VaspEngine
 
     return {"gaussian": GaussianEngine(), "md": MdEngine(), "ml": MlEngine(), "vasp": VaspEngine()}
+
+
+@pytest.mark.parametrize(
+    "family,failure_type",
+    [
+        ("gaussian", "scf_failure"),
+        ("md", "backend_launch_failed"),
+        ("vasp", "scf_nonconverged"),
+    ],
+)
+def test_engine_recover_returns_classified_review_only_proposal(family, failure_type):
+    plan = engines()[family].recover(
+        FailureRecord(
+            run_id=f"run.{family}.fixture",
+            parent_task_id=f"task.{family}.fixture",
+            attempt_id=f"attempt.{family}.fixture.1",
+            snapshot_id=f"snapshot.{family}.fixture",
+            snapshot_sha256="d" * 64,
+            admitted_scopes=(f"/isolated/{family}/recovery-1",),
+            failure_type=failure_type,
+            message="fixture failure",
+        )
+    )
+
+    proposal = plan.proposal_receipt
+    assert proposal is not None
+    assert proposal.parent_task_id == f"task.{family}.fixture"
+    assert proposal.parent_run_id == f"run.{family}.fixture"
+    assert proposal.parent_attempt_id == f"attempt.{family}.fixture.1"
+    assert proposal.admitted_scopes == (f"/isolated/{family}/recovery-1",)
+    assert proposal.failure_snapshot_id == f"snapshot.{family}.fixture"
+    assert proposal.failure_snapshot_sha256 == "d" * 64
+    assert proposal.authorization_required is True
+    assert proposal.side_effects_performed is False
+    assert plan.gate_result is not None
+    assert plan.gate_result.status in {GateStatus.BLOCKED, GateStatus.NOT_APPLICABLE}
 
 
 def receipt(path):

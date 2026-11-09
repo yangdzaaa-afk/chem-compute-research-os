@@ -25,6 +25,12 @@ from chem_compute_core.queue_consumer import (
     _checked_recovery_claim,
     _require_recovery_claim_match,
 )
+from chem_compute_core.recovery_receipts import (
+    CompletionOutputReceipt,
+    checked_completion_output_receipt,
+    completion_receipt_blockers,
+    new_queue_attempt_id,
+)
 
 
 class InMemoryQueueConsumer(QueueConsumerPort):
@@ -105,7 +111,18 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                     for dep_id in task.spec.depends_on_task_ids
                 )
 
-                if deps_completed and self._authorization.can_dispatch(task.spec):
+                if (
+                    deps_completed
+                    and self._authorization.can_dispatch(task.spec)
+                    and all(
+                        not completion_receipt_blockers(
+                            dependency.model_dump(mode="python"), dependency_task_id=dep_id
+                        )
+                        for dep_id in task.spec.depends_on_task_ids
+                        for dependency in (self._tasks.get(dep_id),)
+                        if dependency is not None
+                    )
+                ):
                     ready_tasks.append(task)
 
             # Sort by priority (critical first) then enqueued_at (FIFO)
@@ -135,7 +152,10 @@ class InMemoryQueueConsumer(QueueConsumerPort):
     ) -> QueueTaskRecord:
         """Mark a task as dispatched to a runner."""
         return self._mark_dispatched(
-            task_id=task_id, run_id=run_id, runner_profile_ref=runner_profile_ref, claim_id=claim_id
+            task_id=task_id,
+            run_id=run_id,
+            runner_profile_ref=runner_profile_ref,
+            claim_id=claim_id,
         )
 
     def bind_recovered_dispatch(self, *, expected: QueueTaskRecord, run_id: str) -> QueueTaskRecord:
@@ -182,6 +202,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 state=QueueTaskState.DISPATCHED,
                 runner_state=RunnerQueueState.SUBMITTED,
                 run_id=run_id,
+                attempt_id=new_queue_attempt_id(),
                 dispatched_at=datetime.now(UTC),
                 retry_count=task.retry_count,
                 max_retries=task.max_retries,
@@ -263,7 +284,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 new_state = QueueTaskState.RUNNING
                 started_at: datetime | None = task.started_at or datetime.now(UTC)
             elif runner_state == RunnerQueueState.COMPLETED:
-                new_state = QueueTaskState.COMPLETED
+                new_state = task.state
                 started_at = task.started_at
             elif runner_state == RunnerQueueState.FAILED:
                 new_state = QueueTaskState.FAILED
@@ -284,6 +305,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 state=new_state,
                 runner_state=runner_state,
                 run_id=task.run_id,
+                attempt_id=task.attempt_id,
                 dispatched_at=task.dispatched_at,
                 started_at=started_at,
                 completed_at=datetime.now(UTC)
@@ -295,6 +317,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 max_retries=task.max_retries,
                 state_updated_at=datetime.now(UTC),
                 produced_evidence_refs=task.produced_evidence_refs,
+                completion_receipt=task.completion_receipt,
             )
             self._tasks[task_id] = updated
 
@@ -309,6 +332,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
         *,
         task_id: str,
         evidence_refs: tuple[str, ...],
+        completion_receipt: CompletionOutputReceipt | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as successfully completed."""
         with self._lock:
@@ -316,14 +340,24 @@ class InMemoryQueueConsumer(QueueConsumerPort):
             if task is None:
                 raise ValueError(f"Task {task_id} not found")
 
-            if task.state != QueueTaskState.RUNNING:
-                raise ValueError(f"Task {task_id} is not in RUNNING state (current: {task.state})")
+            if task.state not in {QueueTaskState.RUNNING, QueueTaskState.COMPLETED} or task.completion_receipt:
+                raise ValueError(f"Task {task_id} is not awaiting completion collection (current: {task.state})")
+            run_id = task.run_id
+            attempt_id = task.attempt_id or run_id
+            receipt = checked_completion_output_receipt(
+                task_id=task.spec.task_id,
+                run_id=run_id,
+                attempt_id=attempt_id,
+                output_refs=evidence_refs,
+                receipt=completion_receipt,
+            )
 
             updated = QueueTaskRecord(
                 spec=task.spec,
                 state=QueueTaskState.COMPLETED,
                 runner_state=RunnerQueueState.COMPLETED,
                 run_id=task.run_id,
+                attempt_id=attempt_id,
                 dispatched_at=task.dispatched_at,
                 started_at=task.started_at,
                 completed_at=datetime.now(UTC),
@@ -331,6 +365,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 max_retries=task.max_retries,
                 state_updated_at=datetime.now(UTC),
                 produced_evidence_refs=evidence_refs,
+                completion_receipt=receipt,
             )
             self._tasks[task_id] = updated
 
@@ -376,6 +411,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                     state=QueueTaskState.FAILED,
                     runner_state=RunnerQueueState.FAILED,
                     run_id=task.run_id,
+                    attempt_id=task.attempt_id,
                     dispatched_at=task.dispatched_at,
                     started_at=task.started_at,
                     completed_at=datetime.now(UTC),
@@ -448,6 +484,7 @@ class InMemoryQueueConsumer(QueueConsumerPort):
                 state=QueueTaskState.CANCELLED,
                 runner_state=RunnerQueueState.CANCELLED if task.runner_state else None,
                 run_id=task.run_id,
+                attempt_id=task.attempt_id,
                 dispatched_at=task.dispatched_at,
                 started_at=task.started_at,
                 completed_at=datetime.now(UTC),
@@ -468,7 +505,11 @@ class InMemoryQueueConsumer(QueueConsumerPort):
             ):
                 # Check if all dependencies are now completed
                 all_deps_completed = all(
-                    dep_id in self._tasks and self._tasks[dep_id].state == QueueTaskState.COMPLETED
+                    dep_id in self._tasks
+                    and not completion_receipt_blockers(
+                        self._tasks[dep_id].model_dump(mode="python"),
+                        dependency_task_id=dep_id,
+                    )
                     for dep_id in task.spec.depends_on_task_ids
                 )
 

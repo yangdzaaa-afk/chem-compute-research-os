@@ -8,6 +8,10 @@ from typing import Any, Final, Literal
 
 from chem_compute_core.contracts import DomainRef, WorkflowEdge, WorkflowGraph, WorkflowNode
 from chem_compute_core.models_state import TaskGraphModel, TaskNodeModel
+from chem_compute_core.recovery_receipts import (
+    CompletionOutputReceipt,
+    completion_receipt_blockers,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _TASK_NODE_SEQUENCE: Final = (
@@ -394,6 +398,12 @@ class CampaignDagNodeResult(BaseModel):
     node_id: str
     state: CampaignDagNodeState
     evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+    task_id: str | None = None
+    run_id: str | None = None
+    attempt_id: str | None = None
+    completion_receipt: CompletionOutputReceipt | dict[str, Any] | None = None
+    snapshot_stale: bool = False
+    freshness_status: str | None = None
     failure_class: str | None = None
     failure_message: str | None = None
 
@@ -504,10 +514,16 @@ def schedule_multi_engine_campaign_dag(
         dependency_states = [scheduled_by_id[dependency] for dependency in spec.depends_on]
         blocking_dependencies = _blocking_dependencies(dependency_states)
         waiting_dependencies = _waiting_dependencies(dependency_states)
-        if result is not None and (blocking_dependencies or waiting_dependencies):
-            raise ValueError("campaign DAG node result cannot precede dependencies")
-        if result is not None:
-            scheduled = _scheduled_node_from_result(spec, result)
+        if result is not None and blocking_dependencies:
+            scheduled = _scheduled_blocked_node(spec, blocking_dependencies)
+        elif result is not None and waiting_dependencies:
+            scheduled = _scheduled_pending_node(spec, waiting_dependencies)
+        elif result is not None:
+            receipt_blockers = _completion_receipt_blockers(spec, result)
+            if receipt_blockers:
+                scheduled = _scheduled_blocked_node(spec, receipt_blockers)
+            else:
+                scheduled = _scheduled_node_from_result(spec, result)
         elif blocking_dependencies:
             scheduled = _scheduled_blocked_node(spec, blocking_dependencies)
         elif waiting_dependencies:
@@ -538,6 +554,34 @@ def schedule_multi_engine_campaign_dag(
         status=_schedule_status(scheduled_nodes),
         blockers=tuple(dict.fromkeys(blockers)),
     )
+
+
+def _completion_receipt_blockers(
+    spec: CampaignDagNodeSpec,
+    result: CampaignDagNodeResult,
+) -> tuple[str, ...]:
+    if result.state != CampaignDagNodeState.COMPLETED:
+        return ()
+    blockers = list(
+        completion_receipt_blockers(
+            {
+                "state": result.state.value,
+                "run_id": result.run_id,
+                "attempt_id": result.attempt_id,
+                "completion_receipt": result.completion_receipt,
+                "produced_evidence_refs": result.evidence_refs,
+                "snapshot_stale": result.snapshot_stale,
+                "freshness_status": result.freshness_status,
+            },
+            dependency_task_id=result.task_id or spec.task_ref_id,
+        )
+    )
+    if blockers or not spec.evidence_output_refs:
+        return tuple(blockers)
+    receipt = CompletionOutputReceipt.model_validate(result.completion_receipt)
+    if not set(spec.evidence_output_refs).issubset(receipt.output_refs):
+        blockers.append("dependency_completion_expected_outputs_missing")
+    return tuple(dict.fromkeys(blockers))
 
 
 def compile_research_decision_task_graph(

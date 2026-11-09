@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from chem_compute_core.contracts import DomainRef, RunnerQueueState
 from chem_compute_core.durable_state import durable_state_payload_sha256
+from chem_compute_core.recovery_receipts import CompletionOutputReceipt
 
 QUEUE_CONSUMER_CONTRACT_VERSION = "chem_compute_core.queue_consumer.v1"
 QUEUE_DISPATCH_CLAIM_CONTRACT_VERSION = "chem_compute_core.queue_dispatch_claim.v1"
@@ -73,6 +74,7 @@ class QueueTaskRecord(_FrozenModel):
     state: QueueTaskState
     runner_state: RunnerQueueState | None = None
     run_id: str | None = None
+    attempt_id: str | None = None
     dispatched_at: datetime | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
@@ -81,6 +83,7 @@ class QueueTaskRecord(_FrozenModel):
     max_retries: int = Field(default=3, ge=0)
     state_updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     produced_evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
+    completion_receipt: CompletionOutputReceipt | None = None
     dispatch_claim_contract_version: str | None = None
     dispatch_claim_id: str | None = None
     dispatch_claimed_at: datetime | None = None
@@ -282,6 +285,7 @@ class QueueConsumerPort(QueueTaskReaderPort, Protocol):
         *,
         task_id: str,
         evidence_refs: tuple[str, ...],
+        completion_receipt: CompletionOutputReceipt | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as successfully completed.
 

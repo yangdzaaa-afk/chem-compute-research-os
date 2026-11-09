@@ -78,3 +78,54 @@ def test_md_recovery_routes_unknown_failures_to_operator_review() -> None:
     assert plan.recoverable is False
     assert plan.strategy == "md_terminal_review_required"
     assert "unclassified_md_failure" in _blockers("unexpected_fixture_failure")
+
+
+def test_md_recovery_plan_emits_bounded_review_only_proposal() -> None:
+    recovery = classify_md_failure(
+        FailureRecord(
+            run_id="run.md.parent",
+            parent_task_id="task.md.parent",
+            attempt_id="attempt.md.parent.1",
+            snapshot_id="snapshot.md.parent",
+            snapshot_sha256="c" * 64,
+            admitted_scopes=("/isolated/md/recovery-1",),
+            max_attempts=2,
+            attempts_used=0,
+            correction_budget=1,
+            corrections_used=0,
+            failure_type="backend_launch_failed",
+            message="fixture failure",
+            evidence_refs=["evidence.md.parent"],
+        )
+    )
+
+    proposal = recovery.proposal_receipt
+    assert proposal is not None
+    assert proposal.parent_task_id == "task.md.parent"
+    assert proposal.parent_run_id == "run.md.parent"
+    assert proposal.parent_attempt_id == "attempt.md.parent.1"
+    assert proposal.failure_class == "backend_launch_failure"
+    assert proposal.suggested_action == recovery.actions[0]
+    assert proposal.expected_side_effects
+    assert proposal.authorization_required is True
+    assert proposal.admitted_scopes == ("/isolated/md/recovery-1",)
+    assert (proposal.max_attempts, proposal.attempts_used) == (2, 0)
+    assert (proposal.correction_budget, proposal.corrections_used) == (1, 0)
+    assert proposal.evidence_ceiling == "md_recovery_advice_only"
+    assert proposal.blockers == ()
+    assert proposal.side_effects_performed is False
+    assert recovery.gate_result is not None
+    assert recovery.gate_result.status == GateStatus.BLOCKED
+
+
+def test_md_legacy_failure_proposal_blocks_without_scope_and_snapshot() -> None:
+    proposal = classify_md_failure(_failure("backend_launch_failed")).proposal_receipt
+
+    assert proposal is not None
+    assert {
+        "parent_task_id_missing",
+        "parent_attempt_id_missing",
+        "isolated_scope_required",
+        "fresh_failure_snapshot_required",
+    }.issubset(proposal.blockers)
+    assert proposal.side_effects_performed is False

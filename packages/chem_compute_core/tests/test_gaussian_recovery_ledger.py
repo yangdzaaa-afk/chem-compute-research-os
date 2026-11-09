@@ -60,6 +60,37 @@ def arguments(tmp_path, *, ledger_backend="local"):
         "ledger_backend": ledger_backend,
         "supersedes_job_ids": ["800"],
         "recovery_reason": "explicit bounded recovery",
+        "recovery_proposal": {
+            "proposal_id": "proposal.fixture",
+            "parent_task_id": "parent-task",
+            "parent_run_id": "parent-run",
+            "parent_attempt_id": "parent-attempt",
+            "failure_class": "fixture_failure",
+            "suggested_action": "submit_new_attempt",
+            "expected_side_effects": ["scheduler submission in isolated fixture scope"],
+            "admitted_scopes": [workdir],
+            "max_attempts": 2,
+            "attempts_used": 0,
+            "correction_budget": 1,
+            "corrections_used": 0,
+            "evidence_ceiling": "recovery_advice_only",
+            "failure_snapshot_id": "snapshot.fixture",
+            "failure_snapshot_sha256": "0" * 64,
+        },
+        "recovery_parent_task_id": "parent-task",
+        "recovery_parent_run_id": "parent-run",
+        "recovery_parent_attempt_id": "parent-attempt",
+        "recovery_parent_state": "failed",
+        "recovery_isolated_scope": workdir,
+        "recovery_authorization_ref": str(tmp_path / "authorization.yaml"),
+        "recovery_snapshot_id": "snapshot.fixture",
+        "recovery_snapshot_sha256": "0" * 64,
+        "recovery_snapshot_fresh": True,
+        "recovery_new_attempt_id": "h2-sp",
+        "recovery_prior_attempt_ids": ["parent-attempt"],
+        "recovery_attempts_used": 0,
+        "recovery_corrections_used": 0,
+        "fixture_recovery_input_sha256": "1" * 64,
         "fixture_sinfo_stdout": "cn10|alloc|104|104/0/0/104|\n",
         "fixture_squeue_stdout": "",
         "fixture_preflight_stdout": f"__WORKDIR__|{workdir}\nh2.gjf\n",
@@ -101,6 +132,46 @@ def test_posix_local_record_never_contacts_remote(server, tmp_path, monkeypatch)
     ledger = json.loads(Path(args["local_or_remote_ledger_path"]).read_text())
     assert ledger["entries"][0]["replacement_job_id"] == "900"
     assert result["recovery_lineage"]["backend"] == "local"
+    attempt = result["recovery_attempt_receipt"]
+    assert attempt["attempt_id"] == "h2-sp"
+    assert attempt["previous_attempt_id"] == "parent-attempt"
+    assert attempt["scheduler_job_id"] == "900"
+    assert attempt["input_sha256"] == "1" * 64
+    assert attempt["input_hash_source"] == "fixture_observed"
+    assert attempt["output_hash_status"] == "pending"
+    assert attempt["output_sha256"] == {}
+    assert result["recovery_action"]["status"] == "authorized"
+
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_blocker"),
+    [
+        (lambda args: args.pop("recovery_proposal"), "recovery_proposal_required_or_invalid"),
+        (lambda args: args.update(recovery_snapshot_fresh=False), "failure_snapshot_stale_or_mismatched"),
+        (lambda args: args.update(recovery_isolated_scope="/tmp/other"), "recovery_scope_must_match_workdir"),
+        (lambda args: args.update(recovery_new_attempt_id="parent-attempt"), "new_attempt_identity_required"),
+        (lambda args: args.update(recovery_attempts_used=2), "recovery_attempt_limit_reached"),
+        (lambda args: args.update(recovery_parent_state="unknown"), "parent_state_unresolved"),
+        (lambda args: args.update(recovery_parent_state="cancelled"), "parent_cancelled"),
+    ],
+)
+def test_recovery_submit_admission_fails_before_preflight(
+    server, tmp_path, monkeypatch, mutation, expected_blocker
+):
+    args = arguments(tmp_path)
+    mutation(args)
+    monkeypatch.setattr(
+        server,
+        "build_gaussian_submit_preflight",
+        lambda *_, **__: pytest.fail("recovery admission must run before preflight"),
+    )
+
+    result = server.remote_submit_canonical_gaussian_task(args)
+
+    assert result["status"] == "BLOCK"
+    assert expected_blocker in result["blockers"]
+    assert result["remote_preflight_performed"] is False
+    assert result["remote_mutation_performed"] is False
 
 
 def test_remote_uses_same_source_and_readonly_preflight(server, tmp_path, monkeypatch):

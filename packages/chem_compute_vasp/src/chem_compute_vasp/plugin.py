@@ -256,10 +256,9 @@ class VaspEngine:
         )
 
     def recover(self, failure: FailureRecord) -> RecoveryPlan:
-        return RecoveryPlan(
-            recoverable=False,
-            strategy="Inspect failure evidence and prepare verified inputs in a new task directory; no implicit parameter changes or resubmission.",
-        )
+        from chem_compute_vasp.recovery import classify_vasp_failure
+
+        return classify_vasp_failure(failure)
 
 
 def create_vasp_engine() -> VaspEngine:

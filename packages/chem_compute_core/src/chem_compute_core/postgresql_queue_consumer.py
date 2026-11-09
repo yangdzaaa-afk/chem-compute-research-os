@@ -36,6 +36,12 @@ from chem_compute_core.queue_consumer import (
     QueueTaskSpec,
     QueueTaskState,
 )
+from chem_compute_core.recovery_receipts import (
+    CompletionOutputReceipt,
+    checked_completion_output_receipt,
+    completion_receipt_blockers,
+    new_queue_attempt_id,
+)
 
 
 class PostgresqlQueueConsumer(QueueConsumerPort):
@@ -194,6 +200,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         resource_hints JSONB NOT NULL DEFAULT '{{}}'::jsonb,
                         runner_state TEXT,
                         run_id TEXT,
+                        attempt_id TEXT,
                         dispatched_at TIMESTAMP,
                         started_at TIMESTAMP,
                         completed_at TIMESTAMP,
@@ -203,6 +210,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         enqueued_at TIMESTAMP NOT NULL,
                         state_updated_at TIMESTAMP NOT NULL,
                         produced_evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+                        completion_receipt JSONB,
                         dispatch_claim_contract_version TEXT,
                         dispatch_claim_id TEXT,
                         dispatch_claimed_at TIMESTAMP,
@@ -222,6 +230,14 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 cur.execute(
                     f"ALTER TABLE {self._profile.schema_name}.queue_tasks "
                     "ADD COLUMN IF NOT EXISTS dispatch_claimed_at TIMESTAMP"
+                )
+                cur.execute(
+                    f"ALTER TABLE {self._profile.schema_name}.queue_tasks "
+                    "ADD COLUMN IF NOT EXISTS attempt_id TEXT"
+                )
+                cur.execute(
+                    f"ALTER TABLE {self._profile.schema_name}.queue_tasks "
+                    "ADD COLUMN IF NOT EXISTS completion_receipt JSONB"
                 )
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS idx_queue_tasks_dispatch_claim "
@@ -376,14 +392,25 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                     if depends_on:
                         cur.execute(
                             f"""
-                            SELECT COUNT(*) as completed_count
+                            SELECT *
                             FROM {self._profile.schema_name}.queue_tasks
-                            WHERE task_id = ANY(%s) AND state = 'completed'
+                            WHERE task_id = ANY(%s)
                         """,
                             (depends_on,),
                         )
-                        result = cur.fetchone()
-                        if result["completed_count"] != len(depends_on):
+                        dependency_rows = cur.fetchall()
+                        dependencies = {
+                            dependency_row["task_id"]: self._row_to_record(dependency_row)
+                            for dependency_row in dependency_rows
+                        }
+                        if not all(
+                            dep_id in dependencies
+                            and not completion_receipt_blockers(
+                                dependencies[dep_id].model_dump(mode="python"),
+                                dependency_task_id=dep_id,
+                            )
+                            for dep_id in depends_on
+                        ):
                             continue  # Not all dependencies completed
 
                     record = self._row_to_record(row)
@@ -409,6 +436,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 now = datetime.now(UTC)
+                attempt_id = new_queue_attempt_id()
 
                 cur.execute(
                     f"""
@@ -417,6 +445,9 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         state = 'dispatched',
                         runner_state = 'submitted',
                         run_id = %s,
+                        attempt_id = %s,
+                        completion_receipt = NULL,
+                        produced_evidence_refs = '[]'::jsonb,
                         dispatched_at = %s,
                         dispatch_claim_contract_version = NULL,
                         dispatch_claim_id = NULL,
@@ -427,7 +458,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         AND (%s IS NULL AND dispatch_claim_id IS NULL OR dispatch_claim_id = %s)
                     RETURNING *
                 """,
-                    (run_id, now, now, now, task_id, claim_id, claim_id),
+                    (run_id, attempt_id, now, now, now, task_id, claim_id, claim_id),
                 )
 
                 row = cur.fetchone()
@@ -550,6 +581,8 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 }
 
                 new_state = state_mapping.get(runner_state)
+                if runner_state == RunnerQueueState.COMPLETED:
+                    new_state = None
                 now = datetime.now(UTC)
 
                 if new_state:
@@ -619,12 +652,30 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         *,
         task_id: str,
         evidence_refs: tuple[str, ...],
+        completion_receipt: CompletionOutputReceipt | None = None,
     ) -> QueueTaskRecord:
         """Mark a task as successfully completed."""
         conn = self._get_connection()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 now = datetime.now(UTC)
+                cur.execute(
+                    f"SELECT * FROM {self._profile.schema_name}.queue_tasks "
+                    "WHERE task_id = %s AND state IN ('running', 'completed') "
+                    "AND completion_receipt IS NULL FOR UPDATE",
+                    (task_id,),
+                )
+                current_row = cur.fetchone()
+                if current_row is None:
+                    raise ValueError(f"Task {task_id} not found or not awaiting completion collection")
+                current = self._row_to_record(current_row)
+                receipt = checked_completion_output_receipt(
+                    task_id=current.spec.task_id,
+                    run_id=current.run_id,
+                    attempt_id=current.attempt_id or current.run_id,
+                    output_refs=evidence_refs,
+                    receipt=completion_receipt,
+                )
 
                 cur.execute(
                     f"""
@@ -635,16 +686,27 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         completed_at = %s,
                         state_updated_at = %s,
                         updated_at = %s,
-                        produced_evidence_refs = %s
-                    WHERE task_id = %s AND state = 'running'
+                        produced_evidence_refs = %s,
+                        attempt_id = %s,
+                        completion_receipt = %s::jsonb
+                    WHERE task_id = %s AND state IN ('running', 'completed')
+                        AND completion_receipt IS NULL
                     RETURNING *
                 """,
-                    (now, now, now, json.dumps(list(evidence_refs)), task_id),
+                    (
+                        now,
+                        now,
+                        now,
+                        json.dumps(list(evidence_refs)),
+                        current.attempt_id or current.run_id,
+                        json.dumps(receipt.model_dump(mode="json")),
+                        task_id,
+                    ),
                 )
 
                 row = cur.fetchone()
                 if row is None:
-                    raise ValueError(f"Task {task_id} not found or not in RUNNING state")
+                    raise ValueError(f"Task {task_id} not found or not awaiting completion collection")
 
                 # Update dependent tasks
                 self._check_and_update_dependents(cur, task_id)
@@ -693,6 +755,9 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                             state = 'ready',
                             runner_state = NULL,
                             run_id = NULL,
+                            attempt_id = NULL,
+                            completion_receipt = NULL,
+                            produced_evidence_refs = '[]'::jsonb,
                             dispatched_at = NULL,
                             started_at = NULL,
                             failure_message = %s,
@@ -867,18 +932,28 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
             # RealDictCursor already deserializes JSONB to Python objects
             depends_on = row["depends_on_task_ids"]
 
-            # Check if all dependencies are completed
+            # A terminal scheduler observation is insufficient without each
+            # dependency's identity-bound output receipt.
             cur.execute(
                 f"""
-                SELECT COUNT(*) as completed_count
+                SELECT *
                 FROM {self._profile.schema_name}.queue_tasks
-                WHERE task_id = ANY(%s) AND state = 'completed'
+                WHERE task_id = ANY(%s)
             """,
                 (depends_on,),
             )
-
-            result = cur.fetchone()
-            if result["completed_count"] == len(depends_on):
+            dependency_rows = cur.fetchall()
+            dependencies = {
+                dependency_row["task_id"]: self._row_to_record(dependency_row)
+                for dependency_row in dependency_rows
+            }
+            if all(
+                dep_id in dependencies
+                and not completion_receipt_blockers(
+                    dependencies[dep_id].model_dump(mode="python"), dependency_task_id=dep_id
+                )
+                for dep_id in depends_on
+            ):
                 # All dependencies completed, transition to READY
                 now = datetime.now(UTC)
                 cur.execute(
@@ -934,6 +1009,7 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
             state=QueueTaskState(row["state"]),
             runner_state=RunnerQueueState(row["runner_state"]) if row["runner_state"] else None,
             run_id=row["run_id"],
+            attempt_id=row.get("attempt_id"),
             dispatched_at=row["dispatched_at"],
             started_at=row["started_at"],
             completed_at=row["completed_at"],
@@ -945,6 +1021,15 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                 json.loads(row["produced_evidence_refs"])
                 if isinstance(row["produced_evidence_refs"], str)
                 else row["produced_evidence_refs"]
+            ),
+            completion_receipt=(
+                CompletionOutputReceipt.model_validate(
+                    json.loads(row["completion_receipt"])
+                    if isinstance(row["completion_receipt"], str)
+                    else row["completion_receipt"]
+                )
+                if row.get("completion_receipt")
+                else None
             ),
             dispatch_claim_contract_version=row.get("dispatch_claim_contract_version"),
             dispatch_claim_id=row.get("dispatch_claim_id"),

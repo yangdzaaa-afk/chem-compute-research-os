@@ -716,6 +716,10 @@ class CampaignQueueOrchestrator:
                         node_id=node.node_id,
                         state=CampaignDagNodeState.COMPLETED,
                         evidence_refs=task.produced_evidence_refs,
+                        task_id=task.spec.task_id,
+                        run_id=task.run_id,
+                        attempt_id=task.attempt_id,
+                        completion_receipt=task.completion_receipt,
                     )
                 )
             elif task.state in {

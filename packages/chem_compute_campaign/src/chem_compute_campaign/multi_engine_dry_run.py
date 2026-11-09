@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from chem_compute_core.contracts import WorkflowGraph
+from chem_compute_core.recovery_receipts import build_completion_output_receipt
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_campaign.task_graph import (
@@ -89,20 +90,38 @@ class CampaignMultiEngineDryRunReceipt(BaseModel):
 def orchestrate_multi_engine_campaign_dry_run(
     request: CampaignMultiEngineDryRunRequest,
 ) -> CampaignMultiEngineDryRunReceipt:
+    synthetic_outputs = {
+        node.node_id: _node_evidence_ref(request.campaign_id, node.node_id)
+        for node in request.nodes
+    }
+    schedule_nodes = tuple(
+        node.model_copy(update={"evidence_output_refs": (synthetic_outputs[node.node_id],)})
+        for node in request.nodes
+    )
     node_results = tuple(
         CampaignDagNodeResult(
             node_id=node.node_id,
             state=CampaignDagNodeState.COMPLETED,
-            evidence_refs=(_node_evidence_ref(request.campaign_id, node.node_id),),
+            evidence_refs=(synthetic_outputs[node.node_id],),
+            task_id=node.task_ref_id,
+            run_id=f"fixture-run.{request.campaign_id}.{node.node_id}",
+            attempt_id=f"fixture-attempt.{request.campaign_id}.{node.node_id}",
+            completion_receipt=build_completion_output_receipt(
+                task_id=node.task_ref_id,
+                run_id=f"fixture-run.{request.campaign_id}.{node.node_id}",
+                attempt_id=f"fixture-attempt.{request.campaign_id}.{node.node_id}",
+                output_refs=(synthetic_outputs[node.node_id],),
+            ),
         )
-        for node in request.nodes
+        for node in schedule_nodes
     )
     schedule = schedule_multi_engine_campaign_dag(
-        request.nodes,
+        schedule_nodes,
         graph_id=request.task_graph_ref,
         schedule_id=f"schedule.{request.campaign_id}.multi_engine_dry_run",
         results=node_results,
     )
+    requested_nodes = {node.node_id: node for node in request.nodes}
     node_evidence = tuple(
         CampaignMultiEngineNodeEvidence(
             node_id=node.node_id,
@@ -110,8 +129,8 @@ def orchestrate_multi_engine_campaign_dry_run(
             owner_package=node.owner_package,
             task_ref_id=node.task_ref_id,
             task_ref_type=node.task_ref_type,
-            expected_evidence_refs=node.evidence_output_refs,
-            emitted_evidence_ref=_node_evidence_ref(request.campaign_id, node.node_id),
+            expected_evidence_refs=requested_nodes[node.node_id].evidence_output_refs,
+            emitted_evidence_ref=synthetic_outputs[node.node_id],
             qualification_ceiling=node.qualification_ceiling,
         )
         for node in schedule.nodes

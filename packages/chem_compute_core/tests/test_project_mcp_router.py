@@ -23,6 +23,7 @@ from _mcp_test_helpers import (
     write_completed_vasp_task,
 )
 from chem_compute_core.contracts import scientific_decision_content_sha256
+from chem_compute_core.recovery_receipts import build_completion_output_receipt
 
 import chem_compute_core as core
 
@@ -2711,9 +2712,17 @@ def test_compute_campaign_validate_ledger_finds_ready_and_blocked_tasks() -> Non
                             "engine": "gaussian",
                             "workdir": "/remote/parent",
                             "job_id": "41001",
+                            "run_id": "run-parent",
+                            "attempt_id": "attempt-parent",
                             "state": "COMPLETED",
                             "gate": {"status": "PASS"},
                             "evidence": [{"kind": "log", "path": "/remote/parent/a.log"}],
+                            "completion_receipt": build_completion_output_receipt(
+                                task_id="parent",
+                                run_id="run-parent",
+                                attempt_id="attempt-parent",
+                                output_refs=["/remote/parent/a.log"],
+                            ).model_dump(mode="json"),
                         },
                         {
                             "task_id": "child",
@@ -2747,6 +2756,41 @@ def test_compute_campaign_validate_ledger_finds_ready_and_blocked_tasks() -> Non
         "engine",
         "workdir",
         "state",
+    ]
+
+
+def test_compute_campaign_validate_ledger_reports_unknown_task_state() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_validate_ledger",
+            {
+                "ledger": {
+                    "campaign_id": "unknown-state-campaign",
+                    "tasks": [
+                        {
+                            "task_id": "typo-task",
+                            "engine": "vasp",
+                            "workdir": "/remote/typo-task",
+                            "state": "RREAY",
+                        }
+                    ],
+                }
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["ready_task_ids"] == []
+    assert payload["blocked_tasks"] == [
+        {
+            "task_id": "typo-task",
+            "state": "RREAY",
+            "blockers": ["task_state_unrecognized"],
+        }
     ]
 
 
@@ -2933,7 +2977,19 @@ def test_compute_campaign_dag_triggers_and_side_effect_policy() -> None:
             "chem_compute_campaign_plan_dag",
             {
                 "tasks": [
-                    {"task_id": "scan", "state": "COMPLETED", "gate": {"status": "PASS"}},
+                    {
+                        "task_id": "scan",
+                        "run_id": "run-scan",
+                        "attempt_id": "attempt-scan",
+                        "state": "COMPLETED",
+                        "gate": {"status": "PASS"},
+                        "completion_receipt": build_completion_output_receipt(
+                            task_id="scan",
+                            run_id="run-scan",
+                            attempt_id="attempt-scan",
+                            output_refs=["scan.out"],
+                        ).model_dump(mode="json"),
+                    },
                     {"task_id": "ts", "deps": ["scan"], "state": "STAGED"},
                     {"task_id": "irc", "deps": ["ts"], "state": "STAGED"},
                 ]
@@ -2969,6 +3025,143 @@ def test_compute_campaign_dag_triggers_and_side_effect_policy() -> None:
     }
     assert policy["levels"]["P0_readonly"]["writes"] is False
     assert policy["levels"]["P5_remote_scheduler_write"]["requires_authorization"] is True
+
+
+@pytest.mark.parametrize(
+    ("state", "extra", "expected_blocker"),
+    [
+        ("FAILED", {}, "dependency_parent_failed"),
+        ("CANCELLED", {}, "dependency_parent_cancelled"),
+        ("UNKNOWN", {}, "dependency_parent_unknown"),
+        ("COMPLETED", {}, "dependency_completion_receipt_missing"),
+        (
+            "COMPLETED",
+            {"monitor_snapshot": {"freshness_status": "stale"}},
+            "dependency_snapshot_stale",
+        ),
+        (
+            "COMPLETED",
+            {"receipt_task_id": "other-parent"},
+            "dependency_completion_task_mismatch",
+        ),
+        (
+            "COMPLETED",
+            {"receipt_run_id": "other-run"},
+            "dependency_completion_run_mismatch",
+        ),
+        (
+            "COMPLETED",
+            {"receipt_attempt_id": "other-attempt"},
+            "dependency_completion_attempt_mismatch",
+        ),
+        (
+            "COMPLETED",
+            {"completion_receipt": {"receipt_id": "malformed"}},
+            "dependency_completion_receipt_invalid",
+        ),
+    ],
+)
+def test_compute_campaign_dependency_gate_blocks_without_fresh_completion_receipt(
+    state: str,
+    extra: dict[str, object],
+    expected_blocker: str,
+) -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        parent = {
+            "task_id": "parent",
+            "engine": "gaussian",
+            "workdir": "/remote/parent",
+            "run_id": "run-parent",
+            "attempt_id": "attempt-parent",
+            "state": state,
+        }
+        if (
+            state == "COMPLETED"
+            and expected_blocker != "dependency_completion_receipt_missing"
+            and "completion_receipt" not in extra
+        ):
+            parent["completion_receipt"] = build_completion_output_receipt(
+                task_id=str(extra.get("receipt_task_id") or "parent"),
+                run_id=str(extra.get("receipt_run_id") or "run-parent"),
+                attempt_id=str(extra.get("receipt_attempt_id") or "attempt-parent"),
+                output_refs=["/remote/parent/out.log"],
+            ).model_dump(mode="json")
+        parent.update(extra)
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_validate_ledger",
+            {
+                "ledger": {
+                    "campaign_id": "dependency-gate-campaign",
+                    "tasks": [
+                        parent,
+                        {
+                            "task_id": "child",
+                            "engine": "vasp",
+                            "workdir": "/remote/child",
+                            "state": "STAGED",
+                            "deps": ["parent"],
+                        },
+                    ],
+                }
+            },
+            1,
+        )
+        dag_payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_dag",
+            {
+                "tasks": [
+                    parent,
+                    {"task_id": "child", "state": "STAGED", "deps": ["parent"]},
+                ]
+            },
+            2,
+        )
+    finally:
+        process.kill()
+
+    assert payload["ready_task_ids"] == []
+    blocked = next(item for item in payload["blocked_tasks"] if item["task_id"] == "child")
+    assert expected_blocker in blocked["dependency_blockers"]["parent"]
+    assert "child" in dag_payload["blocked_task_ids"]
+    assert expected_blocker in dag_payload["dependency_blockers"]["child"]["parent"]
+
+
+def test_compute_campaign_dependency_gate_accepts_matching_completion_receipt() -> None:
+    process = start_mcp_server("compute")
+    try:
+        initialize_mcp(process)
+        receipt = build_completion_output_receipt(
+            task_id="parent",
+            run_id="run-parent",
+            attempt_id="attempt-parent",
+            output_refs=["/remote/parent/out.log"],
+        ).model_dump(mode="json")
+        payload = call_mcp_tool(
+            process,
+            "chem_compute_campaign_plan_dag",
+            {
+                "tasks": [
+                    {
+                        "task_id": "parent",
+                        "state": "COMPLETED",
+                        "run_id": "run-parent",
+                        "attempt_id": "attempt-parent",
+                        "completion_receipt": receipt,
+                    },
+                    {"task_id": "child", "state": "STAGED", "deps": ["parent"]},
+                ]
+            },
+            1,
+        )
+    finally:
+        process.kill()
+
+    assert payload["ready_task_ids"] == ["child"]
+    assert payload["dependency_blockers"] == {}
 
 
 def test_compute_campaign_plan_candidate_structures_builds_engine_neutral_manifest() -> None:

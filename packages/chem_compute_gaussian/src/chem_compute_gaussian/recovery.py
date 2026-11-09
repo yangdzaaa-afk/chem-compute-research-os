@@ -7,6 +7,7 @@ from chem_compute_core.contracts import (
     RecoveryPlan,
     Severity,
 )
+from chem_compute_core.recovery_receipts import RecoveryProposalReceipt, build_recovery_proposal
 
 from chem_compute_gaussian.toolkit import recovery_options
 
@@ -111,6 +112,65 @@ def classify_gaussian_failure(failure: FailureRecord) -> RecoveryPlan:
         strategy=strategy,
         actions=actions,
         gate_result=gate,
+        proposal_receipt=(
+            None
+            if failure_class == "none"
+            else _build_proposal(
+                failure,
+                failure_class=failure_class,
+                suggested_action=actions[0],
+                expected_side_effects=_expected_side_effects(actions[0]),
+                recoverable=recoverable,
+            )
+        ),
+    )
+
+
+def _build_proposal(
+    failure: FailureRecord,
+    *,
+    failure_class: str,
+    suggested_action: str,
+    expected_side_effects: tuple[str, ...],
+    recoverable: bool,
+) -> RecoveryProposalReceipt:
+    return build_recovery_proposal(
+        parent_task_id=failure.parent_task_id,
+        parent_run_id=failure.run_id,
+        parent_attempt_id=failure.attempt_id,
+        failure_class=failure_class,
+        suggested_action=suggested_action,
+        expected_side_effects=expected_side_effects,
+        admitted_scopes=failure.admitted_scopes,
+        max_attempts=(
+            failure.max_attempts
+            if failure.max_attempts is not None
+            else (1 if recoverable else 0)
+        ),
+        attempts_used=failure.attempts_used,
+        correction_budget=failure.correction_budget,
+        corrections_used=failure.corrections_used,
+        evidence_ceiling="gaussian_recovery_advice_only",
+        failure_snapshot_id=failure.snapshot_id,
+        failure_snapshot_sha256=failure.snapshot_sha256,
+    )
+
+
+def _expected_side_effects(action: str) -> tuple[str, ...]:
+    action_key = action.casefold()
+    if any(term in action_key for term in ("recollect", "artifact")):
+        proposed = "read declared parent artifacts and record a new collection receipt"
+    elif any(term in action_key for term in ("retry", "rerun", "restart", "requeue")):
+        proposed = "create a new isolated attempt and submit it only after authorization"
+    elif any(term in action_key for term in ("patch", "build")):
+        proposed = "prepare changed inputs in a new isolated scope after review"
+    elif "parser" in action_key:
+        proposed = "read existing output and record a bounded parser replay receipt"
+    else:
+        proposed = "read failure evidence and record an operator review decision"
+    return (
+        proposed,
+        "proposal generation performs no remote command, stop, input write, or submission",
     )
 
 
