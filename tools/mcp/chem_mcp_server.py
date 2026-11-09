@@ -13519,6 +13519,13 @@ REMOTE_BACKEND_SELECTOR_TOOLS = {
     "remote_gaussian_tail_log",
     "remote_collect_vasp_artifacts",
 }
+REMOTE_SUBMIT_BACKEND_ALIASES = {
+    "remote-slurm",
+    "remote_slurm",
+    "scheduler",
+    "slurm",
+    "ssh",
+}
 
 
 def remote_cluster_backend_contract(specs: list[ToolSpec]) -> list[ToolSpec]:
@@ -16753,7 +16760,20 @@ def remote_submit_gaussian_job(arguments: JsonDict, *, scheduler: str) -> JsonDi
 
 
 def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
-    backend = normalize_remote_submit_backend(arguments.get("backend"))
+    raw_backend = arguments.get("backend", "remote")
+    backend = normalize_remote_submit_backend(raw_backend)
+    if backend is None:
+        return gaussian_remote_boundary(
+            {
+                "failure_class": "backend_invalid",
+                "backend": raw_backend if isinstance(raw_backend, str) else None,
+                "blockers": ["backend_must_be_local_remote_or_supported_alias"],
+                "remote_preflight_performed": False,
+                "remote_mutation_performed": False,
+            },
+            status="BLOCK",
+            side_effect_level="P0_readonly",
+        )
     target = normalize_remote_target(optional_string(arguments.get("target")))
     raw_workdir = str(arguments["workdir"])
     uses_role_layout = bool(arguments.get("stage_id") or arguments.get("run_id"))
@@ -19116,13 +19136,15 @@ def parse_scheduler_submit_job_id(stdout: str) -> str | None:
     return match.group(1) if match else None
 
 
-def normalize_remote_submit_backend(value: object) -> str:
-    backend = str(value or "remote").strip().lower()
-    if backend in {"slurm", "ssh", "scheduler", "remote-slurm", "remote_slurm"}:
+def normalize_remote_submit_backend(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    backend = value.strip().lower()
+    if backend in REMOTE_SUBMIT_BACKEND_ALIASES:
         return "remote"
     if backend in {"local", "remote"}:
         return backend
-    return "remote"
+    return None
 
 
 def gaussian_node_resource_catalog(overrides: object) -> dict[str, JsonDict]:

@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from _mcp_test_helpers import (
+    ROOT,
     call_mcp_tool,
     initialize_mcp,
 )
@@ -1453,6 +1454,74 @@ def test_remote_canonical_gaussian_submit_returns_structured_blockers_for_bad_st
         assert payload["can_promote_to_success"] is False
     finally:
         process.kill()
+
+
+@pytest.mark.parametrize(
+    "backend",
+    ["slurm", "ssh", "scheduler", "remote-slurm", "remote_slurm", "SLURM", " SSH "],
+)
+def test_normalize_remote_submit_backend_preserves_remote_aliases(backend: str) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_server
+
+    assert chem_mcp_server.normalize_remote_submit_backend(backend) == "remote"
+
+
+def test_remote_canonical_gaussian_submit_rejects_invalid_backend_before_remote_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mcp_path = str(ROOT / "tools" / "mcp")
+    if mcp_path not in sys.path:
+        sys.path.insert(0, mcp_path)
+    import chem_mcp_server
+
+    calls: list[str] = []
+
+    def record_call(name: str):
+        def _call(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            calls.append(name)
+            return {}
+
+        return _call
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "validate_gaussian_authorization",
+        lambda *_args, **_kwargs: {"status": "authorized"},
+    )
+    for name in (
+        "gaussian_recovery_ledger_preflight",
+        "build_gaussian_submit_preflight",
+        "select_gaussian_submit_node",
+        "run_remote_process",
+        "run_process",
+        "remote_scheduler",
+    ):
+        monkeypatch.setattr(chem_mcp_server, name, record_call(name))
+
+    spec = next(
+        item
+        for item in chem_mcp_server.remote_cluster_tools()
+        if item.name == "remote_submit_canonical_gaussian_task"
+    )
+
+    payload = spec.handler(
+        {
+            "backend": "typo",
+            "workdir": "/home/gengzi/yzw/tp02-invalid-backend",
+            "input_file": "h2.gjf",
+            "authorization_ticket_path": "/tmp/valid-authorization-stub.yaml",
+        }
+    )
+
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "backend_invalid"
+    assert payload["blockers"] == ["backend_must_be_local_remote_or_supported_alias"]
+    assert payload["remote_preflight_performed"] is False
+    assert payload["remote_mutation_performed"] is False
+    assert calls == []
 
 
 def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
