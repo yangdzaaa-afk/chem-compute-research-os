@@ -1996,9 +1996,9 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         rejected_parse = advance_lifecycle("parse")
         assert rejected_parse["status"] == "error"
         assert rejected_parse["handler_executed"] is True
-        assert (
-            rejected_parse["error"]["code"] == "execution_lifecycle_persist_failed"
-        ), rejected_parse
+        assert rejected_parse["error"]["code"] == "execution_lifecycle_persist_failed", (
+            rejected_parse
+        )
         assert resolver.task_authority.read_execution_attempt("attempt.router.sqlite").stage == (
             ExecutionLifecycleStage.COLLECTED
         )
@@ -5320,34 +5320,41 @@ def test_compute_router_vasp_dos_tool_rejects_changed_source(tmp_path):
     assert "hash" in result["reason"]
 
 
-def test_compute_router_project_vasp_analyze_blocks_output_path_escape(
+def test_compute_router_project_vasp_analyze_reads_output_outside_project(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    external_output = tmp_path / "existing-results"
+    external_output.mkdir()
+    (external_output / "OUTCAR").write_text("external output", encoding="utf-8")
+    observed = []
     monkeypatch.setattr(
         mcp_server,
-        "lifecycle_delegate_tool",
-        lambda **kwargs: pytest.fail("VASP output path escape must stop before parser call"),
+        "_project_facade_vasp_parse_local_outputs",
+        lambda arguments, **kwargs: (
+            observed.append((arguments, kwargs))
+            or {"status": "ok", "analysis_result": {"observed": True}}
+        ),
     )
 
     result = mcp_server.chem_compute_project_analyze(
         {
             "project_root": str(project_root),
-            "task_id": "vasp-path-escape",
+            "task_id": "vasp-external-output",
             "engine": "vasp",
             "backend": "local",
             "analysis_kind": "output",
-            "vasp_output_dir": str(tmp_path / "outside"),
+            "vasp_output_dir": str(external_output),
             "execute": True,
         }
     )
 
-    assert result["status"] == "blocked"
-    assert "vasp_output_dir_outside_project" in result["blockers"]
-    assert result["can_promote_to_success"] is False
+    assert result["status"] == "ok", result
+    assert observed[0][1]["output_dir"] == external_output.resolve()
+    assert observed[0][1]["project_root"] == project_root.resolve()
 
 
 def test_compute_router_project_vasp_analyze_keeps_convergence_warnings_non_blocking(
@@ -6272,6 +6279,9 @@ def test_compute_router_project_ml_prepare_normalizes_local_weight_path_and_pres
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    external_weights = tmp_path / "models" / "mace.pt"
+    external_weights.parent.mkdir()
+    external_weights.write_bytes(b"model fixture")
     delegated: list[dict[str, object]] = []
 
     def delegate_tool(**kwargs):
@@ -6287,7 +6297,7 @@ def test_compute_router_project_ml_prepare_normalizes_local_weight_path_and_pres
             "engine": "ml",
             "backend": "local",
             "model": "mace",
-            "weight_ref": "weights/mace.pt",
+            "weight_ref": str(external_weights),
         }
     )
     uri_result = mcp_server.chem_compute_project_prepare(
@@ -6303,9 +6313,7 @@ def test_compute_router_project_ml_prepare_normalizes_local_weight_path_and_pres
 
     assert local_result["status"] == "ok"
     assert local_result["execution_allowed"] is True
-    assert delegated[0]["arguments"]["weight_ref"] == str(
-        (project_root / "weights" / "mace.pt").resolve()
-    )
+    assert delegated[0]["arguments"]["weight_ref"] == str(external_weights.resolve())
     assert uri_result["status"] == "ok"
     assert uri_result["execution_allowed"] is True
     assert delegated[1]["arguments"]["weight_ref"] == "artifact://models/mace-v1"
@@ -7253,8 +7261,13 @@ def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     local_bundle = project_root / "bundle"
     local_bundle.mkdir()
+    local_potcar = local_bundle / "POTCAR"
+    local_potcar.write_bytes(b"local POTCAR test fixture\n")
     remote_workdir = "/scratch/project/vasp-01"
     calls: list[tuple[str, str]] = []
 
@@ -7318,7 +7331,11 @@ def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
             "local_bundle_dir": str(local_bundle),
             "remote_workdir": remote_workdir,
             "manifest_path": str(project_root / "manifest.json"),
-            "input_bundle_arguments": {"task_family": "static", "write": True},
+            "input_bundle_arguments": {
+                "task_family": "static",
+                "potcar_path": str(local_potcar),
+                "write": True,
+            },
             "preflight_arguments": {"fixture_sinfo_stdout": "cn7|idle|52|0/52/0/52|\\n"},
         }
     )
@@ -7341,12 +7358,18 @@ def test_compute_router_project_prepare_vasp_preview_does_not_require_generated_
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     local_bundle = project_root / "bundle"
     calls: list[str] = []
 
     def delegate_tool(*, server: str, tool: str, arguments: dict[str, object]):
         calls.append(tool)
         if tool == "vasp_input_bundle_compile":
+            return {"call_status": "ok", "result": {"status": "preview"}}
+        if tool == "generate_potcar_default":
+            assert arguments["write"] is False
             return {"call_status": "ok", "result": {"status": "preview"}}
         raise AssertionError(f"unexpected delegated tool: {server}/{tool}")
 
@@ -7374,13 +7397,17 @@ def test_compute_router_project_prepare_vasp_preview_does_not_require_generated_
     assert result["status"] == "planned"
     assert result["execution_allowed"] is True
     assert result["execution_performed"] is False
-    assert result["prepare_stages"]["local_check"]["status"] == "planned"
+    assert result["prepare_stages"]["local_check"]["status"] == "deferred"
     assert result["prepare_stages"]["remote_staging"]["status"] == "planned"
-    assert calls == ["vasp_input_bundle_compile", "chem_compute_real_run_preflight"]
+    assert calls == [
+        "vasp_input_bundle_compile",
+        "generate_potcar_default",
+        "chem_compute_real_run_preflight",
+    ]
     assert not local_bundle.exists()
 
 
-def test_compute_router_project_prepare_rejects_nested_input_bundle_path_outside_project(
+def test_compute_router_project_prepare_allows_external_poscar_source_but_not_potcar(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
@@ -7390,9 +7417,7 @@ def test_compute_router_project_prepare_rejects_nested_input_bundle_path_outside
     outside_root = tmp_path / "outside"
     outside_root.mkdir()
     outside_poscar = outside_root / "POSCAR"
-    outside_potcar = outside_root / "POTCAR"
     outside_poscar.write_text("outside", encoding="utf-8")
-    outside_potcar.write_text("outside", encoding="utf-8")
     delegated: list[tuple[str, str, dict[str, object]]] = []
 
     def delegate_tool(*, server: str, tool: str, arguments: dict[str, object]):
@@ -7407,7 +7432,7 @@ def test_compute_router_project_prepare_rejects_nested_input_bundle_path_outside
     monkeypatch.setattr(
         mcp_server,
         "chem_compute_real_run_preflight",
-        lambda arguments: {"status": "ok", "side_effects_executed": False},
+        lambda _arguments: {"status": "planned", "blockers": []},
     )
 
     result = mcp_server.chem_compute_project_prepare(
@@ -7419,15 +7444,27 @@ def test_compute_router_project_prepare_rejects_nested_input_bundle_path_outside
             "execute": False,
             "input_bundle_arguments": {
                 "poscar_path": str(outside_poscar),
-                "potcar_path": str(outside_potcar),
             },
         }
     )
 
-    assert result["status"] == "blocked"
-    assert result["execution_allowed"] is False
-    assert result["blockers"] == ["poscar_path_outside_project"]
-    assert delegated == []
+    assert result["status"] == "planned", result
+    compile_call = next(call for call in delegated if call[1] == "vasp_input_bundle_compile")
+    assert compile_call[2]["poscar_path"] == str(outside_poscar.resolve())
+    assert Path(compile_call[2]["workdir"]).is_relative_to(project_root)
+
+    rejected = mcp_server.chem_compute_project_prepare(
+        {
+            "project_root": str(project_root),
+            "task_id": "vasp-outside-potcar",
+            "engine": "vasp",
+            "backend": "local",
+            "execute": False,
+            "input_bundle_arguments": {"potcar_path": str(outside_root / "POTCAR")},
+        }
+    )
+    assert rejected["status"] == "blocked", rejected
+    assert rejected["blockers"] == ["potcar_path_outside_project"]
 
 
 def test_compute_router_project_facade_projects_scientific_risk_as_warning(

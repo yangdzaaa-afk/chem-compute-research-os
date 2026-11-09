@@ -212,7 +212,8 @@ def test_existing_geometry_is_preserved_without_force_field_reoptimization(
 ):
     server, args = setup
     module = importlib.import_module("project_gaussian")
-    root = Path(args["project_root"])
+    root = Path(args["project_root"]).parent / "user-sources"
+    root.mkdir()
     if format == "xyz":
         source = root / "water.xyz"
         source.write_text("3\nAngstrom\nO 0.0 0.0 0.0\nH 0.0 0.0 0.97\nH 0.94 0.0 -0.25\n")

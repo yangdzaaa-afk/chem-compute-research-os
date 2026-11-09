@@ -23,6 +23,10 @@ def stage_remote_inputs(arguments, executor):
     sources = dict(arguments.get("remote_input_sources") or {})
     if set(sources) - set((*INPUTS, *CHECKPOINTS)):
         raise ValueError("remote_input_name_invalid")
+    generate_potcar = arguments.get("generate_remote_potcar") is True
+    if generate_potcar and "POTCAR" in sources:
+        raise ValueError("remote_potcar_source_conflicts_with_generation")
+    input_names = tuple(name for name in INPUTS if not (generate_potcar and name == "POTCAR"))
     checkpoints = set(sources) & set(CHECKPOINTS)
     identity = arguments.get("restart_identity") or {}
     if checkpoints and (
@@ -45,7 +49,7 @@ def stage_remote_inputs(arguments, executor):
     if not local.is_relative_to(project):
         raise ValueError("local_input_outside_project")
     checks, writes = [], []
-    for name in (*INPUTS, *sorted(checkpoints)):
+    for name in (*input_names, *sorted(checkpoints)):
         if name in sources:
             source = str(sources[name])
             checks.extend(
@@ -92,18 +96,19 @@ def stage_remote_inputs(arguments, executor):
             f"mkdir -- {quote_linux(workdir)}",
             *writes,
             f"cd -- {quote_linux(workdir)}",
-            "sha256sum -- " + " ".join((*INPUTS, *sorted(checkpoints))),
+            "sha256sum -- " + " ".join((*input_names, *sorted(checkpoints))),
         ]
     )
     if arguments.get("execute") is not True:
         return {"status": "planned", "remote_command": command, "readback_verified": False}
     execution = mutation(arguments, executor, command, paths=[workdir, *sources.values()])
     hashes = {}
+    expected_names = set(input_names) | checkpoints
     for line in str(execution.get("stdout") or "").splitlines():
-        match = re.fullmatch(r"([a-f0-9]{64})  (INCAR|POSCAR|KPOINTS|POTCAR|WAVECAR|CHGCAR)", line)
-        if match:
+        match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9_.-]+)", line)
+        if match and match[2] in expected_names:
             hashes[match[2]] = {"sha256": match[1]}
-    verified = execution.get("status") == "completed" and set(hashes) == set(INPUTS) | checkpoints
+    verified = execution.get("status") == "completed" and set(hashes) == expected_names
     return {
         "status": "prepared" if verified else "blocked",
         "execution": execution,

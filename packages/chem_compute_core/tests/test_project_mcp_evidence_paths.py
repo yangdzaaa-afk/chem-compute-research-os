@@ -51,6 +51,48 @@ def test_machine_evidence_root_is_partitioned_for_each_project(
     )
 
 
+def test_configured_missing_evidence_root_is_created_on_first_write_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evidence = tmp_path / "external-evidence" / "created-on-use"
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence))
+
+    lease = authorization.authorization_create_project_lease(
+        {
+            "project_root": str(project),
+            "target": "cluster-test",
+            "remote_root": "/users/test/project",
+            "resource_budget": "1 CPU",
+            "walltime_budget": "00:01:00",
+            "ttl_seconds": 3600,
+        }
+    )
+
+    assert evidence.is_dir()
+    assert lease["status"] == "ok", lease
+    assert Path(lease["lease_path"]).is_file()
+    assert Path(lease["lease_path"]).is_relative_to(evidence)
+
+
+def test_read_only_context_does_not_create_missing_evidence_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evidence = tmp_path / "external-evidence" / "read-only"
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence))
+
+    with pytest.raises(authorization.AuthorizationTicketRootPolicyError) as error:
+        authorization.configured_authorization_context(
+            {"project_root": str(project)}, create_directories=False
+        )
+
+    assert error.value.code == "evidence_root_missing"
+    assert not evidence.exists()
+
+
 def test_evidence_inside_development_source_is_rejected_before_creation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

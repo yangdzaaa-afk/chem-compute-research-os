@@ -161,7 +161,9 @@ def build_stage_response(
         claim_release_allowed = False
         reasons.append("claim_prerequisites_incomplete")
     lineage = (run_id, attempt_id, input_hash, output_hash)
-    if claim_release_allowed and any(not isinstance(item, str) or not item.strip() for item in lineage):
+    if claim_release_allowed and any(
+        not isinstance(item, str) or not item.strip() for item in lineage
+    ):
         claim_release_allowed = False
         reasons.append("claim_lineage_incomplete")
 
@@ -262,7 +264,9 @@ def stage_response_from_payload(
     return build_stage_response(
         source_mode=source_mode or default_source_mode,
         backend=source.get("backend"),
-        execution_requested=source.get("execution_requested") is True,
+        execution_requested=(
+            source.get("execution_requested") is True or source.get("execute_requested") is True
+        ),
         execution_performed=source.get("execution_performed") is True,
         files_written=source.get("files_written") is True,
         process_started=source.get("process_started") is True,
@@ -271,9 +275,7 @@ def stage_response_from_payload(
         output_collected=source.get("output_collected") is True,
         output_parsed=source.get("output_parsed") is True,
         integrity_passed=source.get("integrity_passed") is True,
-        scientific_qualification_passed=(
-            source.get("scientific_qualification_passed") is True
-        ),
+        scientific_qualification_passed=(source.get("scientific_qualification_passed") is True),
         evidence_recorded=source.get("evidence_recorded") is True,
         claim_release_allowed=source.get("claim_release_allowed") is True,
         qualification_ceiling=ceiling if isinstance(ceiling, str) else None,

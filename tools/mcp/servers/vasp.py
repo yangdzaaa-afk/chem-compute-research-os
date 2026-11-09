@@ -830,7 +830,9 @@ def tools() -> list[ToolSpec]:
                 "POSCAR, POTCAR, runbook, and checks. Writes publish complete new files "
                 "exclusively, reuse identical bytes on retry, and reject conflicting files. "
                 "An interrupted write may leave complete files; retry the same request. "
-                "This is not a multi-file transaction or execution approval."
+                "defer_potcar creates an explicitly partial local bundle for a remote-only "
+                "licensed POTCAR workflow; it does not return a submit handoff. This is not "
+                "a multi-file transaction or execution approval."
             ),
             input_schema=object_schema(
                 {
@@ -848,6 +850,10 @@ def tools() -> list[ToolSpec]:
                         "additionalProperties": {"type": "string"},
                     },
                     "incar_overrides": {"type": "object"},
+                    "defer_potcar": {
+                        "type": "boolean",
+                        "description": "Leave licensed POTCAR unmaterialized locally; the resulting bundle is partial and cannot be submitted until a remote POTCAR has been generated and verified.",
+                    },
                     "write": {"type": "boolean"},
                 },
                 required=["workdir", "task_family"],
@@ -1952,6 +1958,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         }
     poscar_path = Path(str(arguments.get("poscar_path") or workdir / "POSCAR")).resolve()
     potcar_path = Path(str(arguments.get("potcar_path") or workdir / "POTCAR")).resolve()
+    defer_potcar = arguments.get("defer_potcar") is True
     runbook_text = (
         "\n".join(
             [
@@ -1976,6 +1983,8 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             normalized += "\n"
         planned[name] = normalized.encode("utf-8")
     for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
+        if name == "POTCAR" and defer_potcar:
+            continue
         source_path = Path(str(arguments.get(field) or workdir / name)).absolute()
         assert_no_reparse_path(Path(source_path.anchor), source_path)
         if arguments.get(field) and not source_path.exists():
@@ -2015,7 +2024,11 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             }
         except AuthorizationTicketRootPolicyError as exc:
             return {"status": "BLOCK", "blockers": [exc.code]}
-    input_summary = vasp_validate_input_set({"workdir": str(workdir)}) if workdir.exists() else None
+    input_summary = (
+        vasp_validate_input_set({"workdir": str(workdir)})
+        if workdir.exists() and not defer_potcar
+        else None
+    )
     # Once written, the destination bytes are the input authority for this check.
     checked_poscar = workdir / "POSCAR" if write else poscar_path
     checked_potcar = workdir / "POTCAR" if write else potcar_path
@@ -2030,23 +2043,28 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         )
         if checked_poscar.exists()
         and checked_potcar.exists()
+        and not defer_potcar
         and (write or ("POSCAR" in copied_files and "POTCAR" in copied_files))
         else None
     )
     planned_input_bytes = {name: raw for name, raw in planned.items() if name != "runbook.md"}
-    submit_handoff = build_vasp_input_bundle_submit_handoff(
-        workdir=workdir,
-        family=family,
-        input_summary=input_summary,
-        potcar_summary=potcar_summary,
-        planned_input_bytes=planned_input_bytes,
-        poscar_path=checked_poscar,
-        potcar_path=checked_potcar,
-        potential_family=optional_string(arguments.get("potential_family")),
-        potential_mapping=arguments.get("potential_mapping"),
-    )
+    submit_handoff = None
+    if not defer_potcar:
+        submit_handoff = build_vasp_input_bundle_submit_handoff(
+            workdir=workdir,
+            family=family,
+            input_summary=input_summary,
+            potcar_summary=potcar_summary,
+            planned_input_bytes=planned_input_bytes,
+            poscar_path=checked_poscar,
+            potcar_path=checked_potcar,
+            potential_family=optional_string(arguments.get("potential_family")),
+            potential_mapping=arguments.get("potential_mapping"),
+        )
     return {
-        "status": "compiled" if write else "preview",
+        "status": ("partial" if write else "preview")
+        if defer_potcar
+        else ("compiled" if write else "preview"),
         "workdir": str(workdir),
         "task_family": family,
         "profile": profile,
@@ -2063,7 +2081,12 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             for name, content in files.items()
         },
         "copied_files": copied_files,
-        "source_files": {"POSCAR": str(poscar_path), "POTCAR": str(potcar_path)},
+        "source_files": {
+            "POSCAR": str(poscar_path),
+            "POTCAR": None if defer_potcar else str(potcar_path),
+        },
+        "deferred_inputs": ["POTCAR"] if defer_potcar else [],
+        "local_potcar_read": False if defer_potcar else None,
         "kpoints_plan": kpoints_plan,
         "potcar_order": potcar_summary,
         "input_summary": input_summary,
@@ -2998,9 +3021,7 @@ def vasp_potcar_verify_order(arguments: JsonDict) -> JsonDict:
             result.setdefault("problems", []).append("potcar_remote_integrity_metadata_unverified")
         if arguments.get("require_complete"):
             if result["potcar_dataset_end_count"] is None:
-                result.setdefault("problems", []).append(
-                    "potcar_dataset_terminator_unverified"
-                )
+                result.setdefault("problems", []).append("potcar_dataset_terminator_unverified")
             elif result["potcar_dataset_end_count"] != len(result.get("poscar_symbols") or []):
                 result.setdefault("problems", []).append("potcar_dataset_terminator_mismatch")
         result["problems"] = sorted(set(result.get("problems") or []))

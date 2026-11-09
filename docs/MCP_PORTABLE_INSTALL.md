@@ -162,7 +162,7 @@ python /absolute/path/release/manage.py rollback --manager-root /absolute/path/m
 | 配置 | 含义 |
 |---|---|
 | `CHEM_COMPUTE_PROJECT_ROOT` | 实际项目目录；也可按调用传入 `project_root`，或在独立项目目录启动 |
-| `CHEM_COMPUTE_EVIDENCE_ROOT` | 真实执行前必须显式配置的外部证据目录 |
+| `CHEM_COMPUTE_EVIDENCE_ROOT` | 真实执行前必须显式配置的外部证据目录；目录不存在时首次记录会创建 |
 | `CHEM_REMOTE_SSH_TARGET` | 本机 SSH 配置中的目标别名；没有个人集群默认值 |
 | `CHEM_REMOTE_PROJECT_ROOT` | 远程允许访问的绝对项目目录；缺失时拒绝路径访问 |
 | `CHEM_REMOTE_PROFILE_ID` | 可选远程配置名称，默认 `remote-cluster` |

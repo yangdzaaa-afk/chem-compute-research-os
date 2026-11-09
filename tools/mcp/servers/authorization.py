@@ -379,12 +379,8 @@ def authorization_create_ticket(arguments: JsonDict) -> JsonDict:
     expires_at = created_at + timedelta(seconds=int(arguments.get("ttl_seconds") or 3600))
     ticket = {
         "authorization_id": ticket_id,
-        "project_root": str(
-            resolve_project_root(optional_string(arguments.get("project_root")))
-        ),
-        "evidence_root": str(
-            configured_authorization_context(arguments)["evidence_root"]
-        ),
+        "project_root": str(resolve_project_root(optional_string(arguments.get("project_root")))),
+        "evidence_root": str(configured_authorization_context(arguments)["evidence_root"]),
         "purpose": str(arguments["purpose"]),
         "operator": str(arguments["operator"]),
         "target": str(arguments["target"]),
@@ -1194,18 +1190,14 @@ def resolve_bound_ticket(
                     "authorization_ticket_path_out_of_scope"
                 ) from exc
             if not isinstance(raw_ticket, dict):
-                raise AuthorizationTicketRootPolicyError(
-                    "authorization_ticket_invalid"
-                ) from None
+                raise AuthorizationTicketRootPolicyError("authorization_ticket_invalid") from None
             fallback_context = dict(arguments)
             for name in ("project_root", "evidence_root"):
                 if not optional_string(fallback_context.get(name)) and optional_string(
                     raw_ticket.get(name)
                 ):
                     fallback_context[name] = raw_ticket[name]
-            approved_root, ticket_root_policy_id = configured_approved_ticket_root(
-                fallback_context
-            )
+            approved_root, ticket_root_policy_id = configured_approved_ticket_root(fallback_context)
             candidate = assert_confined_ticket_path(candidate_path, approved_root=approved_root)
     else:
         approved_root, ticket_root_policy_id = configured_approved_ticket_root(arguments)
@@ -1412,9 +1404,16 @@ def configured_authorization_context(
         raise AuthorizationTicketRootPolicyError("evidence_root_invalid")
     if path_is_reparse_point(evidence_root):
         raise AuthorizationTicketRootPolicyError("evidence_root_reparse_forbidden")
-    evidence_root = evidence_root.resolve()
+    evidence_root = evidence_root.resolve(strict=False)
     if evidence_root.is_relative_to(PROJECT_ROOT.resolve()):
         raise AuthorizationTicketRootPolicyError("evidence_root_inside_source_repository")
+    if not evidence_root.exists() and create_directories:
+        try:
+            evidence_root.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise AuthorizationTicketRootPolicyError(
+                "evidence_root_unavailable", details={"os_error": type(error).__name__}
+            ) from error
     if not evidence_root.exists() or not evidence_root.is_dir():
         raise AuthorizationTicketRootPolicyError("evidence_root_missing")
     configured_root = optional_string(arguments.get("ticket_root"))
@@ -1582,9 +1581,7 @@ def assert_no_reparse_path(approved_root: Path, path: Path) -> None:
         if is_ancestor_alias:
             continue
         if current == approved_root:
-            raise AuthorizationTicketRootPolicyError(
-                "authorization_ticket_root_reparse_forbidden"
-            )
+            raise AuthorizationTicketRootPolicyError("authorization_ticket_root_reparse_forbidden")
         raise AuthorizationTicketRootPolicyError("authorization_ticket_path_reparse_forbidden")
 
 

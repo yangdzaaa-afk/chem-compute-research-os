@@ -2276,7 +2276,11 @@ def project_facade_output_schema() -> JsonDict:
             "execution_allowed": {"type": "boolean"},
             "execute_requested": {"type": "boolean"},
             "execution_performed": {"type": "boolean"},
+            "files_written": {"type": "boolean"},
+            "source_mode": {"type": "string"},
+            "input_hash": {"type": "string"},
             "quality_status": {"type": "string"},
+            "input_identity": {"type": "object"},
             "scientific_warnings": {"type": "array", "items": {"type": "string"}},
             "evidence_level": {"type": "string"},
             "blockers": {"type": "array", "items": {"type": "string"}},
@@ -2470,7 +2474,11 @@ def compute_router_tools() -> list[ToolSpec]:
             description=(
                 "Prepare one task inside an explicitly named project. This is a compact "
                 "user-facing facade over the existing engine preflight handlers; it does not "
-                "submit jobs and does not accept internal execution-binding fields."
+                "submit jobs and does not accept internal execution-binding fields. For daily "
+                "remote VASP preparation without a local POTCAR, it can stage the other inputs "
+                "and generate and verify POTCAR remotely with the configured VASPKIT profile; "
+                "only redacted integrity metadata is returned. Controlled execution remains "
+                "blocked until its bundle gate can bind that remote POTCAR."
             ),
             input_schema=object_schema(
                 {
@@ -2508,7 +2516,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "resources": {"type": "object"},
                     "input_bundle_arguments": {
                         "type": "object",
-                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or project-confined structure_path (plain XYZ in Angstrom, single 3D MOL/SDF). Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: existing input bundle compiler options.",
+                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options; read-only POSCAR sources may be outside project_root, while generated inputs stay in the project. Remote daily preparation may defer licensed POTCAR to configured remote VASPKIT, returning only its hash, size, and safe order verification.",
                     },
                     "materialize_arguments": {"type": "object"},
                     "system_asset_ref": {"type": "string"},
@@ -4256,6 +4264,17 @@ _PROJECT_FACADE_REFERENCE_FIELDS = (
     "trajectory_ref",
     "weight_ref",
 )
+_PROJECT_FACADE_READ_ONLY_SOURCE_FIELDS = frozenset(
+    {
+        *_PROJECT_FACADE_REFERENCE_FIELDS,
+        "analysis_index_path",
+        "analysis_source_path",
+        "log_path",
+        "poscar_path",
+        "structure_path",
+        "vasp_output_dir",
+    }
+)
 _PROJECT_FACADE_PATH_SUFFIXES = frozenset(
     {".cif", ".dcd", ".gro", ".json", ".pdb", ".pt", ".pth", ".psf", ".top", ".yaml", ".yml"}
 )
@@ -4364,8 +4383,9 @@ def _project_facade_resolve_local_path(
     *,
     project_root: Path,
     field: str,
+    allow_external_source: bool = False,
 ) -> tuple[Path | None, JsonDict | None]:
-    """Resolve a local facade path inside the selected project."""
+    """Resolve a project path or an explicitly selected read-only source."""
 
     text = optional_string(value)
     if not text:
@@ -4386,11 +4406,11 @@ def _project_facade_resolve_local_path(
     if not path.is_absolute():
         path = project_root / path
     path = path.resolve(strict=False)
-    if not path.is_relative_to(project_root):
+    if not path.is_relative_to(project_root) and not allow_external_source:
         return None, {
             "status": "blocked",
             "blockers": [f"{field}_outside_project"],
-            "message": f"{field} 必须位于当前项目目录内, 不能越界访问其他项目。",
+            "message": f"{field} 的写入或项目产物路径必须位于当前项目目录内。",
         }
     return path, None
 
@@ -4500,7 +4520,10 @@ def _project_facade_normalize_local_arguments(
                 if field in {"analysis_source_path", "analysis_index_path"}:
                     continue
             path, error = _project_facade_resolve_local_path(
-                result.get(field), project_root=project_root, field=field
+                result.get(field),
+                project_root=project_root,
+                field=field,
+                allow_external_source=field in _PROJECT_FACADE_READ_ONLY_SOURCE_FIELDS,
             )
             if error is not None:
                 return None, error
@@ -4685,7 +4708,9 @@ def _project_facade_remote_lease_block(
     return {
         "status": "blocked",
         "blockers": list(checked.get("blockers") or ["project_lease_required"]),
-        "message": "远端操作需要当前计算项目的有效授权范围; MCP 不接受伪造或跨项目授权。",
+        "message": (
+            "首次远端写入前请为本项目设置一次远端范围。后续 MCP 会自动复用。每次调用无需填写内部票据。"
+        ),
         "authorization": checked,
     }
 
@@ -5173,25 +5198,7 @@ def _project_facade_vasp_prepare(
 ) -> tuple[JsonDict, JsonDict, JsonDict | None]:
     """Run optional local input preparation, staging, readback, then preflight."""
 
-    if backend != "local" and arguments.get("remote_input_sources"):
-        from project_vasp import stage_remote_inputs
-        from servers.vasp_daily import daily_vasp_submit
-
-        staged = stage_remote_inputs(
-            {**arguments, "project_root": str(project_root)}, run_remote_process
-        )
-        info = {
-            "remote_staging": staged,
-            "readback_verified": staged.get("readback_verified", False),
-        }
-        if arguments.get("execute") is not True or not staged.get("readback_verified"):
-            return staged, info, None
-        checked = daily_vasp_submit(
-            {**arguments, "workdir": arguments["remote_workdir"], "dry_run": True}
-        )
-        info["submission_preflight"] = checked
-        return checked, info, None
-
+    remote_input_sources = dict(arguments.get("remote_input_sources") or {})
     nested_preflight = (
         dict(arguments.get("preflight_arguments"))
         if isinstance(arguments.get("preflight_arguments"), dict)
@@ -5228,26 +5235,138 @@ def _project_facade_vasp_prepare(
             None,
         )
 
+    explicit_local_poscar = optional_string(
+        input_bundle_arguments.get("poscar_path")
+    ) or optional_string(nested_preflight.get("poscar_path"))
+    local_poscar_exists = (local_bundle_path / "POSCAR").is_file() and not (
+        local_bundle_path / "POSCAR"
+    ).is_symlink()
+    if "POSCAR" in remote_input_sources and (explicit_local_poscar or local_poscar_exists):
+        return (
+            {"status": "blocked", "blockers": ["vasp_poscar_source_conflict"]},
+            {"execution_order": []},
+            None,
+        )
+    generated_remote_conflicts = set(remote_input_sources) & {"INCAR", "KPOINTS"}
+    if input_bundle_arguments and generated_remote_conflicts:
+        return (
+            {
+                "status": "blocked",
+                "blockers": ["vasp_generated_input_source_conflict"],
+                "conflicting_inputs": sorted(generated_remote_conflicts),
+            },
+            {"execution_order": []},
+            None,
+        )
+
+    if backend != "local" and "POTCAR" in remote_input_sources:
+        from project_vasp import stage_remote_inputs
+        from servers.vasp_daily import daily_vasp_submit
+
+        staged = stage_remote_inputs(
+            {**arguments, "project_root": str(project_root)}, run_remote_process
+        )
+        info = {
+            "remote_staging": staged,
+            "readback_verified": staged.get("readback_verified", False),
+        }
+        if arguments.get("execute") is not True or not staged.get("readback_verified"):
+            return staged, info, None
+        checked = daily_vasp_submit(
+            {**arguments, "workdir": arguments["remote_workdir"], "dry_run": True}
+        )
+        info["submission_preflight"] = checked
+        return checked, info, None
+
     execute = arguments.get("execute") is True
+    remote_workdir = optional_string(arguments.get("remote_workdir")) or optional_string(
+        nested_preflight.get("remote_workdir")
+    )
+    if not remote_workdir and backend != "local":
+        nested_workdir = optional_string(nested_preflight.get("workdir"))
+        if nested_workdir and nested_workdir.startswith("/"):
+            remote_workdir = nested_workdir
+    explicit_local_potcar = optional_string(
+        input_bundle_arguments.get("potcar_path")
+    ) or optional_string(nested_preflight.get("potcar_path"))
+    local_potcar = (
+        Path(explicit_local_potcar) if explicit_local_potcar else local_bundle_path / "POTCAR"
+    )
+    remote_potcar_generation = (
+        backend != "local"
+        and "POTCAR" not in remote_input_sources
+        and not explicit_local_potcar
+        and not (local_potcar.is_file() and not local_potcar.is_symlink())
+    )
+    if remote_potcar_generation and execute and not remote_workdir:
+        return (
+            {"status": "blocked", "blockers": ["remote_workdir_required"]},
+            {"execution_order": ["local_input_generation", "remote_potcar_generation"]},
+            None,
+        )
+    if (
+        remote_potcar_generation
+        and execute
+        and normalize_execution_mode(
+            arguments.get("execution_mode"),
+            default=active_execution_mode() or configured_execution_mode(),
+        )
+        is ExecutionMode.CONTROLLED
+    ):
+        return (
+            {
+                "status": "blocked",
+                "blockers": ["controlled_remote_potcar_bundle_binding_unsupported"],
+            },
+            {"execution_order": ["local_input_generation", "remote_potcar_generation"]},
+            None,
+        )
+    if backend != "local" and remote_input_sources and not remote_potcar_generation:
+        from project_vasp import stage_remote_inputs
+        from servers.vasp_daily import daily_vasp_submit
+
+        staged = stage_remote_inputs(
+            {**arguments, "project_root": str(project_root)}, run_remote_process
+        )
+        info = {
+            "remote_staging": staged,
+            "readback_verified": staged.get("readback_verified", False),
+        }
+        if arguments.get("execute") is not True or not staged.get("readback_verified"):
+            return staged, info, None
+        checked = daily_vasp_submit({**arguments, "workdir": remote_workdir, "dry_run": True})
+        info["submission_preflight"] = checked
+        return checked, info, None
+
     stage_info: JsonDict = {
         "execution_order": [
             "local_input_generation",
-            "local_input_check",
+            "local_input_check" if not remote_potcar_generation else "remote_input_check_deferred",
             "remote_input_staging",
             "remote_readback_verification",
+            *(["remote_potcar_generation"] if remote_potcar_generation else []),
             "submission_preflight",
         ],
         "local_bundle_dir": str(local_bundle_path),
+        **(
+            {
+                "remote_potcar_source": "vaspkit_default",
+                "local_potcar_materialized": False,
+            }
+            if remote_potcar_generation
+            else {}
+        ),
     }
     compile_result: JsonDict | None = None
     if input_bundle_arguments:
         compile_arguments = dict(input_bundle_arguments)
         compile_arguments["workdir"] = str(local_bundle_path)
-        compile_arguments["project_root"] = str(project_root)
         compile_arguments.setdefault(
             "task_family", optional_string(arguments.get("task_family")) or "default"
         )
-        compile_arguments.setdefault("write", execute)
+        if remote_potcar_generation:
+            compile_arguments["defer_potcar"] = True
+        compile_arguments["write"] = execute
         compile_result = lifecycle_delegate_tool(
             server="vasp",
             tool="vasp_input_bundle_compile",
@@ -5262,11 +5381,25 @@ def _project_facade_vasp_prepare(
         and _project_facade_result_payload(compile_result).get("status") in {"preview", "planned"}
         and not all(
             (local_bundle_path / name).is_file() and not (local_bundle_path / name).is_symlink()
-            for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
+            for name in (
+                ("INCAR", "KPOINTS", "POSCAR")
+                if remote_potcar_generation
+                else ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
+            )
         )
     )
     local_check = (
         {
+            "call_status": "ok",
+            "result": {
+                "status": "deferred",
+                "required_files": ["INCAR", "KPOINTS", "POSCAR"],
+                "deferred_files": ["POTCAR"],
+                "message": "POTCAR 将在远端由 VASPKIT 生成, 完整输入检查在远端完成。",
+            },
+        }
+        if remote_potcar_generation
+        else {
             "call_status": "ok",
             "result": {
                 "status": "planned",
@@ -5284,15 +5417,10 @@ def _project_facade_vasp_prepare(
     if _project_facade_delegated_blocked(local_check):
         return local_check, stage_info, None
 
-    remote_workdir = optional_string(arguments.get("remote_workdir")) or optional_string(
-        nested_preflight.get("remote_workdir")
-    )
-    if not remote_workdir and backend != "local":
-        nested_workdir = optional_string(nested_preflight.get("workdir"))
-        if nested_workdir and nested_workdir.startswith("/"):
-            remote_workdir = nested_workdir
     handoff = _project_facade_result_payload(compile_result or {}).get("submit_handoff")
     handoff = handoff if isinstance(handoff, dict) else {}
+    if remote_potcar_generation:
+        handoff = {}
     if backend != "local":
         if not remote_workdir:
             return (
@@ -5323,73 +5451,218 @@ def _project_facade_vasp_prepare(
             )
             if lease_block is not None:
                 return lease_block, stage_info, None
-            materialize_arguments = (
-                dict(arguments.get("materialize_arguments"))
-                if isinstance(arguments.get("materialize_arguments"), dict)
-                else {}
-            )
-            manifest_value = optional_string(
-                arguments.get("materialization_manifest_path")
-            ) or optional_string(arguments.get("manifest_path"))
-            if not manifest_value or manifest_value.startswith("/"):
-                manifest_value = str(
-                    project_root / ".chem-compute" / "manifests" / f"{task_id}.json"
+            if remote_potcar_generation:
+                potcar_ticket = issue_project_operation_ticket(
+                    {**arguments, "project_root": str(project_root)},
+                    action="generate_potcar_default",
+                    engine="vasp",
+                    operation="prepare",
+                    target=target,
+                    remote_paths=[remote_workdir],
+                    expected_artifacts=["POTCAR"],
+                    command_candidates=[f"generate_potcar_default workdir={remote_workdir}"],
                 )
-            manifest_path, manifest_error = _project_facade_resolve_local_path(
-                manifest_value, project_root=project_root, field="manifest_path"
-            )
-            if manifest_error is not None or manifest_path is None:
-                return (
-                    manifest_error
-                    or {
-                        "status": "blocked",
-                        "blockers": ["manifest_path_invalid"],
+                if potcar_ticket.get("status") != "authorized":
+                    return (
+                        {
+                            "status": "blocked",
+                            "blockers": list(
+                                potcar_ticket.get("blockers") or ["project_lease_required"]
+                            ),
+                            "authorization": potcar_ticket,
+                        },
+                        stage_info,
+                        None,
+                    )
+                from project_vasp import stage_remote_inputs
+
+                staged = stage_remote_inputs(
+                    {
+                        **arguments,
+                        "project_root": str(project_root),
+                        "local_bundle_dir": str(local_bundle_path),
+                        "remote_workdir": remote_workdir,
+                        "generate_remote_potcar": True,
                     },
-                    stage_info,
-                    None,
+                    run_remote_process,
                 )
-            materialize_arguments.update(
-                {
-                    "backend": backend,
+                stage_info["remote_staging"] = staged
+                if not staged.get("readback_verified"):
+                    return (
+                        {
+                            "status": "blocked",
+                            "blockers": list(
+                                staged.get("blockers") or ["remote_input_staging_not_verified"]
+                            ),
+                            "remote_staging": staged,
+                        },
+                        stage_info,
+                        None,
+                    )
+                potcar_arguments: JsonDict = {
+                    "backend": "remote",
                     "target": target,
-                    "local_bundle_dir": str(local_bundle_path),
-                    "remote_workdir": remote_workdir,
-                    "manifest_path": str(manifest_path),
-                    "project_root": str(project_root),
+                    "workdir": remote_workdir,
+                    "profile": "vaspkit_default",
+                    "write": True,
+                    "authorization_ticket_path": potcar_ticket["ticket_path"],
+                    "timeout_seconds": int(arguments.get("timeout_seconds") or 600),
                 }
-            )
-            for key in (
-                "project_lease_path",
-                "lease_id",
-                "resources",
-                "timeout_seconds",
-            ):
-                if arguments.get(key) is not None:
-                    materialize_arguments[key] = arguments[key]
-            for key in (
-                "input_bundle_ref",
-                "input_bundle_manifest_ref",
-                "input_bundle_gate_ref",
-                "input_bundle_gate_status",
-            ):
-                if handoff.get(key) is not None:
-                    materialize_arguments.setdefault(key, handoff[key])
-            materialize_result = lifecycle_delegate_tool(
-                server="vasp",
-                tool="vasp_materialize_input_bundle",
-                arguments=materialize_arguments,
-            )
-            materialize_payload = _project_facade_result_payload(materialize_result)
-            stage_info["remote_staging"] = materialize_payload
-            stage_info["readback_verified"] = bool(materialize_payload.get("readback_verified"))
-            if (
-                _project_facade_delegated_blocked(materialize_result)
-                or not stage_info["readback_verified"]
-            ):
-                return materialize_result, stage_info, None
+                for source in (input_bundle_arguments, nested_preflight, arguments):
+                    for key in ("potential_family", "potential_mapping"):
+                        if source.get(key) is not None:
+                            potcar_arguments.setdefault(key, source[key])
+                generated = lifecycle_delegate_tool(
+                    server="vasp",
+                    tool="generate_potcar_default",
+                    arguments=potcar_arguments,
+                )
+                generated_payload = _project_facade_result_payload(generated)
+                stage_info["remote_potcar_generation"] = generated_payload
+                if (
+                    _project_facade_delegated_blocked(generated)
+                    or generated_payload.get("status") != "written"
+                ):
+                    return generated, stage_info, None
+                staged_identity = staged.get("input_identity")
+                staged_identity = staged_identity if isinstance(staged_identity, dict) else {}
+                output = generated_payload.get("output")
+                output = output if isinstance(output, dict) else {}
+                verification = generated_payload.get("verification")
+                verification = verification if isinstance(verification, dict) else {}
+                potcar_digest = str(output.get("sha256") or "")
+                if potcar_digest.startswith("sha256:"):
+                    potcar_digest = potcar_digest.removeprefix("sha256:")
+                verified_potcar_digest = str(verification.get("potcar_sha256") or "")
+                if verified_potcar_digest.startswith("sha256:"):
+                    verified_potcar_digest = verified_potcar_digest.removeprefix("sha256:")
+                potcar_size = output.get("byte_size")
+                safe_input_identity = {
+                    name: {"sha256": str(details.get("sha256") or ""), "source": "remote_stage"}
+                    for name, details in staged_identity.items()
+                    if name in {"INCAR", "POSCAR", "KPOINTS"}
+                    and isinstance(details, dict)
+                    and re.fullmatch(r"[a-fA-F0-9]{64}", str(details.get("sha256") or ""))
+                }
+                if (
+                    isinstance(potcar_size, int)
+                    and not isinstance(potcar_size, bool)
+                    and potcar_size > 0
+                    and re.fullmatch(r"[a-fA-F0-9]{64}", potcar_digest)
+                    and potcar_digest.lower() == verified_potcar_digest.lower()
+                ):
+                    safe_input_identity["POTCAR"] = {
+                        "sha256": potcar_digest.lower(),
+                        "bytes": potcar_size,
+                        "source": "remote_vaspkit_default",
+                        "content_redacted": True,
+                    }
+                stage_info["input_identity"] = safe_input_identity
+                stage_info["readback_verified"] = bool(
+                    staged.get("readback_verified")
+                    and {"INCAR", "POSCAR", "KPOINTS"} <= set(safe_input_identity)
+                    and "POTCAR" in safe_input_identity
+                    and verification.get("status") == "ok"
+                )
+                if not stage_info["readback_verified"]:
+                    return (
+                        {
+                            "status": "blocked",
+                            "blockers": ["remote_potcar_verification_not_confirmed"],
+                            "remote_potcar_generation": generated_payload,
+                        },
+                        stage_info,
+                        None,
+                    )
+            else:
+                materialize_arguments = (
+                    dict(arguments.get("materialize_arguments"))
+                    if isinstance(arguments.get("materialize_arguments"), dict)
+                    else {}
+                )
+                manifest_value = optional_string(
+                    arguments.get("materialization_manifest_path")
+                ) or optional_string(arguments.get("manifest_path"))
+                if not manifest_value or manifest_value.startswith("/"):
+                    manifest_value = str(
+                        project_root / ".chem-compute" / "manifests" / f"{task_id}.json"
+                    )
+                manifest_path, manifest_error = _project_facade_resolve_local_path(
+                    manifest_value, project_root=project_root, field="manifest_path"
+                )
+                if manifest_error is not None or manifest_path is None:
+                    return (
+                        manifest_error
+                        or {
+                            "status": "blocked",
+                            "blockers": ["manifest_path_invalid"],
+                        },
+                        stage_info,
+                        None,
+                    )
+                materialize_arguments.update(
+                    {
+                        "backend": backend,
+                        "target": target,
+                        "local_bundle_dir": str(local_bundle_path),
+                        "remote_workdir": remote_workdir,
+                        "manifest_path": str(manifest_path),
+                        "project_root": str(project_root),
+                    }
+                )
+                for key in (
+                    "project_lease_path",
+                    "lease_id",
+                    "resources",
+                    "timeout_seconds",
+                ):
+                    if arguments.get(key) is not None:
+                        materialize_arguments[key] = arguments[key]
+                for key in (
+                    "input_bundle_ref",
+                    "input_bundle_manifest_ref",
+                    "input_bundle_gate_ref",
+                    "input_bundle_gate_status",
+                ):
+                    if handoff.get(key) is not None:
+                        materialize_arguments.setdefault(key, handoff[key])
+                materialize_result = lifecycle_delegate_tool(
+                    server="vasp",
+                    tool="vasp_materialize_input_bundle",
+                    arguments=materialize_arguments,
+                )
+                materialize_payload = _project_facade_result_payload(materialize_result)
+                stage_info["remote_staging"] = materialize_payload
+                stage_info["readback_verified"] = bool(materialize_payload.get("readback_verified"))
+                if (
+                    _project_facade_delegated_blocked(materialize_result)
+                    or not stage_info["readback_verified"]
+                ):
+                    return materialize_result, stage_info, None
         else:
             stage_info["remote_staging"] = {"status": "planned"}
             stage_info["readback_verified"] = False
+            if remote_potcar_generation and remote_workdir:
+                potcar_arguments = {
+                    "backend": "remote",
+                    "target": target,
+                    "workdir": remote_workdir,
+                    "profile": "vaspkit_default",
+                    "write": False,
+                    "timeout_seconds": int(arguments.get("timeout_seconds") or 600),
+                }
+                for source in (input_bundle_arguments, nested_preflight, arguments):
+                    for key in ("potential_family", "potential_mapping"):
+                        if source.get(key) is not None:
+                            potcar_arguments.setdefault(key, source[key])
+                preview = lifecycle_delegate_tool(
+                    server="vasp",
+                    tool="generate_potcar_default",
+                    arguments=potcar_arguments,
+                )
+                stage_info["remote_potcar_generation"] = _project_facade_result_payload(preview)
+                if _project_facade_delegated_blocked(preview):
+                    return preview, stage_info, None
 
     preflight_workdir = remote_workdir if backend != "local" else str(local_bundle_path)
     if (
@@ -5800,6 +6073,50 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
         )
         if prepare_error is not None:
             delegated = prepare_error
+        local_generation = prepare_stages.get("local_generation")
+        local_generation = local_generation if isinstance(local_generation, dict) else {}
+        local_publication = local_generation.get("publication")
+        local_publication = local_publication if isinstance(local_publication, dict) else {}
+        local_files_written = bool(local_publication.get("written_files"))
+        remote_staging = prepare_stages.get("remote_staging")
+        remote_staging = remote_staging if isinstance(remote_staging, dict) else {}
+        staging_execution = remote_staging.get("execution")
+        staging_execution = staging_execution if isinstance(staging_execution, dict) else {}
+        remote_staging_attempted = (
+            staging_execution.get("status") in {"completed", "failed"}
+            and staging_execution.get("failure_class") != "launch_error"
+        )
+        remote_potcar_generation = prepare_stages.get("remote_potcar_generation")
+        remote_potcar_generation = (
+            remote_potcar_generation if isinstance(remote_potcar_generation, dict) else {}
+        )
+        remote_execution_performed = (
+            remote_staging_attempted or remote_potcar_generation.get("execution_performed") is True
+        )
+        operation_performed = local_files_written or remote_execution_performed
+        files_written = bool(
+            local_files_written
+            or remote_staging.get("status") == "prepared"
+            or remote_potcar_generation.get("files_written") is True
+        )
+        input_identity = prepare_stages.get("input_identity")
+        input_identity = input_identity if isinstance(input_identity, dict) else {}
+        canonical_input_identity = {
+            name: details["sha256"].lower()
+            for name, details in sorted(input_identity.items())
+            if isinstance(name, str)
+            and isinstance(details, dict)
+            and re.fullmatch(r"[a-fA-F0-9]{64}", str(details.get("sha256") or ""))
+        }
+        source_mode = (
+            "preview"
+            if arguments.get("execute") is not True
+            else "real.remote"
+            if remote_execution_performed
+            else "real.local"
+            if local_files_written
+            else "mcp.handler"
+        )
         return _project_facade_projection(
             action="prepare",
             project_root=project_root,
@@ -5810,7 +6127,28 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
             delegated=delegated,
             execution_allowed=True,
             execute_requested=arguments.get("execute") is True,
-            extra={"prepare_stages": prepare_stages},
+            extra={
+                "prepare_stages": prepare_stages,
+                "source_mode": source_mode,
+                "execution_performed": operation_performed,
+                "files_written": files_written,
+                "side_effects_executed": operation_performed,
+                "mutating_side_effects_executed": operation_performed,
+                **({"input_identity": input_identity} if input_identity else {}),
+                **(
+                    {
+                        "input_hash": hashlib.sha256(
+                            json.dumps(
+                                canonical_input_identity,
+                                sort_keys=True,
+                                separators=(",", ":"),
+                            ).encode("utf-8")
+                        ).hexdigest()
+                    }
+                    if prepare_stages.get("readback_verified") is True and canonical_input_identity
+                    else {}
+                ),
+            },
         )
     delegated_arguments: JsonDict = {
         "engine": engine,

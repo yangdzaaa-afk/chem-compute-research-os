@@ -132,7 +132,6 @@ def prepare_molecular_input(arguments, executor):
         path = Path(source) if source else None
         if path and (
             path.is_symlink()
-            or not path.resolve().is_relative_to(project)
             or not path.is_file()
             or not 0 < path.stat().st_size <= 2_000_000
             or path.suffix.lower() not in {".xyz", ".mol", ".sdf"}

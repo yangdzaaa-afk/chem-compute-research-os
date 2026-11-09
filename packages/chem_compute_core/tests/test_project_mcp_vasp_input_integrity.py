@@ -242,6 +242,39 @@ def test_vasp_input_bundle_manifest_binds_files_identity_family_and_task_family(
     assert "potential_mapping_mismatch" in mapping_mismatch["blockers"]
 
 
+def test_vasp_input_bundle_can_defer_licensed_potcar_to_remote_generation(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    poscar, _ = _write_two_species_inputs(tmp_path / "source")
+    workdir = tmp_path / "compiled"
+    unavailable_local_potcar = tmp_path / "licensed-data-not-installed" / "POTCAR"
+
+    compiled = vasp.vasp_input_bundle_compile(
+        {
+            "workdir": str(workdir),
+            "task_family": "static",
+            "poscar_path": str(poscar),
+            "potcar_path": str(unavailable_local_potcar),
+            "defer_potcar": True,
+            "potential_family": "PBE",
+            "potential_mapping": {"Fe": "Fe", "O": "O"},
+            "write": True,
+        }
+    )
+
+    assert compiled["status"] == "partial"
+    assert compiled["deferred_inputs"] == ["POTCAR"]
+    assert compiled["local_potcar_read"] is False
+    assert compiled["source_files"]["POTCAR"] is None
+    assert compiled["submit_handoff"] is None
+    assert not unavailable_local_potcar.exists()
+    assert not (workdir / "POTCAR").exists()
+    assert (workdir / "POSCAR").is_file()
+    assert (workdir / "INCAR").is_file()
+    assert (workdir / "KPOINTS").is_file()
+
+
 def test_vasp_validate_input_set_uses_actual_potcar_order_family_and_mapping(
     tmp_path: Path,
 ) -> None:
@@ -610,7 +643,9 @@ def test_remote_potcar_order_uses_snapshot_integrity_metadata_and_safe_proxy(
 
     assert result["status"] == expected_status, result
     assert result["potcar_sha256"] == "sha256:" + original_sha256
-    assert result["potcar_sha256"] != "sha256:" + hashlib.sha256(proxy_path.read_bytes()).hexdigest()
+    assert (
+        result["potcar_sha256"] != "sha256:" + hashlib.sha256(proxy_path.read_bytes()).hexdigest()
+    )
     assert result["potcar_byte_size"] == len(source_potcar)
     assert result["potcar_dataset_end_count"] == dataset_end_count
     assert result["snapshot_potcar_path"].endswith("POTCAR.symbols")

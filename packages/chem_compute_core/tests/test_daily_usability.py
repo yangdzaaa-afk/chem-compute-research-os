@@ -153,6 +153,51 @@ def test_remote_only_potcar_staging_is_scoped_and_hash_verified(project, monkeyp
         )
 
 
+def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkeypatch, tmp_path):
+    import hashlib
+
+    import project_vasp
+
+    _, args, _ = project
+    local = Path(args["project_root"]) / "inputs"
+    local.mkdir()
+    payloads = {name: (name + " fixture\n").encode() for name in ("INCAR", "POSCAR", "KPOINTS")}
+    for name, data in payloads.items():
+        (local / name).write_bytes(data)
+
+    remote_workdir = "/scratch/project/potcar-deferred"
+    observed = {}
+
+    def mutation(arguments, executor, command, **kwargs):
+        observed.update(arguments=arguments, command=command, **kwargs)
+        return {
+            "status": "completed",
+            "stdout": "".join(
+                f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in payloads.items()
+            ),
+        }
+
+    monkeypatch.setattr(project_vasp, "mutation", mutation)
+    result = project_vasp.stage_remote_inputs(
+        {
+            **args,
+            "remote_root": "/scratch/project",
+            "remote_workdir": remote_workdir,
+            "local_bundle_dir": str(local),
+            "generate_remote_potcar": True,
+            "execute": True,
+        },
+        None,
+    )
+
+    assert result["status"] == "prepared"
+    assert result["readback_verified"] is True
+    assert set(result["input_identity"]) == {"INCAR", "POSCAR", "KPOINTS"}
+    assert "POTCAR" not in observed["command"]
+    assert observed["paths"] == [remote_workdir]
+    assert not (local / "POTCAR").exists()
+
+
 def test_public_batch_requires_independent_task_directories(project):
     _, args, _ = project
     result = tool("batch", None, facade={})({**args, "tasks": [args, args]})
@@ -192,6 +237,279 @@ def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, 
     assert result["call_status"] == "ok", result
     assert seen[0]["launcher"] == "mpirun"
     assert not result["payload"].get("blockers"), result
+
+
+def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
+    project, monkeypatch
+):
+    import hashlib
+    import json
+
+    import project_vasp
+    from servers import vasp_daily
+
+    server, args, _ = project
+    local_bundle = Path(args["project_root"]) / "inputs"
+    calls = []
+    staged_hashes = {
+        name: f"{index:064x}" for index, name in enumerate(("INCAR", "POSCAR", "KPOINTS"), 1)
+    }
+    potcar_hash = "a" * 64
+    potcar_ticket = Path(args["project_root"]) / "potcar-ticket.yaml"
+
+    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(
+        server,
+        "issue_project_operation_ticket",
+        lambda ticket_args, **fields: (
+            calls.append(("ticket", ticket_args, fields))
+            or {"status": "authorized", "ticket_path": str(potcar_ticket)}
+        ),
+    )
+
+    def stage(values, executor):
+        calls.append(("stage", values))
+        assert values["generate_remote_potcar"] is True
+        assert "POTCAR" not in values.get("remote_input_sources", {})
+        return {
+            "status": "prepared",
+            "readback_verified": True,
+            "execution": {"status": "completed"},
+            "input_identity": {name: {"sha256": digest} for name, digest in staged_hashes.items()},
+        }
+
+    def delegate(*, server: str, tool: str, arguments: dict[str, object]):
+        calls.append(("delegate", tool, arguments))
+        if tool == "vasp_input_bundle_compile":
+            assert arguments["defer_potcar"] is True
+            assert arguments["write"] is True
+            assert "project_root" not in arguments
+            return {"call_status": "ok", "result": {"status": "partial"}}
+        if tool == "generate_potcar_default":
+            assert arguments["write"] is True
+            assert arguments["authorization_ticket_path"] == str(potcar_ticket)
+            return {
+                "call_status": "ok",
+                "result": {
+                    "status": "written",
+                    "execution_performed": True,
+                    "files_written": True,
+                    "output": {
+                        "sha256": "sha256:" + potcar_hash,
+                        "byte_size": 1234,
+                        "content_redacted": True,
+                    },
+                    "verification": {
+                        "status": "ok",
+                        "potcar_sha256": "sha256:" + potcar_hash,
+                    },
+                },
+            }
+        raise AssertionError(f"unexpected delegated VASP tool: {tool}")
+
+    def preflight(values):
+        calls.append(("preflight", values))
+        assert values["workdir"] == args["remote_workdir"]
+        return {"status": "planned", "can_submit": True, "blockers": []}
+
+    monkeypatch.setattr(project_vasp, "stage_remote_inputs", stage)
+    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(vasp_daily, "daily_vasp_submit", preflight)
+
+    result = server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_prepare",
+        server.build_tools("compute"),
+        {
+            **args,
+            "local_bundle_dir": str(local_bundle),
+            "input_bundle_arguments": {"task_family": "static"},
+            "execute": True,
+        },
+        execution_mode="assist",
+    )
+
+    assert result["call_status"] == "ok", result
+    payload = result["payload"]
+    assert payload["status"] == "planned"
+    assert payload["prepare_stages"]["readback_verified"] is True
+    assert set(payload["input_identity"]) == {"INCAR", "POSCAR", "KPOINTS", "POTCAR"}
+    assert payload["input_identity"]["POTCAR"] == {
+        "sha256": potcar_hash,
+        "bytes": 1234,
+    }
+    assert payload["source_mode"] == "real.remote"
+    assert payload["execution_performed"] is True
+    assert payload["files_written"] is True
+    assert payload["side_effects_executed"] is True
+    assert payload["mutating_side_effects_executed"] is True
+    stage_envelope = server.mcp_success_call_result(payload).structuredContent["stage_response"]
+    expected_input_hash = hashlib.sha256(
+        json.dumps(
+            {
+                name: details["sha256"].lower()
+                for name, details in sorted(payload["input_identity"].items())
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+    assert payload["input_hash"] == expected_input_hash
+    assert stage_envelope["source_mode"] == "real.remote"
+    assert stage_envelope["execution_requested"] is True
+    assert stage_envelope["execution_performed"] is True
+    assert stage_envelope["files_written"] is True
+    assert stage_envelope["input_hash"] == expected_input_hash
+    assert stage_envelope["scientific_qualification_passed"] is False
+    assert stage_envelope["claim_release_allowed"] is False
+    assert [entry[0] for entry in calls if entry[0] in {"stage", "preflight"}] == [
+        "stage",
+        "preflight",
+    ]
+    assert [entry[1] for entry in calls if entry[0] == "delegate"] == [
+        "vasp_input_bundle_compile",
+        "generate_potcar_default",
+    ]
+    ticket = next(entry[2] for entry in calls if entry[0] == "ticket")
+    assert ticket["expected_artifacts"] == ["POTCAR"]
+    assert not (local_bundle / "POTCAR").exists()
+
+
+def test_public_prepare_stops_after_remote_potcar_generation_failure(project, monkeypatch):
+    import project_vasp
+    from servers import vasp_daily
+
+    server, args, _ = project
+    calls = []
+    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(
+        server,
+        "issue_project_operation_ticket",
+        lambda *_args, **_kwargs: {"status": "authorized", "ticket_path": "/tmp/ticket.yaml"},
+    )
+    monkeypatch.setattr(
+        project_vasp,
+        "stage_remote_inputs",
+        lambda *_args, **_kwargs: {
+            "status": "prepared",
+            "readback_verified": True,
+            "input_identity": {
+                name: {"sha256": f"{index:064x}"}
+                for index, name in enumerate(("INCAR", "POSCAR", "KPOINTS"), 1)
+            },
+        },
+    )
+
+    def delegate(*, server: str, tool: str, arguments: dict[str, object]):
+        calls.append(tool)
+        if tool == "vasp_input_bundle_compile":
+            return {"call_status": "ok", "result": {"status": "partial"}}
+        if tool == "generate_potcar_default":
+            return {
+                "call_status": "ok",
+                "result": {
+                    "status": "blocked",
+                    "blockers": ["remote_vaspkit_command_failed"],
+                    "output": {"content_redacted": True},
+                },
+            }
+        raise AssertionError(f"unexpected delegated VASP tool: {tool}")
+
+    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(vasp_daily, "daily_vasp_submit", lambda values: calls.append("preflight"))
+    result = server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_prepare",
+        server.build_tools("compute"),
+        {
+            **args,
+            "local_bundle_dir": str(Path(args["project_root"]) / "inputs"),
+            "input_bundle_arguments": {"task_family": "static"},
+            "execute": True,
+        },
+        execution_mode="assist",
+    )
+
+    assert result["call_status"] == "ok", result
+    assert result["payload"]["status"] == "blocked"
+    assert result["payload"]["blockers"] == ["remote_vaspkit_command_failed"]
+    assert calls == ["vasp_input_bundle_compile", "generate_potcar_default"]
+    assert "POTCAR" not in str(result["payload"]["prepare_stages"].get("input_identity", {}))
+
+
+def test_public_prepare_preview_cannot_write_local_inputs_or_remote_potcar(project, monkeypatch):
+    import project_vasp
+
+    server, args, _ = project
+    local_bundle = Path(args["project_root"]) / "inputs"
+    local_bundle.mkdir()
+    calls = []
+    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(
+        server,
+        "issue_project_operation_ticket",
+        lambda *_args, **_kwargs: pytest.fail("preview must not issue a remote mutation ticket"),
+    )
+
+    def delegate(*, server: str, tool: str, arguments: dict[str, object]):
+        calls.append((tool, arguments))
+        if tool == "vasp_input_bundle_compile":
+            return {"call_status": "ok", "result": {"status": "preview"}}
+        if tool == "generate_potcar_default":
+            assert arguments["write"] is False
+            return {"call_status": "ok", "result": {"status": "preview"}}
+        raise AssertionError(f"unexpected delegated VASP tool: {tool}")
+
+    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(
+        project_vasp,
+        "stage_remote_inputs",
+        lambda *_args, **_kwargs: pytest.fail("preview must not stage remote inputs"),
+    )
+    result = server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_prepare",
+        server.build_tools("compute"),
+        {
+            **args,
+            "local_bundle_dir": str(local_bundle),
+            "input_bundle_arguments": {"task_family": "static", "write": True},
+            "execute": False,
+        },
+        execution_mode="assist",
+    )
+
+    assert result["call_status"] == "ok", result
+    assert result["payload"]["status"] == "planned"
+    assert calls[0][1]["write"] is False
+    assert [name for name, _ in calls] == [
+        "vasp_input_bundle_compile",
+        "generate_potcar_default",
+    ]
+    assert not any(local_bundle.iterdir())
+
+
+def test_public_prepare_rejects_conflicting_local_and_remote_poscar_sources(project, monkeypatch):
+    server, args, _ = project
+    local_bundle = Path(args["project_root"]) / "inputs"
+    local_bundle.mkdir()
+    (local_bundle / "POSCAR").write_text("local structure fixture\n", encoding="utf-8")
+    monkeypatch.setattr(
+        server,
+        "lifecycle_delegate_tool",
+        lambda **_kwargs: pytest.fail("conflicting POSCAR sources must block before delegation"),
+    )
+    result = server.chem_compute_project_prepare(
+        {
+            **args,
+            "local_bundle_dir": str(local_bundle),
+            "remote_input_sources": {"POSCAR": args["remote_workdir"] + "/POSCAR"},
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["vasp_poscar_source_conflict"]
 
 
 def test_public_tools_are_discoverable_in_assist_mode(project):
