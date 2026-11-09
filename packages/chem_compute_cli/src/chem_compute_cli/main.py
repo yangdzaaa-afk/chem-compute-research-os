@@ -135,10 +135,20 @@ def _worker_attempt_observation(request: object | None) -> dict[str, object]:
     if not configured:
         return result
     try:
-        root = Path(configured).resolve(strict=True)
+        configured_root = Path(configured)
+        if (
+            not configured_root.is_absolute()
+            or ".." in configured_root.parts
+            or any(path.is_symlink() for path in (configured_root, *configured_root.parents))
+        ):
+            return result
+        root = configured_root.resolve(strict=True)
         if not root.is_dir():
             return result
-        run_dir = root / "worker-runs" / sha256(request.run_id.encode()).hexdigest()
+        run_root = root / "worker-runs"
+        if run_root.is_symlink():
+            return result
+        run_dir = run_root / sha256(request.run_id.encode()).hexdigest()
         if run_dir.is_symlink():
             return result
         if not run_dir.exists():

@@ -310,6 +310,38 @@ def test_interrupted_attempt_is_reported_unknown_and_not_replayed(worker_case):
     assert worker_case[3] == []
 
 
+def test_status_observation_does_not_follow_symlinked_worker_runs_root(worker_case):
+    request = worker_case[0]
+    evidence_root = worker_case[2]
+    outside_root = evidence_root.parent / "outside-worker-runs"
+    outside_run = outside_root / sha256(request.run_id.encode()).hexdigest()
+    outside_run.mkdir(parents=True)
+    (outside_run / "artifact_bundle.json").write_text(
+        json.dumps(
+            {
+                "worker_execution_status": {
+                    "workload_started": True,
+                    "task_exit_status": "returned",
+                    "artifact_bundle_written": True,
+                    "cleanup_status": "outside_evidence_root",
+                }
+            }
+        )
+    )
+    (evidence_root / "worker-runs").symlink_to(outside_root, target_is_directory=True)
+
+    result = _invoke(worker_case)
+
+    assert result.exit_code == 1
+    failure = json.loads(result.stdout)
+    assert failure["attempt_state"] == "unknown"
+    assert failure["workload_started"] is False
+    assert failure["task_exit_status"] == "unknown"
+    assert failure["artifact_bundle_written"] is False
+    assert failure["cleanup_status"] == "unknown"
+    assert worker_case[3] == []
+
+
 @pytest.mark.parametrize(
     "kind",
     [
