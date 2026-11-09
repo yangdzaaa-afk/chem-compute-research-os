@@ -86,6 +86,51 @@ class PreparedEngineWorkload:
     execute: Callable[[], EngineWorkerOutput | tuple[EngineWorkerOutput, ...]]
 
 
+class WorkerExecutionStatus(BaseModel):
+    """Observable worker stages; this is not evidence of resource enforcement."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    contract_version: Literal["chem_compute_core.engine_worker_status.v1"] = (
+        "chem_compute_core.engine_worker_status.v1"
+    )
+    request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    requested_resources: dict[str, int | float]
+    resource_limits_source: Literal["caller_declaration"] = "caller_declaration"
+    resource_isolation_status: Literal["unverified"] = "unverified"
+    resource_limits_enforced: Literal[False] = False
+    enforcement_receipt_present: Literal[False] = False
+    cpu_limit_enforced: Literal[False] = False
+    memory_limit_enforced: Literal[False] = False
+    walltime_limit_enforced: Literal[False] = False
+    storage_limit_enforced: Literal[False] = False
+    timeout_enforced: Literal[False] = False
+    oom_enforced: Literal[False] = False
+    subprocess_exit_code_observed: Literal[False] = False
+    workload_started: bool
+    task_exit_status: Literal["not_started", "returned", "raised", "unknown"]
+    output_capacity_check: Literal[
+        "not_reached", "post_generation_pass", "post_generation_rejected"
+    ]
+    artifact_count: int = Field(ge=0)
+    artifact_roles: tuple[str, ...] = ()
+    artifact_sha256s: tuple[str, ...] = ()
+    output_capacity_scope: Literal["generated_artifact_bytes_only"] = "generated_artifact_bytes_only"
+    artifact_bundle_written: bool
+    model_recovery_status: Literal["not_assessed"] = "not_assessed"
+    independent_evaluation_status: Literal["not_verified"] = "not_verified"
+    scientifically_qualified: Literal[False] = False
+    production_eligible: Literal[False] = False
+    production_claim_eligible: Literal[False] = False
+    cleanup_status: Literal["retained_for_reconciliation"] = "retained_for_reconciliation"
+
+
+class WorkerArtifactBundle(ArtifactBundle):
+    """Backward-compatible artifact bundle with an additive worker status field."""
+
+    worker_execution_status: WorkerExecutionStatus
+
+
 @dataclass(frozen=True)
 class EngineWorkerServices:
     """Application-supplied ports; plugins never construct storage adapters."""
@@ -229,7 +274,7 @@ def execute_engine_workload(
     ticket: AuthorizationTicketModel,
     registry: PluginRegistry,
     services: EngineWorkerServices | None = None,
-) -> ArtifactBundle:
+) -> WorkerArtifactBundle:
     """Authorize, preflight, record once, execute once, publish collected output.
 
     No resume/retry/cleanup is automatic. A started attempt with missing result
@@ -298,14 +343,62 @@ def execute_engine_workload(
                 "request_sha256": worker_request_sha256(request),
                 "ticket_sha256": sha256(_canonical(ticket.model_dump(mode="json"))).hexdigest(),
                 "authorization": evaluation.receipt.model_dump(mode="json"),
+                "resource_limits_source": "caller_declaration",
+                "resource_isolation_status": "unverified",
                 "resource_limits_enforced": False,
+                "enforcement_receipt_present": False,
+                "cpu_limit_enforced": False,
+                "memory_limit_enforced": False,
+                "walltime_limit_enforced": False,
+                "storage_limit_enforced": False,
+                "timeout_enforced": False,
+                "oom_enforced": False,
+                "subprocess_exit_code_observed": False,
+                "output_capacity_scope": "generated_artifact_bytes_only",
+                "scientifically_qualified": False,
+                "production_eligible": False,
+                "production_claim_eligible": False,
+                "cleanup_status": "retained_for_reconciliation",
             }
         ),
     )
+    workload_started = False
+    task_exit_status: Literal["not_started", "returned", "raised", "unknown"] = "not_started"
+    output_capacity_check: Literal[
+        "not_reached", "post_generation_pass", "post_generation_rejected"
+    ] = "not_reached"
+    artifacts: list[ArtifactReceipt] = []
     try:
-        result = prepared.execute()
+        publish_new_bytes(
+            run_dir / "execution_started.json",
+            _canonical(
+                {
+                    "request_sha256": worker_request_sha256(request),
+                    "resource_isolation_status": "unverified",
+                    "resource_limits_enforced": False,
+                    "cpu_limit_enforced": False,
+                    "memory_limit_enforced": False,
+                    "walltime_limit_enforced": False,
+                    "storage_limit_enforced": False,
+                    "timeout_enforced": False,
+                    "oom_enforced": False,
+                    "subprocess_exit_code_observed": False,
+                    "task_exit_status": "unknown",
+                    "output_capacity_check": "not_reached",
+                }
+            ),
+        )
+        workload_started = True
+        task_exit_status = "unknown"
+        try:
+            result = prepared.execute()
+        except Exception:
+            task_exit_status = "raised"
+            raise
+        task_exit_status = "returned"
         outputs = (result,) if isinstance(result, EngineWorkerOutput) else result
         if type(outputs) is not tuple or not 1 <= len(outputs) <= 16:
+            output_capacity_check = "post_generation_rejected"
             raise ValueError("worker_output_invalid_or_over_budget")
         filenames: set[str] = set()
         total_bytes = 0
@@ -319,14 +412,24 @@ def execute_engine_workload(
                 or Path(output.filename).name != output.filename
                 or any(c in output.filename for c in "/\\\r\n\0")
                 or output.filename.casefold()
-                in {".", "..", "started.json", "failed.json", "artifact_bundle.json", *filenames}
+                in {
+                    ".",
+                    "..",
+                    "started.json",
+                    "execution_started.json",
+                    "failed.json",
+                    "artifact_bundle.json",
+                    *filenames,
+                }
             ):
+                output_capacity_check = "post_generation_rejected"
                 raise ValueError("worker_output_invalid_or_over_budget")
             filenames.add(output.filename.casefold())
             total_bytes += len(output.content)
         if total_bytes > budget.max_output_bytes:
+            output_capacity_check = "post_generation_rejected"
             raise ValueError("worker_output_invalid_or_over_budget")
-        artifacts = []
+        output_capacity_check = "post_generation_pass"
         for output in outputs:
             destination = run_dir / output.filename
             publish_new_bytes(destination, output.content)
@@ -343,7 +446,20 @@ def execute_engine_workload(
                     producing_run_id=request.run_id,
                 )
             )
-        bundle = ArtifactBundle(run_id=request.run_id, artifacts=artifacts)
+        status = WorkerExecutionStatus(
+            request_sha256=worker_request_sha256(request),
+            requested_resources=resources,
+            workload_started=workload_started,
+            task_exit_status=task_exit_status,
+            output_capacity_check=output_capacity_check,
+            artifact_count=len(artifacts),
+            artifact_roles=tuple(str(artifact.role) for artifact in artifacts),
+            artifact_sha256s=tuple(artifact.sha256 for artifact in artifacts),
+            artifact_bundle_written=True,
+        )
+        bundle = WorkerArtifactBundle(
+            run_id=request.run_id, artifacts=artifacts, worker_execution_status=status
+        )
         publish_new_bytes(
             run_dir / "artifact_bundle.json", _canonical(bundle.model_dump(mode="json"))
         )
@@ -359,6 +475,17 @@ def execute_engine_workload(
                         "request_sha256": worker_request_sha256(request),
                         "outcome": "incomplete_reconcile_before_retry",
                         "error_type": type(error).__name__,
+                        "worker_execution_status": WorkerExecutionStatus(
+                            request_sha256=worker_request_sha256(request),
+                            requested_resources=resources,
+                            workload_started=workload_started,
+                            task_exit_status=task_exit_status,
+                            output_capacity_check=output_capacity_check,
+                            artifact_count=len(artifacts),
+                            artifact_roles=tuple(str(artifact.role) for artifact in artifacts),
+                            artifact_sha256s=tuple(artifact.sha256 for artifact in artifacts),
+                            artifact_bundle_written=False,
+                        ).model_dump(mode="json"),
                         "observed_at": datetime.now(UTC).isoformat(),
                     }
                 ),

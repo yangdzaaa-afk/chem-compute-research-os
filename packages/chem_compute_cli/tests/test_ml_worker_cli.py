@@ -149,6 +149,22 @@ def test_inspect_emits_exact_scope_without_source_reads_or_execution(worker_case
     assert data["command_descriptor"] == worker_command_descriptor(request)
     assert data["execution_preflight_performed"] is False
     assert data["model_executed"] is False
+    assert data["resource_limits_source"] == "caller_declaration"
+    assert data["resource_isolation_status"] == "unverified"
+    assert data["resource_limits_enforced"] is False
+    assert data["enforcement_receipt_present"] is False
+    assert data["cpu_limit_enforced"] is False
+    assert data["memory_limit_enforced"] is False
+    assert data["walltime_limit_enforced"] is False
+    assert data["storage_limit_enforced"] is False
+    assert data["timeout_enforced"] is False
+    assert data["oom_enforced"] is False
+    assert data["subprocess_exit_code_observed"] is False
+    assert data["output_capacity_enforcement"] == "post_generation_application_check"
+    assert data["output_capacity_scope"] == "generated_artifact_bytes_only"
+    assert data["production_eligible"] is False
+    assert data["production_claim_eligible"] is False
+    assert data["scientifically_qualified"] is False
     assert (
         data["requested_resources"]["max_storage_gb"]
         == (request.resources.max_output_bytes + 4_000_000) / 1_000_000_000
@@ -174,6 +190,31 @@ def test_command_runs_original_training_archives_and_parses_output(worker_case, 
     monkeypatch.setattr(worker, "fit_ml_random_forest", verify_started)
     result = _invoke(worker_case)
     assert result.exit_code == 0, (result.output, result.exception)
+    response = json.loads(result.stdout)
+    execution = response["worker_execution_status"]
+    assert execution["resource_limits_source"] == "caller_declaration"
+    assert execution["resource_isolation_status"] == "unverified"
+    assert execution["resource_limits_enforced"] is False
+    assert execution["enforcement_receipt_present"] is False
+    assert execution["cpu_limit_enforced"] is False
+    assert execution["memory_limit_enforced"] is False
+    assert execution["walltime_limit_enforced"] is False
+    assert execution["storage_limit_enforced"] is False
+    assert execution["timeout_enforced"] is False
+    assert execution["oom_enforced"] is False
+    assert execution["subprocess_exit_code_observed"] is False
+    assert execution["workload_started"] is True
+    assert execution["task_exit_status"] == "returned"
+    assert execution["output_capacity_check"] == "post_generation_pass"
+    assert execution["artifact_roles"] == ["ml_training_archive"]
+    assert execution["artifact_sha256s"] == [response["artifacts"][0]["sha256"]]
+    assert execution["artifact_bundle_written"] is True
+    assert execution["model_recovery_status"] == "not_assessed"
+    assert execution["independent_evaluation_status"] == "not_verified"
+    assert execution["scientifically_qualified"] is False
+    assert execution["production_eligible"] is False
+    assert execution["production_claim_eligible"] is False
+    assert execution["cleanup_status"] == "retained_for_reconciliation"
     bundle = ArtifactBundle.model_validate_json(result.stdout)
     artifact = bundle.artifacts[0]
     assert artifact.producer_ref == worker_case[0].task_id
@@ -235,9 +276,38 @@ def test_second_invocation_does_not_retrain_or_overwrite(worker_case):
     count = len(worker_case[3])
     result = _invoke(worker_case)
     assert result.exit_code == 1
-    assert json.loads(result.stdout)["automatic_retry"] is False
+    failure = json.loads(result.stdout)
+    assert failure["automatic_retry"] is False
+    assert failure["attempt_state"] == "existing_artifact_bundle_requires_reconciliation"
+    assert failure["artifact_bundle_written"] is True
+    assert failure["resource_isolation_status"] == "unverified"
+    assert failure["production_eligible"] is False
     assert len(worker_case[3]) == count
     assert before == {p.name: p.read_bytes() for p in _run_dir(worker_case).iterdir()}
+
+
+def test_interrupted_attempt_is_reported_unknown_and_not_replayed(worker_case):
+    run_dir = _run_dir(worker_case)
+    run_dir.mkdir(parents=True)
+    (run_dir / "started.json").write_text("{}")
+    (run_dir / "execution_started.json").write_text(
+        json.dumps(
+            {
+                "task_exit_status": "unknown",
+                "output_capacity_check": "not_reached",
+            }
+        )
+    )
+    result = _invoke(worker_case)
+    assert result.exit_code == 1
+    failure = json.loads(result.stdout)
+    assert failure["attempt_state"] == "execution_started_outcome_unknown"
+    assert failure["workload_started"] is True
+    assert failure["task_exit_status"] == "unknown"
+    assert failure["artifact_bundle_written"] is False
+    assert failure["resource_isolation_status"] == "unverified"
+    assert failure["cleanup_status"] == "retained_for_reconciliation"
+    assert worker_case[3] == []
 
 
 @pytest.mark.parametrize(
@@ -280,6 +350,9 @@ def test_denied_ticket_never_constructs_model_or_creates_attempt(worker_case, ki
         ticket["resource_limits"][key] = 0 if kind != "nan" else float("nan")
     result = _invoke(worker_case, ticket=AuthorizationTicketModel.model_validate(ticket))
     assert result.exit_code == 1, result.output
+    failure = json.loads(result.stdout)
+    assert failure["attempt_state"] == "not_started"
+    assert failure["cleanup_status"] == "not_applicable_no_attempt"
     assert not worker_case[3]
     assert not list(worker_case[2].iterdir())
 
@@ -375,9 +448,20 @@ def test_partial_execution_is_preserved_and_never_replayed(worker_case, monkeypa
     )
     result = _invoke(worker_case)
     assert result.exit_code == 1
+    failure_response = json.loads(result.stdout)
+    assert failure_response["resource_isolation_status"] == "unverified"
+    assert failure_response["resource_limits_enforced"] is False
+    assert failure_response["enforcement_receipt_present"] is False
+    assert failure_response["production_eligible"] is False
     assert "private" not in result.stdout
     assert (_run_dir(worker_case) / "started.json").is_file()
     assert (_run_dir(worker_case) / "failed.json").is_file()
+    failure = json.loads((_run_dir(worker_case) / "failed.json").read_bytes())
+    status = failure["worker_execution_status"]
+    assert status["resource_isolation_status"] == "unverified"
+    assert status["enforcement_receipt_present"] is False
+    assert status["task_exit_status"] == "raised"
+    assert status["cleanup_status"] == "retained_for_reconciliation"
     assert not (_run_dir(worker_case) / "artifact_bundle.json").exists()
     before = len(worker_case[3])
     assert _invoke(worker_case).exit_code == 1

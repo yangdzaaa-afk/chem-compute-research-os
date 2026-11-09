@@ -129,6 +129,28 @@ def test_command_generates_original_importable_predictions(candidate_worker_case
     training_calls = list(case.case[4])
     result = _invoke(case)
     assert result.exit_code == 0, result.stdout
+    execution = json.loads(result.stdout)["worker_execution_status"]
+    assert execution["resource_limits_source"] == "caller_declaration"
+    assert execution["resource_isolation_status"] == "unverified"
+    assert execution["resource_limits_enforced"] is False
+    assert execution["enforcement_receipt_present"] is False
+    assert execution["workload_started"] is True
+    assert execution["task_exit_status"] == "returned"
+    assert execution["output_capacity_check"] == "post_generation_pass"
+    assert set(execution["artifact_roles"]) == {
+        "ml_candidate_inference_receipt",
+        "raw_output",
+    }
+    assert execution["artifact_sha256s"] == [
+        artifact["sha256"] for artifact in json.loads(result.stdout)["artifacts"]
+    ]
+    assert execution["artifact_bundle_written"] is True
+    assert execution["model_recovery_status"] == "not_assessed"
+    assert execution["independent_evaluation_status"] == "not_verified"
+    assert execution["scientifically_qualified"] is False
+    assert execution["production_eligible"] is False
+    assert execution["production_claim_eligible"] is False
+    assert execution["cleanup_status"] == "retained_for_reconciliation"
     bundle = ArtifactBundle.model_validate_json(result.stdout)
     assert len(bundle.artifacts) == 2
     by_role = {artifact.role: artifact for artifact in bundle.artifacts}
@@ -316,9 +338,22 @@ def test_failed_attempt_retains_evidence_and_cannot_execute_again(
         monkeypatch.setattr(worker, "publish_new_bytes", fail)
     result = _invoke(case)
     assert result.exit_code == 1
+    failure_response = json.loads(result.stdout)
+    assert failure_response["resource_isolation_status"] == "unverified"
+    assert failure_response["resource_limits_enforced"] is False
+    assert failure_response["enforcement_receipt_present"] is False
+    assert failure_response["production_eligible"] is False
+    assert failure_response["attempt_state"] == "failed_recorded"
     assert "synthetic failure" not in result.stdout
     assert (_run_dir(case) / "started.json").is_file()
     assert (_run_dir(case) / "failed.json").is_file()
+    status = json.loads((_run_dir(case) / "failed.json").read_bytes())[
+        "worker_execution_status"
+    ]
+    assert status["resource_isolation_status"] == "unverified"
+    assert status["enforcement_receipt_present"] is False
+    assert status["task_exit_status"] == ("raised" if stage == "predict" else "returned")
+    assert status["cleanup_status"] == "retained_for_reconciliation"
     assert not (_run_dir(case) / "artifact_bundle.json").exists()
     if stage == "publish":
         assert (_run_dir(case) / "candidate-inference.json").is_file()

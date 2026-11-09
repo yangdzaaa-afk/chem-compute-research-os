@@ -82,6 +82,35 @@ def test_core_uses_existing_authorization_and_publishes_complete_bundle(case):
     bundle = _execute(case)
     assert case[4] == ["prepare", "execute"]
     start = json.loads((case[6] / "started.json").read_bytes())
+    status = bundle.worker_execution_status
+    assert start["resource_limits_source"] == "caller_declaration"
+    assert start["resource_isolation_status"] == "unverified"
+    assert start["resource_limits_enforced"] is False
+    assert start["enforcement_receipt_present"] is False
+    assert start["production_eligible"] is False
+    assert (case[6] / "execution_started.json").is_file()
+    assert status.resource_isolation_status == "unverified"
+    assert status.resource_limits_enforced is False
+    assert status.enforcement_receipt_present is False
+    assert status.cpu_limit_enforced is False
+    assert status.memory_limit_enforced is False
+    assert status.walltime_limit_enforced is False
+    assert status.storage_limit_enforced is False
+    assert status.timeout_enforced is False
+    assert status.oom_enforced is False
+    assert status.subprocess_exit_code_observed is False
+    assert status.workload_started is True
+    assert status.task_exit_status == "returned"
+    assert status.output_capacity_check == "post_generation_pass"
+    assert status.artifact_bundle_written is True
+    assert status.artifact_roles == ("raw_output",)
+    assert status.artifact_sha256s == (bundle.artifacts[0].sha256,)
+    assert status.model_recovery_status == "not_assessed"
+    assert status.independent_evaluation_status == "not_verified"
+    assert status.scientifically_qualified is False
+    assert status.production_eligible is False
+    assert status.production_claim_eligible is False
+    assert status.cleanup_status == "retained_for_reconciliation"
     assert (
         start["ticket_sha256"]
         == sha256(worker._canonical(case[1].model_dump(mode="json"))).hexdigest()
@@ -194,6 +223,17 @@ def test_bad_plugin_output_cannot_publish_collection_receipt(case, kind):
         _execute(case)
     assert (case[6] / "started.json").exists()
     assert (case[6] / "failed.json").exists()
+    failure = json.loads((case[6] / "failed.json").read_bytes())
+    status = failure["worker_execution_status"]
+    assert status["resource_isolation_status"] == "unverified"
+    assert status["enforcement_receipt_present"] is False
+    assert status["memory_limit_enforced"] is False
+    assert status["walltime_limit_enforced"] is False
+    assert status["subprocess_exit_code_observed"] is False
+    assert status["task_exit_status"] == "returned"
+    assert status["output_capacity_check"] == "post_generation_rejected"
+    assert status["artifact_bundle_written"] is False
+    assert status["cleanup_status"] == "retained_for_reconciliation"
     assert not (case[6] / "artifact_bundle.json").exists()
     assert not (case[6].parent / "escaped.json").exists()
 
@@ -216,6 +256,25 @@ def test_publication_failure_cannot_trigger_replay(case, monkeypatch, stage):
     assert case[4] == events
     assert case[6].is_dir()
     assert ("execute" in events) == (stage != "started.json")
+
+
+@pytest.mark.parametrize("error", [TimeoutError("synthetic timeout"), MemoryError("synthetic memory")])
+def test_python_worker_exception_is_failure_not_resource_enforcement(case, error):
+    case[3].prepare_worker_workload = lambda req: worker.PreparedEngineWorkload(
+        req.resources, lambda: (_ for _ in ()).throw(error)
+    )
+    with pytest.raises(type(error)):
+        _execute(case)
+    failure = json.loads((case[6] / "failed.json").read_bytes())
+    status = failure["worker_execution_status"]
+    assert failure["error_type"] == type(error).__name__
+    assert status["task_exit_status"] == "raised"
+    assert status["resource_isolation_status"] == "unverified"
+    assert status["resource_limits_enforced"] is False
+    assert status["enforcement_receipt_present"] is False
+    assert status["cleanup_status"] == "retained_for_reconciliation"
+    with pytest.raises(ValueError, match="attempt_exists"):
+        _execute(case)
 
 
 @pytest.mark.parametrize("target", ["project", "evidence"])
