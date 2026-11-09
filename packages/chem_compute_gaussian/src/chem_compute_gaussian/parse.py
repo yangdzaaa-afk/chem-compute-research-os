@@ -170,6 +170,8 @@ def _parser_quality_gate(
         blockers.append("gaussian_normal_termination_missing")
     if data.get("failure_class") not in {None, "none"}:
         blockers.append(f"gaussian_failure_marker:{data['failure_class']}")
+    if data.get("invalid_frequency_count"):
+        blockers.append("frequency_values_invalid_or_nonfinite")
     if data.get("last_scf_energy_hartree") is None:
         blockers.append("scf_energy_missing")
     if not data.get("route_metadata", {}).get("route_line"):

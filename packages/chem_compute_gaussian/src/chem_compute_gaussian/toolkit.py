@@ -21,6 +21,7 @@ from chem_compute_gaussian.log_metadata import (
     NUMBER_PATTERN,
     GaussianMetadataScanner,
     finite_number,
+    frequency_observations,
     frequency_values,
     parse_log_metadata,
 )
@@ -328,7 +329,7 @@ def _parse_gaussian_segment(text: str, *, source: str | None = None) -> JsonDict
     for record in scf_records:
         energy = re.match(rf"\s+E\([^)]+\)\s+=\s*({NUMBER_PATTERN})(?=\s|$)", record)
         scf_values.append(finite_number(energy[1]) if energy else None)
-    freq_values = frequency_values(text)
+    freq_values, invalid_frequency_count = frequency_observations(text)
     errors = classify_error_text(text)
     failure_context = gaussian_failure_context(text)
     spin_diagnostics = parse_spin_diagnostics(text)
@@ -343,6 +344,7 @@ def _parse_gaussian_segment(text: str, *, source: str | None = None) -> JsonDict
         "last_scf_energy_hartree": scf_values[-1] if scf_values else None,
         "scf_energy_count": len(scf_records),
         "frequency_count": len(freq_values),
+        "invalid_frequency_count": invalid_frequency_count,
         "frequencies_cm1": freq_values[-12:],
         "imaginary_frequency_count": sum(1 for value in freq_values if value < 0),
         "optimization_completed": "optimization completed" in lower,
@@ -440,7 +442,12 @@ class GaussianLogScanner:
             "stationary_point_found",
         ):
             parsed[key] |= part[key]
-        for key in ("scf_energy_count", "frequency_count", "imaginary_frequency_count"):
+        for key in (
+            "scf_energy_count",
+            "frequency_count",
+            "imaginary_frequency_count",
+            "invalid_frequency_count",
+        ):
             parsed[key] += part[key]
         if part["scf_energy_count"]:
             parsed["last_scf_energy_hartree"] = part["last_scf_energy_hartree"]
@@ -701,6 +708,8 @@ def gate_gaussian_result(gate_kind: str, arguments: JsonDict) -> JsonDict:
         blockers.append("gaussian_error_termination")
     if parsed.get("truncated"):
         blockers.append("incomplete_log_evidence")
+    if parsed.get("invalid_frequency_count"):
+        blockers.append("frequency_values_invalid_or_nonfinite")
     if expectation.get("require_normal") and not parsed.get("normal_termination"):
         blockers.append("gaussian_normal_termination_missing")
     if expectation.get("require_energy") and parsed.get("last_scf_energy_hartree") is None:

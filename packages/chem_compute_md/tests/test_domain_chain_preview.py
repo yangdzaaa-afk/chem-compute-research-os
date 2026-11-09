@@ -812,6 +812,49 @@ def test_md_trajectory_index_blocks_unknown_unit_system() -> None:
     assert "unit_validation_required" in analysis.gate_results[0].blockers
 
 
+@pytest.mark.parametrize(
+    "overrides,blocker",
+    [
+        ({"msd_slope_nm2_per_ps": float("nan")}, "metric_msd_slope_nm2_per_ps_invalid_or_nonfinite"),
+        ({"diffusion_coefficient_candidate_cm2_s": float("inf")}, "metric_diffusion_coefficient_candidate_cm2_s_invalid_or_nonfinite"),
+        ({"sampling_interval_ps": 0}, "metric_sampling_interval_ps_must_be_positive"),
+        ({"sampling_interval_ps": -1.0}, "metric_sampling_interval_ps_must_be_positive"),
+        ({"msd_slope_nm2_per_ps": -1.0}, "metric_msd_slope_nm2_per_ps_must_be_nonnegative"),
+        ({"diffusion_coefficient_candidate_cm2_s": -1.0}, "metric_diffusion_coefficient_candidate_cm2_s_must_be_nonnegative"),
+        ({"sampling_interval_ps": 10**1000}, "metric_sampling_interval_ps_invalid_or_nonfinite"),
+        ({"frame_count": 2.5}, "trajectory_frames_missing"),
+        ({"replicate_count": 1.5}, "trajectory_replicate_count_invalid"),
+        ({"time_window_ps": [10.0, 5.0]}, "trajectory_time_window_not_increasing"),
+        ({"time_window_ps": [0.0, float("nan")]}, "trajectory_time_window_invalid"),
+    ],
+)
+def test_md_trajectory_index_blocks_invalid_frame_window_and_metric_values(overrides, blocker):
+    payload = _metrics_fixture_payload() | overrides
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.md.metrics.invalid-values",
+        uri=f"fixture://{METRICS_FIXTURE_PATH.name}",
+        sha256="e" * 64,
+        byte_size=METRICS_FIXTURE_PATH.stat().st_size,
+        media_type="application/json",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.fixture.md.diffusion",
+    )
+
+    indexed = md.index_md_trajectory_fixture(
+        task_id="task.md.diffusion.invalid-values",
+        artifact=artifact,
+        metrics_payload=payload,
+    )
+
+    assert indexed.trajectory_quality_gate.status == GateStatus.BLOCKED
+    assert blocker in indexed.trajectory_quality_gate.blockers
+    assert indexed.parser_receipt.status == GateStatus.BLOCKED
+    assert indexed.qualification_result.scientific_claims_permitted is False
+    metric_key = next(iter(overrides))
+    assert metric_key not in indexed.parsed_result.data["unit_bindings"]
+    assert metric_key not in indexed.parsed_result.data["metric_evidence_refs"]
+
+
 def test_md_final_input_approval_consumes_only_bound_core_decisions() -> None:
     system_preview, protocol_preview = _protocol_preview_with_manifest()
     approval = _final_input_approval(system_preview, protocol_preview)

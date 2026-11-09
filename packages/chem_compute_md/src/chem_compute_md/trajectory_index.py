@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any, cast
 
 from chem_compute_core.contracts import (
@@ -167,11 +168,12 @@ def _normalized_metrics(
     *,
     source_artifact_id: str,
 ) -> dict[str, Any]:
+    raw_window = metrics_payload.get("time_window_ps", [])
     normalized = {
         "trajectory_id": metrics_payload.get("trajectory_id"),
         "analysis_target": metrics_payload.get("analysis_target"),
         "frame_count": metrics_payload.get("frame_count", 0),
-        "time_window_ps": list(metrics_payload.get("time_window_ps", [])),
+        "time_window_ps": list(raw_window) if isinstance(raw_window, (list, tuple)) else raw_window,
         "sampling_interval_ps": metrics_payload.get("sampling_interval_ps"),
         "replicate_count": metrics_payload.get("replicate_count", 0),
         "msd_slope_nm2_per_ps": metrics_payload.get("msd_slope_nm2_per_ps"),
@@ -199,14 +201,42 @@ def _trajectory_quality_gate(
     data = parsed_result.data
     if not data.get("trajectory_id"):
         blockers.append("trajectory_id_missing")
-    if int(data.get("frame_count") or 0) <= 0:
+    frame_count = data.get("frame_count")
+    if type(frame_count) is not int or frame_count <= 0:
         blockers.append("trajectory_frames_missing")
+    replicate_count = data.get("replicate_count")
+    if type(replicate_count) is not int or replicate_count <= 0:
+        blockers.append("trajectory_replicate_count_invalid")
+    window = data.get("time_window_ps")
+    if (
+        not isinstance(window, list)
+        or len(window) != 2
+        or any(not _finite_metric(value) for value in window)
+    ):
+        blockers.append("trajectory_time_window_invalid")
+    elif window[1] <= window[0]:
+        blockers.append("trajectory_time_window_not_increasing")
     if data.get("analysis_target") is None:
         blockers.append("analysis_target_missing")
     if data.get("unit_system") not in _SUPPORTED_UNIT_SYSTEMS:
         blockers.append("unit_system_not_supported")
     if not data.get("unit_bindings"):
         blockers.append("metric_unit_bindings_missing")
+    for key in (
+        "sampling_interval_ps",
+        "msd_slope_nm2_per_ps",
+        "diffusion_coefficient_candidate_cm2_s",
+        "energy_drift_kj_per_mol_per_ns",
+    ):
+        value = data.get(key)
+        if value is None:
+            continue
+        if not _finite_metric(value):
+            blockers.append(f"metric_{key}_invalid_or_nonfinite")
+        elif key == "sampling_interval_ps" and value <= 0:
+            blockers.append("metric_sampling_interval_ps_must_be_positive")
+        elif key in {"msd_slope_nm2_per_ps", "diffusion_coefficient_candidate_cm2_s"} and value < 0:
+            blockers.append(f"metric_{key}_must_be_nonnegative")
     status = GateStatus.PASS if not blockers else GateStatus.BLOCKED
     return GateResult(
         gate_id=f"md.trajectory_quality.{parsed_result.task_id}",
@@ -226,15 +256,63 @@ def _trajectory_quality_gate(
 def _unit_bindings(data: dict[str, Any]) -> dict[str, str]:
     if data.get("unit_system") not in _SUPPORTED_UNIT_SYSTEMS:
         return {}
-    return {key: unit for key, unit in _METRIC_UNIT_BINDINGS.items() if data.get(key) is not None}
+    return {
+        key: unit
+        for key, unit in _METRIC_UNIT_BINDINGS.items()
+        if data.get(key) is not None and _metric_value_valid(key, data.get(key))
+    }
 
 
 def _metric_evidence_refs(
     data: dict[str, Any],
     source_artifact_id: str,
 ) -> dict[str, list[str]]:
-    return {key: [source_artifact_id] for key in _METRIC_UNIT_BINDINGS if data.get(key) is not None}
+    return {
+        key: [source_artifact_id]
+        for key in _METRIC_UNIT_BINDINGS
+        if data.get(key) is not None and _metric_value_valid(key, data.get(key))
+    }
 
 
 def _metric_keys(data: dict[str, Any]) -> list[str]:
-    return sorted(key for key in _METRIC_UNIT_BINDINGS if data.get(key) is not None)
+    return sorted(
+        key
+        for key in _METRIC_UNIT_BINDINGS
+        if data.get(key) is not None and _metric_value_valid(key, data.get(key))
+    )
+
+
+_NUMERIC_METRICS = {
+    "sampling_interval_ps",
+    "msd_slope_nm2_per_ps",
+    "diffusion_coefficient_candidate_cm2_s",
+    "energy_drift_kj_per_mol_per_ns",
+    "frame_count",
+    "replicate_count",
+}
+
+
+def _finite_metric(value: object) -> bool:
+    if type(value) not in {int, float}:
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _metric_value_valid(key: str, value: object) -> bool:
+    if key in {"frame_count", "replicate_count"}:
+        return type(value) is int and value > 0
+    if key == "time_window_ps":
+        return (
+            isinstance(value, list)
+            and len(value) == 2
+            and all(_finite_metric(item) for item in value)
+            and value[1] > value[0]
+        )
+    if key == "sampling_interval_ps":
+        return _finite_metric(value) and value > 0
+    if key in {"msd_slope_nm2_per_ps", "diffusion_coefficient_candidate_cm2_s"}:
+        return _finite_metric(value) and value >= 0
+    return key not in _NUMERIC_METRICS or _finite_metric(value)

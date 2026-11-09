@@ -41,15 +41,29 @@ def finite_number(value: str) -> float:
     return number
 
 
-def frequency_values(text: str) -> list[float]:
+def frequency_observations(text: str) -> tuple[list[float], int]:
     values: list[float] = []
+    invalid_count = 0
     for line in text.splitlines():
-        if "Frequencies --" in line:
-            values.extend(
-                finite_number(item)
-                for item in re.findall(NUMBER_PATTERN, line.split("Frequencies --", 1)[1])
-            )
-    return values
+        if "Frequencies --" not in line:
+            continue
+        tokens = line.split("Frequencies --", 1)[1].split()
+        if not tokens:
+            invalid_count += 1
+            continue
+        for token in tokens:
+            if re.fullmatch(NUMBER_PATTERN, token) is None:
+                invalid_count += 1
+                continue
+            try:
+                values.append(finite_number(token))
+            except ValueError:
+                invalid_count += 1
+    return values, invalid_count
+
+
+def frequency_values(text: str) -> list[float]:
+    return frequency_observations(text)[0]
 
 
 def _route_metadata(route: str) -> dict[str, Any]:

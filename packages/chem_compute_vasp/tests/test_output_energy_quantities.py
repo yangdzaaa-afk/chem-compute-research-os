@@ -22,7 +22,9 @@ def _xml(fr="-20.0", e0="-19.9", without="-19.8", *, extra=""):
         )
         + "</energy>"
         + extra
-        + '<varray name="forces"><v>0.01 -0.02 0.03</v></varray></calculation>'
+        + '<varray name="forces">'
+        + '<v>0.01 -0.02 0.03</v><v>-0.01 0.00 0.02</v><v>0.00 0.01 -0.01</v>'
+        + '</varray></calculation>'
     )
 
 
@@ -117,6 +119,35 @@ def test_final_ionic_energies_ignore_nested_electronic_steps(tmp_path):
     package = _parse(tmp_path, xml=_xml(extra=nested))
     assert package.parser_quality_gate.status is GateStatus.PASS
     assert package.parsed_result.data["energy_summary"]["vasprun_e0_energy_ev"] == -19.9
+
+
+def test_final_ionic_forces_ignore_nested_electronic_steps(tmp_path):
+    nested = (
+        '<scstep><varray name="forces"><v>99 99 99</v>'
+        '<v>99 99 99</v><v>99 99 99</v></varray></scstep>'
+    )
+    package = _parse(tmp_path, xml=_xml(extra=nested))
+    force = package.parsed_result.data["vasprun_summary"]
+    assert package.parser_quality_gate.status is GateStatus.PASS
+    assert force["force_row_count"] == 3
+    assert force["max_force_ev_per_ang"] < 1
+
+
+@pytest.mark.parametrize("bad_value", ["3NaN", "1e999", "broken"])
+def test_invalid_final_ionic_force_row_blocks_instead_of_extracting_numbers(tmp_path, bad_value):
+    xml = _xml().replace("<v>0.01 -0.02 0.03</v>", f"<v>0.01 -0.02 {bad_value}</v>")
+    package = _parse(tmp_path, xml=xml)
+    assert package.parser_quality_gate.status is GateStatus.BLOCKED
+    assert "vasprun_force_invalid_row_1" in package.parser_quality_gate.blockers or (
+        "vasprun_force_nonfinite_row_1" in package.parser_quality_gate.blockers
+    )
+
+
+def test_final_ionic_force_rows_must_cover_final_structure(tmp_path):
+    xml = _xml().replace('<v>-0.01 0.00 0.02</v>', "")
+    package = _parse(tmp_path, xml=xml)
+    assert package.parser_quality_gate.status is GateStatus.BLOCKED
+    assert "vasprun_force_row_count_mismatch" in package.parser_quality_gate.blockers
 
 
 def test_missing_final_ionic_energy_does_not_reuse_old_or_electronic_values(tmp_path):

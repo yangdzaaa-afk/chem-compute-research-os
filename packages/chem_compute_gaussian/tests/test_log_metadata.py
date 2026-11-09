@@ -3,7 +3,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from chem_compute_gaussian.toolkit import parse_gaussian_file, parse_gaussian_text
+from chem_compute_core.contracts import ArtifactReceipt, ArtifactRole, GateStatus
+from chem_compute_gaussian.parse import parse_gaussian_log_fixture
+from chem_compute_gaussian.toolkit import (
+    gate_gaussian_result,
+    parse_gaussian_file,
+    parse_gaussian_text,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures/gaussian_opt_freq_thermo_realistic.txt"
 
@@ -77,6 +83,54 @@ def test_scientific_notation_preserves_values_instead_of_mantissas():
 def test_overflow_is_not_serialized_as_a_valid_scientific_number():
     with pytest.raises(ValueError, match="gaussian_nonfinite_number"):
         parse_gaussian_text("SCF Done: E(RHF) = -1.0D+999 A.U.")
+
+
+@pytest.mark.parametrize("invalid", ["NaN", "Infinity", "1e999", "broken"])
+def test_invalid_frequency_tokens_block_gaussian_minimum_gate(invalid):
+    result = gate_gaussian_result(
+        "minimum",
+        {
+            "log_text": (
+                "#p B3LYP/6-31G(d) Opt Freq\n"
+                "SCF Done: E(RB3LYP) = -1.0 A.U.\n"
+                "Optimization completed.\n"
+                "Stationary point found.\n"
+                f"Frequencies -- 100.0 {invalid} 200.0\n"
+                "Normal termination of Gaussian 16\n"
+            )
+        },
+    )
+
+    assert result["status"] == "BLOCK"
+    assert result["parsed"]["frequency_count"] == 2
+    assert result["parsed"]["invalid_frequency_count"] == 1
+    assert "frequency_values_invalid_or_nonfinite" in result["blockers"]
+
+
+def test_invalid_frequency_tokens_block_fixture_parser_quality_gate():
+    text = FIXTURE.read_text(encoding="utf-8").replace(
+        "Frequencies --    1000.0000              1500.0000              3650.0000",
+        "Frequencies --    1000.0000              NaN                    3650.0000",
+    )
+    artifact = ArtifactReceipt(
+        artifact_id="artifact.fixture.gaussian.invalid-frequency",
+        uri="fixture://gaussian-invalid-frequency.log",
+        sha256="f" * 64,
+        byte_size=len(text.encode("utf-8")),
+        media_type="text/plain",
+        role=ArtifactRole.RAW_OUTPUT,
+        producing_run_id="run.fixture.gaussian.invalid-frequency",
+    )
+
+    package = parse_gaussian_log_fixture(
+        task_id="task.gaussian.invalid-frequency.fixture",
+        artifact=artifact,
+        text=text,
+    )
+
+    assert package.parser_quality_gate.status == GateStatus.BLOCKED
+    assert "frequency_values_invalid_or_nonfinite" in package.parser_quality_gate.blockers
+    assert package.parsed_result.data["invalid_frequency_count"] == 1
 
 
 def test_internal_frequency_route_keeps_stage_history_and_latest_method():

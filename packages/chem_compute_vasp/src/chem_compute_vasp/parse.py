@@ -721,6 +721,7 @@ def _parse_vasprun_text(
             **empty_energy,
             "final_energy_block_count": 0,
             "energy_value_errors": [],
+            "force_value_errors": [],
             "max_force_ev_per_ang": None,
             "force_row_count": 0,
         }
@@ -758,12 +759,19 @@ def _parse_vasprun_text(
             if energy_error is not None:
                 energy_errors.append(f"{energy_error}_{name}")
     forces: list[float] = []
-    force_arrays = [] if calculation is None else calculation.findall(".//varray[@name='forces']")
+    force_value_errors: list[str] = []
+    force_arrays = [] if calculation is None else calculation.findall("varray[@name='forces']")
     for force_array in force_arrays:
-        for vector in force_array.findall("v"):
-            values = [float(value) for value in _FLOAT_PATTERN.findall(vector.text or "")]
-            if len(values) == 3:
-                forces.append(math.sqrt(sum(value**2 for value in values)))
+        for row_index, vector in enumerate(force_array.findall("v"), start=1):
+            tokens = (vector.text or "").split()
+            if len(tokens) != 3 or any(_FLOAT_PATTERN.fullmatch(token) is None for token in tokens):
+                force_value_errors.append(f"invalid_row_{row_index}")
+                continue
+            values = [float(value) for value in tokens]
+            if not all(math.isfinite(value) for value in values):
+                force_value_errors.append(f"nonfinite_row_{row_index}")
+                continue
+            forces.append(math.sqrt(sum(value**2 for value in values)))
     return {
         "xml_valid": True,
         "xml_error": None,
@@ -772,6 +780,7 @@ def _parse_vasprun_text(
         "energy_value_errors": list(dict.fromkeys(energy_errors)),
         "max_force_ev_per_ang": max(forces) if forces else None,
         "force_row_count": len(forces),
+        "force_value_errors": list(dict.fromkeys(force_value_errors)),
     }
 
 
@@ -960,6 +969,9 @@ def _parser_blockers(
         blockers.append("vasprun_force_missing")
     if not contcar["valid"]:
         blockers.append("contcar_structure_incomplete")
+    elif vasprun["force_row_count"] != contcar["atom_count"]:
+        blockers.append("vasprun_force_row_count_mismatch")
+    blockers.extend(f"vasprun_force_{error}" for error in vasprun["force_value_errors"])
     if vasprun["final_energy_block_count"] > 1:
         blockers.append("vasprun_final_energy_ambiguous")
     blockers.extend(f"vasprun_{error}" for error in vasprun["energy_value_errors"])
