@@ -209,6 +209,18 @@ def observe_intact_adsorbate(
             else None
         ),
         "evidence_refs": [item.model_dump(mode="json") for item in profile.evidence_refs],
+        "chemical_identity_status": "not_assessed",
+        "chemical_name": "not_assessed",
+        "protonation_state": "not_assessed",
+        "tautomer": "not_assessed",
+        "charge": {"value": None, "presence": "not_parsed_from_poscar"},
+        "spin_multiplicity": {"value": None, "presence": "not_parsed_from_poscar"},
+        "confidence": {
+            "level": "low",
+            "basis": "caller-declared atom map, bond criteria, and optional distance graph",
+        },
+        "human_review_required": True,
+        "review_ceiling": "adsorbate_connectivity_candidate_only_manual_chemical_review_required",
         "can_promote_to_success": False,
     }
     if poscar_truncated or contcar_truncated:
@@ -334,6 +346,15 @@ def observe_intact_adsorbate(
             "changed": graph_changed,
             "distance_scale": profile.graph_distance_scale,
             "indices": list(indices),
+            "scope": "profile_declared_adsorbate_atom_indices_only",
+            "source_atom_mapping": [
+                {"source_index": index, "element": input_species[index]}
+                for index in sorted(indices)
+            ],
+            "excluded_atom_count": len(input_species) - len(indices),
+            "substrate_atoms_included": False,
+            "periodic_minimum_image_used": True,
+            "identity_status": "connectivity_candidate_only",
         }
     status = "criterion_violated" if violated else ("species_graph_changed" if graph_changed else "intact_observed")
     return {
@@ -343,6 +364,11 @@ def observe_intact_adsorbate(
         "contcar_sha256": contcar_sha,
         "atom_count": len(input_species),
         "adsorbate_atom_indices": [atom.index for atom in profile.adsorbate_atoms],
+        "source_atom_order": "poscar_contcar_input_order_zero_based",
+        "source_atom_mapping": [
+            {"source_index": index, "element": symbol}
+            for index, symbol in enumerate(input_species)
+        ],
         "bonds": bonds,
         "violated_bonds": violated,
         "species_graph": graph_observation,

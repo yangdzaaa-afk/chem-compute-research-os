@@ -76,6 +76,63 @@ def test_intact_structure_uses_periodic_distances_and_retains_evidence():
     assert result["can_promote_to_success"] is False
 
 
+def test_adsorbate_graph_excludes_periodically_near_substrate_atoms():
+    surface = """adsorbate above periodic substrate
+1.0
+10 0 0
+0 10 0
+0 0 10
+Cu C O H
+1 1 1 1
+Direct
+0.98 0 0
+0.10 0 0
+0.22 0 0
+0.30 0 0
+"""
+    profile = _profile(
+        adsorbate_atoms=[
+            {"index": 1, "element": "C"},
+            {"index": 2, "element": "O"},
+            {"index": 3, "element": "H"},
+        ],
+        required_bonds=[
+            {
+                "atom_i": 1,
+                "atom_j": 2,
+                "max_distance_angstrom": 1.8,
+                "evidence_ref": "target-geometry",
+            },
+            {
+                "atom_i": 2,
+                "atom_j": 3,
+                "max_distance_angstrom": 1.2,
+                "evidence_ref": "target-geometry",
+            },
+        ],
+    )
+
+    result = observe_intact_adsorbate(
+        poscar_text=surface,
+        contcar_text=surface,
+        profile=profile,
+    )
+
+    graph = result["species_graph"]
+    assert result["status"] == "intact_observed"
+    assert graph["scope"] == "profile_declared_adsorbate_atom_indices_only"
+    assert graph["substrate_atoms_included"] is False
+    assert graph["excluded_atom_count"] == 1
+    assert graph["periodic_minimum_image_used"] is True
+    assert graph["initial_components"] == [[1, 2, 3]]
+    assert [item["source_index"] for item in graph["source_atom_mapping"]] == [1, 2, 3]
+    assert result["chemical_name"] == "not_assessed"
+    assert result["charge"]["presence"] == "not_parsed_from_poscar"
+    assert result["spin_multiplicity"]["presence"] == "not_parsed_from_poscar"
+    assert result["human_review_required"] is True
+    assert result["can_promote_to_success"] is False
+
+
 def test_required_bond_violation_is_reported_as_criterion_only():
     result = observe_intact_adsorbate(
         poscar_text=_poscar(),

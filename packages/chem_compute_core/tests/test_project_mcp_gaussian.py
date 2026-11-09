@@ -2730,9 +2730,9 @@ def test_structure_rdkit_bridge_accepts_poscar_input(tmp_path: Path) -> None:
                 "0 0 10",
                 "Cu O",
                 "1 1",
-                "Cartesian",
-                "0 0 0",
-                "0 0 1.8",
+                "Direct",
+                "0.01 0 0",
+                "0.99 0 0",
             ]
         )
         + "\n",
@@ -2756,7 +2756,17 @@ def test_structure_rdkit_bridge_accepts_poscar_input(tmp_path: Path) -> None:
             assert "rdkit_bridge_exception" not in checked.get("blockers", [])
             assert checked["input_format"] == "poscar"
             assert checked["atom_count"] == 2
-            assert "periodic_boundary_conditions_ignored" in checked["warnings"]
+            assert "periodic_minimum_image_used" in checked["warnings"]
+            assert checked["min_distance"] == pytest.approx(0.2)
+            identity = checked["identity_record"]
+            assert identity["structure_kind"] == "unclassified_periodic_cell"
+            assert identity["chemical_identity_status"] == "not_assessed_for_periodic_cell"
+            assert identity["periodic_boundary"]["minimum_image_applied"] is True
+            assert [atom["source_index"] for atom in identity["source_atom_mapping"]] == [0, 1]
+            assert identity["chemical_name"] == "not_assessed"
+            assert identity["charge"]["presence"] == "not_parsed_by_this_path"
+            assert identity["spin_multiplicity"]["presence"] == "not_parsed_by_this_path"
+            assert identity["review_ceiling"].startswith("connectivity_candidate_only")
     finally:
         process.kill()
 

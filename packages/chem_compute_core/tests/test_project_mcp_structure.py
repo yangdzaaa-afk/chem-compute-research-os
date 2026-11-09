@@ -204,6 +204,141 @@ def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt
     assert payload["runner_dispatch_permitted"] is False
 
 
+def test_structure_atom_order_alignment_blocks_ambiguous_same_element_mapping(
+    tmp_path: Path,
+) -> None:
+    reference = tmp_path / "reference.xyz"
+    target = tmp_path / "target.xyz"
+    output = tmp_path / "aligned.xyz"
+    reference.write_text(
+        "3\nreference\nC 0 0 0\nH 1 0 0\nH -1 0 0\n", encoding="utf-8"
+    )
+    target.write_text(
+        "3\ntarget reordered\nH -1 0 0\nC 0 0 0\nH 1 0 0\n", encoding="utf-8"
+    )
+    process = start_mcp_server(
+        "structure", env_overrides={"CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path)}
+    )
+    try:
+        initialize_mcp(process)
+        unique_reference = tmp_path / "unique_reference.xyz"
+        unique_target = tmp_path / "unique_target.xyz"
+        unique_output = tmp_path / "unique_aligned.xyz"
+        unique_reference.write_text("2\nreference\nC 0 0 0\nO 1.2 0 0\n", encoding="utf-8")
+        unique_target.write_text("2\ntarget reordered\nO 1.3 0 0\nC 0.1 0 0\n", encoding="utf-8")
+        unique = call_mcp_tool(
+            process,
+            "structure_align_atom_order",
+            {
+                "reference_path": str(unique_reference),
+                "target_path": str(unique_target),
+                "output_path": str(unique_output),
+                "input_format": "xyz",
+            },
+            1,
+        )
+        assert unique["status"] == "ok"
+        assert unique["mapping_basis"] == "unique_element_labels"
+        assert [item["source_index"] for item in unique["atom_mapping"]] == [1, 0]
+        assert unique_output.read_text(encoding="utf-8").splitlines()[2].startswith("C ")
+
+        ambiguous = call_mcp_tool(
+            process,
+            "structure_align_atom_order",
+            {
+                "reference_path": str(reference),
+                "target_path": str(target),
+                "output_path": str(output),
+                "input_format": "xyz",
+            },
+            2,
+        )
+        assert ambiguous["status"] == "BLOCK"
+        assert "same_element_mapping_ambiguous_requires_explicit_atom_mapping" in (
+            ambiguous["blockers"]
+        )
+        assert not output.exists()
+
+        mapped = call_mcp_tool(
+            process,
+            "structure_align_atom_order",
+            {
+                "reference_path": str(reference),
+                "target_path": str(target),
+                "output_path": str(output),
+                "input_format": "xyz",
+                "atom_mapping": [1, 2, 0],
+            },
+            3,
+        )
+        assert mapped["status"] == "ok"
+        assert mapped["mapping_basis"] == "caller_supplied_zero_based_atom_mapping"
+        assert [item["source_index"] for item in mapped["atom_mapping"]] == [1, 2, 0]
+        assert mapped["review_ceiling"] == "atom_ordering_only_no_chemical_identity_claim"
+        assert output.read_text(encoding="utf-8").splitlines()[2:] == [
+            "C 0.0000000000 0.0000000000 0.0000000000",
+            "H 1.0000000000 0.0000000000 0.0000000000",
+            "H -1.0000000000 0.0000000000 0.0000000000",
+        ]
+
+        qst = call_mcp_tool(
+            process,
+            "structure_align_qst_endpoints",
+            {
+                "reactant_path": str(reference),
+                "product_path": str(target),
+                "product_atom_mapping": [1, 2, 0],
+                "output_dir": str(tmp_path / "qst_aligned"),
+            },
+            4,
+        )
+        assert qst["status"] == "ok"
+        assert qst["outputs"][0]["mapping_basis"] == "same_reference_source_identity"
+        assert qst["outputs"][1]["mapping_basis"] == (
+            "caller_supplied_zero_based_atom_mapping"
+        )
+    finally:
+        process.kill()
+
+
+def test_structure_connectivity_reports_components_as_unreviewed_candidates(
+    tmp_path: Path,
+) -> None:
+    structure_path = tmp_path / "two_components.xyz"
+    structure_path.write_text(
+        "4\ntwo disconnected coordinate fragments\n"
+        "H 0 0 0\nH 0.74 0 0\nO 8 0 0\nO 8.74 0 0\n",
+        encoding="utf-8",
+    )
+    process = start_mcp_server(
+        "structure", env_overrides={"CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path)}
+    )
+    try:
+        initialize_mcp(process)
+        result = call_mcp_tool(
+            process,
+            "structure_check_connectivity",
+            {"structure_path": str(structure_path), "input_format": "xyz"},
+            1,
+        )
+    finally:
+        process.kill()
+
+    identity = result["identity_record"]
+    assert result["component_count"] == 2
+    assert identity["chemical_identity_status"] == "connectivity_candidate_only"
+    assert identity["components"] == [
+        {"component_id": 0, "source_indices": [0, 1], "element_counts": {"H": 2}},
+        {"component_id": 1, "source_indices": [2, 3], "element_counts": {"O": 2}},
+    ]
+    assert [item["source_index"] for item in identity["source_atom_mapping"]] == [0, 1, 2, 3]
+    assert identity["chemical_name"] == "not_assessed"
+    assert identity["protonation_state"] == "not_assessed"
+    assert identity["tautomer"] == "not_assessed"
+    assert identity["adsorbate_scope"]["status"] == "not_separated"
+    assert identity["human_review_required"] is True
+
+
 def test_structure_review_prepare_vasp_returns_codex_prompts_and_mcp_images(
     tmp_path: Path,
     monkeypatch: Any,

@@ -692,7 +692,11 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_check_connectivity",
-            description="Infer molecular connectivity and connected components from coordinates.",
+            description=(
+                "For XYZ and POSCAR/CONTCAR, return distance-derived connectivity candidates "
+                "and connected components. "
+                "This does not establish chemical identity, charge, spin, tautomer, or a name."
+            ),
             input_schema=object_schema(
                 {"structure_path": {"type": "string"}, "input_format": {"type": "string"}},
                 required=["structure_path"],
@@ -701,13 +705,24 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_align_atom_order",
-            description="Align atom order between two structures using element sequence matching.",
+            description=(
+                "Align atom order only when element labels determine a unique mapping, or "
+                "when an explicit 0-based target atom_mapping is supplied."
+            ),
             input_schema=object_schema(
                 {
                     "reference_path": {"type": "string"},
                     "target_path": {"type": "string"},
                     "output_path": {"type": "string"},
                     "input_format": {"type": "string"},
+                    "atom_mapping": {
+                        "type": "array",
+                        "items": {"type": "integer", "minimum": 0},
+                        "description": (
+                            "Optional explicit 0-based target source index for each reference "
+                            "atom, in reference atom order."
+                        ),
+                    },
                 },
                 required=["reference_path", "target_path", "output_path"],
             ),
@@ -715,13 +730,30 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_align_qst_endpoints",
-            description="Check and align QST endpoint atom order for Gaussian QST2/QST3.",
+            description=(
+                "Align QST2/QST3 endpoint order. Repeated elements require an explicit "
+                "0-based mapping for each endpoint."
+            ),
             input_schema=object_schema(
                 {
                     "reactant_path": {"type": "string"},
                     "product_path": {"type": "string"},
                     "ts_guess_path": {"type": "string"},
                     "output_dir": {"type": "string"},
+                    "product_atom_mapping": {
+                        "type": "array",
+                        "items": {"type": "integer", "minimum": 0},
+                        "description": (
+                            "Optional 0-based product source indices in reactant atom order."
+                        ),
+                    },
+                    "ts_guess_atom_mapping": {
+                        "type": "array",
+                        "items": {"type": "integer", "minimum": 0},
+                        "description": (
+                            "Optional 0-based TS guess source indices in reactant atom order."
+                        ),
+                    },
                 },
                 required=["reactant_path", "product_path", "output_dir"],
             ),
@@ -4509,21 +4541,30 @@ def structure_align_qst_endpoints(arguments: JsonDict) -> JsonDict:
     output_dir = Path(str(arguments["output_dir"])).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     outputs = []
-    for key, name in [
-        ("reactant_path", "reactant.xyz"),
-        ("product_path", "product.xyz"),
-        ("ts_guess_path", "ts_guess.xyz"),
+    for key, name, mapping_key in [
+        ("reactant_path", "reactant.xyz", None),
+        ("product_path", "product.xyz", "product_atom_mapping"),
+        ("ts_guess_path", "ts_guess.xyz", "ts_guess_atom_mapping"),
     ]:
         if arguments.get(key):
             target = output_dir / name
+            bridge_arguments = {
+                "reference_path": arguments["reactant_path"],
+                "target_path": arguments[key],
+                "output_path": str(target),
+            }
+            if key == "reactant_path":
+                bridge_arguments["atom_mapping"] = list(
+                    range(len(read_xyz_frames(Path(arguments[key]))[0]))
+                )
+            elif mapping_key and arguments.get(mapping_key) is not None:
+                bridge_arguments["atom_mapping"] = arguments[mapping_key]
             payload = run_rdkit_bridge(
                 "align_atom_order",
-                {
-                    "reference_path": arguments["reactant_path"],
-                    "target_path": arguments[key],
-                    "output_path": str(target),
-                },
+                bridge_arguments,
             )
+            if key == "reactant_path":
+                payload["mapping_basis"] = "same_reference_source_identity"
             outputs.append(payload)
     blockers = [item for item in outputs if item.get("status") == "BLOCK"]
     return structure_boundary(
@@ -4771,7 +4812,13 @@ def read_poscar(path):
 def read_structure(path, input_format=None):
     requested = str(input_format or "").strip().lower()
     name = Path(path).name.lower()
-    if requested in {"poscar", "vasp", "contcar"} or name in {"poscar", "contcar"}:
+    if requested and requested not in {"xyz", "poscar", "vasp", "contcar"}:
+        raise ValueError(f"unsupported_structure_format:{requested}")
+    if requested == "xyz":
+        return read_xyz(path)
+    if requested in {"poscar", "vasp", "contcar"} or (
+        not requested and name in {"poscar", "contcar"}
+    ):
         return read_poscar(path)
     return read_xyz(path)
 
@@ -4784,12 +4831,26 @@ try:
         atoms, structure_info = read_structure(
             args["structure_path"], args.get("input_format")
         )
+        periodic_atoms = None
+        if structure_info["periodic"]:
+            from ase import Atoms as ASEAtoms
+
+            periodic_atoms = ASEAtoms(
+                symbols=[symbol for symbol, _coord in atoms],
+                positions=[coord for _symbol, coord in atoms],
+                cell=structure_info["lattice"],
+                pbc=True,
+            )
         distances = []
         for i, (_si, ci) in enumerate(atoms):
             for j, (_sj, cj) in enumerate(atoms):
                 if j <= i:
                     continue
-                d = math.dist(ci, cj)
+                d = (
+                    float(periodic_atoms.get_distance(i, j, mic=True))
+                    if periodic_atoms is not None
+                    else math.dist(ci, cj)
+                )
                 distances.append((i, j, d))
         min_distance = min((d for _i, _j, d in distances), default=None)
         max_distance = max((d for _i, _j, d in distances), default=None)
@@ -4810,20 +4871,57 @@ try:
         for i, j, _d in bond_pairs:
             adjacency[i].add(j)
             adjacency[j].add(i)
-        components = 0
+        component_indices = []
         unseen = set(adjacency)
         while unseen:
-            components += 1
-            pending = [unseen.pop()]
+            root = min(unseen)
+            pending = [root]
+            component = []
+            unseen.remove(root)
             while pending:
                 current = pending.pop()
+                component.append(current)
                 for neighbor in adjacency[current] & unseen:
                     unseen.remove(neighbor)
                     pending.append(neighbor)
+            component_indices.append(sorted(component))
+        component_indices.sort(key=lambda item: (item[0], len(item)))
+        component_by_index = {
+            source_index: component_id
+            for component_id, indices in enumerate(component_indices)
+            for source_index in indices
+        }
+        component_records = []
+        for component_id, indices in enumerate(component_indices):
+            element_counts = {}
+            for source_index in indices:
+                symbol = atoms[source_index][0]
+                element_counts[symbol] = element_counts.get(symbol, 0) + 1
+            component_records.append(
+                {
+                    "component_id": component_id,
+                    "source_indices": indices,
+                    "element_counts": dict(sorted(element_counts.items())),
+                }
+            )
+        source_atom_mapping = [
+            {
+                "source_index": source_index,
+                "element": symbol,
+                "coordinates_angstrom": coord,
+                "component_id": component_by_index[source_index],
+            }
+            for source_index, (symbol, coord) in enumerate(atoms)
+        ]
         blockers = []
         warnings = []
         if structure_info["periodic"]:
-            warnings.append("periodic_boundary_conditions_ignored")
+            warnings.extend(
+                [
+                    "periodic_minimum_image_used",
+                    "periodic_cell_slab_or_bulk_morphology_not_inferred",
+                ]
+            )
         if action == "check_clashes":
             threshold = float(args.get("min_distance") or 0.55)
             if min_distance is not None and min_distance < threshold:
@@ -4843,7 +4941,55 @@ try:
             "bond_count": len(bond_pairs),
             "min_distance": min_distance,
             "max_distance": max_distance,
-            "component_count": components,
+            "component_count": len(component_indices),
+            "identity_record": {
+                "record_version": "chem.structure.connectivity_identity.v1",
+                "scope": "all_input_atoms_distance_derived_connectivity_only",
+                "structure_kind": (
+                    "unclassified_periodic_cell"
+                    if structure_info["periodic"]
+                    else "finite_coordinate_structure"
+                ),
+                "chemical_identity_status": (
+                    "not_assessed_for_periodic_cell"
+                    if structure_info["periodic"]
+                    else "connectivity_candidate_only"
+                ),
+                "source_atom_order": "input_record_order_zero_based",
+                "source_atom_mapping": source_atom_mapping,
+                "components": component_records,
+                "adsorbate_scope": {
+                    "status": "not_separated",
+                    "reason": "this_tool_has_no_explicit_adsorbate_atom_map",
+                },
+                "candidate_bonds": [
+                    {
+                        "source_index_i": i,
+                        "source_index_j": j,
+                        "distance_angstrom": round(distance, 8),
+                    }
+                    for i, j, distance in bond_pairs
+                ],
+                "periodic_boundary": {
+                    "periodic": structure_info["periodic"],
+                    "minimum_image_applied": structure_info["periodic"],
+                    "cell_angstrom": structure_info.get("lattice"),
+                },
+                "charge": {"value": None, "presence": "not_parsed_by_this_path"},
+                "spin_multiplicity": {
+                    "value": None,
+                    "presence": "not_parsed_by_this_path",
+                },
+                "chemical_name": "not_assessed",
+                "protonation_state": "not_assessed",
+                "tautomer": "not_assessed",
+                "confidence": {
+                    "level": "low",
+                    "basis": "element labels and distance-derived covalent-radius graph",
+                },
+                "human_review_required": True,
+                "review_ceiling": "connectivity_candidate_only_manual_chemical_review_required",
+            },
             "warnings": warnings,
             "blockers": blockers,
         }, status="ok" if not blockers else "REVIEW", side_effect_level="P0_readonly")))
@@ -4854,17 +5000,58 @@ try:
         )
         target, _target_info = read_structure(args["target_path"], args.get("input_format"))
         ref_symbols = [symbol for symbol, _coord in reference]
-        buckets = {}
-        for atom in target:
-            buckets.setdefault(atom[0], []).append(atom)
-        aligned = []
-        for symbol in ref_symbols:
-            if not buckets.get(symbol):
+        if len(target) != len(reference):
+            print(json.dumps(boundary({"blockers": ["atom_count_mismatch"]}, status="BLOCK", side_effect_level="P0_readonly")))
+            sys.exit(0)
+        explicit_mapping = args.get("atom_mapping")
+        if explicit_mapping is None:
+            target_indices_by_element = {}
+            for source_index, (symbol, _coord) in enumerate(target):
+                target_indices_by_element.setdefault(symbol, []).append(source_index)
+            if any(len(indices) != 1 for indices in target_indices_by_element.values()):
+                print(json.dumps(boundary({"blockers": ["same_element_mapping_ambiguous_requires_explicit_atom_mapping"], "mapping_status": "unresolved"}, status="BLOCK", side_effect_level="P0_readonly")))
+                sys.exit(0)
+            if set(ref_symbols) != set(target_indices_by_element):
                 print(json.dumps(boundary({"blockers": ["element_sequence_mismatch"]}, status="BLOCK", side_effect_level="P0_readonly")))
                 sys.exit(0)
-            aligned.append(buckets[symbol].pop(0))
+            mapping = [target_indices_by_element[symbol][0] for symbol in ref_symbols]
+            mapping_basis = "unique_element_labels"
+        else:
+            if (
+                not isinstance(explicit_mapping, list)
+                or len(explicit_mapping) != len(reference)
+                or any(type(index) is not int for index in explicit_mapping)
+                or sorted(explicit_mapping) != list(range(len(target)))
+            ):
+                print(json.dumps(boundary({"blockers": ["explicit_atom_mapping_invalid"]}, status="BLOCK", side_effect_level="P0_readonly")))
+                sys.exit(0)
+            mapping = explicit_mapping
+            if any(
+                target[target_index][0] != ref_symbols[reference_index]
+                for reference_index, target_index in enumerate(mapping)
+            ):
+                print(json.dumps(boundary({"blockers": ["explicit_atom_mapping_element_mismatch"]}, status="BLOCK", side_effect_level="P0_readonly")))
+                sys.exit(0)
+            mapping_basis = "caller_supplied_zero_based_atom_mapping"
+        aligned = [target[target_index] for target_index in mapping]
         write_xyz(args["output_path"], aligned)
-        print(json.dumps(boundary({"output_path": args["output_path"], "atom_count": len(aligned), "output_refs": [args["output_path"]]})))
+        print(json.dumps(boundary({
+            "output_path": args["output_path"],
+            "atom_count": len(aligned),
+            "output_refs": [args["output_path"]],
+            "mapping_status": "mapped_for_ordering_only",
+            "mapping_basis": mapping_basis,
+            "atom_mapping": [
+                {
+                    "reference_index": reference_index,
+                    "source_index": target_index,
+                    "element": ref_symbols[reference_index],
+                }
+                for reference_index, target_index in enumerate(mapping)
+            ],
+            "identity_confidence": "low_requires_human_review",
+            "review_ceiling": "atom_ordering_only_no_chemical_identity_claim",
+        })))
         sys.exit(0)
     print(json.dumps(boundary({"blockers": ["unsupported_action"], "action": action}, status="BLOCK", side_effect_level="P0_readonly")))
 except Exception as exc:
