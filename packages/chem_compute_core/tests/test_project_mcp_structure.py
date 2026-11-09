@@ -1980,12 +1980,17 @@ def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) 
                 "output_dir": str(tmp_path / "ads_sites"),
                 "site_types": ["top", "bridge", "hollow"],
                 "height": 1.8,
+                "freeze_policy": {"mode": "bottom_layers", "layer_count": 1},
             },
             2,
         )
         assert sites["status"] == "ok"
         assert len(sites["candidates"]) == 3
         assert all(Path(candidate["path"]).exists() for candidate in sites["candidates"])
+        assert all(
+            candidate["constraint_verification"]["status"] == "verified"
+            for candidate in sites["candidates"]
+        )
 
         interface = call_mcp_tool(
             process,
@@ -2259,6 +2264,259 @@ def test_adsorption_builder_preserves_selective_flags_through_grouping(tmp_path:
         [True, True, True],
         [True, True, True],
     ]
+
+
+def test_adsorption_builder_freezes_bottom_layers_and_verifies_identity_on_tilted_wrapped_slab(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    slab = tmp_path / "POSCAR.slab"
+    slab.write_text(
+        "\n".join(
+            [
+                "tilted wrapped Ag O slab",
+                "1.0",
+                "4 0 0",
+                "0 4 4",
+                "0 -14 14",
+                "Ag O",
+                "4 1",
+                "Direct",
+                "0.1 0.1 0.82",
+                "0.6 0.1 0.88",
+                "0.1 0.6 0.94",
+                "0.6 0.6 0.0",
+                "0.3 0.3 0.94",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "O.xyz"
+    adsorbate.write_text("1\nO adsorbate\nO 0 0 0\n", encoding="utf-8")
+    output_dir = tmp_path / "adsorption"
+
+    payload = structure.structure_build_adsorption_sites(
+        {
+            "slab_path": str(slab),
+            "adsorbate_path": str(adsorbate),
+            "output_dir": str(output_dir),
+            "site_types": ["top"],
+            "height": 1.8,
+            "freeze_policy": {
+                "mode": "bottom_layers",
+                "layer_count": 2,
+                "layer_tolerance_angstrom": 0.35,
+            },
+        }
+    )
+
+    candidate = payload["candidates"][0]
+    parsed = structure.parse_poscar(Path(candidate["path"]))
+    assert candidate["freeze_policy"] == {
+        "mode": "bottom_layers",
+        "layer_count": 2,
+        "layer_tolerance_angstrom": 0.35,
+    }
+    assert candidate["surface_layer_analysis"]["surface_normal"] == pytest.approx(
+        [0.0, -2**-0.5, 2**-0.5]
+    )
+    assert candidate["surface_layer_analysis"]["bottom_side"].startswith(
+        "first substrate layer"
+    )
+    assert [layer["source_atom_indices"] for layer in candidate["surface_layer_analysis"]["layers"]] == [
+        [0],
+        [1],
+        [2, 4],
+        [3],
+    ]
+    assert candidate["adsorbate_indices"] == [5]
+    assert candidate["substrate_indices"] == [0, 1, 2, 3, 4]
+    assert candidate["fixed_atom_indices"] == [0, 1]
+    assert parsed["atom_symbols"] == ["Ag", "Ag", "Ag", "Ag", "O", "O"]
+    assert parsed["selective_flags"] == [
+        [False, False, False],
+        [False, False, False],
+        [True, True, True],
+        [True, True, True],
+        [True, True, True],
+        [True, True, True],
+    ]
+    identity_map = candidate["atom_identity_map"]
+    assert identity_map[4]["role"] == "substrate"
+    assert identity_map[4]["source_atom_index"] == 4
+    assert identity_map[5]["role"] == "adsorbate"
+    assert identity_map[5]["source_atom_index"] == 0
+    assert identity_map[4]["element"] == identity_map[5]["element"] == "O"
+    assert identity_map[5]["selective_dynamics"] == ["T", "T", "T"]
+    assert candidate["constraint_verification"]["status"] == "verified"
+    assert set(candidate["constraint_verification"]["checks"].values()) == {"pass"}
+    assert candidate["constraint_verification"]["poscar_sha256"].startswith("sha256:")
+    assert candidate["atom_identity_map_sha256"] == candidate["constraint_verification"][
+        "atom_identity_map_sha256"
+    ]
+
+    normal = candidate["surface_layer_analysis"]["surface_normal"]
+    top_projection = max(
+        sum(parsed["cartesian"][index][axis] * normal[axis] for axis in range(3))
+        for index in [3]
+    )
+    adsorbate_projection = sum(
+        parsed["cartesian"][candidate["adsorbate_indices"][0]][axis] * normal[axis]
+        for axis in range(3)
+    )
+    period = candidate["surface_layer_analysis"]["periodic_normal_length_angstrom"]
+    assert (adsorbate_projection - top_projection) % period == pytest.approx(1.8)
+
+
+def test_adsorption_builder_rejects_ambiguous_periodic_vacuum_for_freeze_policy(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    slab = tmp_path / "POSCAR.bulk-like"
+    slab.write_text(
+        "\n".join(
+            [
+                "ambiguous periodic layers",
+                "1.0",
+                "4 0 0",
+                "0 4 0",
+                "0 0 8",
+                "Ag",
+                "2",
+                "Direct",
+                "0 0 0",
+                "0 0 0.5",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    adsorbate = tmp_path / "H.xyz"
+    adsorbate.write_text("1\nH\nH 0 0 0\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="vacuum gap is ambiguous"):
+        structure.structure_build_adsorption_sites(
+            {
+                "slab_path": str(slab),
+                "adsorbate_path": str(adsorbate),
+                "output_dir": str(tmp_path / "out"),
+                "site_types": ["top"],
+                "freeze_policy": {"mode": "bottom_layers", "layer_count": 1},
+            }
+        )
+
+
+def test_adsorption_poscar_verifier_rejects_non_tf_constraint_token(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    poscar = tmp_path / "POSCAR.invalid-flags"
+    poscar.write_text(
+        "\n".join(
+            [
+                "invalid flag token",
+                "1.0",
+                "4 0 0",
+                "0 4 0",
+                "0 0 10",
+                "Ag",
+                "1",
+                "Selective dynamics",
+                "Cartesian",
+                "0 0 0 X F F",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    identity = {
+        "role": "substrate",
+        "source_name": "slab",
+        "source_sha256": "sha256:slab",
+        "source_atom_index": 0,
+        "source_atom_count": 1,
+        "source_element": "Ag",
+        "layer_id": 0,
+    }
+    normalized = {
+        "atom_symbols": ["Ag"],
+        "cartesian": [[0.0, 0.0, 0.0]],
+        "selective_dynamics": True,
+        "selective_flags": [[False, False, False]],
+        "atom_identity": [identity],
+    }
+    identity_map, _, _ = structure.adsorption_poscar_identity_map(normalized)
+    parsed = structure.parse_poscar(poscar)
+
+    verification = structure.verify_adsorption_poscar_roundtrip(
+        normalized=normalized,
+        parsed=parsed,
+        poscar_path=poscar,
+        identity_map=identity_map,
+        freeze_policy={"mode": "bottom_layers", "layer_count": 1},
+        fixed_source_indices={0},
+        layer_by_source_index={0: 0},
+    )
+
+    assert verification["status"] == "blocked"
+    assert verification["checks"]["selective_dynamics_tokens_are_T_or_F"] == "fail"
+    assert "poscar_selective_dynamics_roundtrip_mismatch" in verification["blockers"]
+
+
+def test_parse_poscar_negative_scale_targets_cell_volume(tmp_path: Path) -> None:
+    structure = import_structure_server()
+    poscar = tmp_path / "POSCAR.negative-scale"
+    poscar.write_text(
+        "\n".join(
+            [
+                "negative volume scale",
+                "-27",
+                "2 0 0",
+                "0 2 0",
+                "0 0 2",
+                "Ag",
+                "1",
+                "Direct",
+                "0 0 0.25",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    parsed = structure.parse_poscar(poscar)
+
+    assert parsed["lattice"][0] == pytest.approx([3, 0, 0])
+    assert parsed["lattice"][1] == pytest.approx([0, 3, 0])
+    assert parsed["lattice"][2] == pytest.approx([0, 0, 3])
+    assert parsed["cartesian"][0] == pytest.approx([0, 0, 0.75])
+
+
+def test_slab_layer_tolerance_limits_total_layer_projection_span() -> None:
+    structure = import_structure_server()
+
+    surface = structure.infer_slab_layers(
+        {
+            "lattice": [[4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 0.0, 12.0]],
+            "cartesian": [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.30],
+                [0.0, 0.0, 0.50],
+                [0.0, 0.0, 5.0],
+            ],
+        },
+        [0, 1, 2, 3],
+        tolerance_angstrom=0.35,
+    )
+
+    assert [layer["source_atom_indices"] for layer in surface["layers"]] == [
+        [0, 1],
+        [2],
+        [3],
+    ]
+    assert all(
+        layer["projection_max_angstrom"] - layer["projection_min_angstrom"] <= 0.35
+        for layer in surface["layers"]
+    )
 
 
 def test_structure_build_slab_blocks_instead_of_writing_fallback(

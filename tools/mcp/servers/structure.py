@@ -469,7 +469,11 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_build_adsorption_sites",
-            description="Generate adsorption-site candidate POSCAR files from a slab POSCAR and an adsorbate xyz/POSCAR.",
+            description=(
+                "Generate adsorption-site candidate POSCAR files from a slab POSCAR and an adsorbate "
+                "xyz/POSCAR. An explicit bottom_layers freeze_policy identifies slab layers along "
+                "the periodic surface normal, writes Selective Dynamics, and verifies the final POSCAR."
+            ),
             input_schema=object_schema(
                 {
                     "slab_path": {"type": "string"},
@@ -477,6 +481,28 @@ def tools() -> list[ToolSpec]:
                     "output_dir": {"type": "string"},
                     "site_types": {"type": "array", "items": {"type": "string"}},
                     "height": {"type": "number"},
+                    "freeze_policy": {
+                        "type": "object",
+                        "oneOf": [
+                            {
+                                "properties": {"mode": {"const": "preserve"}},
+                                "required": ["mode"],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "properties": {
+                                    "mode": {"const": "bottom_layers"},
+                                    "layer_count": {"type": "integer", "minimum": 1},
+                                    "layer_tolerance_angstrom": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0,
+                                    },
+                                },
+                                "required": ["mode", "layer_count"],
+                                "additionalProperties": False,
+                            },
+                        ],
+                    },
                 },
                 required=["slab_path", "adsorbate_path", "output_dir"],
             ),
@@ -3027,27 +3053,163 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
     output_dir.mkdir(parents=True, exist_ok=True)
     slab = parse_poscar(slab_path)
     adsorbates = read_adsorbate_atoms(adsorbate_path)
+    if not adsorbates:
+        raise ValueError("adsorbate input must contain at least one atom")
+    freeze_policy = normalize_adsorption_freeze_policy(arguments.get("freeze_policy"))
+    slab_source_ref = file_sha256_ref(slab_path)
+    adsorbate_source_ref = file_sha256_ref(adsorbate_path)
     site_types = [str(site) for site in arguments.get("site_types") or ["top", "bridge", "hollow"]]
     height = float(arguments.get("height") or 1.8)
+    slab_source_indices = list(range(len(slab["atom_symbols"])))
+    surface = None
+    fixed_source_indices: set[int] = set()
+    if freeze_policy["mode"] == "bottom_layers":
+        surface = infer_slab_layers(
+            slab,
+            slab_source_indices,
+            tolerance_angstrom=float(freeze_policy["layer_tolerance_angstrom"]),
+        )
+        layer_count = int(freeze_policy["layer_count"])
+        if layer_count > len(surface["layers"]):
+            raise ValueError(
+                f"freeze_policy.layer_count={layer_count} exceeds detected slab layers "
+                f"({len(surface['layers'])})"
+            )
+        fixed_source_indices = {
+            atom_index
+            for layer in surface["layers"][:layer_count]
+            for atom_index in layer["source_atom_indices"]
+        }
     candidates = []
     for index, site in enumerate(site_types):
         candidate = clone_structure(slab)
-        anchor = adsorption_site_anchor(candidate, site)
-        z = max(coord[2] for coord in candidate["cartesian"]) + height
-        for symbol, coord in adsorbates:
-            shifted = [anchor[0] + coord[0], anchor[1] + coord[1], z + coord[2]]
-            add_cartesian_atom(candidate, symbol, shifted)
-        path = output_dir / f"POSCAR.ads_{index:02d}_{safe_name(site)}"
-        write_poscar(path, candidate, f"adsorption candidate {site}")
-        original_adsorbate_indices = set(
-            range(len(candidate["cartesian"]) - len(adsorbates), len(candidate["cartesian"]))
-        )
-        normalized = normalize_structure_order(candidate)
-        output_adsorbate_indices = [
-            output_index
-            for output_index, source_index in enumerate(normalized["source_indices"])
-            if source_index in original_adsorbate_indices
+        candidate["atom_identity"] = [
+            {
+                "role": "substrate",
+                "source_name": "slab",
+                "source_sha256": slab_source_ref,
+                "source_atom_index": source_index,
+                "source_atom_count": len(slab_source_indices),
+                "source_element": slab["atom_symbols"][source_index],
+            }
+            for source_index in slab_source_indices
         ]
+        if surface is not None:
+            for identity in candidate["atom_identity"]:
+                source_index = int(identity["source_atom_index"])
+                layer_id = surface["layer_by_source_index"][source_index]
+                identity["layer_id"] = layer_id
+                if source_index in fixed_source_indices:
+                    identity["freeze_policy_layer"] = layer_id
+        if surface is None:
+            anchor = adsorption_site_anchor(candidate, site)
+            z = max(coord[2] for coord in candidate["cartesian"]) + height
+            shifted_adsorbates = [
+                [anchor[0] + coord[0], anchor[1] + coord[1], z + coord[2]]
+                for _symbol, coord in adsorbates
+            ]
+        else:
+            top_indices = surface["layers"][-1]["source_atom_indices"]
+            normal = surface["surface_normal"]
+            anchor = adsorption_site_anchor(
+                candidate,
+                site,
+                top_indices=top_indices,
+                surface_normal=normal,
+            )
+            projection_origin = float(surface["slab_projection_origin_angstrom"])
+            top_projection = projection_origin + max(
+                surface["projection_by_source_index"].values()
+            )
+            anchor_projection = projection_origin + sum(
+                surface["projection_by_source_index"][atom_index]
+                for atom_index in top_indices
+            ) / len(top_indices)
+            anchor_branch_shift = anchor_projection - sum(
+                anchor[axis] * normal[axis] for axis in range(3)
+            )
+            unwrapped_anchor = [
+                anchor[axis] + anchor_branch_shift * normal[axis] for axis in range(3)
+            ]
+            unshifted = [
+                [unwrapped_anchor[axis] + coord[axis] for axis in range(3)]
+                for _symbol, coord in adsorbates
+            ]
+            lowest_adsorbate_projection = min(
+                sum(coord[axis] * normal[axis] for axis in range(3))
+                for coord in unshifted
+            )
+            normal_shift = top_projection + height - lowest_adsorbate_projection
+            shifted_adsorbates = [
+                [coord[axis] + normal_shift * normal[axis] for axis in range(3)]
+                for coord in unshifted
+            ]
+        for adsorbate_index, ((symbol, _coord), shifted) in enumerate(
+            zip(adsorbates, shifted_adsorbates, strict=True)
+        ):
+            add_cartesian_atom(candidate, symbol, shifted)
+            candidate["atom_identity"].append(
+                {
+                    "role": "adsorbate",
+                    "source_name": "adsorbate",
+                    "source_sha256": adsorbate_source_ref,
+                    "source_atom_index": adsorbate_index,
+                    "source_atom_count": len(adsorbates),
+                    "source_element": symbol,
+                }
+            )
+        if surface is not None:
+            candidate["selective_dynamics"] = True
+            existing_flags = candidate.get("selective_flags") or []
+            if existing_flags and len(existing_flags) != len(slab_source_indices) + len(adsorbates):
+                raise ValueError(
+                    "selective dynamics flags must match substrate and adsorbate atom count"
+                )
+            existing_flags = (
+                [list(flags) for flags in existing_flags[: len(slab_source_indices)]]
+                if existing_flags
+                else [[True, True, True] for _ in slab_source_indices]
+            )
+            candidate["selective_flags"] = [list(flags) for flags in existing_flags]
+            candidate["selective_flags"].extend([[True, True, True] for _ in adsorbates])
+            for source_index in fixed_source_indices:
+                candidate["selective_flags"][source_index] = [False, False, False]
+        path = output_dir / f"POSCAR.ads_{index:02d}_{safe_name(site)}"
+        path_preexisted = path.exists() or path.is_symlink()
+        write_poscar(path, candidate, f"adsorption candidate {site}")
+        normalized = normalize_structure_order(candidate)
+        parsed_output = parse_poscar(path)
+        identity_map, output_adsorbate_indices, output_fixed_indices = (
+            adsorption_poscar_identity_map(normalized)
+        )
+        verification = verify_adsorption_poscar_roundtrip(
+            normalized=normalized,
+            parsed=parsed_output,
+            poscar_path=path,
+            identity_map=identity_map,
+            freeze_policy=freeze_policy,
+            fixed_source_indices=fixed_source_indices,
+            layer_by_source_index=(surface["layer_by_source_index"] if surface else {}),
+        )
+        if verification["status"] != "verified":
+            if not path_preexisted and not path.is_symlink():
+                path.unlink(missing_ok=True)
+            raise ValueError(
+                "generated adsorption POSCAR failed identity/constraint verification: "
+                + ", ".join(verification["blockers"])
+            )
+        identity_map_sha256 = stable_json_hash(
+            {"poscar_sha256": file_sha256_ref(path), "atom_identity_map": identity_map}
+        )
+        surface_summary = (
+            {
+                key: value
+                for key, value in surface.items()
+                if key not in {"projection_by_source_index", "layer_by_source_index"}
+            }
+            if surface
+            else None
+        )
         selection_policy = structure_candidate_selection_policy(
             policy="enumerate_requested_adsorption_sites",
             candidate_rank=index,
@@ -3059,13 +3221,34 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
                 output_structure=candidate,
                 operation="build_adsorption_candidate",
                 parent_paths=[slab_path, adsorbate_path],
-                parameters={"site_type": site, "height": height},
+                parameters={
+                    "site_type": site,
+                    "height": height,
+                    "freeze_policy": freeze_policy,
+                },
                 selection_policy=selection_policy,
                 extra={
                     "site_type": site,
                     "path": str(path),
                     "adsorbate_indices": output_adsorbate_indices,
                     "adsorbate_indices_index_base": 0,
+                    "substrate_indices": [
+                        entry["poscar_index"]
+                        for entry in identity_map
+                        if entry["role"] == "substrate"
+                    ],
+                    "substrate_indices_index_base": 0,
+                    "fixed_atom_indices": output_fixed_indices,
+                    "fixed_atom_indices_index_base": 0,
+                    "freeze_policy": freeze_policy,
+                    "surface_layer_analysis": surface_summary,
+                    "atom_identity_map": identity_map,
+                    "atom_identity_map_sha256": identity_map_sha256,
+                    "constraint_verification": {
+                        **verification,
+                        "poscar_sha256": file_sha256_ref(path),
+                        "atom_identity_map_sha256": identity_map_sha256,
+                    },
                 },
             )
         )
@@ -3078,6 +3261,7 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
                     "policy": "enumerate_requested_adsorption_sites",
                     "dedupe_policy": "content_hash_and_operation_parameters",
                 },
+                "identity_schema": "chem_compute.atom_identity_map.v1",
                 "candidates": candidates,
             },
             indent=2,
@@ -3096,10 +3280,411 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
             "dedupe_policy": "content_hash_and_operation_parameters",
             "candidate_count": len(candidates),
         },
+        "identity_schema": "chem_compute.atom_identity_map.v1",
+        "freeze_policy": freeze_policy,
         "evidence_ceiling": "developer_tool_structure_builder_candidate_only",
         "can_promote_to_success": False,
         "can_promote_to_claim_evidence": False,
         "publication_ready": False,
+    }
+
+
+def normalize_adsorption_freeze_policy(raw_policy: object) -> JsonDict:
+    if raw_policy is None:
+        return {"mode": "preserve"}
+    if not isinstance(raw_policy, dict):
+        raise ValueError("freeze_policy must be an object")
+    unknown = set(raw_policy) - {"mode", "layer_count", "layer_tolerance_angstrom"}
+    if unknown:
+        raise ValueError(f"unsupported freeze_policy fields: {', '.join(sorted(unknown))}")
+    mode = raw_policy.get("mode")
+    if mode not in {"preserve", "bottom_layers"}:
+        raise ValueError("freeze_policy.mode must be 'preserve' or 'bottom_layers'")
+    if mode == "preserve":
+        if "layer_count" in raw_policy or "layer_tolerance_angstrom" in raw_policy:
+            raise ValueError("preserve freeze_policy does not accept layer settings")
+        return {"mode": "preserve"}
+    layer_count = raw_policy.get("layer_count")
+    if type(layer_count) is not int or layer_count < 1:
+        raise ValueError("bottom_layers freeze_policy requires integer layer_count >= 1")
+    raw_tolerance = raw_policy.get("layer_tolerance_angstrom", 0.35)
+    try:
+        tolerance = float(raw_tolerance)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("layer_tolerance_angstrom must be a positive finite number") from exc
+    if not math.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("layer_tolerance_angstrom must be a positive finite number")
+    return {
+        "mode": "bottom_layers",
+        "layer_count": layer_count,
+        "layer_tolerance_angstrom": tolerance,
+    }
+
+
+def infer_slab_layers(
+    structure: JsonDict,
+    substrate_indices: list[int],
+    *,
+    tolerance_angstrom: float,
+) -> JsonDict:
+    """Group substrate atoms into layers along the POSCAR's periodic surface normal."""
+    lattice = structure["lattice"]
+    a, b, c = lattice
+    cross = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+    norm = math.sqrt(sum(value * value for value in cross))
+    if not math.isfinite(norm) or norm <= 1e-10:
+        raise ValueError("cannot determine slab surface normal from POSCAR lattice vectors a and b")
+    normal = [value / norm for value in cross]
+    c_projection = sum(c[axis] * normal[axis] for axis in range(3))
+    if not math.isfinite(c_projection) or abs(c_projection) <= 1e-8:
+        raise ValueError("POSCAR c vector has no periodic component along the slab surface normal")
+    if c_projection < 0:
+        normal = [-value for value in normal]
+        c_projection = -c_projection
+    period = c_projection
+    if not substrate_indices:
+        raise ValueError("cannot identify slab layers without substrate atoms")
+    atom_count = len(structure["cartesian"])
+    if len(set(substrate_indices)) != len(substrate_indices) or any(
+        index < 0 or index >= atom_count for index in substrate_indices
+    ):
+        raise ValueError("substrate indices must be unique and within the POSCAR atom range")
+
+    wrapped = sorted(
+        (
+            sum(structure["cartesian"][index][axis] * normal[axis] for axis in range(3))
+            % period,
+            index,
+        )
+        for index in substrate_indices
+    )
+    gaps = [
+        (wrapped[index + 1][0] - wrapped[index][0])
+        if index + 1 < len(wrapped)
+        else (wrapped[0][0] + period - wrapped[index][0])
+        for index in range(len(wrapped))
+    ]
+    largest_gap_index = max(range(len(gaps)), key=gaps.__getitem__)
+    vacuum_gap = gaps[largest_gap_index]
+    if len(gaps) > 1:
+        second_largest_gap = max(
+            gap for index, gap in enumerate(gaps) if index != largest_gap_index
+        )
+        if vacuum_gap - second_largest_gap <= tolerance_angstrom:
+            raise ValueError(
+                "slab vacuum gap is ambiguous; provide a slab with one clearly identifiable "
+                "periodic vacuum region"
+            )
+    if vacuum_gap <= tolerance_angstrom:
+        raise ValueError("could not identify a slab vacuum gap along the surface normal")
+
+    origin = wrapped[(largest_gap_index + 1) % len(wrapped)][0]
+    projection_by_source_index = {
+        atom_index: (projection - origin) % period for projection, atom_index in wrapped
+    }
+    ordered = sorted(projection_by_source_index.items(), key=lambda item: item[1])
+    layers: list[JsonDict] = []
+    layer_by_source_index: dict[int, int] = {}
+    for atom_index, projection in ordered:
+        if not layers or projection - float(layers[-1]["projection_min_angstrom"]) > tolerance_angstrom:
+            layer_id = len(layers)
+            layers.append(
+                {
+                    "layer_id": layer_id,
+                    "source_atom_indices": [atom_index],
+                    "projection_min_angstrom": projection,
+                    "projection_max_angstrom": projection,
+                    "projection_center_angstrom": projection,
+                }
+            )
+        else:
+            layer = layers[-1]
+            indices = layer["source_atom_indices"]
+            indices.append(atom_index)
+            layer["projection_min_angstrom"] = min(
+                float(layer["projection_min_angstrom"]), projection
+            )
+            layer["projection_max_angstrom"] = max(
+                float(layer["projection_max_angstrom"]), projection
+            )
+            layer["projection_center_angstrom"] = sum(
+                projection_by_source_index[index] for index in indices
+            ) / len(indices)
+            layer_id = int(layer["layer_id"])
+        layer_by_source_index[atom_index] = layer_id
+    return {
+        "surface_normal": normal,
+        "normal_direction": "POSCAR c-positive",
+        "periodic_normal_length_angstrom": period,
+        "vacuum_gap_angstrom": vacuum_gap,
+        "layer_tolerance_angstrom": tolerance_angstrom,
+        "bottom_side": "first substrate layer after the largest periodic vacuum gap",
+        "slab_projection_origin_angstrom": origin,
+        "layers": layers,
+        "layer_by_source_index": layer_by_source_index,
+        "projection_by_source_index": projection_by_source_index,
+    }
+
+
+def adsorption_poscar_identity_map(normalized: JsonDict) -> tuple[list[JsonDict], list[int], list[int]]:
+    identities = normalized.get("atom_identity") or []
+    atom_symbols = normalized["atom_symbols"]
+    if len(identities) != len(atom_symbols):
+        raise ValueError("atom identity records must match the normalized POSCAR atom count")
+    flags = normalized.get("selective_flags") or [
+        [True, True, True] for _ in atom_symbols
+    ]
+    if len(flags) != len(atom_symbols):
+        raise ValueError("selective dynamics flags must match the normalized POSCAR atom count")
+    identity_map = []
+    adsorbate_indices = []
+    fixed_indices = []
+    for poscar_index, (identity, symbol, atom_flags) in enumerate(
+        zip(identities, atom_symbols, flags, strict=True)
+    ):
+        role = identity.get("role")
+        if role not in {"substrate", "adsorbate"}:
+            raise ValueError(f"unsupported atom role in identity map: {role}")
+        row = {
+            "poscar_index": poscar_index,
+            "role": role,
+            "source_name": identity["source_name"],
+            "source_sha256": identity["source_sha256"],
+            "source_atom_index": int(identity["source_atom_index"]),
+            "source_atom_count": int(identity["source_atom_count"]),
+            "source_element": str(identity["source_element"]),
+            "element": symbol,
+            "selective_dynamics": ["T" if bool(value) else "F" for value in atom_flags],
+        }
+        if identity.get("layer_id") is not None:
+            row["layer_id"] = int(identity["layer_id"])
+        reasons = []
+        if role == "substrate" and identity.get("freeze_policy_layer") is not None:
+            reasons.append("bottom_layers_policy")
+        if any(not bool(value) for value in atom_flags) and not reasons:
+            reasons.append("source_selective_dynamics")
+        if reasons:
+            row["constraint_reasons"] = reasons
+        identity_map.append(row)
+        if role == "adsorbate":
+            adsorbate_indices.append(poscar_index)
+        if any(not bool(value) for value in atom_flags):
+            fixed_indices.append(poscar_index)
+    return identity_map, adsorbate_indices, fixed_indices
+
+
+def read_poscar_selective_flag_tokens(path: Path, atom_count: int) -> tuple[bool, list[list[str]]]:
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if len(lines) < 8:
+        raise ValueError("POSCAR/CONTCAR has fewer than 8 lines")
+    cursor = 7
+    if not lines[cursor].strip().lower().startswith("s"):
+        return False, []
+    cursor += 2
+    flag_tokens = []
+    for index in range(atom_count):
+        line_index = cursor + index
+        if line_index >= len(lines):
+            flag_tokens.append([])
+            continue
+        parts = lines[line_index].split()
+        flag_tokens.append([token.upper() for token in parts[3:6]])
+    return True, flag_tokens
+
+
+def verify_adsorption_poscar_roundtrip(
+    *,
+    normalized: JsonDict,
+    parsed: JsonDict,
+    poscar_path: Path,
+    identity_map: list[JsonDict],
+    freeze_policy: JsonDict,
+    fixed_source_indices: set[int],
+    layer_by_source_index: dict[int, int],
+) -> JsonDict:
+    blockers = []
+    expected_symbols = normalized["atom_symbols"]
+    actual_symbols = parsed["atom_symbols"]
+    atom_count = len(expected_symbols)
+    expected_identities = normalized.get("atom_identity") or []
+    expected_flags = normalized.get("selective_flags") or [
+        [True, True, True] for _ in range(atom_count)
+    ]
+    if len(expected_flags) != atom_count or any(len(flags) != 3 for flags in expected_flags):
+        blockers.append("expected_selective_dynamics_shape_mismatch")
+    if len(identity_map) != atom_count or [row["poscar_index"] for row in identity_map] != list(
+        range(atom_count)
+    ):
+        blockers.append("atom_identity_map_index_mismatch")
+    if len(expected_identities) != atom_count:
+        blockers.append("atom_identity_source_map_mismatch")
+    source_groups: dict[tuple[str, str], list[JsonDict]] = {}
+    for row in identity_map:
+        key = (str(row["source_name"]), str(row["source_sha256"]))
+        source_groups.setdefault(key, []).append(row)
+        poscar_index = int(row["poscar_index"])
+        if (
+            row["source_element"] != row["element"]
+            or poscar_index < 0
+            or poscar_index >= atom_count
+            or (0 <= poscar_index < atom_count and row["element"] != expected_symbols[poscar_index])
+            or row["selective_dynamics"]
+            != (
+                ["T" if value else "F" for value in expected_flags[poscar_index]]
+                if 0 <= poscar_index < len(expected_flags)
+                else []
+            )
+        ):
+            blockers.append("atom_identity_source_element_mismatch")
+        if poscar_index < len(expected_identities):
+            expected_identity = expected_identities[poscar_index]
+            if any(
+                row[field] != expected_identity[identity_field]
+                for field, identity_field in (
+                    ("role", "role"),
+                    ("source_name", "source_name"),
+                    ("source_sha256", "source_sha256"),
+                    ("source_atom_index", "source_atom_index"),
+                    ("source_atom_count", "source_atom_count"),
+                    ("source_element", "source_element"),
+                )
+            ):
+                blockers.append("atom_identity_source_map_mismatch")
+            expected_layer = expected_identity.get("layer_id")
+            if expected_layer is not None and row.get("layer_id") != expected_layer:
+                blockers.append("atom_identity_source_map_mismatch")
+    for rows in source_groups.values():
+        source_count = int(rows[0]["source_atom_count"])
+        source_indices = sorted(int(row["source_atom_index"]) for row in rows)
+        if any(int(row["source_atom_count"]) != source_count for row in rows) or source_indices != list(
+            range(source_count)
+        ):
+            blockers.append("atom_identity_source_index_mismatch")
+    if actual_symbols != expected_symbols or len(parsed["cartesian"]) != atom_count:
+        blockers.append("poscar_atom_order_mismatch")
+    max_coordinate_error = 0.0
+    if len(parsed["cartesian"]) == atom_count:
+        max_coordinate_error = max(
+            (
+                abs(float(expected) - float(actual))
+                for expected_row, actual_row in zip(
+                    normalized["cartesian"], parsed["cartesian"], strict=True
+                )
+                for expected, actual in zip(expected_row, actual_row, strict=True)
+            ),
+            default=0.0,
+        )
+        if max_coordinate_error > 1e-7:
+            blockers.append("poscar_coordinate_roundtrip_mismatch")
+    actual_flags = parsed.get("selective_flags") or [
+        [True, True, True] for _ in range(atom_count)
+    ]
+    selective_present, raw_flag_tokens = read_poscar_selective_flag_tokens(poscar_path, atom_count)
+    expected_selective = bool(normalized.get("selective_dynamics"))
+    if freeze_policy["mode"] == "bottom_layers":
+        expected_selective = True
+    raw_flags_valid = (
+        len(raw_flag_tokens) == atom_count
+        and all(
+        len(tokens) == 3 and all(token in {"T", "F"} for token in tokens)
+        for tokens in raw_flag_tokens
+        )
+        if selective_present
+        else not expected_selective and not raw_flag_tokens
+    )
+    raw_flags = (
+        [[token == "T" for token in tokens] for tokens in raw_flag_tokens]
+        if selective_present
+        else [[True, True, True] for _ in range(atom_count)]
+    )
+    if (
+        selective_present != expected_selective
+        or not raw_flags_valid
+        or len(actual_flags) != atom_count
+        or actual_flags != expected_flags
+        or raw_flags != expected_flags
+    ):
+        blockers.append("poscar_selective_dynamics_roundtrip_mismatch")
+
+    substrate_indices = {
+        int(row["poscar_index"]) for row in identity_map if row["role"] == "substrate"
+    }
+    adsorbate_indices = {
+        int(row["poscar_index"]) for row in identity_map if row["role"] == "adsorbate"
+    }
+    if substrate_indices & adsorbate_indices or substrate_indices | adsorbate_indices != set(
+        range(atom_count)
+    ):
+        blockers.append("atom_roles_do_not_partition_poscar")
+    actual_fixed_indices = {
+        index for index, flags in enumerate(actual_flags) if any(not bool(value) for value in flags)
+    }
+    if actual_fixed_indices - substrate_indices:
+        blockers.append("non_substrate_atom_is_constrained")
+    if freeze_policy["mode"] == "bottom_layers":
+        expected_policy_fixed = {
+            int(row["poscar_index"])
+            for row in identity_map
+            if row["role"] == "substrate"
+            and int(row["source_atom_index"]) in fixed_source_indices
+        }
+        for poscar_index in expected_policy_fixed:
+            if actual_flags[poscar_index] != [False, False, False]:
+                blockers.append("selected_bottom_layer_atom_not_fully_fixed")
+                break
+        if actual_fixed_indices & adsorbate_indices:
+            blockers.append("adsorbate_atom_is_constrained")
+        for row in identity_map:
+            if row["role"] == "substrate":
+                expected_layer = layer_by_source_index.get(int(row["source_atom_index"]))
+                if row.get("layer_id") != expected_layer:
+                    blockers.append("substrate_layer_identity_mismatch")
+                    break
+    checks = {
+        "identity_map_is_complete_and_ordered": "pass"
+        if not any(
+            issue.startswith("atom_identity_") for issue in blockers
+        )
+        else "fail",
+        "elements_and_atom_order_roundtrip": "pass"
+        if "poscar_atom_order_mismatch" not in blockers
+        else "fail",
+        "coordinates_roundtrip": "pass"
+        if "poscar_coordinate_roundtrip_mismatch" not in blockers
+        else "fail",
+        "selective_dynamics_marker_roundtrip": "pass"
+        if selective_present == expected_selective
+        else "fail",
+        "selective_dynamics_tokens_are_T_or_F": "pass"
+        if raw_flags_valid
+        else "fail",
+        "selective_dynamics_roundtrip": "pass"
+        if "poscar_selective_dynamics_roundtrip_mismatch" not in blockers
+        else "fail",
+        "all_constrained_atoms_are_substrate": "pass"
+        if "non_substrate_atom_is_constrained" not in blockers
+        else "fail",
+    }
+    if freeze_policy["mode"] == "bottom_layers":
+        checks["bottom_layers_are_fully_fixed"] = "pass" if not any(
+            issue in blockers
+            for issue in (
+                "selected_bottom_layer_atom_not_fully_fixed",
+                "substrate_layer_identity_mismatch",
+            )
+        ) else "fail"
+        checks["adsorbate_remains_mobile"] = "pass" if "adsorbate_atom_is_constrained" not in blockers else "fail"
+    return {
+        "status": "verified" if not blockers else "blocked",
+        "checks": checks,
+        "blockers": sorted(set(blockers)),
+        "atom_count": atom_count,
+        "max_coordinate_error_angstrom": max_coordinate_error,
+        "fixed_atom_indices": sorted(actual_fixed_indices),
     }
 
 
@@ -3366,8 +3951,23 @@ def parse_poscar(path: Path) -> JsonDict:
     if len(lines) < 8:
         raise ValueError("POSCAR/CONTCAR has fewer than 8 lines")
     scale = float(lines[1].split()[0])
+    if not math.isfinite(scale) or scale == 0:
+        raise ValueError("POSCAR scale factor must be finite and nonzero")
+    raw_lattice = [[float(value) for value in lines[index].split()[:3]] for index in range(2, 5)]
+    if scale < 0:
+        raw_volume = abs(
+            raw_lattice[0][0]
+            * (raw_lattice[1][1] * raw_lattice[2][2] - raw_lattice[1][2] * raw_lattice[2][1])
+            - raw_lattice[0][1]
+            * (raw_lattice[1][0] * raw_lattice[2][2] - raw_lattice[1][2] * raw_lattice[2][0])
+            + raw_lattice[0][2]
+            * (raw_lattice[1][0] * raw_lattice[2][1] - raw_lattice[1][1] * raw_lattice[2][0])
+        )
+        if not math.isfinite(raw_volume) or raw_volume <= 1e-12:
+            raise ValueError("cannot apply negative POSCAR scale to a singular lattice")
+        scale = (abs(scale) / raw_volume) ** (1.0 / 3.0)
     lattice = [
-        [float(value) * scale for value in lines[index].split()[:3]] for index in range(2, 5)
+        [value * scale for value in row] for row in raw_lattice
     ]
     symbols = lines[5].split()
     counts = [int(float(value)) for value in lines[6].split()]
@@ -3564,7 +4164,7 @@ def clone_structure(structure: JsonDict) -> JsonDict:
     selective_flags = [list(flags) for flags in structure.get("selective_flags") or []]
     if selective_dynamics and len(selective_flags) != len(structure["atom_symbols"]):
         raise ValueError("selective dynamics flags must match atom count")
-    return {
+    cloned = {
         "symbols": list(structure["symbols"]),
         "counts": list(structure["counts"]),
         "atom_symbols": list(structure["atom_symbols"]),
@@ -3575,6 +4175,9 @@ def clone_structure(structure: JsonDict) -> JsonDict:
         "selective_dynamics": selective_dynamics,
         "selective_flags": selective_flags,
     }
+    if structure.get("atom_identity") is not None:
+        cloned["atom_identity"] = [dict(item) for item in structure["atom_identity"]]
+    return cloned
 
 
 def stretch_c_to_vacuum(structure: JsonDict, vacuum: float) -> None:
@@ -3753,7 +4356,7 @@ def normalize_structure_order(structure: JsonDict) -> JsonDict:
     if selective_dynamics and len(source_flags) != len(structure["atom_symbols"]):
         raise ValueError("selective dynamics flags must match atom count")
     selective_flags = [list(source_flags[index]) for index in source_indices] if selective_dynamics else []
-    return {
+    normalized = {
         "symbols": symbols,
         "counts": [len(grouped[symbol]) for symbol in symbols],
         "atom_symbols": [symbol for symbol in symbols for _ in grouped[symbol]],
@@ -3763,6 +4366,12 @@ def normalize_structure_order(structure: JsonDict) -> JsonDict:
         "selective_dynamics": selective_dynamics,
         "selective_flags": selective_flags,
     }
+    if structure.get("atom_identity") is not None:
+        atom_identity = structure["atom_identity"]
+        if len(atom_identity) != len(structure["atom_symbols"]):
+            raise ValueError("atom identity records must match structure atom count")
+        normalized["atom_identity"] = [dict(atom_identity[index]) for index in source_indices]
+    return normalized
 
 
 def add_cartesian_atom(structure: JsonDict, symbol: str, coord: list[float]) -> None:
@@ -3785,6 +4394,8 @@ def remove_atom(structure: JsonDict, site_index: int) -> None:
     structure["fractional"].pop(site_index)
     if structure.get("selective_dynamics"):
         structure["selective_flags"].pop(site_index)
+    if structure.get("atom_identity") is not None:
+        structure["atom_identity"].pop(site_index)
     symbol_index = structure["symbols"].index(symbol)
     structure["counts"][symbol_index] -= 1
     if structure["counts"][symbol_index] == 0:
@@ -3822,11 +4433,31 @@ def read_adsorbate_atoms(path: Path) -> list[tuple[str, list[float]]]:
     return list(zip(structure["atom_symbols"], structure["cartesian"], strict=True))
 
 
-def adsorption_site_anchor(structure: JsonDict, site: str) -> list[float]:
+def adsorption_site_anchor(
+    structure: JsonDict,
+    site: str,
+    *,
+    top_indices: list[int] | None = None,
+    surface_normal: list[float] | None = None,
+) -> list[float]:
     cartesian = structure["cartesian"]
     site = site.lower()
     if not cartesian:
         return [0.0, 0.0, 0.0]
+    if top_indices:
+        normal = surface_normal or [0.0, 0.0, 1.0]
+        top_atoms = sorted(
+            (cartesian[index] for index in top_indices),
+            key=lambda coord: sum(coord[axis] * normal[axis] for axis in range(3)),
+            reverse=True,
+        )
+        if site == "top":
+            return list(top_atoms[0])
+        if site == "bridge" and len(top_atoms) >= 2:
+            return [
+                (top_atoms[0][axis] + top_atoms[1][axis]) / 2 for axis in range(3)
+            ]
+        return [sum(coord[axis] for coord in top_atoms) / len(top_atoms) for axis in range(3)]
     top_atom = max(cartesian, key=lambda coord: coord[2])
     if site == "top":
         return [top_atom[0], top_atom[1], 0.0]
