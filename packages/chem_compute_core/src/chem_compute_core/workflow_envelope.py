@@ -417,6 +417,56 @@ class StageReceipt(_JsonDto):
             or self.claim_release_allowed
         ):
             raise ValueError("preview receipts cannot claim side effects or result qualification")
+
+        stage_response = stage_response_from_payload(
+            {
+                "stage_response": {
+                    "source_mode": self.source_mode,
+                    "backend": self.backend,
+                    "execution_requested": self.execution_requested,
+                    "execution_performed": self.execution_performed,
+                    "files_written": self.files_written,
+                    "process_started": self.process_started,
+                    "scheduler_accepted": self.scheduler_accepted,
+                    "execution_completed": self.execution_completed,
+                    "output_collected": self.output_collected,
+                    "output_parsed": self.output_parsed,
+                    "integrity_passed": self.integrity_passed,
+                    "scientific_qualification_passed": self.scientific_qualification_passed,
+                    "evidence_recorded": self.evidence_recorded,
+                    "claim_release_allowed": self.claim_release_allowed,
+                    "qualification_ceiling": self.qualification_ceiling,
+                    "blockers": list(self.blockers),
+                    "run_id": self.legacy_run_id,
+                    "attempt_id": self.attempt_id,
+                    "input_hash": self.legacy_input_hash or self.input_hash,
+                    "output_hash": self.legacy_output_hash or _single_output_hash(self.output_refs),
+                    "stage": self.stage_id,
+                }
+            }
+        )
+        for field in (
+            "execution_requested",
+            "execution_performed",
+            "files_written",
+            "process_started",
+            "scheduler_accepted",
+            "execution_completed",
+            "output_collected",
+            "output_parsed",
+            "integrity_passed",
+            "scientific_qualification_passed",
+            "evidence_recorded",
+            "claim_release_allowed",
+        ):
+            object.__setattr__(self, field, stage_response[field])
+        object.__setattr__(self, "source_mode", stage_response["source_mode"])
+        object.__setattr__(self, "backend", stage_response["backend"])
+        object.__setattr__(self, "blockers", tuple(stage_response["blockers"]))
+        if _CEILING_RANK[stage_response["qualification_ceiling"]] < _CEILING_RANK[
+            self.qualification_ceiling
+        ]:
+            object.__setattr__(self, "qualification_ceiling", stage_response["qualification_ceiling"])
         if self.scientific_qualification_passed and not (
             self.state == "completed" and self.output_parsed and self.integrity_passed
         ):
@@ -643,7 +693,6 @@ def stage_receipt_from_payload(
     nested = values.get("stage_response")
     response = nested if isinstance(nested, Mapping) else values
     queue_receipt = values.get("completion_receipt")
-    queue_fields = _legacy_queue_completion_fields(queue_receipt)
     if queue_receipt is not None:
         queue_receipt = _mapping_from_object(queue_receipt)
         response = {**response, **queue_receipt}
@@ -668,13 +717,32 @@ def stage_receipt_from_payload(
     resolved_workflow_id = workflow_id or _first_string(values, "workflow_id", "plan_id")
     resolved_recipe_id = recipe_id or _first_string(values, "recipe_id") or "legacy"
     resolved_stage_id = stage_id or _first_string(
-        values, "stage_id", "step_id", "current_stage", "next_stage", "task_id"
+        values,
+        *("task_id", "stage_id", "step_id", "current_stage", "next_stage")
+        if queue_receipt is not None
+        else ("stage_id", "step_id", "current_stage", "next_stage", "task_id"),
     )
     resolved_attempt_id = attempt_id or _first_string(
         values, "attempt_id", "run_id", "task_run_attempt"
     ) or _first_string(response, "attempt_id", "task_run_attempt", "run_id")
     if not all((resolved_workflow_id, resolved_stage_id, resolved_attempt_id)):
         raise ValueError("legacy receipt is missing workflow, stage, or attempt identity")
+
+    queue_fields: dict[str, Any] = {}
+    if queue_receipt is not None:
+        queue_task_id = _first_string(values, "task_id")
+        queue_run_id = _first_string(values, "run_id")
+        queue_attempt_id = _first_string(values, "attempt_id")
+        if not all((queue_task_id, queue_run_id, queue_attempt_id)):
+            raise ValueError("legacy queue completion receipt requires outer task/run/attempt identity")
+        if (resolved_stage_id, resolved_attempt_id) != (queue_task_id, queue_attempt_id):
+            raise ValueError("legacy queue completion identity does not match the outer task")
+        queue_fields = _legacy_queue_completion_fields(
+            queue_receipt,
+            task_id=queue_task_id,
+            run_id=queue_run_id,
+            attempt_id=queue_attempt_id,
+        )
 
     side_effect_level = _legacy_side_effect(response, values, preview=preview)
     output_refs = _legacy_output_refs(values.get("output_refs"), resolved_workflow_id,
@@ -818,7 +886,9 @@ def _legacy_side_effect(
     return "none"
 
 
-def _legacy_queue_completion_fields(value: object) -> dict[str, Any]:
+def _legacy_queue_completion_fields(
+    value: object, *, task_id: str, run_id: str, attempt_id: str
+) -> dict[str, Any]:
     if value is None:
         return {}
     receipt = _mapping_from_object(value)
@@ -826,6 +896,12 @@ def _legacy_queue_completion_fields(value: object) -> dict[str, Any]:
     source = receipt.get("source")
     if not receipt_id or source not in {"artifact_collection", "qualification"}:
         raise ValueError("legacy queue completion receipt identity or source is invalid")
+    if (
+        _first_string(receipt, "task_id") != task_id
+        or _first_string(receipt, "run_id") != run_id
+        or _first_string(receipt, "attempt_id") != attempt_id
+    ):
+        raise ValueError("legacy queue completion receipt does not match the outer task attempt")
     output_refs = receipt.get("output_refs", ())
     if not isinstance(output_refs, (list, tuple)) or any(
         not isinstance(ref, str) for ref in output_refs

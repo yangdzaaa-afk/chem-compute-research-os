@@ -414,3 +414,88 @@ def test_preview_receipt_and_claim_ceiling_cannot_gain_qualification() -> None:
     assert receipt.qualification_ceiling == "not_qualified"
     assert receipt.scientific_qualification_passed is False
     assert receipt.claim_release_allowed is False
+
+
+def test_direct_receipts_cannot_exceed_stage_response_qualification_gates() -> None:
+    fixture = StageReceipt(
+        workflow_id=WORKFLOW,
+        recipe_id=RECIPE,
+        stage_id="fixture-run",
+        attempt_id="attempt.fixture",
+        state="completed",
+        qualification_ceiling="claim_release",
+        source_mode="fixture",
+        backend="vasp",
+        execution_performed=True,
+        process_started=True,
+        execution_completed=True,
+        output_collected=True,
+        output_parsed=True,
+        integrity_passed=True,
+        scientific_qualification_passed=True,
+        evidence_recorded=True,
+        claim_release_allowed=True,
+        legacy_run_id="run.fixture",
+        legacy_input_hash=SHA_A,
+        legacy_output_hash=SHA_B,
+    )
+    assert fixture.output_parsed is True
+    assert fixture.integrity_passed is True
+    assert fixture.scientific_qualification_passed is False
+    assert fixture.claim_release_allowed is False
+    assert fixture.qualification_ceiling == "fixture_only"
+
+    incomplete = StageReceipt(
+        workflow_id=WORKFLOW,
+        recipe_id=RECIPE,
+        stage_id="incomplete-run",
+        attempt_id="attempt.incomplete",
+        state="completed",
+        qualification_ceiling="claim_release",
+        source_mode="real.remote",
+        backend="vasp",
+        output_parsed=True,
+        integrity_passed=True,
+        scientific_qualification_passed=True,
+        evidence_recorded=True,
+        claim_release_allowed=True,
+        legacy_run_id="run.incomplete",
+        legacy_input_hash=SHA_A,
+        legacy_output_hash=SHA_B,
+    )
+    assert incomplete.output_parsed is False
+    assert incomplete.integrity_passed is False
+    assert incomplete.scientific_qualification_passed is False
+    assert incomplete.claim_release_allowed is False
+    assert incomplete.qualification_ceiling == "not_qualified"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("task_id", "task.other"),
+        ("run_id", "run.other"),
+        ("attempt_id", "attempt.other"),
+    ],
+)
+def test_queue_completion_projection_requires_matching_outer_attempt(
+    field: str, value: str
+) -> None:
+    queue = {
+        "task_id": "task.collect",
+        "run_id": "run.7",
+        "attempt_id": "attempt.7",
+        "state": "completed",
+        "completion_receipt": {
+            "receipt_id": "completion-output.7",
+            "task_id": "task.collect",
+            "run_id": "run.7",
+            "attempt_id": "attempt.7",
+            "source": "artifact_collection",
+            "output_refs": ["artifact:opaque"],
+        },
+    }
+    queue["completion_receipt"][field] = value
+
+    with pytest.raises(ValueError, match="does not match the outer task attempt"):
+        stage_receipt_from_payload(queue, workflow_id=WORKFLOW, recipe_id=RECIPE)
