@@ -681,10 +681,8 @@ def run_submit(
         "failure": _failure_payload(submit_result.failure),
         "scientific_success_claimed": False,
         "remote_mutation_performed": False,
-        "stage_response": build_stage_response(
-            source_mode="local.fake",
-            backend="local.fake",
-            execution_requested=True,
+        **_local_fake_response_fields(),
+        "stage_response": _local_fake_stage_response(
             run_id=(submit_result.run_handle.run_id if submit_result.run_handle else None),
             blockers=(
                 [submit_result.failure.kind.value] if submit_result.failure is not None else []
@@ -731,13 +729,8 @@ def run_observe(
         "status": "observed",
         "queue_status": status.model_dump(mode="json"),
         "scientific_success_claimed": False,
-        "stage_response": build_stage_response(
-            source_mode="local.fake",
-            backend="local.fake",
-            execution_requested=True,
-            run_id=run_id,
-            blockers=[],
-        ),
+        **_local_fake_response_fields(),
+        "stage_response": _local_fake_stage_response(run_id=run_id),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
@@ -781,13 +774,8 @@ def run_logs(
         "chunks": [chunk.model_dump(mode="json") for chunk in chunks],
         "remote_read_performed": False,
         "scientific_success_claimed": False,
-        "stage_response": build_stage_response(
-            source_mode="local.fake",
-            backend="local.fake",
-            execution_requested=True,
-            run_id=run_id,
-            blockers=[],
-        ),
+        **_local_fake_response_fields(),
+        "stage_response": _local_fake_stage_response(run_id=run_id),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
 
@@ -842,12 +830,12 @@ def run_collect(
         "failure": _failure_payload(collection.failure),
         "artifact_store_write_performed": False,
         "scientific_success_claimed": False,
-        "stage_response": build_stage_response(
-            source_mode="local.fake",
-            backend="local.fake",
-            execution_requested=True,
-            output_collected=collection.failure is None,
+        **_local_fake_response_fields(
+            simulated_output_collected=collection.failure is None,
+        ),
+        "stage_response": _local_fake_stage_response(
             run_id=run_id,
+            simulated_output_collected=collection.failure is None,
             blockers=(
                 [collection.failure.kind.value] if collection.failure is not None else []
             ),
@@ -1354,6 +1342,62 @@ def _ensure_local_fake_runner_profile(
         runner_profile=runner_profile,
         side_effect_field=side_effect_field,
     )
+
+
+def _local_fake_response_fields(
+    *, simulated_output_collected: bool = False
+) -> dict[str, object]:
+    """Return explicit top-level labels for the development-only fake runner.
+
+    The legacy action status (``submitted``, ``logs_read`` or ``collected``)
+    remains intact for existing clients.  These fields make it impossible to
+    mistake that status, or a ``memory://`` artifact, for a scheduler/process
+    or real output result.
+    """
+
+    return {
+        "source_mode": "local.fake",
+        "backend": "local.fake",
+        "simulation_only": True,
+        "simulation_status": "simulation_only",
+        "scheduler_accepted": False,
+        "scheduler_query_performed": False,
+        "process_started": False,
+        "real_process_started": False,
+        "output_collected": False,
+        "real_output_collected": False,
+        "simulated_output_collected": simulated_output_collected,
+        "artifact_source_mode": "memory_only",
+        "artifact_evidence_eligible": False,
+        "output_parsed": False,
+        "scientific_qualification_passed": False,
+        "evidence_recorded": False,
+        "claim_release_allowed": False,
+        "qualification_ceiling": "fixture_only",
+        "evidence_eligible": False,
+        "claim_eligible": False,
+    }
+
+
+def _local_fake_stage_response(
+    *,
+    run_id: str | None = None,
+    simulated_output_collected: bool = False,
+    blockers: list[str] | None = None,
+) -> dict[str, object]:
+    """Build the shared stage envelope while retaining fake output separately."""
+
+    return build_stage_response(
+        source_mode="local.fake",
+        backend="local.fake",
+        execution_requested=True,
+        run_id=run_id,
+        attempt_id=run_id,
+        # ``output_collected`` intentionally stays false: memory:// is a
+        # simulation artifact and cannot be evidence or scientific output.
+        output_collected=False,
+        blockers=blockers or [],
+    ) | {"simulated_output_collected": simulated_output_collected}
 
 
 def _emit_authorization_required(
