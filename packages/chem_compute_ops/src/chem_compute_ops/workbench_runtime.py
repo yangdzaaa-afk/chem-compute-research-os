@@ -264,14 +264,30 @@ def _handler_factory(server: WorkbenchServer) -> type[BaseHTTPRequestHandler]:
                     "status": "unavailable",
                     "running_tasks": None,
                     "attention_tasks": None,
+                    "result_state": "unavailable",
+                    "qualification_ceiling": "not_qualified",
+                    "source_mode": "unknown",
+                    "empty": True,
                 }
                 try:
                     snapshot = store.read()
                     projection = snapshot.projection
+                    has_content = bool(
+                        projection.tasks
+                        or projection.raw_results
+                        or projection.figures
+                        or projection.structures
+                        or projection.energy_path
+                        or any(series.points for series in projection.energy_series)
+                    )
                     item.update(
                         title=projection.title,
                         status=projection.projection_state,
                         stale=projection.stale,
+                        result_state=projection.result_state,
+                        qualification_ceiling=projection.qualification_ceiling,
+                        source_mode=projection.stage_response.get("source_mode", "unknown"),
+                        empty=not has_content,
                         running_tasks=sum(
                             task.status in {"running", "submitted"} for task in projection.tasks
                         ),

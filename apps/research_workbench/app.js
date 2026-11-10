@@ -101,7 +101,19 @@ function renderProjectionNotices() {
   }
   byId("projection-notices").innerHTML = notices.join("");
   byId("projection-notices").hidden = !notices.length;
-  byId("projection-state").textContent = projectionStateLabel(projection.projection_state, projection.stale);
+  const stage = projection.stage_response || {};
+  const hasProjectionContent = (projection.tasks || []).length > 0
+    || (projection.raw_results || []).length > 0
+    || (projection.figures || []).length > 0
+    || (projection.structures || []).length > 0
+    || (projection.energy_path || []).length > 0
+    || (projection.energy_series || []).some(series => (series.points || []).length > 0);
+  const emptyProjection = !hasProjectionContent;
+  let projectionLabel = projectionStateLabel(projection.projection_state, projection.stale);
+  if (projection.stale) projectionLabel = "投影已过期（保留旧数据）";
+  else if (emptyProjection && projection.projection_state === "live") projectionLabel = "暂无任务或结果（不是健康证明）";
+  else if (emptyProjection && projection.result_state === "unavailable") projectionLabel = "暂无可展示结果";
+  byId("projection-state").textContent = projectionLabel;
   byId("result-state").textContent = resultStateLabels[projection.result_state] || "结果状态未声明";
   byId("qualification-ceiling").textContent = qualificationCeilingLabels[projection.qualification_ceiling] || "按来源记录核查使用条件";
   const explanation = projection.result_explanation || {};
@@ -122,6 +134,20 @@ function renderProjectionNotices() {
     ...diagnosticDetails,
     ...(basis.missing_checks || []),
   ].filter(Boolean).join(" ") || "资格依据尚未声明";
+  const stageFacts = [
+    `来源：${stage.source_mode || "unknown"}`,
+    `阶段：${stage.stage || "unknown"}`,
+    `attempt：${stage.attempt_id || "未记录"}`,
+    `scheduler：${stage.scheduler_accepted === true ? "accepted" : "未确认"}`,
+    `process：${stage.process_started === true ? "started" : "未启动"}`,
+    `output：${stage.output_collected === true ? "collected" : "未收集"}`,
+    `parser：${stage.output_parsed === true ? "parsed" : "未解析"}`,
+    `science：${stage.scientific_qualification_passed === true ? "passed" : "未通过"}`,
+    `claim：${stage.claim_release_allowed === true ? "allowed" : "blocked"}`,
+  ];
+  if (stage.blockers?.length) stageFacts.push(`阻塞：${stage.blockers.join("、")}`);
+  if (emptyProjection) stageFacts.push("空列表不代表健康或完成");
+  byId("stage-details").textContent = stageFacts.join(" · ");
 }
 
 function renderResultNotes() {
@@ -632,7 +658,12 @@ function projectEndpoint(path, projectId = state.projectId) {
 
 function renderProjects() {
   byId("project-navigation").hidden = state.reportMode || !state.projects.length;
-  byId("project-list").innerHTML = state.projects.map((project, index) => `<button type="button" class="project-choice" data-project="${escapeHtml(project.project_id)}" aria-pressed="${project.project_id === state.projectId}"><strong>${escapeHtml(project.title)}${state.projects.filter(other => other.title === project.title).length > 1 ? ` · 项目 ${index + 1}` : ""}</strong><small>${project.status === "unavailable" ? "暂时无法读取" : `${project.running_tasks ?? 0} 项进行中 · ${project.attention_tasks ?? 0} 项需关注${project.stale ? " · 数据已过期" : ""}`}</small></button>`).join("");
+  byId("project-list").innerHTML = state.projects.map((project, index) => {
+    const summary = project.status === "unavailable" ? "暂时无法读取"
+      : project.empty ? "暂无任务或结果（不是健康证明）"
+      : `${project.running_tasks ?? 0} 项进行中 · ${project.attention_tasks ?? 0} 项需关注${project.stale ? " · 数据已过期" : ""}`;
+    return `<button type="button" class="project-choice" data-project="${escapeHtml(project.project_id)}" aria-pressed="${project.project_id === state.projectId}"><strong>${escapeHtml(project.title)}${state.projects.filter(other => other.title === project.title).length > 1 ? ` · 项目 ${index + 1}` : ""}</strong><small>${escapeHtml(summary)}</small></button>`;
+  }).join("");
   byId("project-list").querySelectorAll("button[data-project]").forEach(button => button.addEventListener("click", () => switchProject(button.dataset.project)));
 }
 

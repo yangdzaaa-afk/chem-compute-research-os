@@ -118,6 +118,19 @@ def test_report_is_a_fixed_exact_snapshot_with_sources_and_missing_values(tmp_pa
     assert payload["manifest"]["stage_response"]["source_mode"] == "workbench.projection"
     assert payload["manifest"]["stage_response"]["scientific_qualification_passed"] is False
     assert payload["manifest"]["stage_response"]["claim_release_allowed"] is False
+    assert payload["manifest"]["source_mode"] == "workbench.projection"
+    assert payload["manifest"]["stage"] == "request_received"
+    assert payload["manifest"]["attempt_id"] is None
+    assert payload["manifest"]["stage_facts"] == {
+        "scheduler_accepted": False,
+        "process_started": False,
+        "output_collected": False,
+        "output_parsed": False,
+        "scientific_qualification_passed": False,
+        "claim_release_allowed": False,
+    }
+    assert payload["manifest"]["stage_blockers"] == []
+    assert payload["manifest"]["empty_projection"] is False
     assert payload["manifest"]["result_state"] == "needs_review"
     assert payload["manifest"]["result_explanation"] == payload["projection"]["result_explanation"]
     assert "需复核" in payload["projection"]["result_explanation"]["summary"]
@@ -170,6 +183,49 @@ def test_report_refuses_nonresult_projection(tmp_path: Path, state: str) -> None
     path.write_text(json.dumps(payload))
     with pytest.raises(ValueError, match="report_projection_unavailable"):
         build_workbench_report(ProjectionFileStore(path).read(), static_root=STATIC)
+
+
+def test_report_labels_empty_stale_fake_projection_as_nonresult(tmp_path: Path) -> None:
+    from chem_compute_ops.workbench_report import build_workbench_report
+
+    path = _source(tmp_path)
+    payload = json.loads(path.read_text())
+    payload.update(
+        projection_state="stale",
+        stale=True,
+        tasks=[],
+        figures=[],
+        structures=[],
+        energy_path=[],
+        energy_series=[],
+        raw_results=[],
+        stage_response={
+            "source_mode": "local.fake",
+            "stage": "output_collected",
+            "attempt_id": "attempt.fixture.1",
+            "scheduler_accepted": False,
+            "process_started": False,
+            "execution_completed": False,
+            "output_collected": False,
+            "output_parsed": False,
+            "scientific_qualification_passed": False,
+            "claim_release_allowed": False,
+            "blockers": ["simulated_evidence_only"],
+        },
+    )
+    path.write_text(json.dumps(payload))
+    html = build_workbench_report(ProjectionFileStore(path).read(), static_root=STATIC)
+    report = _embedded(html)
+
+    assert report["manifest"]["empty_projection"] is True
+    assert report["manifest"]["source_mode"] == "local.fake"
+    assert report["manifest"]["attempt_id"] == "attempt.fixture.1"
+    assert report["manifest"]["result_state"] == "needs_review"
+    assert report["manifest"]["stage_facts"]["scheduler_accepted"] is False
+    assert report["manifest"]["stage_facts"]["output_collected"] is False
+    assert report["manifest"]["stage_facts"]["claim_release_allowed"] is False
+    assert "空列表不代表健康或完成".encode() in html
+    assert b"local.fake" in html and b"attempt.fixture.1" in html
 
 
 def test_report_keeps_current_and_historical_bindings_in_snapshot_and_csv(tmp_path):

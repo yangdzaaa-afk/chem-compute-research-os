@@ -284,6 +284,29 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         },
         "qualification_ceiling": projection.qualification_ceiling,
         "stage_response": projection.stage_response,
+        "source_mode": projection.stage_response.get("source_mode", "unknown"),
+        "attempt_id": projection.stage_response.get("attempt_id"),
+        "stage": projection.stage_response.get("stage", "unknown"),
+        "stage_facts": {
+            key: projection.stage_response.get(key, False)
+            for key in (
+                "scheduler_accepted",
+                "process_started",
+                "output_collected",
+                "output_parsed",
+                "scientific_qualification_passed",
+                "claim_release_allowed",
+            )
+        },
+        "stage_blockers": projection.stage_response.get("blockers", []),
+        "empty_projection": not (
+            projection.tasks
+            or projection.raw_results
+            or projection.figures
+            or projection.structures
+            or projection.energy_path
+            or any(series.points for series in projection.energy_series)
+        ),
         "result_state": projection.result_state,
         "result_explanation": projection.result_explanation.model_dump(mode="python")
         if projection.result_explanation
@@ -331,6 +354,12 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         html.escape(projection.projection_state)
     }</p>
       <p>可保存中途结果；尚未完成或待核查的点继续保留原状态。</p>
+      <p><strong>来源阶段：</strong>{html.escape(str(manifest["source_mode"]))} · {
+        html.escape(str(manifest["stage"]))
+    } · <strong>attempt：</strong>{html.escape(str(manifest["attempt_id"] or "未记录"))}<br>
+      <strong>阶段事实：</strong>{html.escape("；".join(f"{key}={value}" for key, value in manifest["stage_facts"].items()))}<br>
+      <strong>阶段阻塞：</strong>{html.escape("；".join(manifest["stage_blockers"]) or "未记录")}\
+      {"<br><strong>展示提示：</strong>空列表不代表健康或完成。" if manifest["empty_projection"] else ""}</p>
       <p><strong>结果边界：</strong>{html.escape(explanation.summary)}<br>
       <strong>科学使用限制：</strong>{html.escape(explanation.scientific_boundary)}<br>
       <strong>资格依据：</strong>{html.escape(explanation.qualification_basis.summary)}<br>

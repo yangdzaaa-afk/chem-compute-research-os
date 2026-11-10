@@ -78,6 +78,20 @@ def test_loopback_server_exposes_health_projection_and_figure_capabilities(tmp_p
         assert any(item["figure_type"] == "dos" for item in capabilities["capabilities"])
 
 
+def test_project_catalog_marks_empty_projection_without_calling_it_healthy(tmp_path: Path) -> None:
+    projection = tmp_path / "projection.json"
+    _write_projection(projection)
+    with WorkbenchServer(projection, port=0).start() as server:
+        status, catalog = _get(server.url + "projects")
+    assert status == 200
+    item = catalog["projects"][0]
+    assert item["empty"] is True
+    assert item["source_mode"] == "workbench.projection"
+    assert item["result_state"] in {"unavailable", "needs_review"}
+    assert item["result_state"] != "completed"
+    assert item["qualification_ceiling"] == "engineering_validation"
+
+
 def test_server_rejects_non_loopback_binding(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="loopback"):
         WorkbenchServer(tmp_path / "projection.json", host="0.0.0.0")
