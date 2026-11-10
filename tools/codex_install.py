@@ -294,6 +294,15 @@ def verify_install(install_root: Path) -> dict[str, Any]:
             "operation": "verify",
             "status": "missing_install",
             "install_root": str(install_root),
+            "integrity_verified": False,
+            "source_integrity_verified": False,
+            "source_integrity_status": "not_checked",
+            "manifest_integrity_verified": False,
+            "installed_integrity_verified": False,
+            "runtime_handshake_verified": False,
+            "runtime_handshake_status": "not_checked",
+            "error_code": "installed_launcher_missing",
+            "repair_hint": "使用当前仓库的 tools/codex_install.py install 创建安装副本。",
             "error": "launch.py not found",
         }
     try:
@@ -306,27 +315,89 @@ def verify_install(install_root: Path) -> dict[str, Any]:
             timeout=120,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
+        timed_out = isinstance(exc, subprocess.TimeoutExpired)
         return {
             "schema_version": "chem.compute.codex_install_verify.v1",
             "operation": "verify",
             "status": "needs_attention",
             "install_root": str(install_root),
-            "error": {"type": type(exc).__name__, "message": str(exc)},
+            "integrity_verified": False,
+            "source_integrity_verified": False,
+            "source_integrity_status": "not_checked",
+            "manifest_integrity_verified": False,
+            "installed_integrity_verified": False,
+            "runtime_handshake_verified": False,
+            "runtime_handshake_status": "not_checked",
+            "error_code": "verification_timeout" if timed_out else "verification_launch_failed",
+            "repair_hint": (
+                "检查安装副本的依赖和本机负载后重试 verify。"
+                if timed_out
+                else "检查 Python 解释器和安装目录权限后重试 verify。"
+            ),
+            "error": {
+                "type": type(exc).__name__,
+                "message": "verification timed out" if timed_out else "verification process could not start",
+            },
             "codex_config_changed": False,
         }
+
+    launcher: dict[str, Any] | None = None
+    output_error = None
+    if result.stdout.strip():
+        try:
+            decoded = json.loads(result.stdout)
+            if isinstance(decoded, dict):
+                launcher = decoded
+            else:
+                output_error = "verification_output_invalid"
+        except json.JSONDecodeError:
+            output_error = "verification_output_invalid"
+    else:
+        output_error = "verification_output_missing"
+
+    launcher_ok = bool(launcher and launcher.get("status") == "ok")
+    legacy_installed_integrity = bool(launcher_ok and isinstance(launcher.get("verified_files"), int))
+    manifest_verified = launcher.get("manifest_integrity_verified") if launcher else None
+    if manifest_verified is None and legacy_installed_integrity:
+        manifest_verified = True
+    installed_verified = launcher.get("installed_integrity_verified") if launcher else None
+    if installed_verified is None and legacy_installed_integrity:
+        installed_verified = True
+    manifest_verified = manifest_verified is True
+    installed_verified = installed_verified is True
+    integrity_verified = manifest_verified and installed_verified
+    imports_verified = launcher.get("runtime_imports_verified") if launcher else None
+    if imports_verified is None and legacy_installed_integrity:
+        imports_verified = True
+    status = (
+        "verified"
+        if result.returncode == 0 and integrity_verified and imports_verified is True
+        else "needs_attention"
+    )
     payload: dict[str, Any] = {
         "schema_version": "chem.compute.codex_install_verify.v1",
         "operation": "verify",
-        "status": "verified" if result.returncode == 0 else "needs_attention",
+        "status": status,
         "install_root": str(install_root),
         "returncode": result.returncode,
+        "integrity_verified": integrity_verified,
+        "source_integrity_verified": False,
+        "source_integrity_status": "not_checked",
+        "manifest_integrity_verified": manifest_verified,
+        "installed_integrity_verified": installed_verified,
+        "runtime_imports_verified": imports_verified is True,
+        "runtime_handshake_verified": False,
+        "runtime_handshake_status": "not_checked",
+        "error_code": None if status == "verified" else output_error or (launcher or {}).get("error_code", "verification_failed"),
+        "repair_hint": None
+        if status == "verified"
+        else "检查安装清单、文件哈希和运行依赖; 需要确认 Codex 握手时运行 portable_install_smoke.py.",
         "codex_config_changed": False,
     }
-    if result.stdout.strip():
-        try:
-            payload["launcher"] = json.loads(result.stdout)
-        except json.JSONDecodeError:
-            payload["stdout"] = result.stdout.strip()
+    if launcher is not None:
+        payload["launcher"] = launcher
+    elif result.stdout.strip():
+        payload["stdout"] = result.stdout.strip()
     if result.stderr.strip():
         payload["stderr"] = result.stderr.strip()
     return payload

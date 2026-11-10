@@ -106,13 +106,62 @@ def test_invalid_source_does_not_report_ready_or_call_installer(monkeypatch, tmp
     assert not (tmp_path / "output").exists()
 
 
-def test_verify_runs_tiny_launcher_with_current_interpreter(tmp_path):
+def test_verify_does_not_treat_unclassified_launcher_output_as_verified(tmp_path):
     interface = _load_interface()
     launch = tmp_path / "launch.py"
     launch.write_text("import json, sys\nprint(json.dumps({'python':sys.executable}))\n")
     result = interface.verify_install(tmp_path)
-    assert result["status"] == "verified"
+    assert result["status"] == "needs_attention"
+    assert result["integrity_verified"] is False
+    assert result["runtime_handshake_verified"] is False
+    assert result["runtime_handshake_status"] == "not_checked"
     assert result["launcher"]["python"] == sys.executable
+
+
+def test_verify_separates_manifest_installed_and_runtime_handshake_status(tmp_path):
+    interface = _load_interface()
+    launch = tmp_path / "launch.py"
+    launch.write_text(
+        "import json\n"
+        "print(json.dumps({"
+        "'status':'ok','source_integrity_verified':False,"
+        "'source_integrity_status':'not_checked','manifest_integrity_verified':True,"
+        "'installed_integrity_verified':True,'runtime_imports_verified':True,"
+        "'runtime_handshake_verified':False,'runtime_handshake_status':'not_checked',"
+        "'verified_files':12}))\n",
+        encoding="utf-8",
+    )
+    result = interface.verify_install(tmp_path)
+    assert result["status"] == "verified"
+    assert result["integrity_verified"] is True
+    assert result["source_integrity_verified"] is False
+    assert result["source_integrity_status"] == "not_checked"
+    assert result["manifest_integrity_verified"] is True
+    assert result["installed_integrity_verified"] is True
+    assert result["runtime_imports_verified"] is True
+    assert result["runtime_handshake_verified"] is False
+    assert result["runtime_handshake_status"] == "not_checked"
+
+
+def test_verify_preserves_integrity_pass_when_import_dependency_is_missing(tmp_path):
+    interface = _load_interface()
+    launch = tmp_path / "launch.py"
+    launch.write_text(
+        "import json, sys\n"
+        "print(json.dumps({"
+        "'status':'failed','error_code':'runtime_dependency_missing',"
+        "'manifest_integrity_verified':True,'installed_integrity_verified':True,"
+        "'runtime_imports_verified':False,'verified_files':12}))\n"
+        "sys.exit(2)\n",
+        encoding="utf-8",
+    )
+    result = interface.verify_install(tmp_path)
+    assert result["status"] == "needs_attention"
+    assert result["integrity_verified"] is True
+    assert result["manifest_integrity_verified"] is True
+    assert result["installed_integrity_verified"] is True
+    assert result["runtime_imports_verified"] is False
+    assert result["runtime_handshake_verified"] is False
 
 
 @pytest.mark.parametrize(

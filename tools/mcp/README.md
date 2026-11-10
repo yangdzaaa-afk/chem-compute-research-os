@@ -986,6 +986,25 @@ configuration or installs cluster software. The `install_local_codex_mcp.ps1`
 path below is a separate Windows registration helper and is not the portable
 cross-platform interface.
 
+`verify --json` checks the installed manifest, file hashes, and runtime imports.
+Its `status=verified` does not mean that an MCP client completed `initialize` or
+`list_tools`; `runtime_handshake_status` remains `not_checked`. The portable
+install smoke performs and records that protocol handshake separately. Manager
+`diagnose`, `activate`, and `rollback` print a JSON result for operational errors
+with `status`, stable `error_code`, and `repair_hint`, exit 2, and keep stderr
+free of tracebacks. Manifest schema and missing provenance fields have separate
+error codes.
+
+The project CLI resolves its manager root in this order: `--manager-root`,
+`CHEM_COMPUTE_MANAGER_ROOT`, then the platform data directory. Defaults are
+`~/Library/Application Support/ChemCompute/manager` on macOS,
+`${XDG_DATA_HOME:-~/.local/share}/chem-compute/manager` on Linux, and
+`%LOCALAPPDATA%\ChemCompute\manager` on Windows (falling back to `%APPDATA%`
+or `%USERPROFILE%\AppData\Local`). An existing legacy
+`~/.local/share/chem-compute` manager is selected only when the platform default
+does not exist; no release data is migrated automatically. Windows behavior
+requires a Windows runner for verification.
+
 Install a runtime copy into the Codex MCP directory:
 
 ```powershell

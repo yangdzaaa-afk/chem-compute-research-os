@@ -34,20 +34,101 @@ import runpy
 import sys
 
 root = Path(__file__).resolve().parent
-manifest = json.loads((root / "install-manifest.json").read_text(encoding="utf-8"))
+verify_mode = sys.argv[1:] == ["--verify-install"]
+
+def fail(error_code, *, manifest_verified=False, installed_verified=False):
+    if verify_mode:
+        print(json.dumps({
+            "status": "failed",
+            "error_code": error_code,
+            "source_integrity_verified": False,
+            "source_integrity_status": "not_checked",
+            "manifest_integrity_verified": manifest_verified,
+            "installed_integrity_verified": installed_verified,
+            "runtime_handshake_verified": False,
+            "runtime_handshake_status": "not_checked",
+        }))
+        raise SystemExit(2)
+    raise SystemExit("installation_integrity_failed: " + error_code)
+
+try:
+    manifest = json.loads((root / "install-manifest.json").read_text(encoding="utf-8"))
+except FileNotFoundError:
+    fail("manifest_missing")
+except (OSError, UnicodeError, json.JSONDecodeError):
+    fail("manifest_unreadable_or_invalid_json")
+
+if not isinstance(manifest, dict):
+    fail("manifest_invalid_shape")
+if "schema_version" in manifest and manifest.get("schema_version") != "chem.compute.portable-install.v1":
+    fail("manifest_schema_version_unsupported")
 files = manifest.get("files")
+if "schema_version" in manifest:
+    for field in ("source_commit", "source_tree_dirty"):
+        if field not in manifest:
+            fail("manifest_" + field + "_missing")
+    if manifest["source_commit"] is not None and not isinstance(manifest["source_commit"], str):
+        fail("manifest_source_commit_invalid")
+    if manifest["source_tree_dirty"] is not None and not isinstance(manifest["source_tree_dirty"], bool):
+        fail("manifest_source_tree_dirty_invalid")
 if not isinstance(files, dict) or not files or "launch.py" not in files:
-    raise SystemExit("installation_integrity_failed: invalid_file_manifest")
+    fail("manifest_invalid_file_manifest", manifest_verified=True)
+
 for relative, expected in files.items():
+    if not isinstance(relative, str) or not isinstance(expected, dict):
+        fail("manifest_invalid_file_manifest", manifest_verified=True)
     path = root / relative
-    if not isinstance(expected, dict) or Path(relative).is_absolute() or path.resolve() != path.absolute() or not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected.get("sha256"):
+    try:
+        safe_path = (
+            not Path(relative).is_absolute()
+            and path.resolve() == path.absolute()
+            and path.resolve().is_relative_to(root)
+            and not path.is_symlink()
+            and path.is_file()
+        )
+        matches = safe_path and hashlib.sha256(path.read_bytes()).hexdigest() == expected.get("sha256")
+    except OSError:
+        matches = False
+    if not matches:
+        if verify_mode:
+            fail("installed_file_integrity_failed", manifest_verified=True)
         raise SystemExit("installation_integrity_failed: " + relative)
-if sys.argv[1:] == ["--verify-install"]:
+
+if verify_mode:
     import importlib
-    for dependency in ("mcp.server", "yaml", "jsonschema", "pydantic"):
-        importlib.import_module(dependency)
-    print(json.dumps({"status": "ok", "source_commit": manifest["source_commit"], "verified_files": len(manifest["files"])}))
+    try:
+        for dependency in ("mcp.server", "yaml", "jsonschema", "pydantic"):
+            importlib.import_module(dependency)
+    except ModuleNotFoundError as exc:
+        print(json.dumps({
+            "status": "failed",
+            "error_code": "runtime_dependency_missing",
+            "missing_dependency": exc.name,
+            "source_integrity_verified": False,
+            "source_integrity_status": "not_checked",
+            "manifest_integrity_verified": True,
+            "installed_integrity_verified": True,
+            "runtime_imports_verified": False,
+            "runtime_handshake_verified": False,
+            "runtime_handshake_status": "not_checked",
+            "verified_files": len(files),
+        }))
+        raise SystemExit(2)
+    print(json.dumps({
+        "status": "ok",
+        "source_commit": manifest["source_commit"],
+        "source_tree_dirty": manifest["source_tree_dirty"],
+        "source_integrity_verified": False,
+        "source_integrity_status": "not_checked",
+        "manifest_integrity_verified": True,
+        "installed_integrity_verified": True,
+        "runtime_imports_verified": True,
+        "runtime_handshake_verified": False,
+        "runtime_handshake_status": "not_checked",
+        "verified_files": len(files),
+    }))
     raise SystemExit(0)
+
 os.environ["CHEM_COMPUTE_INSTALL_ROOT"] = str(root)
 os.environ["CHEM_COMPUTE_REPO_ROOT"] = str(root)
 sys.path[:0] = [str(root / "tools" / "mcp"), str(root)] + [str(p) for p in sorted((root / "packages").glob("*/src"))]

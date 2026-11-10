@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,51 @@ asyncio.run(main())
 """
 
 
+def resolve_manager_root(
+    manager_root: Path | None = None,
+    *,
+    environ: dict[str, str] | None = None,
+    platform_name: str | None = None,
+    home: Path | None = None,
+) -> Path:
+    """Resolve the active manager without moving or creating a user's installation."""
+    environment = os.environ if environ is None else environ
+    explicit = manager_root if manager_root is not None else environment.get(
+        "CHEM_COMPUTE_MANAGER_ROOT"
+    )
+    if explicit is not None and str(explicit).strip():
+        return Path(explicit).expanduser().absolute()
+
+    system = platform_name or platform.system()
+    if home is None:
+        home_value = (
+            environment.get("USERPROFILE") or environment.get("HOME")
+            if system == "Windows"
+            else environment.get("HOME")
+        )
+        home = Path(home_value).expanduser() if home_value else Path.home()
+    else:
+        home = Path(home).expanduser()
+
+    if system in {"Darwin", "macOS"}:
+        default = home / "Library" / "Application Support" / "ChemCompute" / "manager"
+    elif system == "Windows":
+        app_data = environment.get("LOCALAPPDATA") or environment.get("APPDATA")
+        base = Path(app_data).expanduser() if app_data else home / "AppData" / "Local"
+        default = base / "ChemCompute" / "manager"
+    else:
+        xdg_data = environment.get("XDG_DATA_HOME")
+        base = Path(xdg_data).expanduser() if xdg_data else home / ".local" / "share"
+        default = base / "chem-compute" / "manager"
+
+    legacy = home / ".local" / "share" / "chem-compute"
+    if not default.exists() and (
+        (legacy / "active-release.json").is_file() or (legacy / "launch_active.py").is_file()
+    ):
+        return legacy.absolute()
+    return default.absolute()
+
+
 def call_project_action(
     action: str, arguments: dict[str, Any], *, manager_root: Path | None = None
 ) -> dict[str, Any]:
@@ -50,10 +96,12 @@ def call_project_action(
         "free_energy",
     }:
         raise ValueError("unsupported_project_action")
-    root = manager_root or Path(
-        os.environ.get("CHEM_COMPUTE_MANAGER_ROOT") or Path.home() / ".local/share/chem-compute"
-    )
-    state = json.loads((root / "active-release.json").read_text(encoding="utf-8"))["current"]
+    root = resolve_manager_root(manager_root)
+    active_release = root / "active-release.json"
+    try:
+        state = json.loads(active_release.read_text(encoding="utf-8"))["current"]
+    except FileNotFoundError as exc:
+        raise ValueError(f"active_release_missing:{active_release}") from exc
     python = Path(state["python"])
     launcher = root / "launch_active.py"
     if not python.is_file() or not launcher.is_file():

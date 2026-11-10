@@ -21,6 +21,23 @@
 | 实际研究项目 | `$HOME/Documents/ChemCompute/projects/<项目名>/` | 保存用户输入、任务材料和项目输出 |
 | 执行证据 | `$HOME/Documents/ChemCompute/evidence/<项目名>/` | 保存真实执行授权、运行记录和收集证据，与程序和源码分离 |
 
+### Manager root 路径契约
+
+`chem-compute project <action>` 按显式 `--manager-root`、环境变量
+`CHEM_COMPUTE_MANAGER_ROOT`、当前平台默认路径的顺序解析 manager root。显式参数和环境变量
+都支持 `~` 展开；文档及 Codex 注册建议使用绝对路径。平台默认值如下：
+
+| 平台 | 默认 manager root |
+|---|---|
+| macOS | `$HOME/Library/Application Support/ChemCompute/manager/` |
+| Linux | `${XDG_DATA_HOME:-$HOME/.local/share}/chem-compute/manager/` |
+| Windows | `%LOCALAPPDATA%\ChemCompute\manager\`；缺少 `LOCALAPPDATA` 时使用 `%APPDATA%`，再缺少时使用 `%USERPROFILE%\AppData\Local` |
+
+为兼容旧安装，若平台默认目录尚不存在，而 `$HOME/.local/share/chem-compute/` 中已有
+`active-release.json` 或 `launch_active.py`，resolver 会继续使用该旧目录；不会自动搬迁或改写
+release。若平台默认目录已经存在，即使里面尚无 active pointer，也不会静默切回旧目录。
+`--manager-root` 优先级最高，可显式选择旧目录或其他位置。
+
 基础 Python 可由开发和运行环境共用，但两套虚拟环境不要合并：开发环境依赖随源码变化，运行环境则对应一个固定程序发行副本。可选科学库按实际功能增加，不放入通用运行环境。用户数据和执行证据不放进程序安装目录、虚拟环境或开发仓库。
 
 ## 安装
@@ -60,7 +77,12 @@ python tools/codex_install.py verify \
 Windows 使用 PowerShell 字面量参数。源码目录不完整时检查不会报告就绪；验证超过
 120 秒或启动失败时返回结构化诊断。缺少依赖属于待处理提示，不等于副本文件已损坏。
 `check` 检查 Python 范围和依赖发行包是否存在，不能替代安装后的清单与导入验证；
-它不证明所有可选科学软件或其版本已经兼容。
+它不证明所有可选科学软件或其版本已经兼容。`verify` 会分别报告源码完整性
+(`source_integrity_status=not_checked`)、安装清单结构和文件哈希
+(`manifest_integrity_verified`、`installed_integrity_verified`)及运行依赖导入；它不会重新比较
+当前源码树，也不会执行 MCP `initialize`/`list_tools` 握手。成功的 `status=verified` 只表示
+安装副本清单、文件哈希和指定运行依赖导入验证通过，`runtime_handshake_status` 仍为
+`not_checked`。清单记录来源提交和 dirty 状态，但不带数字签名。
 
 本机 Mac 同时可以作为开发机和程序用户机。开发工作使用源码仓库外的开发虚拟环境；日常使用按上方目录规划建立独立安装副本和运行环境。安装接口仍不会修改 Codex 全局配置；需要在 Codex 中使用时，再由用户明确完成客户端注册步骤。实际 Windows/Linux 安装应在相应目标系统上验证。
 
@@ -145,15 +167,20 @@ python /absolute/path/release/manage.py activate --manager-root /absolute/path/m
 
 诊断逐项核对文件哈希，再在新进程检查运行依赖。启用时保存当前与上一发行的路径和解释器，并以独占锁保护原子指针切换。相同发行重复启用不改变回滚目标；损坏副本或异常链接被拒绝。下一次启动才使用新副本，已经运行的客户端需要重新载入。回滚会再次验证上一副本：
 
+`diagnose`、`activate`、`rollback` 的运行错误在 stdout 返回 JSON，字段包括稳定的
+`status`、`error_code` 和可行动的 `repair_hint`，错误时退出码为 2 且 stderr 不输出 traceback；
+成功退出码为 0。manifest schema、`source_commit`、`source_tree_dirty` 缺失或不支持会返回独立
+错误码。manager diagnose 和 Codex `verify` 都不证明 MCP 握手。
+
 ```text
 python /absolute/path/release/manage.py rollback --manager-root /absolute/path/manager
 ```
 
 把 MCP 客户端的入口固定为 `/absolute/path/manager/launch_active.py`，保留 `-I` 和 `--server compute`；后续升级只需切换管理指针。Codex 支持 `codex mcp add chem-compute --env CHEM_COMPUTE_EVIDENCE_ROOT=/absolute/path/evidence -- /absolute/path/env/bin/python -I /absolute/path/manager/launch_active.py --server compute`，配置后按客户端提示重新载入。不要把真实项目或集群设成源码中的默认值。官方说明见 [Codex MCP 配置](https://developers.openai.com/codex/mcp)。安装器本身不会修改客户端配置，注册需明确执行该步骤。
 
-命令行的 `chem-compute project <action> --request /absolute/path/request.json --manager-root /absolute/path/manager` 使用同一已安装 MCP 项目入口，支持准备、提交、状态、回收、分析、列任务、取消、核查和恢复。便携副本也可直接运行 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json --manager-root /absolute/path/manager`；JSON 中仍需明确项目范围，写入仍检查许可。`chem-compute run` 仅为开发模拟，不生成真实计算证据。
+命令行的 `chem-compute project <action> --request /absolute/path/request.json [--manager-root /absolute/path/manager]` 使用同一已安装 MCP 项目入口，支持准备、提交、状态、回收、分析、列任务、取消、核查和恢复。未提供 flag 时也可用 `CHEM_COMPUTE_MANAGER_ROOT`；两者都未设置时采用上方平台默认与旧路径回退规则。便携副本也可直接运行 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json`；JSON 中仍需明确项目范围，写入仍检查许可。`chem-compute run` 仅为开发模拟，不生成真实计算证据。
 
-持续验证脚本 `tools/portable_install_smoke.py` 检查新安装、目录移动、启用、切换、回滚、隔离启动与真实协议工具发现。自动工作流覆盖 macOS/Windows/Linux 的 Python 3.11/3.12；未运行的矩阵不能写为通过。
+持续验证脚本 `tools/portable_install_smoke.py` 检查新安装、目录移动、启用、切换、回滚、临时 HOME 默认路径、安装副本完整性和真实协议工具发现。自动工作流覆盖 macOS/Windows/Linux 的 Python 3.11/3.12；每个平台必须在对应 runner 实际完成后才能报告通过，macOS 结果不代表 Windows 行为。
 
 ## 项目和远程配置
 

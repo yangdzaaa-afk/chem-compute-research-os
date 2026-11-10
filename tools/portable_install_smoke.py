@@ -31,19 +31,43 @@ async def smoke(base: Path):
     base.mkdir(parents=True)
     installer = load("portable_installer_smoke", ROOT / "tools/mcp/install_portable_mcp.py")
     manager = load("portable_manager_smoke", ROOT / "tools/mcp/manage_portable_mcp.py")
+    codex_install = load("codex_install_smoke", ROOT / "tools/codex_install.py")
     original = installer.install(base / "original")
     moved = base / "relocated source snapshot"
     original.rename(moved)
     second = installer.install(base / "second")
-    runtime = base / "manager"
-    manager.activate(runtime, moved, Path(sys.executable))
-    manager.activate(runtime, second, Path(sys.executable))
-    manager.rollback(runtime)
+    verification = codex_install.verify_install(second)
+    assert verification["status"] == "verified", verification
+    assert verification["integrity_verified"] is True
+    assert verification["manifest_integrity_verified"] is True
+    assert verification["installed_integrity_verified"] is True
+    assert verification["runtime_imports_verified"] is True
+    assert verification["runtime_handshake_verified"] is False
+    assert verification["runtime_handshake_status"] == "not_checked"
+
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("CHEM_") and key != "PYTHONPATH"
+        if not key.startswith("CHEM_")
+        and key not in {"PYTHONPATH", "XDG_DATA_HOME", "LOCALAPPDATA", "APPDATA"}
     }
+    home = base / "temporary-home"
+    home.mkdir()
+    env["HOME"] = str(home)
+    if os.name == "nt":
+        env["USERPROFILE"] = str(home)
+        env["LOCALAPPDATA"] = str(home / "AppData" / "Local")
+    elif sys.platform.startswith("linux"):
+        env["XDG_DATA_HOME"] = str(home / ".local" / "share")
+
+    installed_client = load(
+        "installed_project_client_smoke",
+        moved / "packages" / "chem_compute_cli" / "src" / "chem_compute_cli" / "project_client.py",
+    )
+    runtime = installed_client.resolve_manager_root(environ=env, home=home)
+    manager.activate(runtime, moved, Path(sys.executable))
+    manager.activate(runtime, second, Path(sys.executable))
+    manager.rollback(runtime)
     project = base / "project"
     project.mkdir()
     evidence = base / "evidence"
@@ -78,8 +102,6 @@ async def smoke(base: Path):
             "tasks",
             "--request",
             str(request),
-            "--manager-root",
-            str(runtime),
         ],
         env=env,
         capture_output=True,
@@ -98,6 +120,12 @@ async def smoke(base: Path):
         "runtime": str(runtime),
         "server_version": init.serverInfo.version,
         "tool_count": len(names),
+        "codex_verify": verification,
+        "runtime_handshake": {
+            "initialize_verified": True,
+            "list_tools_verified": True,
+            "tool_count": len(names),
+        },
         "tasks_result": [block.model_dump(mode="json") for block in outcome.content],
         "installed_cli": cli_result,
         "diagnosis": manager.diagnose(moved, Path(sys.executable)),
