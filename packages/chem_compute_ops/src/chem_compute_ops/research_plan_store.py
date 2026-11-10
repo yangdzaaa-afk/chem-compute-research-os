@@ -352,7 +352,7 @@ def _redact_mapping(value: Any) -> Any:
         result: dict[str, Any] = {}
         for key, item in value.items():
             lowered = str(key).lower()
-            if lowered in {"resume_token", "plan_id"}:
+            if lowered in {"resume_token", "continuation_token", "plan_id"}:
                 result[str(key)] = _redact_mapping(item)
                 continue
             if lowered in {"remote_root", "remote_workdir", "remote_path"}:

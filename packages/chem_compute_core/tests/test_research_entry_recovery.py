@@ -73,6 +73,245 @@ def test_preview_execution_and_fresh_store_continue_share_identity(entry):
     assert calls == []
 
 
+def test_registered_recipe_preview_uses_mcp_entry_without_invoking_adapter(tmp_path, monkeypatch):
+    import chem_compute_campaign.workflow_recipe_registry as registry_module
+    from chem_compute_campaign.workflow_recipe_registry import (
+        WorkflowRecipe,
+        WorkflowRecipeRegistry,
+        WorkflowRecipeStage,
+        WorkflowStepAdapter,
+    )
+    from chem_compute_core.workflow_envelope import StageReceipt
+
+    server = load_chem_mcp_server()
+    adapter_calls = []
+    recipe = WorkflowRecipe(
+        recipe_id="fixture.mcp-preview.v1",
+        input_names=("candidate",),
+        stages=(
+            WorkflowRecipeStage(
+                stage_id="prepare",
+                tool_name="chem_compute_project_prepare",
+                backend="fixture.mcp.v1",
+                side_effect_level="remote_write",
+            ),
+        ),
+    )
+
+    def adapter(invocation, _invoke_tool):
+        adapter_calls.append(invocation)
+        return StageReceipt(
+            workflow_id=invocation.workflow_id,
+            recipe_id=invocation.recipe_id,
+            stage_id=invocation.stage.stage_id,
+            attempt_id=invocation.attempt_id,
+            state="completed",
+            side_effect_level=invocation.stage.side_effect_level,
+        )
+
+    registry = WorkflowRecipeRegistry(
+        recipes=(recipe,),
+        adapters=(WorkflowStepAdapter("chem_compute_project_prepare", "fixture.mcp.v1", adapter),),
+    )
+    monkeypatch.setattr(registry_module, "get_default_workflow_recipe_registry", lambda: registry)
+    tool_calls = []
+    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: tool_calls.append(args))
+
+    result = server.chem_compute_research_orchestrate(
+        {
+            "project_root": str(tmp_path),
+            "research_question": "Preview a registered fixture recipe",
+            "available_resources": {"project_root": str(tmp_path)},
+            "recipe_id": recipe.recipe_id,
+            "recipe_inputs": {"candidate": "fixture-1"},
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert result["workflow_plan"]["recipe_id"] == recipe.recipe_id
+    assert result["workflow_plan"]["preview"] is True
+    assert result["stage_receipts"][0]["preview"] is True
+    assert adapter_calls == []
+    assert tool_calls == []
+
+
+def test_unknown_recipe_is_rejected_by_mcp_before_dispatch(tmp_path, monkeypatch):
+    server = load_chem_mcp_server()
+    calls = []
+    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+
+    result = server.chem_compute_research_orchestrate(
+        {
+            "project_root": str(tmp_path),
+            "research_question": "Try an unregistered recipe",
+            "available_resources": {"project_root": str(tmp_path)},
+            "recipe_id": "fixture.not-registered.v1",
+            "recipe_inputs": {},
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["workflow_recipe_not_registered"]
+    assert calls == []
+
+
+def test_registered_recipe_continue_uses_persisted_tokens_without_replaying_predecessor(
+    tmp_path, monkeypatch
+):
+    import chem_compute_campaign.workflow_recipe_registry as registry_module
+    from chem_compute_campaign.workflow_recipe_registry import (
+        RecipeParameterSource,
+        WorkflowRecipe,
+        WorkflowRecipeRegistry,
+        WorkflowRecipeStage,
+        WorkflowStepAdapter,
+    )
+    from chem_compute_core.workflow_envelope import OutputRef, StageReceipt, output_refs_sha256
+
+    server = load_chem_mcp_server()
+    recipe_id = "fixture.mcp-continue.v1"
+    backend = "fixture.mcp.v1"
+    calls = []
+    monitor_started = []
+
+    recipe = WorkflowRecipe(
+        recipe_id=recipe_id,
+        input_names=("candidate",),
+        stages=(
+            WorkflowRecipeStage(
+                stage_id="prepare",
+                tool_name="chem_compute_project_prepare",
+                backend=backend,
+                side_effect_level="remote_write",
+                argument_sources={
+                    "candidate": RecipeParameterSource(
+                        source="recipe_input", input_name="candidate"
+                    )
+                },
+            ),
+            WorkflowRecipeStage(
+                stage_id="monitor",
+                tool_name="chem_compute_project_status",
+                backend=backend,
+                stage_kind="monitor",
+                depends_on=("prepare",),
+                side_effect_level="read_only",
+            ),
+            WorkflowRecipeStage(
+                stage_id="analyze",
+                tool_name="chem_compute_project_analyze",
+                backend=backend,
+                depends_on=("monitor",),
+                side_effect_level="read_only",
+                argument_sources={
+                    "source_ref": RecipeParameterSource(
+                        source="output_ref", predecessor_stage="monitor", output_index=0
+                    )
+                },
+            ),
+        ),
+    )
+
+    def make_receipt(invocation, *, state="completed", collected=True):
+        inputs = tuple(ref for handoff in invocation.handoffs for ref in handoff.input_refs)
+        predecessor_refs = tuple(
+            dict.fromkeys(
+                ref for handoff in invocation.handoffs for ref in handoff.predecessor_refs
+            )
+        )
+        outputs = ()
+        if state == "completed":
+            outputs = (
+                OutputRef(
+                    workflow_id=invocation.workflow_id,
+                    recipe_id=invocation.recipe_id,
+                    stage_id=invocation.stage.stage_id,
+                    attempt_id=invocation.attempt_id,
+                    ref_id=f"fixture:{invocation.stage.stage_id}",
+                    sha256="a" * 64,
+                ),
+            )
+        return StageReceipt(
+            workflow_id=invocation.workflow_id,
+            recipe_id=invocation.recipe_id,
+            stage_id=invocation.stage.stage_id,
+            attempt_id=invocation.attempt_id,
+            input_refs=inputs,
+            input_hash=output_refs_sha256(inputs) if inputs else None,
+            predecessor_refs=predecessor_refs,
+            output_refs=outputs,
+            state=state,
+            output_collected=collected,
+            continuation_token="stage.resume.1" if state == "waiting" else None,
+            side_effect_level=invocation.stage.side_effect_level,
+            legacy_status=state,
+        )
+
+    def prepare(invocation, _invoke_tool):
+        calls.append("prepare")
+        return make_receipt(invocation)
+
+    def monitor(invocation, _invoke_tool):
+        calls.append("monitor")
+        if not monitor_started:
+            monitor_started.append(invocation.attempt_id)
+            return make_receipt(invocation, state="waiting", collected=False)
+        assert invocation.attempt_id == monitor_started[0]
+        assert invocation.resume_token
+        assert invocation.stage_continuation_token == "stage.resume.1"
+        return make_receipt(invocation)
+
+    def analyze(invocation, _invoke_tool):
+        calls.append("analyze")
+        assert invocation.arguments["source_ref"]["ref_id"] == "fixture:monitor"
+        return make_receipt(invocation)
+
+    registry = WorkflowRecipeRegistry(
+        recipes=(recipe,),
+        adapters=(
+            WorkflowStepAdapter("chem_compute_project_prepare", backend, prepare),
+            WorkflowStepAdapter("chem_compute_project_status", backend, monitor),
+            WorkflowStepAdapter("chem_compute_project_analyze", backend, analyze),
+        ),
+    )
+    monkeypatch.setattr(registry_module, "get_default_workflow_recipe_registry", lambda: registry)
+
+    first = server.chem_compute_research_orchestrate(
+        {
+            "project_root": str(tmp_path),
+            "research_question": "Continue a registered fixture recipe",
+            "available_resources": {"project_root": str(tmp_path)},
+            "recipe_id": recipe_id,
+            "recipe_inputs": {"candidate": "fixture-1"},
+            "execute": True,
+        }
+    )
+    assert first["status"] == "waiting"
+    assert calls == ["prepare", "monitor"]
+    saved = ResearchPlanStore(tmp_path).read(first["plan_id"])
+    assert (
+        saved["latest_receipt"]["completed_steps"][1]["result"]["stage_receipt"][
+            "continuation_token"
+        ]
+        == "stage.resume.1"
+    )
+
+    calls.clear()
+    final = server.chem_compute_research_continue(
+        {
+            "project_root": str(tmp_path),
+            "plan_id": first["plan_id"],
+            "resume_token": first["resume_token"],
+            "execute": True,
+        }
+    )
+
+    assert final["status"] == "completed"
+    assert calls == ["monitor", "analyze"]
+
+
 def test_prepared_md_scope_survives_wait_and_resumes_without_submission_replay(entry):
     server, args, calls, states, store = entry
     args = {

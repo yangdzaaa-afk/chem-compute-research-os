@@ -3275,6 +3275,8 @@ def compute_router_tools() -> list[ToolSpec]:
                 "Single internal orchestration entry for Codex: turn the user's research question, "
                 "characterization, materials, and allowed resources into an inspectable plan, then "
                 "optionally run prepare/submit/monitor/collect/analyze through existing project tools. "
+                "An optional recipe_id selects only a statically registered recipe; recipe inputs bind "
+                "through declared values and validated predecessor receipts. "
                 "Users do not prepare task graphs or tool calls. Preview is the default; execute=true "
                 "may submit within existing project authorization, never invents scientific parameters, "
                 "and requires durable plan/receipt saves. Unsupported routes remain previews."
@@ -3292,6 +3294,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "materials": {"type": "array", "items": {"type": "string"}},
                     "available_resources": {"type": "object"},
                     "project_root": {"type": "string", "minLength": 1},
+                    "recipe_id": {"type": "string", "minLength": 1},
+                    "recipe_inputs": {"type": "object"},
                     "steps": {
                         "type": "array",
                         "items": {
@@ -12581,6 +12585,9 @@ def _run_persisted_research(store, plan: JsonDict, request, *, previous=None) ->
         continue_autonomous_research,
         orchestrate_autonomous_research,
     )
+    from chem_compute_campaign.workflow_recipe_registry import get_default_workflow_recipe_registry
+
+    recipe_registry = get_default_workflow_recipe_registry()
 
     plan_id = plan["plan_id"]
     marker = {
@@ -12623,12 +12630,15 @@ def _run_persisted_research(store, plan: JsonDict, request, *, previous=None) ->
         return dict(payload) if isinstance(payload, dict) else {"status": "unknown"}
 
     receipt = (
-        continue_autonomous_research(request, previous, invoke_project_tool)
+        continue_autonomous_research(
+            request, previous, invoke_project_tool, recipe_registry=recipe_registry
+        )
         if previous
         else orchestrate_autonomous_research(
             request,
             invoke_project_tool,
             plan_id=plan_id,
+            recipe_registry=recipe_registry,
         )
     )
     compact = {
@@ -12664,13 +12674,27 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
         AutonomousResearchRequest,
         AutonomousToolStep,
         build_autonomous_research_plan,
+        orchestrate_autonomous_research,
     )
+    from chem_compute_campaign.workflow_recipe_registry import get_default_workflow_recipe_registry
     from chem_compute_ops.research_plan_store import ResearchPlanStore
 
     try:
         project_root = _research_project_root(arguments)
     except (ValueError, TypeError, OSError) as exc:
         return _research_blocked(str(exc))
+    recipe_registry = get_default_workflow_recipe_registry()
+    recipe_id = arguments.get("recipe_id")
+    if recipe_id is not None:
+        if not isinstance(recipe_id, str):
+            return _research_blocked("workflow_recipe_not_registered")
+        try:
+            recipe_registry.recipe(recipe_id, mode="preview")
+        except (ValueError, TypeError) as exc:
+            return _research_blocked(str(exc))
+    recipe_inputs = arguments.get("recipe_inputs", {})
+    if not isinstance(recipe_inputs, dict):
+        return _research_blocked("workflow_recipe_inputs_invalid")
     try:
         resources = dict(arguments.get("available_resources") or {})
         if not resources:
@@ -12682,6 +12706,8 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
             materials=[str(item) for item in arguments.get("materials") or []],
             available_resources=resources,
             execute_requested=arguments.get("execute") is True,
+            recipe_id=recipe_id,
+            recipe_inputs=recipe_inputs,
             steps=[
                 AutonomousToolStep.model_validate(step) for step in arguments.get("steps") or []
             ],
@@ -12691,9 +12717,16 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
             **_research_blocked("invalid_research_orchestration_request"),
             "details": {"message": str(exc)},
         }
-    plan = build_autonomous_research_plan(request)
+    try:
+        plan = build_autonomous_research_plan(request, recipe_registry=recipe_registry)
+    except (ValueError, TypeError) as exc:
+        return _research_blocked(str(exc))
     plan_payload = plan.model_dump(mode="json")
+    if request.recipe_id is None:
+        plan_payload.pop("recipe_id", None)
+        plan_payload.pop("recipe_inputs", None)
     execute = request.execute_requested and not plan.blockers and not plan.needs_information
+    workflow_preview = None
     try:
         _research_validate_step_scope(plan.steps, project_root)
     except (ValueError, OSError, TypeError) as exc:
@@ -12703,6 +12736,15 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
         if not execute:
             store.write(plan_payload)
             persistence = {"status": "saved", "recoverable": True}
+            if request.recipe_id is not None:
+                workflow_preview = orchestrate_autonomous_research(
+                    request,
+                    lambda *_: (_ for _ in ()).throw(
+                        AssertionError("preview dispatched an adapter")
+                    ),
+                    plan_id=plan.plan_id,
+                    recipe_registry=recipe_registry,
+                )
         else:
             with store.execution_lock(plan.plan_id):
                 store.write(plan_payload)
@@ -12751,6 +12793,16 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
         "information_requests": plan.needs_information,
         "plan_persistence": persistence,
         "side_effects_executed": False,
+        **(
+            {
+                "workflow_plan": workflow_preview.workflow_plan.model_dump(mode="json"),
+                "stage_receipts": [
+                    receipt.model_dump(mode="json") for receipt in workflow_preview.stage_receipts
+                ],
+            }
+            if request.recipe_id is not None
+            else {}
+        ),
     }
 
 
@@ -12855,6 +12907,10 @@ def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
         AutonomousToolStep,
         continue_autonomous_research,
     )
+    from chem_compute_campaign.workflow_recipe_registry import (
+        get_default_workflow_recipe_registry,
+        validate_recipe_inputs,
+    )
     from chem_compute_ops.research_plan_store import ResearchPlanStore
 
     try:
@@ -12878,14 +12934,37 @@ def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
             previous = AutonomousRunReceipt.model_validate(latest)
             steps = [AutonomousToolStep.model_validate(step) for step in plan.get("steps") or []]
             _research_validate_step_scope(steps, project_root)
+            recipe_id = plan.get("recipe_id")
+            recipe_registry = get_default_workflow_recipe_registry()
+            recipe_inputs = plan.get("recipe_inputs") or {}
+            if not isinstance(recipe_inputs, dict):
+                return _research_blocked("workflow_recipe_inputs_invalid")
+            if recipe_id is not None:
+                if not isinstance(recipe_id, str):
+                    return _research_blocked("workflow_recipe_not_registered")
+                recipe = recipe_registry.recipe(recipe_id, mode="execute")
+                validate_recipe_inputs(recipe, recipe_inputs)
             request = AutonomousResearchRequest(
-                research_question=str(plan.get("normalized_question") or "Continue research plan"),
+                research_question=str(
+                    plan.get("research_question")
+                    or plan.get("normalized_question")
+                    or "Continue research plan"
+                ),
                 available_resources=dict(plan.get("resource_scope") or {}),
-                steps=steps,
+                steps=[] if recipe_id is not None else steps,
                 execute_requested=False,
+                recipe_id=recipe_id,
+                recipe_inputs=recipe_inputs,
             )
+            if recipe_id is not None:
+                request = request.model_copy(update={"steps": steps})
             # Validate the full waiting receipt without performing an observation.
-            checked = continue_autonomous_research(request, previous, lambda *_: {})
+            checked = continue_autonomous_research(
+                request,
+                previous,
+                lambda *_: {},
+                recipe_registry=recipe_registry,
+            )
             if checked.status != "waiting":
                 checked_payload = checked.model_dump(mode="json")
                 return {

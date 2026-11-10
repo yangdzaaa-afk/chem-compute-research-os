@@ -8,12 +8,31 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Literal
 
+from chem_compute_core.workflow_envelope import (
+    NextStageHandoff,
+    StageReceipt,
+    StageSpec,
+    WorkflowPlan,
+    build_next_stage_handoff,
+    output_refs_sha256,
+    resume_waiting_receipt,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_campaign.research_decision import (
     ResearchQuestionModel,
     build_research_question_from_mission,
     route_specs_for_question,
+)
+from chem_compute_campaign.workflow_recipe_registry import (
+    PROJECT_TOOL_ALLOWLIST,
+    RecipeParameterSource,
+    WorkflowRecipe,
+    WorkflowRecipeRegistry,
+    WorkflowRecipeStage,
+    WorkflowStepInvocation,
+    get_default_workflow_recipe_registry,
+    validate_recipe_inputs,
 )
 
 
@@ -53,6 +72,8 @@ class AutonomousResearchRequest(BaseModel):
     steps: list[AutonomousToolStep] = Field(default_factory=list)
     planning_context: dict[str, Any] = Field(default_factory=dict)
     execute_requested: bool = False
+    recipe_id: str | None = None
+    recipe_inputs: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_request(self) -> AutonomousResearchRequest:
@@ -60,6 +81,11 @@ class AutonomousResearchRequest(BaseModel):
             raise ValueError("research_question must be non-empty")
         if not self.available_resources:
             raise ValueError("available_resources must describe the allowed resource scope")
+        if self.recipe_id is not None and (not self.recipe_id.strip() or self.steps):
+            raise ValueError("registered recipes cannot be combined with caller-supplied steps")
+        if self.recipe_id is None and self.recipe_inputs:
+            raise ValueError("recipe_inputs require a registered recipe_id")
+        _validate_json_value(self.recipe_inputs, _path="recipe_inputs")
         step_ids = [step.step_id for step in self.steps]
         if len(step_ids) != len(set(step_ids)):
             raise ValueError("step_id values must be unique")
@@ -225,6 +251,8 @@ class AutonomousResearchPlan(BaseModel):
     candidate_methods: list[CandidateMethod] = Field(default_factory=list)
     route_candidates: list[RouteCandidate] = Field(default_factory=list)
     planning_status: Literal["ready", "needs_information", "blocked"] = "ready"
+    recipe_id: str | None = None
+    recipe_inputs: dict[str, Any] = Field(default_factory=dict)
     automatic_boundary: str = "Run ordinary project operations within the supplied resource scope; pause on scientific or destructive ambiguity."
 
 
@@ -254,8 +282,17 @@ def _validate_json_value(value: Any, *, _path: str = "value") -> None:
 
 def build_autonomous_research_plan(
     request: AutonomousResearchRequest,
+    *,
+    recipe_registry: WorkflowRecipeRegistry | None = None,
 ) -> AutonomousResearchPlan:
     """Translate a user request into an internal, deterministic project-tool chain."""
+    registry = recipe_registry or get_default_workflow_recipe_registry()
+    recipe = (
+        registry.recipe(request.recipe_id, mode="preview")
+        if request.recipe_id is not None
+        else None
+    )
+    recipe_inputs = validate_recipe_inputs(recipe, request.recipe_inputs) if recipe else {}
     plan_id = _plan_id_for_request(request)
     mission_id = "mission." + plan_id.rsplit(".", 1)[-1]
     question = build_research_question_from_mission(
@@ -279,7 +316,7 @@ def build_autonomous_research_plan(
     quantum_output_analysis = research_task_kind == "quantum_output_analysis"
     output_scope, output_missing = (
         _quantum_existing_analysis_scope(request, question)
-        if quantum_output_analysis and not request.steps
+        if quantum_output_analysis and not request.steps and recipe is None
         else ({}, [])
     )
     requested_md_observables: Any = question.target_system.get("requested_md_analysis_kinds") or []
@@ -334,18 +371,18 @@ def build_autonomous_research_plan(
     blockers: list[str] = []
     md_missing = (
         _md_scope_needs_information(request, resolved_materials)
-        if research_task_kind == "molecular_dynamics" and not request.steps
+        if research_task_kind == "molecular_dynamics" and not request.steps and recipe is None
         else []
     )
     needs_information.extend(md_missing)
     analysis_missing = (
         _md_existing_analysis_needs_information(request)
-        if trajectory_analysis and not request.steps
+        if trajectory_analysis and not request.steps and recipe is None
         else []
     )
-    if multiple_md_observables and not request.steps:
+    if multiple_md_observables and not request.steps and recipe is None:
         analysis_missing.append("multiple_md_analysis_routes_required")
-    if md_observable_mismatch and not request.steps:
+    if md_observable_mismatch and not request.steps and recipe is None:
         analysis_missing.append("md_requested_observable_conflicts_with_analysis_kind")
     needs_information.extend(analysis_missing)
     quantum_missing = (
@@ -365,26 +402,42 @@ def build_autonomous_research_plan(
             "single_point_energy",
         }
         and not request.steps
+        and recipe is None
         else []
     )
     needs_information.extend(quantum_missing)
-    steps = list(request.steps) or (
-        []
-        if len(task_kinds) > 1
-        or md_missing
-        or analysis_missing
-        or quantum_missing
-        or output_missing
-        else _default_tool_steps(
-            request.model_copy(update={"available_resources": output_scope})
-            if quantum_output_analysis
-            else request,
-            research_task_kind=research_task_kind,
-            plan_id=plan_id,
-            materials=resolved_materials,
+    if recipe is not None:
+        needs_information = []
+    steps = (
+        [
+            AutonomousToolStep(
+                step_id=stage.stage_id,
+                tool_name=stage.tool_name,
+                depends_on=list(stage.depends_on),
+                stage_kind=stage.stage_kind,
+            )
+            for stage in recipe.stages
+        ]
+        if recipe
+        else list(request.steps)
+        or (
+            []
+            if len(task_kinds) > 1
+            or md_missing
+            or analysis_missing
+            or quantum_missing
+            or output_missing
+            else _default_tool_steps(
+                request.model_copy(update={"available_resources": output_scope})
+                if quantum_output_analysis
+                else request,
+                research_task_kind=research_task_kind,
+                plan_id=plan_id,
+                materials=resolved_materials,
+            )
         )
     )
-    if not request.steps:
+    if not request.steps and recipe is None:
         for task_kind in task_kinds:
             if (
                 task_kind not in _EXECUTABLE_TASK_FAMILIES
@@ -425,6 +478,8 @@ def build_autonomous_research_plan(
         candidate_methods=candidate_methods,
         route_candidates=route_candidates,
         planning_status=planning_status,
+        recipe_id=recipe.recipe_id if recipe else None,
+        recipe_inputs=recipe_inputs,
         **(
             {
                 "automatic_boundary": "已准备的 GROMACS 输入:只推进到结果收回;未声明分析,不自动选择分析项或判断科学合格。"
@@ -1852,6 +1907,9 @@ class AutonomousRunReceipt(BaseModel):
     needs_user_intervention: bool = False
     resume_token: str | None = None
     qualification_ceiling: str = "not_qualified"
+    workflow_plan: WorkflowPlan | None = None
+    stage_receipts: list[StageReceipt] = Field(default_factory=list)
+    next_stage_handoffs: list[NextStageHandoff] = Field(default_factory=list)
 
 
 ToolInvoker = Callable[[str, dict[str, Any]], Mapping[str, Any]]
@@ -1860,27 +1918,13 @@ _ALLOWED_TOOL_PREFIXES = ("chem_compute_project_",)
 _WAITING_LIFECYCLES = frozenset(
     {"submitted", "queued", "running", "observed", "waiting", "pending"}
 )
-_ALLOWED_PROJECT_TOOLS = frozenset(
-    {
-        "chem_compute_project_advance",
-        "chem_compute_project_adopt",
-        "chem_compute_project_analyze",
-        "chem_compute_project_batch",
-        "chem_compute_project_collect",
-        "chem_compute_project_free_energy",
-        "chem_compute_project_prepare",
-        "chem_compute_project_reconcile",
-        "chem_compute_project_recover",
-        "chem_compute_project_status",
-        "chem_compute_project_submit",
-        "chem_compute_project_tasks",
-        "chem_compute_project_vasp_assess",
-        "chem_compute_project_workflow",
-    }
-)
+_ALLOWED_PROJECT_TOOLS = PROJECT_TOOL_ALLOWLIST
 
 
 def _step_status(step: AutonomousToolStep, result: Mapping[str, Any]) -> str:
+    stage_receipt = _workflow_stage_receipt(result)
+    if stage_receipt is not None:
+        return str(stage_receipt.get("state") or "unknown").lower()
     lifecycle = _lifecycle_status(result)
     if lifecycle in {"failed", "blocked", "cancelled", "review"}:
         return lifecycle
@@ -1888,16 +1932,29 @@ def _step_status(step: AutonomousToolStep, result: Mapping[str, Any]) -> str:
 
 
 def _step_waiting(step: AutonomousToolStep, recorded: AutonomousStepResult) -> bool:
+    stage_receipt = _workflow_stage_receipt(recorded.result)
+    if stage_receipt is not None:
+        return str(stage_receipt.get("state") or "").lower() == "waiting"
     return (
         step.stage_kind == "monitor" and _lifecycle_status(recorded.result) in _WAITING_LIFECYCLES
     )
 
 
 def _step_succeeded(step: AutonomousToolStep, recorded: AutonomousStepResult) -> bool:
+    stage_receipt = _workflow_stage_receipt(recorded.result)
+    if stage_receipt is not None:
+        return str(stage_receipt.get("state") or "").lower() == "completed"
     successful = {"ok", "completed", "submitted", "running", "planned"}
     if step.stage_kind in {"monitor", "collect"}:
         successful.add("collected")
     return recorded.status in successful and not _step_waiting(step, recorded)
+
+
+def _workflow_stage_receipt(result: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    value = result.get("stage_receipt")
+    if result.get("workflow_recipe_receipt") is True and isinstance(value, Mapping):
+        return value
+    return None
 
 
 def _terminal_dependency_satisfied(
@@ -1968,16 +2025,340 @@ def _unsuccessful_dependencies(
     ]
 
 
+def _recipe_attempt_id(plan_id: str, stage_id: str) -> str:
+    import hashlib
+
+    digest = hashlib.sha256(f"{plan_id}:{stage_id}".encode()).hexdigest()[:20]
+    return f"attempt.{digest}"
+
+
+def _recipe_steps(recipe: WorkflowRecipe) -> list[AutonomousToolStep]:
+    return [
+        AutonomousToolStep(
+            step_id=stage.stage_id,
+            tool_name=stage.tool_name,
+            depends_on=list(stage.depends_on),
+            stage_kind=stage.stage_kind,
+        )
+        for stage in recipe.stages
+    ]
+
+
+def _stage_receipt_from_result(result: Mapping[str, Any]) -> StageReceipt:
+    value = _workflow_stage_receipt(result)
+    if value is None:
+        raise ValueError("workflow_stage_receipt_missing")
+    return StageReceipt.model_validate(value)
+
+
+def _validate_recipe_history(
+    recipe: WorkflowRecipe,
+    records: Mapping[str, AutonomousStepResult],
+    resume_stage_receipts: Mapping[str, StageReceipt],
+    plan_id: str,
+) -> None:
+    by_stage = {stage.stage_id: stage for stage in recipe.stages}
+    for step_id, item in records.items():
+        stage = by_stage.get(step_id)
+        if stage is None or item.tool_name != stage.tool_name or item.status == "waiting":
+            raise ValueError("workflow_receipt_stage_identity_mismatch")
+        receipt = _stage_receipt_from_result(item.result)
+        if (
+            receipt.identity[:3] != (plan_id, recipe.recipe_id, stage.stage_id)
+            or item.result.get("attempt_id") != receipt.attempt_id
+            or item.status != receipt.state
+            or receipt.preview
+        ):
+            raise ValueError("workflow_receipt_attempt_identity_mismatch")
+    for stage_id, receipt in resume_stage_receipts.items():
+        stage = by_stage.get(stage_id)
+        checked = StageReceipt.model_validate(receipt.model_dump(mode="python"))
+        if (
+            stage is None
+            or checked.state != "waiting"
+            or checked.identity[:3] != (plan_id, recipe.recipe_id, stage_id)
+        ):
+            raise ValueError("workflow_resume_stage_identity_mismatch")
+
+
+def _recipe_receipt_projection(
+    plan: WorkflowPlan | None,
+    records: Mapping[str, AutonomousStepResult],
+    *,
+    state: str,
+) -> dict[str, Any]:
+    if plan is None:
+        return {}
+    mapped_state = (
+        state
+        if state
+        in {"planned", "ready", "running", "waiting", "completed", "failed", "cancelled", "blocked"}
+        else "failed"
+    )
+    checked_plan = WorkflowPlan.model_validate(
+        plan.model_dump(mode="json") | {"state": mapped_state, "preview": False}
+    )
+    receipts: list[StageReceipt] = []
+    handoffs: list[NextStageHandoff] = []
+    for item in records.values():
+        try:
+            receipts.append(_stage_receipt_from_result(item.result))
+        except ValueError:
+            continue
+        values = item.result.get("handoffs")
+        if isinstance(values, list):
+            handoffs.extend(NextStageHandoff.model_validate(value) for value in values)
+    return {
+        "workflow_plan": checked_plan,
+        "stage_receipts": receipts,
+        "next_stage_handoffs": handoffs,
+    }
+
+
+def _preview_registered_recipe(
+    *,
+    request: AutonomousResearchRequest,
+    registry: WorkflowRecipeRegistry,
+    recipe: WorkflowRecipe,
+    plan_id: str,
+) -> AutonomousRunReceipt:
+    workflow_plan = registry.build_plan(plan_id, recipe, preview=True)
+    receipts = [
+        StageReceipt(
+            workflow_id=plan_id,
+            recipe_id=recipe.recipe_id,
+            stage_id=stage.stage_id,
+            attempt_id=_recipe_attempt_id(plan_id, f"preview.{stage.stage_id}"),
+            state="planned",
+            preview=True,
+            source_mode="preview",
+            side_effect_level="none",
+            legacy_status="planned",
+        )
+        for stage in recipe.stages
+    ]
+    return AutonomousRunReceipt(
+        status="planned",
+        plan_id=plan_id,
+        next_action="Review the registered recipe plan, then explicitly execute it.",
+        qualification_ceiling="dry_run",
+        workflow_plan=workflow_plan,
+        stage_receipts=receipts,
+    )
+
+
+def _invoke_registered_recipe_stage(
+    *,
+    step: AutonomousToolStep,
+    stage: WorkflowRecipeStage,
+    recipe: WorkflowRecipe,
+    inputs: Mapping[str, Any],
+    registry: WorkflowRecipeRegistry,
+    invoke_tool: ToolInvoker,
+    completed: Mapping[str, AutonomousStepResult],
+    resume_stage_receipts: Mapping[str, StageReceipt],
+    workflow_id: str,
+    resume_token: str | None,
+) -> Mapping[str, Any]:
+    if step.tool_name != stage.tool_name:
+        raise ValueError("workflow_step_tool_identity_mismatch")
+    workflow_stage = StageSpec(
+        workflow_id=workflow_id,
+        recipe_id=recipe.recipe_id,
+        stage_id=stage.stage_id,
+        tool_name=stage.tool_name,
+        depends_on=stage.depends_on,
+        side_effect_level=stage.side_effect_level,
+    )
+    predecessor_receipts: dict[str, StageReceipt] = {}
+    handoffs: list[NextStageHandoff] = []
+    for predecessor in stage.depends_on:
+        previous = completed.get(predecessor)
+        if previous is None:
+            raise ValueError("workflow_predecessor_receipt_missing")
+        receipt = _stage_receipt_from_result(previous.result)
+        if (
+            receipt.identity[:3] != (workflow_id, recipe.recipe_id, predecessor)
+            or previous.result.get("attempt_id") != receipt.attempt_id
+        ):
+            raise ValueError("workflow_predecessor_attempt_mismatch")
+        if receipt.state != "completed" or not receipt.output_refs or not receipt.output_collected:
+            raise ValueError("workflow_predecessor_output_unavailable")
+        handoffs.append(build_next_stage_handoff(receipt, workflow_stage))
+        predecessor_receipts[predecessor] = receipt
+
+    arguments: dict[str, Any] = {}
+    for name, source in stage.argument_sources.items():
+        arguments[name] = _resolve_recipe_source(source, inputs, predecessor_receipts, handoffs)
+
+    resumed = resume_stage_receipts.get(stage.stage_id)
+    stage_continuation_token = None
+    if resumed is not None:
+        stage_continuation_token = resumed.continuation_token or resumed.pending_task_run_attempt
+        resumed = resume_waiting_receipt(
+            resumed,
+            attempt_id=resumed.attempt_id,
+            continuation_token=resumed.continuation_token,
+            task_run_attempt=resumed.pending_task_run_attempt,
+        )
+    attempt_id = resumed.attempt_id if resumed else _recipe_attempt_id(workflow_id, stage.stage_id)
+    invocation = WorkflowStepInvocation(
+        workflow_id=workflow_id,
+        recipe_id=recipe.recipe_id,
+        stage=stage,
+        attempt_id=attempt_id,
+        arguments=arguments,
+        handoffs=tuple(handoffs),
+        resume_token=resume_token,
+        stage_continuation_token=stage_continuation_token,
+    )
+    adapter = registry.adapter(stage, mode="execute")
+    tool_invoked = False
+
+    def invoke_registered_tool(tool_name: str, tool_arguments: dict[str, Any]) -> Mapping[str, Any]:
+        nonlocal tool_invoked
+        if tool_name != stage.tool_name or tool_invoked:
+            raise ValueError("workflow_adapter_tool_identity_mismatch")
+        tool_invoked = True
+        return invoke_tool(stage.tool_name, dict(tool_arguments))
+
+    raw = adapter.handler(invocation, invoke_registered_tool)
+    if isinstance(raw, StageReceipt):
+        receipt = StageReceipt.model_validate(raw.model_dump(mode="python"))
+    elif isinstance(raw, Mapping):
+        receipt_payload = raw.get("stage_receipt", raw)
+        if not isinstance(receipt_payload, Mapping):
+            raise ValueError("workflow_adapter_stage_receipt_missing")
+        receipt = StageReceipt.model_validate(receipt_payload)
+    else:
+        raise ValueError("workflow_adapter_stage_receipt_invalid")
+    if (
+        receipt.identity != (workflow_id, recipe.recipe_id, stage.stage_id, attempt_id)
+        or receipt.preview
+        or receipt.side_effect_level != stage.side_effect_level
+    ):
+        raise ValueError("workflow_adapter_stage_identity_or_mode_mismatch")
+    expected_refs = tuple(ref for handoff in handoffs for ref in handoff.input_refs)
+    expected_predecessors = tuple(
+        dict.fromkeys(ref for handoff in handoffs for ref in handoff.predecessor_refs)
+    )
+    if receipt.input_refs != expected_refs or receipt.predecessor_refs != expected_predecessors:
+        raise ValueError("workflow_adapter_input_identity_mismatch")
+    expected_hash = output_refs_sha256(expected_refs) if expected_refs else None
+    if receipt.input_hash != expected_hash:
+        raise ValueError("workflow_adapter_input_hash_mismatch")
+    payload = receipt.to_legacy_payload()
+    payload.update(
+        {
+            "status": receipt.state,
+            "attempt_id": receipt.attempt_id,
+            "stage_receipt": receipt.model_dump(mode="json"),
+            "workflow_recipe_receipt": True,
+            "handoffs": [handoff.model_dump(mode="json") for handoff in handoffs],
+        }
+    )
+    return payload
+
+
+def _resolve_recipe_source(
+    source: RecipeParameterSource,
+    inputs: Mapping[str, Any],
+    predecessors: Mapping[str, StageReceipt],
+    handoffs: Sequence[NextStageHandoff],
+) -> Any:
+    if source.source == "recipe_input":
+        if source.input_name not in inputs:
+            raise ValueError("workflow_recipe_input_missing")
+        return inputs[source.input_name]
+    stage_id = source.predecessor_stage
+    receipt = predecessors.get(stage_id or "")
+    if receipt is None:
+        raise ValueError("workflow_predecessor_receipt_missing")
+    if source.source == "receipt_field":
+        value = getattr(receipt, str(source.receipt_field))
+        if value is None:
+            raise ValueError("workflow_predecessor_receipt_field_missing")
+        return value
+    handoff = next(
+        (item for item in handoffs if item.predecessor_refs == (receipt.receipt_ref,)), None
+    )
+    if (
+        handoff is None
+        or source.output_index is None
+        or source.output_index >= len(handoff.input_refs)
+    ):
+        raise ValueError("workflow_predecessor_output_ref_missing")
+    return handoff.input_refs[source.output_index].model_dump(mode="json")
+
+
 def orchestrate_autonomous_research(
     request: AutonomousResearchRequest,
     invoke_tool: ToolInvoker,
     *,
     initial_completed_steps: Sequence[AutonomousStepResult] = (),
     plan_id: str | None = None,
+    recipe_registry: WorkflowRecipeRegistry | None = None,
+    resume_stage_receipts: Mapping[str, StageReceipt] | None = None,
+    resume_token: str | None = None,
 ) -> AutonomousRunReceipt:
     """Advance independent branches while isolating failed data and uncertain jobs."""
     completed = {step.step_id: step for step in initial_completed_steps}
     plan_id = plan_id or _plan_id_for_request(request)
+    registry: WorkflowRecipeRegistry | None = None
+    recipe: WorkflowRecipe | None = None
+    workflow_plan: WorkflowPlan | None = None
+    resume_receipts = dict(resume_stage_receipts or {})
+    step_invoker = None
+    if request.recipe_id is not None:
+        registry = recipe_registry or get_default_workflow_recipe_registry()
+        try:
+            mode = "execute" if request.execute_requested else "preview"
+            recipe = registry.recipe(request.recipe_id, mode=mode)
+            inputs = validate_recipe_inputs(recipe, request.recipe_inputs)
+            recipe_steps = _recipe_steps(recipe)
+            if request.steps and request.steps != recipe_steps:
+                raise ValueError("workflow_recipe_steps_mismatch")
+            _validate_recipe_history(recipe, completed, resume_receipts, plan_id)
+            workflow_plan = registry.build_plan(
+                plan_id, recipe, preview=not request.execute_requested
+            )
+        except (ValueError, TypeError) as exc:
+            return AutonomousRunReceipt(
+                status="blocked",
+                plan_id=plan_id,
+                blockers=[str(exc)],
+                next_action="Select a registered recipe and provide its declared inputs.",
+            )
+        if not request.execute_requested:
+            return _preview_registered_recipe(
+                request=request,
+                registry=registry,
+                recipe=recipe,
+                plan_id=plan_id,
+            )
+        request = request.model_copy(update={"steps": recipe_steps})
+        stage_by_id = {stage.stage_id: stage for stage in recipe.stages}
+
+        def invoke_registered_step(
+            step: AutonomousToolStep, arguments: dict[str, Any]
+        ) -> Mapping[str, Any]:
+            stage = stage_by_id.get(step.step_id)
+            if stage is None:
+                raise ValueError("workflow_step_not_registered")
+            return _invoke_registered_recipe_stage(
+                step=step,
+                stage=stage,
+                recipe=recipe,
+                inputs=inputs,
+                registry=registry,
+                invoke_tool=invoke_tool,
+                completed=completed,
+                resume_stage_receipts=resume_receipts,
+                workflow_id=plan_id,
+                resume_token=resume_token,
+            )
+
+        step_invoker = invoke_registered_step
     ordered = _topological_order(request.steps)
     by_id = {step.step_id: step for step in ordered}
     # Reject an invalid tool plan before any independent side effect.
@@ -2010,7 +2391,12 @@ def orchestrate_autonomous_research(
             deferred.append(step)
             continue
         try:
-            result = dict(invoke_tool(step.tool_name, dict(step.arguments)))
+            arguments = dict(step.arguments)
+            result = dict(
+                step_invoker(step, arguments)
+                if step_invoker is not None
+                else invoke_tool(step.tool_name, arguments)
+            )
         except Exception as exc:
             result = {"status": "error", "blockers": [type(exc).__name__]}
         recorded = AutonomousStepResult(
@@ -2075,8 +2461,10 @@ def orchestrate_autonomous_research(
     }
     if waiting:
         current = waiting[0]
+        workflow_fields = _recipe_receipt_projection(workflow_plan, completed, state="waiting")
         return AutonomousRunReceipt(
             **common,
+            **workflow_fields,
             status="waiting",
             next_action="独立分支继续观察、收回和分析;失败分支及其后继已隔离,不会自动重投。",
             current_stage=current.step_id,
@@ -2100,15 +2488,20 @@ def orchestrate_autonomous_research(
             if independent_success
             else ("blocked" if not failed or completed[failed[0]].status == "blocked" else "failed")
         )
+        workflow_fields = _recipe_receipt_projection(workflow_plan, completed, state=status)
         return AutonomousRunReceipt(
             **common,
+            **workflow_fields,
             status=status,
             current_stage=failed[0] if failed else skipped[0],
             next_action="独立分支的结果已保留;核对失败原因和不确定作业后再制定恢复方案,不要重放原提交。",
         )
+    status = "completed" if completed else "planned"
+    workflow_fields = _recipe_receipt_projection(workflow_plan, completed, state=status)
     return AutonomousRunReceipt(
         **common,
-        status="completed" if completed else "planned",
+        **workflow_fields,
+        status=status,
         next_action="Review the collected calculation results and scientific limitations.",
         current_stage=ordered[-1].step_id if ordered else None,
     )
@@ -2118,6 +2511,8 @@ def continue_autonomous_research(
     request: AutonomousResearchRequest,
     previous_receipt: AutonomousRunReceipt,
     invoke_tool: ToolInvoker,
+    *,
+    recipe_registry: WorkflowRecipeRegistry | None = None,
 ) -> AutonomousRunReceipt:
     """Re-observe waiting jobs; never replay successful, failed or skipped calls."""
     current_stage = previous_receipt.current_stage
@@ -2126,10 +2521,41 @@ def continue_autonomous_research(
     waiting_ids = previous_receipt.waiting_stages or ([current_stage] if current_stage else [])
     waiting_set = set(waiting_ids)
     recorded = {step.step_id: step for step in previous_receipt.completed_steps}
+    registry = (
+        (recipe_registry or get_default_workflow_recipe_registry()) if request.recipe_id else None
+    )
+    recipe = None
+    if registry is not None and request.recipe_id is not None:
+        try:
+            recipe = registry.recipe(request.recipe_id, mode="execute")
+        except (ValueError, TypeError):
+            recipe = None
 
     def history_consistent() -> bool:
         if not recorded.keys() <= by_id.keys():
             return False
+        if request.recipe_id is not None:
+            if recipe is None or request.steps != _recipe_steps(recipe):
+                return False
+            try:
+                waiting_receipts = {
+                    step_id: _stage_receipt_from_result(recorded[step_id].result)
+                    for step_id in waiting_ids
+                    if step_id in recorded
+                }
+                prior_records = {
+                    step_id: item
+                    for step_id, item in recorded.items()
+                    if step_id not in waiting_set
+                }
+                _validate_recipe_history(
+                    recipe,
+                    prior_records,
+                    waiting_receipts,
+                    _plan_id_for_request(request),
+                )
+            except (ValueError, TypeError):
+                return False
         actual_waiting, failed, skipped = [], [], []
         for step in ordered:
             item = recorded.get(step.step_id)
@@ -2184,6 +2610,7 @@ def continue_autonomous_research(
         and len(recorded) == len(previous_receipt.completed_steps)
         and waiting_set <= recorded.keys()
         and history_consistent()
+        and (request.recipe_id is None or previous_receipt.plan_id == _plan_id_for_request(request))
     )
     if not valid:
         return AutonomousRunReceipt(
@@ -2196,11 +2623,19 @@ def continue_autonomous_research(
     if not request.execute_requested:
         return previous_receipt
     prior = [step for step in previous_receipt.completed_steps if step.step_id not in waiting_set]
+    resume_receipts = (
+        {step_id: _stage_receipt_from_result(recorded[step_id].result) for step_id in waiting_ids}
+        if request.recipe_id is not None
+        else {}
+    )
     return orchestrate_autonomous_research(
         request,
         invoke_tool,
         initial_completed_steps=prior,
         plan_id=previous_receipt.plan_id,
+        recipe_registry=registry,
+        resume_stage_receipts=resume_receipts,
+        resume_token=previous_receipt.resume_token,
     )
 
 
@@ -2210,12 +2645,24 @@ def _plan_id_for_request(request: AutonomousResearchRequest) -> str:
     import hashlib
     import json
 
-    logical = request.model_dump(mode="json")
-    logical.pop("execute_requested", None)
-    for step in logical["steps"]:
-        step["arguments"].pop("execute", None)
-        if not step["after_terminal"]:
-            step.pop("after_terminal")
+    if request.recipe_id is not None:
+        # Persisted recipe identity uses only inputs that the MCP plan stores
+        # and that the registered recipe consumes.
+        logical = {
+            "research_question": request.research_question,
+            "available_resources": request.available_resources,
+            "recipe_id": request.recipe_id,
+            "recipe_inputs": request.recipe_inputs,
+        }
+    else:
+        logical = request.model_dump(mode="json")
+        logical.pop("execute_requested", None)
+        logical.pop("recipe_id", None)
+        logical.pop("recipe_inputs", None)
+        for step in logical["steps"]:
+            step["arguments"].pop("execute", None)
+            if not step["after_terminal"]:
+                step.pop("after_terminal")
     canonical = json.dumps(logical, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     return "research-plan." + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:20]
 
