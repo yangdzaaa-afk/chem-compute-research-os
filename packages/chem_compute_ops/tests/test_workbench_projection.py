@@ -148,6 +148,71 @@ def test_local_fake_artifacts_never_enter_evidence_or_qualification_projection(t
     assert all(ref.ref_type != "evidence" for ref in projection.evidence_refs)
     assert all(not ref.ref_id.startswith("memory://") for ref in projection.evidence_refs)
     assert projection.stage_response["claim_release_allowed"] is False
+    assert projection.result_state == "needs_review"
+    assert "simulation_only_local_fake" in projection.blockers
+
+
+def test_empty_preview_candidate_failed_and_real_completed_states_stay_distinct(
+    tmp_path: Path,
+) -> None:
+    from chem_compute_ops.workbench_projection import coerce_workbench_projection
+
+    empty = coerce_workbench_projection(
+        {
+            "workspace_id": "workspace.empty",
+            "title": "空投影",
+            "projection_state": "live",
+        }
+    )
+    stale = coerce_workbench_projection(
+        {
+            "workspace_id": "workspace.stale",
+            "title": "陈旧空投影",
+            "projection_state": "stale",
+            "stale": True,
+        }
+    )
+    assert empty.result_state == "needs_review"
+    assert stale.result_state == "needs_review"
+
+    states: dict[str, ResearchWorkbenchProjection] = {}
+    cases = {
+        "preview": {"status": "preview"},
+        "candidate": {"status": "candidate"},
+        "failed": {"status": "failed", "scheduler_terminal_confirmed": True},
+        "real_completed": {
+            "status": "completed",
+            "source_mode": "real.local",
+            "execution_performed": True,
+            "process_started": True,
+            "scheduler_accepted": True,
+            "execution_completed": True,
+            "output_collected": True,
+            "output_parsed": True,
+            "integrity_passed": True,
+            "qualification_ceiling": "engineering_validation",
+        },
+    }
+    for name, result in cases.items():
+        case_root = tmp_path / name
+        case_root.mkdir()
+        path = record_project_operation_result(
+            project_root=case_root,
+            task_id=name,
+            engine="vasp",
+            action="status",
+            result=result,
+        )
+        states[name] = ResearchWorkbenchProjection.model_validate_json(path.read_text())
+
+    assert states["preview"].result_state == "needs_review"
+    assert states["preview"].stage_response["source_mode"] == "preview"
+    assert states["preview"].stage_response["qualification_ceiling"] == "dry_run"
+    assert states["candidate"].result_state == "needs_review"
+    assert states["failed"].result_state == "failed"
+    assert states["real_completed"].result_state == "observed"
+    assert states["real_completed"].tasks[0].status == "completed"
+    assert states["real_completed"].stage_response["execution_completed"] is True
 
 
 def test_authority_rebuild_preserves_results_and_rejects_corrupt_view(tmp_path) -> None:
