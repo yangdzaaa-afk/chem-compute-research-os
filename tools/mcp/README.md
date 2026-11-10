@@ -1090,6 +1090,7 @@ Restart Codex after changing MCP configuration.
 
 ## Boundaries
 
+- `chem-literature-source` returns Crossref, OpenAlex, arXiv, and PubMed bibliographic metadata. For these tools, `status="ok"` reports a successful metadata request/parse only: it does not retrieve full text, authenticate the source, create an evidence record, or make a claim eligible. The current responses do not include a raw response hash, retrieval timestamp, or full-text artifact. Source-route candidates and source-quality results are routing/classification inputs; `SourceQualityGate.no_claim_boundary` and the knowledge evidence/release gates still apply.
 - `chem-design-kb-mcp` can refresh `DOC_INDEX.yaml` and the local `.kb` vector index after desktop design-tree changes; run refresh before query/slice-gate when documents were edited.
 - `chem-compute` router exposes `chem_compute_real_run_plan` for operator-facing VASP/Gaussian run sequencing. It lists the required decision, structure/molecule, input, parameter-reason, authorization, submit, monitor, collect, parse, qualify, and record steps without executing side effects or approving scientific success.
 - `chem-compute` router exposes `chem_compute_real_run_preflight` and `chem_compute_real_run_submit` so operators can use one entrypoint for submit-readiness checks and submit delegation. These tools plan by default; when explicitly executed, they delegate to existing VASP/Gaussian domain submit tools, preserve those tools' authorization behavior, and do not approve final inputs or scientific success.

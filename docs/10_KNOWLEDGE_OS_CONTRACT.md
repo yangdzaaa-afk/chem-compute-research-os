@@ -72,6 +72,18 @@ Every document ingestion must record:
 
 Provider metadata and authentication references are governed by `SourceProvider`, `SourceRegistry`, and `SecretRef`. Literature adapters must not embed credentials, hard-code legacy endpoints as authority, or bypass source registry records.
 
+### Metadata, evidence, and claim boundary
+
+The `chem-literature-source` Crossref, OpenAlex, arXiv, and PubMed tools return bounded bibliographic metadata. Their `status="ok"` means the request returned and its response was parsed; it does not authenticate the publication, retrieve full text, create a `DocumentArtifact` or `EvidenceRecord`, or grant claim eligibility. The current handlers do not attach a raw response hash, retrieval timestamp, or full-text artifact. A provider name, DOI, or `primary_evidence_candidate` label is a discovery result, not source authentication or claim evidence.
+
+Keep the existing stages separate:
+
+1. Metadata retrieval records a provider response for discovery. A dry-run request or recorded fixture is connector/test evidence only.
+2. A source-route package and its quality gate classify candidates and routing limits. `evidence_ceiling="background_only"` and `no_claim_boundary=true` remain in force; an accepted route candidate is not an `EvidenceRecord`.
+3. Evidence ingestion binds an identified source artifact to its provenance, retrieval time, extraction, and source-quality result. The `EvidenceLevel` ceiling bounds `claim_eligibility`; `fixture` and `dry_run` remain engineering validation, while metadata-only/background material remains background evidence.
+4. Claim eligibility is evaluated from bound evidence and required gates. Eligibility or a `release_eligible` result is not a release action.
+5. Claim release requires the existing `ClaimReleasePolicy` and review decision. Provider metadata, candidate status, and metadata-only evidence cannot by themselves authorize an accepted or externally released claim.
+
 ## Hypothesis lifecycle
 
 ```text
