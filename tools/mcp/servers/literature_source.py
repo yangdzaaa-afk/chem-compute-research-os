@@ -125,7 +125,6 @@ def literature_arxiv_query(arguments: JsonDict) -> JsonDict:
     text = http_text(
         "https://export.arxiv.org/api/query?" + params,
         int(arguments.get("timeout_seconds") or 20),
-        verify_ssl=False,
     )
     root = ET.fromstring(text)
     ns = {"atom": "http://www.w3.org/2005/Atom"}
@@ -177,9 +176,9 @@ def http_json(url: str, timeout_seconds: int) -> JsonDict:
     return json.loads(http_text(url, timeout_seconds))
 
 
-def http_text(url: str, timeout_seconds: int, *, verify_ssl: bool = True) -> str:
+def http_text(url: str, timeout_seconds: int) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    context = None if verify_ssl else ssl._create_unverified_context()
+    context = ssl.create_default_context()
     with urllib.request.urlopen(request, timeout=timeout_seconds, context=context) as response:
         return response.read().decode("utf-8", errors="replace")
 
