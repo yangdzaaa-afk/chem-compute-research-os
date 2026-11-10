@@ -125,6 +125,31 @@ def test_workbench_keeps_legacy_completed_status_separate_from_stage_response(tm
     assert stage["claim_release_allowed"] is False
 
 
+def test_local_fake_artifacts_never_enter_evidence_or_qualification_projection(tmp_path: Path) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="fake-boundary",
+        engine="vasp",
+        action="collect",
+        result={
+            "status": "collected",
+            "source_mode": "local.fake",
+            "simulation_only": True,
+            "qualification_ceiling": "publication_ready",
+            "evidence_refs": ["memory://run.fake/stdout", "evidence.real-looking"],
+        },
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text())
+
+    assert projection.stage_response["source_mode"] == "local.fake"
+    assert projection.stage_response["qualification_ceiling"] == "fixture_only"
+    assert projection.qualification_ceiling == "not_qualified"
+    assert all(ref.ref_type != "evidence" for ref in projection.evidence_refs)
+    assert all(not ref.ref_id.startswith("memory://") for ref in projection.evidence_refs)
+    assert projection.stage_response["claim_release_allowed"] is False
+
+
 def test_authority_rebuild_preserves_results_and_rejects_corrupt_view(tmp_path) -> None:
     path = record_project_operation_result(
         project_root=tmp_path,

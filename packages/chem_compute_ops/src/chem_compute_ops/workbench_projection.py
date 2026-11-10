@@ -673,6 +673,16 @@ def _operation_projection_update(
         f"stage.{_identifier(safe_engine)}.{_identifier(safe_task)}.{_identifier(safe_action)}"
     )
     status = _operation_status(result, action=safe_action)
+    stage_projection = stage_response_from_payload(
+        result,
+        default_source_mode="workbench.projection",
+    )
+    simulated_source = bool(result.get("simulation_only")) or stage_projection["source_mode"] in {
+        "fixture",
+        "mock",
+        "local.fake",
+        "local.fake_runner",
+    }
     warnings = _safe_messages(
         _as_list(result.get("warnings"))
         + _as_list(result.get("scientific_warnings"))
@@ -683,6 +693,8 @@ def _operation_projection_update(
     if intermediate and intermediate_notice not in warnings:
         warnings.append(intermediate_notice)
     blockers = _safe_messages(_as_list(result.get("blockers")))
+    if simulated_source:
+        blockers = _safe_messages([*blockers, "simulation_only_local_fake"])
     task_blockers = _safe_messages(_as_list(result.get("task_blockers")))
     task_warnings = _safe_messages(_as_list(result.get("task_warnings")))
     scheduler_rows = (
@@ -949,18 +961,23 @@ def _operation_projection_update(
         for energy_point in energy_path:
             energy_point.structure_ref = reference
     refs: list[WorkbenchReference] = []
-    if source_id:
-        refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
-    refs.extend(
-        WorkbenchReference(ref_id="sha256:" + item["sha256"], ref_type="artifact")
-        for item in binding["output_identity"].values()
+    if not simulated_source:
+        if source_id:
+            refs.append(WorkbenchReference(ref_id=source_id, ref_type="run"))
+        refs.extend(
+            WorkbenchReference(ref_id="sha256:" + item["sha256"], ref_type="artifact")
+            for item in binding["output_identity"].values()
+        )
+        refs.extend(
+            WorkbenchReference(ref_id=_safe_reference(item), ref_type="evidence")
+            for item in _as_list(result.get("evidence_refs"))
+            if _real_evidence_reference(item)
+        )
+    qualification = (
+        "not_qualified"
+        if simulated_source
+        else _qualification_ceiling(current.qualification_ceiling, result)
     )
-    refs.extend(
-        WorkbenchReference(ref_id=_safe_reference(item), ref_type="evidence")
-        for item in _as_list(result.get("evidence_refs"))
-        if isinstance(item, str) and item.strip()
-    )
-    qualification = _qualification_ceiling(current.qualification_ceiling, result)
     next_actions = _safe_messages(_as_list(result.get("next_actions"))) or _next_actions(
         status, blockers
     )
@@ -980,10 +997,7 @@ def _operation_projection_update(
             else None
         ),
         qualification_ceiling=qualification,
-        stage_response=stage_response_from_payload(
-            result,
-            default_source_mode="workbench.projection",
-        ),
+        stage_response=stage_projection,
         result_state=_derive_result_state(
             status=status,
             qualification=qualification,
@@ -2858,6 +2872,14 @@ def _safe_reference(value: Any) -> str:
     if safe == "[path]" or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}", safe):
         return _stable_id(safe)
     return safe
+
+
+def _real_evidence_reference(value: Any) -> bool:
+    """Keep only ordinary evidence IDs; simulation URIs are never evidence."""
+
+    if not isinstance(value, str) or not value.strip():
+        return False
+    return not value.strip().lower().startswith(("memory://", "fake://"))
 
 
 def _merge_refs(

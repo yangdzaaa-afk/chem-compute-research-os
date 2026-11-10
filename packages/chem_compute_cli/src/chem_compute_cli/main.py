@@ -1427,6 +1427,7 @@ def _emit_authorization_required(
         ],
         "scientific_success_claimed": False,
         "remote_mutation_performed": False,
+        **(_local_fake_response_fields() if runner_profile == "local.fake" else {}),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
     raise typer.Exit(3)
@@ -1460,6 +1461,7 @@ def _emit_authorization_refused(
         ],
         "scientific_success_claimed": False,
         "remote_mutation_performed": False,
+        **(_local_fake_response_fields() if runner_profile == "local.fake" else {}),
     }
     typer.echo(json.dumps(payload, indent=2, sort_keys=True))
     raise typer.Exit(3)

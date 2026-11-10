@@ -29,6 +29,12 @@ def test_run_submit_without_authorization_is_denied(tmp_path: Path) -> None:
     assert payload["status"] == "blocked"
     assert payload["authorization_required"] is True
     assert payload["runner_submit_performed"] is False
+    assert payload["source_mode"] == "local.fake"
+    assert payload["simulation_only"] is True
+    assert payload["scheduler_accepted"] is False
+    assert payload["process_started"] is False
+    assert payload["output_collected"] is False
+    assert payload["claim_eligible"] is False
     assert payload["failure"]["kind"] == "authorization_required"
     assert payload["scientific_success_claimed"] is False
     assert payload["remote_mutation_performed"] is False
