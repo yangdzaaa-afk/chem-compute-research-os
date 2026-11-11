@@ -133,6 +133,7 @@ from chem_compute_campaign.vasp_preview_bridge import (
 )
 from chem_compute_campaign.workflow_recipe_registry import (
     PROJECT_TOOL_ALLOWLIST,
+    VASP_COLLECT_ANALYZE_RECIPE_ID,
     RecipeParameterSource,
     WorkflowRecipe,
     WorkflowRecipeRegistry,
@@ -149,6 +150,7 @@ __all__ = [
     "RESEARCH_DECISION_TASK_GRAPH_CONTRACT_VERSION",
     "RESEARCH_INPUT_PROVENANCE_CONTRACT_VERSION",
     "SCIENTIFIC_DECISION_CONTRACT_VERSION",
+    "VASP_COLLECT_ANALYZE_RECIPE_ID",
     "AutonomousPlanningStep",
     "AutonomousResearchPlan",
     "AutonomousResearchRequest",

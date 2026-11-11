@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from chem_compute_core.workflow_envelope import (
     NextStageHandoff,
+    OutputRef,
     SideEffectLevel,
     StageReceipt,
     StageSpec,
     WorkflowPlan,
+    output_refs_sha256,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -40,6 +44,9 @@ _RECEIPT_FIELDS = frozenset({"attempt_id", "checkpoint_ref", "exit_code", "legac
 _STAGE_KINDS = frozenset(
     {"operation", "prepare", "submit", "monitor", "collect", "analyze", "qualify"}
 )
+VASP_COLLECT_ANALYZE_RECIPE_ID = "vasp.collect-analyze.v1"
+_PROJECT_ADAPTER_BACKEND = "project.facade.v1"
+_VASP_ANALYSIS_KINDS = frozenset({"output", "convergence"})
 
 
 class RecipeParameterSource(BaseModel):
@@ -262,15 +269,67 @@ class WorkflowRecipeRegistry:
 
 
 def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
-    """Keep default recipes disabled until a tool returns a validated stage receipt."""
-    return WorkflowRecipeRegistry()
-
-
-DEFAULT_WORKFLOW_RECIPE_REGISTRY = default_workflow_recipe_registry()
-
-
-def get_default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
-    return DEFAULT_WORKFLOW_RECIPE_REGISTRY
+    """Register the existing-output VASP flow over validated project facades."""
+    collect = WorkflowRecipeStage(
+        stage_id="collect",
+        tool_name="chem_compute_project_collect",
+        backend=_PROJECT_ADAPTER_BACKEND,
+        stage_kind="collect",
+        side_effect_level="local_write",
+        argument_sources={
+            name: RecipeParameterSource(source="recipe_input", input_name=name)
+            for name in (
+                "task_id",
+                "workdir",
+                "target",
+                "remote_workdir",
+                "artifact_names",
+                "local_dir",
+                "analysis_kind",
+            )
+        },
+    )
+    analyze = WorkflowRecipeStage(
+        stage_id="analyze",
+        tool_name="chem_compute_project_analyze",
+        backend=_PROJECT_ADAPTER_BACKEND,
+        stage_kind="analyze",
+        depends_on=("collect",),
+        side_effect_level="read_only",
+        argument_sources={
+            "task_id": RecipeParameterSource(source="recipe_input", input_name="task_id"),
+            "workdir": RecipeParameterSource(source="recipe_input", input_name="workdir"),
+            "local_dir": RecipeParameterSource(source="recipe_input", input_name="local_dir"),
+            "analysis_kind": RecipeParameterSource(
+                source="recipe_input", input_name="analysis_kind"
+            ),
+            "collected_output": RecipeParameterSource(
+                source="output_ref", predecessor_stage="collect", output_index=0
+            ),
+        },
+    )
+    recipe = WorkflowRecipe(
+        recipe_id=VASP_COLLECT_ANALYZE_RECIPE_ID,
+        input_names=(
+            "task_id",
+            "workdir",
+            "target",
+            "remote_workdir",
+            "artifact_names",
+            "local_dir",
+            "analysis_kind",
+        ),
+        stages=(collect, analyze),
+    )
+    adapters = (
+        WorkflowStepAdapter(
+            "chem_compute_project_collect", _PROJECT_ADAPTER_BACKEND, _collect_vasp_outputs
+        ),
+        WorkflowStepAdapter(
+            "chem_compute_project_analyze", _PROJECT_ADAPTER_BACKEND, _analyze_vasp_outputs
+        ),
+    )
+    return WorkflowRecipeRegistry(recipes=(recipe,), adapters=adapters)
 
 
 def validate_recipe_inputs(recipe: WorkflowRecipe, values: Mapping[str, Any]) -> dict[str, Any]:
@@ -279,6 +338,270 @@ def validate_recipe_inputs(recipe: WorkflowRecipe, values: Mapping[str, Any]) ->
         raise ValueError("workflow_recipe_inputs_invalid")
     _validate_recipe_json_value(normalized, path="recipe_inputs")
     return normalized
+
+
+def _input_refs(invocation: WorkflowStepInvocation) -> tuple[OutputRef, ...]:
+    return tuple(ref for handoff in invocation.handoffs for ref in handoff.input_refs)
+
+
+def _predecessor_refs(invocation: WorkflowStepInvocation) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(ref for handoff in invocation.handoffs for ref in handoff.predecessor_refs)
+    )
+
+
+def _receipt_state(result: Mapping[str, Any]) -> Literal["completed", "failed", "blocked"]:
+    status = result.get("status")
+    if isinstance(status, str) and status.strip().lower() in {
+        "ok",
+        "pass",
+        "passed",
+        "success",
+        "completed",
+        "collected",
+    }:
+        return "completed"
+    if isinstance(status, str) and status.strip().lower() in {"failed", "error"}:
+        return "failed"
+    return "blocked"
+
+
+def _result_blockers(result: Mapping[str, Any], fallback: str) -> tuple[str, ...]:
+    raw = result.get("blockers")
+    if isinstance(raw, (list, tuple)):
+        blockers = tuple(item.strip() for item in raw if isinstance(item, str) and item.strip())
+        if blockers:
+            return tuple(dict.fromkeys(blockers))
+    return (fallback,)
+
+
+def _base_receipt_values(
+    invocation: WorkflowStepInvocation,
+    *,
+    state: Literal["completed", "failed", "blocked"],
+    blockers: tuple[str, ...] = (),
+    backend: str,
+) -> dict[str, Any]:
+    inputs = _input_refs(invocation)
+    return {
+        "workflow_id": invocation.workflow_id,
+        "recipe_id": invocation.recipe_id,
+        "stage_id": invocation.stage.stage_id,
+        "attempt_id": invocation.attempt_id,
+        "input_refs": inputs,
+        "input_hash": output_refs_sha256(inputs) if inputs else None,
+        "predecessor_refs": _predecessor_refs(invocation),
+        "state": state,
+        "side_effect_level": invocation.stage.side_effect_level,
+        "source_mode": "mcp.handler",
+        "backend": backend,
+        "blockers": blockers,
+    }
+
+
+def _validate_vasp_inputs(
+    arguments: Mapping[str, Any], *, require_remote_context: bool = True
+) -> tuple[str, ...]:
+    task_id = arguments.get("task_id")
+    target = arguments.get("target")
+    remote_workdir = arguments.get("remote_workdir")
+    workdir = arguments.get("workdir")
+    local_dir = arguments.get("local_dir")
+    artifact_names = arguments.get("artifact_names")
+    required_values = (task_id, workdir, local_dir)
+    if require_remote_context:
+        required_values += (target, remote_workdir)
+    if any(not isinstance(item, str) or not item.strip() for item in required_values):
+        raise ValueError("workflow_vasp_collection_inputs_invalid")
+    if not Path(local_dir).is_absolute():
+        raise ValueError("workflow_vasp_collection_dir_must_be_absolute")
+    if not isinstance(artifact_names, list) or not artifact_names:
+        raise ValueError("workflow_vasp_artifact_names_required")
+    if arguments.get("analysis_kind") not in _VASP_ANALYSIS_KINDS:
+        raise ValueError("workflow_vasp_analysis_kind_invalid")
+    names = tuple(artifact_names)
+    if any(
+        not isinstance(name, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+        or name in {".", ".."}
+        for name in names
+    ) or len(set(names)) != len(names):
+        raise ValueError("workflow_vasp_artifact_names_invalid")
+    return names
+
+
+def _collect_vasp_outputs(
+    invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
+) -> StageReceipt:
+    try:
+        names = _validate_vasp_inputs(invocation.arguments)
+    except (TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation, state="blocked", blockers=(str(exc),), backend="remote"
+            )
+        )
+    tool_arguments = dict(invocation.arguments)
+    tool_arguments.pop("analysis_kind")
+    tool_arguments.update(engine="vasp", backend="remote", execute=True, dry_run=False)
+    result = invoke_tool(invocation.stage.tool_name, tool_arguments)
+    state = _receipt_state(result)
+    collection = result.get("vasp_collection")
+    if not isinstance(collection, Mapping):
+        collection = {}
+    artifacts = collection.get("artifacts")
+    refs: list[OutputRef] = []
+    files_present = False
+    blockers: tuple[str, ...] = ()
+    if state == "completed":
+        if collection.get("collection_status") != "completed" or not isinstance(artifacts, list):
+            state = "blocked"
+            blockers = ("workflow_vasp_collection_unverified",)
+        else:
+            by_name: dict[str, Mapping[str, Any]] = {}
+            for item in artifacts:
+                if not isinstance(item, Mapping):
+                    state = "blocked"
+                    blockers = ("workflow_vasp_collection_artifact_invalid",)
+                    break
+                name = item.get("name")
+                path_value = item.get("local_path")
+                digest = item.get("local_sha256")
+                if (
+                    not isinstance(name, str)
+                    or name not in names
+                    or name in by_name
+                    or not isinstance(path_value, str)
+                    or not isinstance(digest, str)
+                    or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)
+                ):
+                    state = "blocked"
+                    blockers = ("workflow_vasp_collection_artifact_invalid",)
+                    break
+                artifact_path = Path(path_value)
+                collection_dir = Path(str(invocation.arguments["local_dir"])).resolve()
+                try:
+                    resolved_path = artifact_path.resolve(strict=True)
+                    if (
+                        artifact_path.is_symlink()
+                        or not resolved_path.is_file()
+                        or resolved_path.parent != collection_dir
+                        or resolved_path.name != name
+                    ):
+                        state = "blocked"
+                        blockers = ("workflow_vasp_collection_path_invalid",)
+                        break
+                    files_present = True
+                    with resolved_path.open("rb") as handle:
+                        actual_digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                except (OSError, RuntimeError):
+                    state = "blocked"
+                    blockers = ("workflow_vasp_collection_path_invalid",)
+                    break
+                if actual_digest != digest.lower():
+                    state = "blocked"
+                    blockers = ("workflow_vasp_collection_hash_mismatch",)
+                    break
+                by_name[name] = item
+            if state == "completed" and set(by_name) != set(names):
+                state = "blocked"
+                blockers = ("workflow_vasp_collection_artifact_set_mismatch",)
+            if state == "completed":
+                refs = [
+                    OutputRef(
+                        workflow_id=invocation.workflow_id,
+                        recipe_id=invocation.recipe_id,
+                        stage_id=invocation.stage.stage_id,
+                        attempt_id=invocation.attempt_id,
+                        ref_id=f"artifact:{name}",
+                        sha256=str(by_name[name]["local_sha256"]),
+                    )
+                    for name in names
+                ]
+    elif state in {"blocked", "failed"}:
+        blockers = _result_blockers(result, "workflow_vasp_collection_failed")
+
+    return StageReceipt(
+        **_base_receipt_values(
+            invocation, state=state, blockers=blockers, backend="remote"
+        ),
+        output_refs=tuple(refs),
+        execution_requested=True,
+        execution_performed=bool(
+            result.get("execution_performed")
+            or result.get("side_effects_executed")
+            or result.get("collect_executed")
+            or files_present
+        ),
+        files_written=files_present,
+        output_collected=files_present,
+    )
+
+
+def _analyze_vasp_outputs(
+    invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
+) -> StageReceipt:
+    try:
+        names = _validate_vasp_inputs(
+            {
+                **invocation.arguments,
+                "artifact_names": [
+                    ref.ref_id.removeprefix("artifact:") for ref in _input_refs(invocation)
+                ],
+            },
+            require_remote_context=False,
+        )
+        analysis_kind = invocation.arguments["analysis_kind"]
+        selected = invocation.arguments.get("collected_output")
+        refs = _input_refs(invocation)
+        if not refs or not isinstance(selected, Mapping):
+            raise ValueError("workflow_vasp_handoff_missing")
+        selected_ref = OutputRef.model_validate(selected)
+        if selected_ref not in refs or selected_ref != refs[0]:
+            raise ValueError("workflow_vasp_handoff_identity_mismatch")
+    except (TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation, state="blocked", blockers=(str(exc),), backend="local"
+            )
+        )
+
+    collection_dir = Path(str(invocation.arguments["local_dir"])).resolve()
+    tool_arguments = {
+        "task_id": invocation.arguments["task_id"],
+        "workdir": invocation.arguments["workdir"],
+        "engine": "vasp",
+        "backend": "local",
+        "vasp_output_dir": str(collection_dir),
+        "artifact_names": list(names),
+        "analysis_kind": analysis_kind,
+        "execute": True,
+    }
+    result = invoke_tool(invocation.stage.tool_name, tool_arguments)
+    state = _receipt_state(result)
+    identity = result.get("output_identity")
+    identity = identity if isinstance(identity, Mapping) else {}
+    output_matches = set(identity) == set(names) and all(
+        isinstance(identity.get(name), Mapping)
+        and identity[name].get("sha256") == ref.sha256
+        for name, ref in zip(names, refs, strict=True)
+    )
+    analysis_result = result.get("analysis_result")
+    parsed = isinstance(analysis_result, Mapping) and output_matches
+    blockers = ()
+    if state == "completed" and not parsed:
+        state = "blocked"
+        blockers = ("workflow_vasp_analysis_output_identity_mismatch",)
+    elif state in {"blocked", "failed"}:
+        blockers = _result_blockers(result, "workflow_vasp_analysis_failed")
+    return StageReceipt(
+        **_base_receipt_values(
+            invocation, state=state, blockers=blockers, backend="local"
+        ),
+        output_collected=parsed,
+        output_parsed=parsed,
+        integrity_passed=parsed,
+    )
 
 
 def _validate_recipe_json_value(value: Any, *, path: str) -> None:
@@ -301,9 +624,17 @@ def _validate_recipe_json_value(value: Any, *, path: str) -> None:
     raise ValueError(f"{path} must be JSON-compatible")
 
 
+DEFAULT_WORKFLOW_RECIPE_REGISTRY = default_workflow_recipe_registry()
+
+
+def get_default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
+    return DEFAULT_WORKFLOW_RECIPE_REGISTRY
+
+
 __all__ = [
     "DEFAULT_WORKFLOW_RECIPE_REGISTRY",
     "PROJECT_TOOL_ALLOWLIST",
+    "VASP_COLLECT_ANALYZE_RECIPE_ID",
     "RecipeParameterSource",
     "WorkflowRecipe",
     "WorkflowRecipeRegistry",

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import pytest
+from chem_compute_campaign.workflow_recipe_registry import VASP_COLLECT_ANALYZE_RECIPE_ID
 from chem_compute_ops.research_plan_store import ResearchPlanStore
 from test_project_mcp_router import load_chem_mcp_server
 
@@ -134,6 +136,150 @@ def test_registered_recipe_preview_uses_mcp_entry_without_invoking_adapter(tmp_p
     assert result["stage_receipts"][0]["preview"] is True
     assert adapter_calls == []
     assert tool_calls == []
+
+
+@pytest.mark.parametrize(
+    ("analysis_identity_matches", "analysis_kind", "collection_hash_matches"),
+    [
+        (True, "output", True),
+        (False, "output", True),
+        (True, "output", False),
+        (True, "dos", True),
+    ],
+)
+def test_default_vasp_recipe_collects_then_analyzes_verified_handoff(
+    tmp_path, monkeypatch, analysis_identity_matches, analysis_kind, collection_hash_matches
+):
+    server = load_chem_mcp_server()
+    collection_dir = tmp_path / ".chem-compute" / "collected" / "vasp-existing"
+    files = {"OUTCAR": b"outcar fixture\n", "OSZICAR": b"oszicar fixture\n"}
+    calls = []
+
+    def fake_invoke(_server, tool_name, _tools, arguments, **_kwargs):
+        calls.append((tool_name, dict(arguments)))
+        if tool_name == "chem_compute_project_collect":
+            collection_dir.mkdir(parents=True, exist_ok=True)
+            artifacts = []
+            for name, content in files.items():
+                path = collection_dir / name
+                path.write_bytes(content)
+                artifacts.append(
+                    {
+                        "name": name,
+                        "local_path": str(path),
+                            "local_sha256": (
+                                hashlib.sha256(content).hexdigest()
+                                if collection_hash_matches
+                                else "0" * 64
+                            ),
+                        "size": len(content),
+                    }
+                )
+            payload = {
+                "status": "ok",
+                "execution_performed": True,
+                "side_effects_executed": True,
+                "vasp_collection": {
+                    "collection_status": "completed",
+                    "expected": list(files),
+                    "missing": [],
+                    "artifacts": artifacts,
+                },
+            }
+        else:
+            assert tool_name == "chem_compute_project_analyze"
+            identity = {
+                name: {
+                    "sha256": (
+                        hashlib.sha256((collection_dir / name).read_bytes()).hexdigest()
+                        if analysis_identity_matches
+                        else "0" * 64
+                    ),
+                    "bytes": (collection_dir / name).stat().st_size,
+                }
+                for name in files
+            }
+            payload = {
+                "status": "ok",
+                    "analysis_result": {"analysis_kind": analysis_kind},
+                "output_identity": identity,
+                "output_origin": "local_filesystem",
+                "side_effects_executed": False,
+            }
+        return {"call_status": "ok", "result_status": "ok", "payload": payload}
+
+    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    arguments = {
+        "project_root": str(tmp_path),
+        "research_question": "Collect and inspect existing VASP outputs",
+        "available_resources": {"project_root": str(tmp_path)},
+        "recipe_id": VASP_COLLECT_ANALYZE_RECIPE_ID,
+        "recipe_inputs": {
+            "task_id": "vasp-existing",
+            "workdir": str(tmp_path / ".chem-compute" / "tasks" / "vasp-existing"),
+            "target": "fixture-target",
+            "remote_workdir": "/scratch/vasp-existing",
+            "artifact_names": list(files),
+            "local_dir": str(collection_dir),
+            "analysis_kind": analysis_kind,
+        },
+    }
+
+    preview = server.chem_compute_research_orchestrate({**arguments, "execute": False})
+    assert preview["status"] == "planned"
+    assert preview["workflow_plan"]["preview"] is True
+    assert calls == []
+
+    result = server.chem_compute_research_orchestrate({**arguments, "execute": True})
+
+    if analysis_kind == "dos":
+        assert result["status"] == "blocked"
+        assert calls == []
+        assert result["stage_receipts"][0]["blockers"] == [
+            "workflow_vasp_analysis_kind_invalid"
+        ]
+        return
+
+    if not collection_hash_matches:
+        assert result["status"] == "blocked"
+        assert len(calls) == 1
+        collected = result["stage_receipts"][0]
+        assert collected["blockers"] == ["workflow_vasp_collection_hash_mismatch"]
+        assert collected["execution_performed"] is True
+        assert collected["files_written"] is True
+        assert collected["output_collected"] is True
+        assert collected["output_refs"] == []
+        return
+
+    if not analysis_identity_matches:
+        assert result["status"] == "blocked"
+        analyzed = result["stage_receipts"][-1]
+        assert analyzed["state"] == "blocked"
+        assert analyzed["blockers"] == ["workflow_vasp_analysis_output_identity_mismatch"]
+        assert analyzed["output_parsed"] is False
+        return
+
+    assert result["status"] == "completed"
+    assert [name for name, _ in calls] == [
+        "chem_compute_project_collect",
+        "chem_compute_project_analyze",
+    ]
+    assert "analysis_kind" not in calls[0][1]
+    analyze_arguments = calls[1][1]
+    assert analyze_arguments["backend"] == "local"
+    assert analyze_arguments["vasp_output_dir"] == str(collection_dir)
+    assert analyze_arguments["artifact_names"] == list(files)
+    assert len(result["next_stage_handoffs"]) == 1
+    assert len(result["next_stage_handoffs"][0]["input_refs"]) == len(files)
+    assert [receipt["state"] for receipt in result["stage_receipts"]] == [
+        "completed",
+        "completed",
+    ]
+    analyzed = result["stage_receipts"][1]
+    assert analyzed["output_parsed"] is True
+    assert analyzed["integrity_passed"] is True
+    assert analyzed["scientific_qualification_passed"] is False
+    assert analyzed["claim_release_allowed"] is False
 
 
 def test_unknown_recipe_is_rejected_by_mcp_before_dispatch(tmp_path, monkeypatch):
