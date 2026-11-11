@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -13,7 +14,8 @@ from chem_compute_vasp.modeling.adapters import (
     VaspStructureInputs,
     snapshot_to_vasp_structure_inputs,
 )
-from chem_compute_vasp.modeling.common import dependency_version
+from chem_compute_vasp.modeling.adsorption import AdsorbateModelingRequest
+from chem_compute_vasp.modeling.common import LocalModelCandidate, dependency_version
 from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
 
 _SOURCE_PREFIX = {
@@ -122,6 +124,37 @@ class StructureScreeningRequest(BaseModel):
     def validate_top_k(self) -> StructureScreeningRequest:
         if self.top_k > len(self.manifest.candidates):
             raise ValueError("top_k cannot exceed candidate count")
+        return self
+
+
+class StructureScreeningWorkflowRequest(BaseModel):
+    """Project-level request for a supplied manifest or generated adsorbate candidates."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project_root: str | None = Field(default=None, min_length=1, exclude=True)
+    manifest: CandidateStructureManifest | None = None
+    adsorbate_request: AdsorbateModelingRequest | None = None
+    mode: Literal["preview", "execute_local"]
+    backend: Literal["ase_emt"]
+    metric: Literal["potential_energy"]
+    unit: Literal["eV"]
+    top_k: int = Field(ge=1, le=128)
+    tie_break: Literal["score_ascending_candidate_id"]
+    failure_policy: Literal["fail_all"]
+    receipt_ttl_seconds: int = Field(ge=1, le=3600)
+
+    @model_validator(mode="after")
+    def validate_source(self) -> StructureScreeningWorkflowRequest:
+        if (self.manifest is None) == (self.adsorbate_request is None):
+            raise ValueError("provide exactly one of manifest or adsorbate_request")
+        if self.manifest is not None and self.top_k > len(self.manifest.candidates):
+            raise ValueError("top_k cannot exceed candidate count")
+        if self.adsorbate_request is not None:
+            if len(self.adsorbate_request.coverage_fractions) != 1:
+                raise ValueError("one coverage_fraction is required for structure screening")
+            if self.adsorbate_request.max_configurations > 128:
+                raise ValueError("adsorbate candidate count limit is 128")
         return self
 
 
@@ -387,6 +420,69 @@ def screening_output_ref(receipt: CandidateScreeningReceipt) -> OutputRef:
         ref_id=f"screening:{checked.manifest_id}",
         sha256=checked.output_sha256,
         media_type="application/vnd.chem-compute.screening-receipt+json",
+    )
+
+
+def issue_adsorbate_candidate_manifest(
+    output: Mapping[str, Any],
+    request: AdsorbateModelingRequest,
+    *,
+    manifest_id: str,
+    source_ref: str,
+) -> CandidateStructureManifest:
+    """Validate the bounded MCP candidate output and bind its snapshots into a manifest."""
+
+    if output.get("status") != "ok" or output.get("operation") != "adsorbate_coverage_enumeration":
+        raise ValueError("adsorbate candidate generator returned an unknown result")
+    raw_candidates = output.get("candidates")
+    count = output.get("candidate_count")
+    if (
+        not isinstance(raw_candidates, list)
+        or not isinstance(count, int)
+        or isinstance(count, bool)
+        or count != len(raw_candidates)
+        or not 1 <= count <= 128
+    ):
+        raise ValueError("adsorbate candidate count is invalid")
+
+    checked: list[LocalModelCandidate] = []
+    for raw_candidate in raw_candidates:
+        candidate = LocalModelCandidate.model_validate(raw_candidate)
+        if (
+            candidate.operation != "adsorbate_coverage_enumeration"
+            or candidate.source_structure_ref != request.slab.structure_id
+            or candidate.decision_context != request.decision_context
+        ):
+            raise ValueError("adsorbate candidate source or decision context does not match request")
+        snapshot = LocalStructureSnapshot.model_validate_json(candidate.structure.model_dump_json())
+        structure_digest = _digest(snapshot.payload())
+        if snapshot.content_sha256 != structure_digest or candidate.output_sha256 != structure_digest:
+            raise ValueError("adsorbate candidate structure hash does not match its snapshot")
+        checked.append(candidate.model_copy(update={"structure": snapshot}))
+
+    if len({item.candidate_id for item in checked}) != len(checked):
+        raise ValueError("adsorbate candidate ids are duplicated")
+    if output.get("input_sha256") != _digest([item.input_sha256 for item in checked]):
+        raise ValueError("adsorbate candidate input aggregate hash does not match")
+    if output.get("output_sha256") != _digest([item.output_sha256 for item in checked]):
+        raise ValueError("adsorbate candidate output aggregate hash does not match")
+    if not request.slab.structure_id.strip() or request.slab.structure_id.strip() != request.slab.structure_id:
+        raise ValueError("adsorbate candidate source reference is not canonical")
+
+    entries = tuple(
+        CandidateManifestEntry(
+            candidate_id=item.candidate_id,
+            source_ref=f"{source_ref}/candidate:{item.candidate_id}",
+            structure_sha256=item.structure.content_sha256,
+            structure=item.structure,
+        )
+        for item in checked
+    )
+    return CandidateStructureManifest.issue(
+        manifest_id=manifest_id,
+        source_kind="campaign_candidate_manifest",
+        source_ref=source_ref,
+        candidates=entries,
     )
 
 

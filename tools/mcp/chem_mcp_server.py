@@ -2314,7 +2314,7 @@ def project_facade_output_schema() -> JsonDict:
 
 
 def compute_router_tools() -> list[ToolSpec]:
-    from chem_compute_vasp.modeling import StructureScreeningRequest
+    from chem_compute_vasp.modeling import StructureScreeningWorkflowRequest
     from servers.vasp_submission_outputs import SubmissionOutputsRequest
 
     native_output_schema = SubmissionOutputsRequest.model_json_schema()
@@ -2564,13 +2564,14 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_project_structure_screen",
             description=(
-                "Run the registered local ASE EMT candidate prescreen from a structure manifest "
-                "with checked schema/hash/reference consistency (issuer authenticity is not "
-                "verified), then return stable Top-K plus an in-memory VASP prepare "
-                "preview. This operation never writes files, uploads inputs, submits jobs, "
-                "materializes POTCAR, or establishes scientific qualification."
+                "Run the registered local ASE EMT candidate prescreen from either a checked "
+                "structure manifest or an explicit adsorbate modeling request that generates "
+                "its manifest through the existing VASP candidate tool. Return stable Top-K plus "
+                "an in-memory VASP prepare preview. Manifest issuer authenticity is not verified. "
+                "This operation never writes files, uploads inputs, submits jobs, materializes "
+                "POTCAR, or establishes scientific qualification."
             ),
-            input_schema=StructureScreeningRequest.model_json_schema(),
+            input_schema=StructureScreeningWorkflowRequest.model_json_schema(),
             handler=chem_compute_project_structure_screen,
             annotations={
                 "title": "Screen structure candidates",
@@ -5994,12 +5995,97 @@ def _project_facade_projection(
 
 @project_authorization_call
 def chem_compute_project_structure_screen(arguments: JsonDict) -> JsonDict:
+    from chem_compute_vasp.modeling import (
+        StructureScreeningWorkflowRequest,
+        issue_adsorbate_candidate_manifest,
+    )
+
     mode = active_execution_mode() or configured_execution_mode()
-    target_arguments = {
-        key: value
-        for key, value in arguments.items()
-        if key not in {"decision_context", "execution_mode", "execution_binding"}
-    }
+    try:
+        request_arguments = {
+            key: value
+            for key, value in arguments.items()
+            if key not in {"decision_context", "execution_mode", "execution_binding"}
+        }
+        request = StructureScreeningWorkflowRequest.model_validate(request_arguments)
+    except (TypeError, ValueError) as exc:
+        return {"status": "blocked", "blockers": [str(exc) or "structure_screening_request_invalid"]}
+
+    manifest = request.manifest
+    candidate_output: Mapping[str, Any] | None = None
+    if request.adsorbate_request is not None:
+        modeling_request = request.adsorbate_request
+        active_context = active_decision_context()
+        if active_context is not None:
+            context_payload = (
+                active_context.model_dump(mode="json")
+                if hasattr(active_context, "model_dump")
+                else dict(active_context)
+            )
+            supplied_context = modeling_request.decision_context
+            if supplied_context is not None and supplied_context.model_dump(mode="json") != context_payload:
+                return {
+                    "status": "blocked",
+                    "blockers": ["adsorbate_decision_context_mismatch"],
+                }
+            modeling_request = type(modeling_request).model_validate(
+                {
+                    **modeling_request.model_dump(mode="json", exclude_none=True),
+                    "decision_context": context_payload,
+                }
+            )
+        generation_arguments = modeling_request.model_dump(mode="json", exclude_none=True)
+        generated = lifecycle_delegate_tool(
+            server="vasp",
+            tool="vasp_modeling_adsorbate_candidates",
+            arguments={**generation_arguments, "execution_mode": mode.value},
+        )
+        candidate_output_value = generated.get("result")
+        if generated.get("call_status") != "ok" or not isinstance(candidate_output_value, Mapping):
+            error = generated.get("error")
+            error = error if isinstance(error, Mapping) else {}
+            return {
+                "status": generated.get("result_status") or "blocked",
+                "blockers": [str(error.get("code") or "adsorbate_candidate_generation_failed")],
+            }
+        candidate_output = candidate_output_value
+        if candidate_output.get("status") != "ok":
+            return {
+                "status": "blocked",
+                "blockers": candidate_output.get("blockers")
+                or ["adsorbate_candidate_generation_failed"],
+            }
+        manifest_identity = hashlib.sha256(
+            json.dumps(
+                {
+                    "request_id": request.adsorbate_request.request_id,
+                    "input_sha256": candidate_output.get("input_sha256"),
+                    "output_sha256": candidate_output.get("output_sha256"),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        source_ref = f"campaign:adsorbate-screen/{manifest_identity}"
+        try:
+            manifest = issue_adsorbate_candidate_manifest(
+                candidate_output,
+                modeling_request,
+                manifest_id=f"adsorbate-screen-{manifest_identity[:24]}",
+                source_ref=source_ref,
+            )
+        except (TypeError, ValueError) as exc:
+            return {
+                "status": "blocked",
+                "blockers": [str(exc) or "generated_candidate_manifest_invalid"],
+            }
+
+    if manifest is None:
+        return {"status": "blocked", "blockers": ["structure_screening_manifest_missing"]}
+    target_arguments = request.model_dump(
+        mode="json", exclude={"adsorbate_request", "manifest"}, exclude_none=True
+    )
+    target_arguments["manifest"] = manifest.model_dump(mode="json")
     delegated_arguments: JsonDict = {
         "server": "vasp",
         "tool": "vasp_modeling_structure_screen_preview",
@@ -6019,7 +6105,26 @@ def chem_compute_project_structure_screen(arguments: JsonDict) -> JsonDict:
             "details": error.get("details") or {},
         }
     payload = result.get("result")
-    return dict(payload) if isinstance(payload, dict) else {"status": "unknown"}
+    if not isinstance(payload, dict):
+        return {"status": "unknown"}
+    if candidate_output is None:
+        return payload
+    generation_record = {
+        "status": "ok",
+        "operation": candidate_output.get("operation"),
+        "candidate_count": candidate_output.get("candidate_count"),
+        "input_sha256": candidate_output.get("input_sha256"),
+        "output_sha256": candidate_output.get("output_sha256"),
+        "manifest_id": manifest.manifest_id,
+        "manifest_sha256": manifest.content_sha256,
+        "qualification_ceiling": candidate_output.get("qualification_ceiling"),
+        "warnings": candidate_output.get("warnings", []),
+    }
+    return {
+        **payload,
+        "candidate_generation": generation_record,
+        "manifest_issuer_authenticity_verified": False,
+    }
 
 
 def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:

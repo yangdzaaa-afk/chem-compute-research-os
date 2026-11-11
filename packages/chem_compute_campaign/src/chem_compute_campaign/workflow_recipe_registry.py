@@ -19,7 +19,7 @@ from chem_compute_core.workflow_envelope import (
     WorkflowPlan,
     output_refs_sha256,
 )
-from chem_compute_vasp.modeling.screening import CandidateStructureManifest
+from chem_compute_vasp.modeling import CandidateStructureManifest
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _RECIPE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -48,6 +48,7 @@ _STAGE_KINDS = frozenset(
 )
 VASP_COLLECT_ANALYZE_RECIPE_ID = "vasp.collect-analyze.v1"
 VASP_STRUCTURE_SCREENING_RECIPE_ID = "vasp.structure-screening.v1"
+VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID = "vasp.adsorbate-structure-screening.v1"
 _PROJECT_ADAPTER_BACKEND = "project.facade.v1"
 _STRUCTURE_SCREENING_ADAPTER_BACKEND = "local.ase-emt.structure-screening.v1"
 _VASP_ANALYSIS_KINDS = frozenset({"output", "convergence"})
@@ -385,13 +386,56 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
         input_names=screening_inputs,
         stages=(screening_manifest_stage, screening_stage),
     )
-    return WorkflowRecipeRegistry(recipes=(recipe, screening_recipe), adapters=adapters)
+    adsorbate_screening_inputs = (
+        "adsorbate_request",
+        "mode",
+        "backend",
+        "metric",
+        "unit",
+        "top_k",
+        "tie_break",
+        "failure_policy",
+        "receipt_ttl_seconds",
+    )
+    adsorbate_screening_recipe = WorkflowRecipe(
+        recipe_id=VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
+        input_names=adsorbate_screening_inputs,
+        stages=(
+            WorkflowRecipeStage(
+                stage_id="generate-screen-and-prepare-preview",
+                tool_name="chem_compute_project_structure_screen",
+                backend=_STRUCTURE_SCREENING_ADAPTER_BACKEND,
+                stage_kind="operation",
+                side_effect_level="process_execution",
+                argument_sources={
+                    name: RecipeParameterSource(source="recipe_input", input_name=name)
+                    for name in adsorbate_screening_inputs
+                },
+            ),
+        ),
+    )
+    return WorkflowRecipeRegistry(
+        recipes=(recipe, screening_recipe, adsorbate_screening_recipe), adapters=adapters
+    )
 
 
 def _screen_vasp_structure_candidates(
     invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
 ) -> StageReceipt:
     arguments = dict(invocation.arguments)
+    if invocation.recipe_id == VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID:
+        try:
+            if "manifest" in arguments:
+                raise ValueError("workflow_generated_screen_does_not_accept_manifest")
+        except (KeyError, TypeError, ValueError) as exc:
+            return StageReceipt(
+                **_base_receipt_values(
+                    invocation,
+                    state="blocked",
+                    blockers=(str(exc) or "workflow_adsorbate_request_invalid",),
+                    backend="local.ase_emt",
+                )
+            )
     if invocation.stage.stage_id == "validate-manifest":
         try:
             manifest = CandidateStructureManifest.model_validate(arguments["manifest"])
@@ -431,18 +475,24 @@ def _screen_vasp_structure_candidates(
             )
         )
     try:
-        manifest_ref = OutputRef.model_validate(arguments.pop("manifest_output_ref"))
-        manifest = CandidateStructureManifest.model_validate(arguments["manifest"])
-        expected_refs = _input_refs(invocation)
-        if (
-            len(expected_refs) != 1
-            or manifest_ref != expected_refs[0]
-            or manifest_ref.workflow_id != invocation.workflow_id
-            or manifest_ref.recipe_id != invocation.recipe_id
-            or manifest_ref.stage_id != "validate-manifest"
-            or manifest_ref.sha256 != manifest.content_sha256
-        ):
-            raise ValueError("workflow_candidate_manifest_handoff_mismatch")
+        if invocation.recipe_id == VASP_STRUCTURE_SCREENING_RECIPE_ID:
+            manifest = CandidateStructureManifest.model_validate(arguments["manifest"])
+            manifest_ref = OutputRef.model_validate(arguments.pop("manifest_output_ref"))
+            expected_refs = _input_refs(invocation)
+            if (
+                len(expected_refs) != 1
+                or manifest_ref != expected_refs[0]
+                or manifest_ref.workflow_id != invocation.workflow_id
+                or manifest_ref.recipe_id != invocation.recipe_id
+                or manifest_ref.stage_id != "validate-manifest"
+                or manifest_ref.sha256 != manifest.content_sha256
+            ):
+                raise ValueError("workflow_candidate_manifest_handoff_mismatch")
+        elif invocation.recipe_id == VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID:
+            if _input_refs(invocation) or not isinstance(arguments.get("adsorbate_request"), Mapping):
+                raise ValueError("workflow_generated_candidate_request_invalid")
+        else:
+            raise ValueError("workflow_structure_screening_recipe_not_registered")
     except (KeyError, TypeError, ValueError) as exc:
         return StageReceipt(
             **_base_receipt_values(
@@ -483,6 +533,7 @@ def _screen_vasp_structure_candidates(
         or not re.fullmatch(r"[0-9a-f]{64}", digest)
         or not isinstance(manifest_digest, str)
         or not re.fullmatch(r"[0-9a-f]{64}", manifest_digest)
+        or not isinstance(result.get("manifest_id"), str)
     ):
         return StageReceipt(
             **_base_receipt_values(
@@ -492,6 +543,38 @@ def _screen_vasp_structure_candidates(
                 backend="local.ase_emt",
             )
         )
+    if invocation.recipe_id == VASP_STRUCTURE_SCREENING_RECIPE_ID and (
+        result.get("manifest_id") != manifest.manifest_id
+        or manifest_digest != manifest.content_sha256
+    ):
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=("workflow_structure_screening_manifest_mismatch",),
+                backend="local.ase_emt",
+            ),
+            execution_requested=True,
+            execution_performed=True,
+        )
+    if invocation.recipe_id == VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID:
+        candidate_generation = result.get("candidate_generation")
+        if (
+            not isinstance(candidate_generation, Mapping)
+            or candidate_generation.get("status") != "ok"
+            or candidate_generation.get("manifest_id") != result.get("manifest_id")
+            or candidate_generation.get("manifest_sha256") != manifest_digest
+        ):
+            return StageReceipt(
+                **_base_receipt_values(
+                    invocation,
+                    state="blocked",
+                    blockers=("workflow_generated_candidate_manifest_unverified",),
+                    backend="local.ase_emt",
+                ),
+                execution_requested=True,
+                execution_performed=True,
+            )
     output = OutputRef(
         workflow_id=invocation.workflow_id,
         recipe_id=invocation.recipe_id,
@@ -822,6 +905,7 @@ def get_default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
 __all__ = [
     "DEFAULT_WORKFLOW_RECIPE_REGISTRY",
     "PROJECT_TOOL_ALLOWLIST",
+    "VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID",
     "VASP_COLLECT_ANALYZE_RECIPE_ID",
     "VASP_STRUCTURE_SCREENING_RECIPE_ID",
     "RecipeParameterSource",

@@ -8,6 +8,7 @@ from chem_compute_campaign.autonomous_orchestration import (
     orchestrate_autonomous_research,
 )
 from chem_compute_campaign.workflow_recipe_registry import (
+    VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
     VASP_COLLECT_ANALYZE_RECIPE_ID,
     VASP_STRUCTURE_SCREENING_RECIPE_ID,
     RecipeParameterSource,
@@ -24,6 +25,7 @@ from chem_compute_core.workflow_envelope import (
     output_refs_sha256,
 )
 from chem_compute_vasp.modeling import (
+    AdsorbateModelingRequest,
     CandidateManifestEntry,
     CandidateStructureManifest,
     LocalStructureSnapshot,
@@ -599,3 +601,84 @@ def test_screening_manifest_mismatch_stops_before_domain_tool_invocation() -> No
     )
     assert result.status in {"failed", "blocked"}
     assert calls == []
+
+
+def _adsorbate_recipe_request(*, coverage_fractions=(1.0,)):
+    slab = LocalStructureSnapshot.from_payload(
+        structure_id="ag-111",
+        species=["Ag"],
+        lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 8]],
+        fractional_coordinates=[[0.5, 0.5, 0.5]],
+        constraints=[[0]],
+    )
+    adsorbate = LocalStructureSnapshot.from_payload(
+        structure_id="no2",
+        species=["N", "O", "O"],
+        lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 8]],
+        fractional_coordinates=[[0.5, 0.5, 0.5], [0.62, 0.5, 0.5], [0.44, 0.6, 0.5]],
+        pbc=(False, False, False),
+    )
+    return AdsorbateModelingRequest(
+        request_id="ag-no2",
+        slab=slab,
+        adsorbate=adsorbate,
+        distance_angstrom=2,
+        site_kinds=("ontop",),
+        coverage_fractions=coverage_fractions,
+        max_configurations=2,
+    )
+
+
+def _adsorbate_recipe_inputs(request):
+    return {
+        "adsorbate_request": request.model_dump(mode="json"),
+        "mode": "execute_local",
+        "backend": "ase_emt",
+        "metric": "potential_energy",
+        "unit": "eV",
+        "top_k": 1,
+        "tie_break": "score_ascending_candidate_id",
+        "failure_policy": "fail_all",
+        "receipt_ttl_seconds": 300,
+    }
+
+
+def test_adsorbate_recipe_passes_modeling_inputs_to_project_screening_adapter() -> None:
+    request = _adsorbate_recipe_request()
+    screen_calls = []
+
+    def screen(tool_name, arguments):
+        screen_calls.append((tool_name, arguments))
+        return {
+            "status": "ok",
+            "local_backend_executed": True,
+            "manifest_id": "manifest-generated",
+            "manifest_sha256": SHA_A,
+            "output_sha256": SHA_B,
+            "candidate_generation": {
+                "status": "ok",
+                "manifest_id": "manifest-generated",
+                "manifest_sha256": SHA_A,
+            },
+        }
+
+    result = orchestrate_autonomous_research(
+        AutonomousResearchRequest(
+            research_question="Screen generated Ag/NO2 adsorption candidates",
+            available_resources={"project_root": "/tmp/fixture"},
+            execute_requested=True,
+            recipe_id=VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
+            recipe_inputs=_adsorbate_recipe_inputs(request),
+        ),
+        screen,
+        recipe_registry=default_workflow_recipe_registry(),
+    )
+
+    assert result.status == "completed"
+    assert len(screen_calls) == 1
+    tool_name, arguments = screen_calls[0]
+    assert tool_name == "chem_compute_project_structure_screen"
+    assert "manifest" not in arguments
+    assert arguments["adsorbate_request"] == request.model_dump(mode="json")
+    assert arguments["top_k"] == 1
+    assert result.stage_receipts[0].legacy_input_hash == SHA_A

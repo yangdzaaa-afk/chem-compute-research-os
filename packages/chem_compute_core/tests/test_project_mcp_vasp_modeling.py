@@ -279,6 +279,229 @@ def test_structure_screen_tool_publishes_schema_and_runs_fixture_preview() -> No
     assert project_result["local_backend_executed"] is False
 
 
+def test_project_structure_screen_wrapper_strips_router_metadata(monkeypatch) -> None:
+    _vasp_module()
+    import chem_mcp_server
+    from chem_compute_core.execution_mode import ExecutionMode
+    from chem_compute_vasp.modeling import (
+        CandidateManifestEntry,
+        CandidateStructureManifest,
+        LocalStructureSnapshot,
+    )
+
+    snapshot = LocalStructureSnapshot.from_payload(
+        structure_id="controlled-fixture",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+    manifest = CandidateStructureManifest.issue(
+        manifest_id="controlled-project-screen",
+        source_kind="fixture",
+        source_ref="fixture:controlled-project-screen",
+        candidates=(
+            CandidateManifestEntry(
+                candidate_id="copper",
+                source_ref="fixture:controlled-project-screen/candidate:copper",
+                structure_sha256=snapshot.content_sha256,
+                structure=snapshot,
+            ),
+        ),
+    )
+    decision_context = {
+        "research_decision_package_ref": "rdp:fixture",
+        "research_decision_package_version": 1,
+        "research_decision_package_sha256": "a" * 64,
+        "method_decision_ref": "method:fixture",
+        "method_decision_version": 1,
+        "method_decision_sha256": "b" * 64,
+        "modeling_decision_ref": "modeling:fixture",
+        "modeling_decision_version": 1,
+        "modeling_decision_sha256": "c" * 64,
+        "parameter_decision_set_refs": ["parameters:fixture"],
+        "parameter_decision_set_versions": [1],
+        "parameter_decision_set_sha256": ["d" * 64],
+        "task_graph_ref": "task-graph:fixture",
+        "task_node_ref": "task-node:fixture",
+        "task_center_admission_ref": "admission:fixture",
+        "state_center_snapshot_ref": "snapshot:fixture",
+        "state_center_snapshot_sha256": "e" * 64,
+    }
+    execution_binding = {"attempt_ref": "attempt:fixture"}
+    delegated_calls = []
+    monkeypatch.setattr(
+        chem_mcp_server, "active_execution_mode", lambda: ExecutionMode.CONTROLLED
+    )
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "chem_compute_call_tool",
+        lambda arguments: delegated_calls.append(arguments)
+        or {"call_status": "ok", "result": {"status": "planned"}},
+    )
+
+    result = chem_mcp_server.chem_compute_project_structure_screen(
+        {
+            "project_root": "/tmp/fixture",
+            "manifest": manifest.model_dump(mode="json"),
+            "mode": "preview",
+            "backend": "ase_emt",
+            "metric": "potential_energy",
+            "unit": "eV",
+            "top_k": 1,
+            "tie_break": "score_ascending_candidate_id",
+            "failure_policy": "fail_all",
+            "receipt_ttl_seconds": 300,
+            "decision_context": decision_context,
+            "execution_mode": "controlled",
+            "execution_binding": execution_binding,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert len(delegated_calls) == 1
+    delegated = delegated_calls[0]
+    assert delegated["execution_mode"] == "controlled"
+    assert delegated["decision_context"] == decision_context
+    assert delegated["execution_binding"] == execution_binding
+    assert "project_root" not in delegated["arguments"]
+    assert "decision_context" not in delegated["arguments"]
+    assert "execution_binding" not in delegated["arguments"]
+
+
+def test_adsorbate_recipe_runs_generator_screening_and_in_memory_vasp_preview(monkeypatch) -> None:
+    _vasp_module()
+    import chem_mcp_server
+    import servers.vasp_modeling_tools as vasp_modeling_tools
+    from chem_compute_campaign.autonomous_orchestration import (
+        AutonomousResearchRequest,
+        orchestrate_autonomous_research,
+    )
+    from chem_compute_campaign.workflow_recipe_registry import (
+        VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
+        default_workflow_recipe_registry,
+    )
+    from chem_compute_vasp.modeling import (
+        AdsorbateModelingRequest,
+        LocalModelCandidate,
+        LocalStructureSnapshot,
+    )
+
+    slab = LocalStructureSnapshot.from_payload(
+        structure_id="ag-111",
+        species=["Ag"],
+        lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 8]],
+        fractional_coordinates=[[0.5, 0.5, 0.5]],
+        constraints=[[0]],
+    )
+    adsorbate = LocalStructureSnapshot.from_payload(
+        structure_id="no2",
+        species=["N", "O", "O"],
+        lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 8]],
+        fractional_coordinates=[[0.5, 0.5, 0.5], [0.62, 0.5, 0.5], [0.44, 0.6, 0.5]],
+        pbc=(False, False, False),
+    )
+    request = AdsorbateModelingRequest(
+        request_id="ag-no2",
+        slab=slab,
+        adsorbate=adsorbate,
+        distance_angstrom=2,
+        site_kinds=("ontop",),
+        coverage_fractions=(1.0,),
+        max_configurations=2,
+    )
+    candidate_structure = LocalStructureSnapshot.from_payload(
+        structure_id="ag-no2-candidate",
+        species=["O", "Ag", "N", "O"],
+        lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 8]],
+        fractional_coordinates=[[0.2, 0.3, 0.4], [0.5, 0.5, 0.5], [0.25, 0.3, 0.4], [0.3, 0.3, 0.4]],
+        constraints=[[1]],
+        atom_identity=[
+            {"source_index": 10, "parent_source_index": 0, "element": "O", "role": "adsorbate", "constraint_identity": "free"},
+            {"source_index": 3, "parent_source_index": 1, "element": "Ag", "role": "substrate", "constraint_identity": "fixed:0"},
+            {"source_index": 11, "parent_source_index": 2, "element": "N", "role": "adsorbate", "constraint_identity": "free"},
+            {"source_index": 12, "parent_source_index": 3, "element": "O", "role": "adsorbate", "constraint_identity": "free"},
+        ],
+    )
+    generated = LocalModelCandidate.issue(
+        candidate_id="ag-no2-candidate",
+        operation="adsorbate_coverage_enumeration",
+        source_structure_ref=slab.structure_id,
+        structure=candidate_structure,
+        decision_context=None,
+        algorithm_id="fixture.adsorbate-generator",
+        algorithm_version="1",
+        input_payload={"request_id": request.request_id},
+    )
+    generator_calls = []
+    monkeypatch.setattr(
+        vasp_modeling_tools,
+        "enumerate_adsorbate_candidates",
+        lambda value: generator_calls.append(value) or (generated,),
+    )
+
+    screen_payloads = []
+    compute_tools = chem_mcp_server.build_tools("compute")
+
+    def invoke_project_screen(tool_name, arguments):
+        assert tool_name == "chem_compute_project_structure_screen"
+        assert "manifest" not in arguments
+        response = chem_mcp_server.invoke_mcp_tool(
+            server="compute",
+            requested_tool=tool_name,
+            tools=compute_tools,
+            arguments={"project_root": "/tmp/fixture", **arguments},
+            execution_mode="assist",
+        )
+        assert response["call_status"] == "ok", response
+        payload = response["payload"]
+        screen_payloads.append(payload)
+        return payload
+
+    result = orchestrate_autonomous_research(
+        AutonomousResearchRequest(
+            research_question="Prescreen generated Ag/NO2 adsorption candidates",
+            available_resources={"project_root": "/tmp/fixture"},
+            execute_requested=True,
+            recipe_id=VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
+            recipe_inputs={
+                "adsorbate_request": request.model_dump(mode="json"),
+                "mode": "execute_local",
+                "backend": "ase_emt",
+                "metric": "potential_energy",
+                "unit": "eV",
+                "top_k": 1,
+                "tie_break": "score_ascending_candidate_id",
+                "failure_policy": "fail_all",
+                "receipt_ttl_seconds": 300,
+            },
+        ),
+        invoke_project_screen,
+        recipe_registry=default_workflow_recipe_registry(),
+    )
+
+    assert result.status == "completed", result.model_dump(mode="json")
+    assert len(generator_calls) == 1
+    assert len(screen_payloads) == 1
+    payload = screen_payloads[0]
+    generation = payload["candidate_generation"]
+    prescreen = payload["prescreen_receipt"]
+    preview = payload["vasp_prepare_preview"]
+    assert generation["status"] == "ok"
+    assert generation["manifest_sha256"] == payload["manifest_sha256"]
+    assert prescreen["manifest_sha256"] == payload["manifest_sha256"]
+    assert prescreen["candidate_scores"][0]["structure_sha256"] == candidate_structure.content_sha256
+    assert preview["selected_candidates"][0]["candidate_id"] == generated.candidate_id
+    selected = preview["selected_candidates"][0]
+    assert selected["element_order"] == ["O", "Ag", "N"]
+    silver = next(row for row in selected["atom_rows"] if row["element"] == "Ag")
+    assert silver["source_index"] == 3
+    assert silver["selective_dynamics"] == [False, False, False]
+    assert payload["vasp_calculation_performed"] is False
+    assert payload["would_write"] is False
+    assert payload["scheduler_submit_performed"] is False
+    assert payload["manifest_issuer_authenticity_verified"] is False
+
+
 def test_assist_imports_project_confined_remote_mlip_relaxation(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(tmp_path))
     _vasp_module()

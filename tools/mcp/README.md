@@ -4,6 +4,8 @@
 
 `vasp.structure-screening.v1` 接受带稳定 `candidate_id`、来源引用、结构快照及 SHA-256 的有限候选 manifest（1–128 个候选）。每个结构都必须同组成、同周期性和同晶胞，并为每个原子保留 `source_index`、`element`、`role` 与 `constraint_identity`；扩胞副本另保留 `parent_source_index`，并复制源原子的固定约束。manifest 来源标识与候选引用必须一致；当前 `fixture:` 来源仅用于测试，不能证明发布者身份或来源真实性。
 
+`vasp.adsorbate-structure-screening.v1` 接受 `adsorbate_request`（slab、adsorbate 与显式建模参数）和相同的筛选策略，不要求调用方组装 manifest 或候选快照。project 工具经现有 `vasp_modeling_adsorbate_candidates` MCP 工具生成候选，校验候选数量、来源、snapshot/hash 和同质性后，在内存创建 `campaign:` manifest，再沿用原 ASE EMT 与 VASP preview 路径。每次仅接纳一个 coverage fraction、最多 128 个候选；多 coverage、无快照、摘要不符、未知 slab 来源或异质候选都会阻断。`campaign:` 来源只记录本次 workflow 发行引用，不验证发行者真实性。
+
 先用 `mode="preview"` 预览显式声明的 `backend="ase_emt"`、`metric="potential_energy"`、`unit="eV"`、`top_k`、`tie_break="score_ascending_candidate_id"`、`failure_policy="fail_all"` 和回执有效期。预览不运行 ASE。需要实际本地筛选时，显式调用 `mode="execute_local"`；筛选会直接从 manifest 快照计算所有候选，输出带 hash 的 receipt 和 `OutputRef`，按分数升序、候选 ID 稳定排序，并为 Top-K 生成仅在内存中的 VASP POSCAR/Selective Dynamics 预览。recipe 先验证 manifest 并发布结构摘要引用，再由筛选 stage 消费该引用；内容摘要不匹配或结构身份/约束/坐标映射变化时会阻断。
 
 ASE EMT 能量只代表 `engineering_candidate_ranking`（eV），不等同 DFT 能量、模型校准或科学资格。当前流程不写文件、不物化 POTCAR、不上传、不提交 Slurm/VASP，也不自动选择后续远端执行。执行证据只用于工程联调；此功能没有安装版 MCP fixture 之外的真实 VASP 资格证明。

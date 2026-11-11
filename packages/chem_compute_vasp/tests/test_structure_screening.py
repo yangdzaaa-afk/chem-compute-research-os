@@ -6,12 +6,16 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from chem_compute_vasp.modeling import (
+    AdsorbateModelingRequest,
     CandidateManifestEntry,
     CandidateScreeningReceipt,
     CandidateStructureManifest,
+    LocalModelCandidate,
     LocalStructureSnapshot,
     StructureScreeningRequest,
+    StructureScreeningWorkflowRequest,
     build_vasp_candidate_prepare_preview,
+    issue_adsorbate_candidate_manifest,
     prescreen_candidate_manifest,
     screening_output_ref,
     snapshot_to_vasp_structure_inputs,
@@ -94,6 +98,53 @@ def _request(manifest: CandidateStructureManifest, *, top_k: int = 1) -> Structu
         tie_break="score_ascending_candidate_id",
         failure_policy="fail_all",
         receipt_ttl_seconds=600,
+    )
+
+
+def _adsorbate_request() -> AdsorbateModelingRequest:
+    return AdsorbateModelingRequest(
+        request_id="ag-no2",
+        slab=_snapshot(structure_id="ag-slab"),
+        adsorbate=LocalStructureSnapshot.from_payload(
+            structure_id="no2",
+            species=["N", "O", "O"],
+            lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 8]],
+            fractional_coordinates=[[0.5, 0.5, 0.5], [0.62, 0.5, 0.5], [0.44, 0.6, 0.5]],
+            pbc=(False, False, False),
+        ),
+        distance_angstrom=2,
+        site_kinds=("ontop",),
+        coverage_fractions=(1.0,),
+        max_configurations=2,
+    )
+
+
+def _candidate_output(candidates: list[LocalModelCandidate]) -> dict[str, object]:
+    def encoded(value):
+        return hashlib.sha256(
+            json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
+    return {
+        "status": "ok",
+        "operation": "adsorbate_coverage_enumeration",
+        "candidate_count": len(candidates),
+        "candidates": [item.model_dump(mode="json") for item in candidates],
+        "input_sha256": encoded([item.input_sha256 for item in candidates]),
+        "output_sha256": encoded([item.output_sha256 for item in candidates]),
+    }
+
+
+def _adsorbate_candidate(request: AdsorbateModelingRequest, snapshot: LocalStructureSnapshot):
+    return LocalModelCandidate.issue(
+        candidate_id=f"{snapshot.structure_id}.candidate",
+        operation="adsorbate_coverage_enumeration",
+        source_structure_ref=request.slab.structure_id,
+        structure=snapshot,
+        decision_context=request.decision_context,
+        algorithm_id="fixture.adsorbate-generator",
+        algorithm_version="1",
+        input_payload={"request_id": request.request_id},
     )
 
 
@@ -240,6 +291,87 @@ def test_legacy_snapshot_payload_is_upgraded_only_after_old_hash_verifies() -> N
     assert upgraded.content_sha256 != legacy["content_sha256"]
     with pytest.raises(ValidationError, match="legacy content_sha256"):
         LocalStructureSnapshot.model_validate({**legacy, "content_sha256": "0" * 64})
+
+
+def test_adsorbate_candidate_output_becomes_a_bound_structure_manifest() -> None:
+    request = _adsorbate_request()
+    candidate = _adsorbate_candidate(request, _snapshot(structure_id="generated-a"))
+    manifest = issue_adsorbate_candidate_manifest(
+        _candidate_output([candidate]),
+        request,
+        manifest_id="generated-manifest",
+        source_ref="campaign:adsorbate-screen/generated",
+    )
+
+    entry = manifest.candidates[0]
+    assert manifest.source_kind == "campaign_candidate_manifest"
+    assert entry.candidate_id == candidate.candidate_id
+    assert entry.source_ref == f"{manifest.source_ref}/candidate:{candidate.candidate_id}"
+    assert entry.structure_sha256 == candidate.structure.content_sha256
+    assert entry.structure == candidate.structure
+
+
+@pytest.mark.parametrize("invalid_output", ["missing_snapshot", "hash_mismatch", "unknown_source", "aggregate_hash"])
+def test_adsorbate_candidate_output_rejects_missing_or_unbound_data(invalid_output) -> None:
+    request = _adsorbate_request()
+    candidate = _adsorbate_candidate(request, _snapshot(structure_id="generated-a"))
+    output = _candidate_output([candidate])
+    if invalid_output == "missing_snapshot":
+        output["candidates"][0].pop("structure")
+    elif invalid_output == "hash_mismatch":
+        output["candidates"][0]["output_sha256"] = "0" * 64
+    elif invalid_output == "unknown_source":
+        output["candidates"][0]["source_structure_ref"] = "unknown:slab"
+    else:
+        output["output_sha256"] = "0" * 64
+
+    with pytest.raises((ValidationError, ValueError)):
+        issue_adsorbate_candidate_manifest(
+            output,
+            request,
+            manifest_id="invalid-manifest",
+            source_ref="campaign:adsorbate-screen/invalid",
+        )
+
+
+def test_adsorbate_manifest_rejects_heterogeneous_output_and_multiple_coverages() -> None:
+    request = _adsorbate_request()
+    candidates = [
+        _adsorbate_candidate(request, _snapshot(structure_id="generated-a")),
+        _adsorbate_candidate(
+            request,
+            LocalStructureSnapshot.from_payload(
+                structure_id="generated-b",
+                species=["Ag"],
+                lattice_angstrom=[[8, 0, 0], [0, 8, 0], [0, 0, 8]],
+                fractional_coordinates=[[0.5, 0.5, 0.5]],
+            ),
+        ),
+    ]
+    with pytest.raises(ValidationError, match="heterogeneous"):
+        issue_adsorbate_candidate_manifest(
+            _candidate_output(candidates),
+            request,
+            manifest_id="heterogeneous-manifest",
+            source_ref="campaign:adsorbate-screen/heterogeneous",
+        )
+
+    payload = {
+        "adsorbate_request": {
+            **request.model_dump(mode="json"),
+            "coverage_fractions": [0.5, 1.0],
+        },
+        "mode": "execute_local",
+        "backend": "ase_emt",
+        "metric": "potential_energy",
+        "unit": "eV",
+        "top_k": 1,
+        "tie_break": "score_ascending_candidate_id",
+        "failure_policy": "fail_all",
+        "receipt_ttl_seconds": 300,
+    }
+    with pytest.raises(ValidationError, match="one coverage_fraction"):
+        StructureScreeningWorkflowRequest.model_validate(payload)
 
 
 def _canonical_hash(value: object) -> str:
