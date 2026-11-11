@@ -345,9 +345,16 @@ def parse_runbook_summary(path: Path) -> JsonDict:
 def parse_poscar_summary(path: Path) -> JsonDict | None:
     if not path.exists() or path.stat().st_size == 0:
         return None
-    lines = [
-        line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-    ]
+    summary = parse_poscar_summary_text(
+        path.read_text(encoding="utf-8", errors="replace")
+    )
+    if summary is None:
+        return None
+    return {"path": str(path), **summary}
+
+
+def parse_poscar_summary_text(text: str) -> JsonDict | None:
+    lines = [line.strip() for line in text.splitlines()]
     if len(lines) < 8:
         return None
     scale = parse_float(lines[1])
@@ -358,7 +365,6 @@ def parse_poscar_summary(path: Path) -> JsonDict | None:
     if not symbols or not counts or len(symbols) != len(counts):
         return None
     return {
-        "path": str(path),
         "title": lines[0],
         "scale": scale,
         "symbols": symbols,

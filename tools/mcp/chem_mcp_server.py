@@ -5,6 +5,7 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import math
 import os
 import posixpath
 import re
@@ -2528,6 +2529,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "input_bundle_arguments": {
                         "type": "object",
                         "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options; read-only POSCAR sources may be outside project_root, while generated inputs stay in the project. Remote daily preparation may defer licensed POTCAR to configured remote VASPKIT, returning only its hash, size, and safe order verification.",
+                    },
+                    "candidate_source": {
+                        "type": "object",
+                        "description": "Hash-bound source identity for an explicitly selected VASP candidate; written as candidate-source.json only during execute=true preparation and included in remote readback checks.",
                     },
                     "materialize_arguments": {"type": "object"},
                     "system_asset_ref": {"type": "string"},
@@ -5250,6 +5255,7 @@ def _project_facade_vasp_prepare(
     )
     compile_fields = {
         "poscar_path",
+        "poscar_content",
         "potcar_path",
         "kpoints_strategy",
         "kpoints",
@@ -5277,10 +5283,13 @@ def _project_facade_vasp_prepare(
     explicit_local_poscar = optional_string(
         input_bundle_arguments.get("poscar_path")
     ) or optional_string(nested_preflight.get("poscar_path"))
+    inline_poscar = input_bundle_arguments.get("poscar_content")
     local_poscar_exists = (local_bundle_path / "POSCAR").is_file() and not (
         local_bundle_path / "POSCAR"
     ).is_symlink()
-    if "POSCAR" in remote_input_sources and (explicit_local_poscar or local_poscar_exists):
+    if "POSCAR" in remote_input_sources and (
+        explicit_local_poscar or local_poscar_exists or inline_poscar is not None
+    ):
         return (
             {"status": "blocked", "blockers": ["vasp_poscar_source_conflict"]},
             {"execution_order": []},
@@ -5298,12 +5307,53 @@ def _project_facade_vasp_prepare(
             None,
         )
 
+    candidate_source_path = None
+    candidate_source_hash = None
+    candidate_source_exists = False
+    candidate_source = arguments.get("candidate_source")
+    if candidate_source is not None:
+        try:
+            if remote_input_sources or not isinstance(inline_poscar, str):
+                raise ValueError("candidate_source_requires_inline_poscar_bundle")
+            source_bytes = _project_facade_candidate_source_bytes(candidate_source)
+            normalized_poscar = inline_poscar.replace("\r\n", "\n").replace("\r", "\n")
+            if not normalized_poscar.endswith("\n"):
+                normalized_poscar += "\n"
+            if hashlib.sha256(normalized_poscar.encode("utf-8")).hexdigest() != candidate_source[
+                "poscar_sha256"
+            ]:
+                raise ValueError("candidate_source_poscar_hash_mismatch")
+            candidate_source_path = local_bundle_path / "candidate-source.json"
+            assert_no_reparse_path(project_root, candidate_source_path)
+            if candidate_source_path.is_symlink():
+                raise ValueError("candidate_source_sidecar_conflict")
+            if candidate_source_path.exists():
+                if not candidate_source_path.is_file() or candidate_source_path.read_bytes() != source_bytes:
+                    raise ValueError("candidate_source_sidecar_conflict")
+                candidate_source_exists = True
+            candidate_source_hash = hashlib.sha256(source_bytes).hexdigest()
+        except (OSError, TypeError, ValueError) as exc:
+            return (
+                {"status": "blocked", "blockers": [str(exc) or "candidate_source_invalid"]},
+                {"execution_order": []},
+                None,
+            )
+
     if backend != "local" and "POTCAR" in remote_input_sources:
         from project_vasp import stage_remote_inputs
         from servers.vasp_daily import daily_vasp_submit
 
         staged = stage_remote_inputs(
-            {**arguments, "project_root": str(project_root)}, run_remote_process
+            {
+                **arguments,
+                "project_root": str(project_root),
+                **(
+                    {"candidate_source_path": str(candidate_source_path)}
+                    if candidate_source_path is not None
+                    else {}
+                ),
+            },
+            run_remote_process,
         )
         info = {
             "remote_staging": staged,
@@ -5365,7 +5415,16 @@ def _project_facade_vasp_prepare(
         from servers.vasp_daily import daily_vasp_submit
 
         staged = stage_remote_inputs(
-            {**arguments, "project_root": str(project_root)}, run_remote_process
+            {
+                **arguments,
+                "project_root": str(project_root),
+                **(
+                    {"candidate_source_path": str(candidate_source_path)}
+                    if candidate_source_path is not None
+                    else {}
+                ),
+            },
+            run_remote_process,
         )
         info = {
             "remote_staging": staged,
@@ -5387,6 +5446,19 @@ def _project_facade_vasp_prepare(
             "submission_preflight",
         ],
         "local_bundle_dir": str(local_bundle_path),
+        **(
+            {
+                "candidate_source": {
+                    "path": str(candidate_source_path),
+                    "sha256": candidate_source_hash,
+                    "would_write": arguments.get("execute") is not True
+                    and not candidate_source_exists,
+                    "written": False,
+                }
+            }
+            if candidate_source_path is not None
+            else {}
+        ),
         **(
             {
                 "remote_potcar_source": "vaspkit_default",
@@ -5414,6 +5486,20 @@ def _project_facade_vasp_prepare(
         stage_info["local_generation"] = _project_facade_result_payload(compile_result)
         if _project_facade_delegated_blocked(compile_result):
             return compile_result, stage_info, None
+    if candidate_source_path is not None and execute and not candidate_source_exists:
+        try:
+            publish_new_bytes(
+                candidate_source_path,
+                _project_facade_candidate_source_bytes(candidate_source),
+            )
+            candidate_source_exists = True
+            stage_info["candidate_source"]["written"] = True
+        except (FileExistsError, OSError, TypeError, ValueError):
+            return (
+                {"status": "blocked", "blockers": ["candidate_source_sidecar_write_failed"]},
+                stage_info,
+                None,
+            )
     generated_preview_without_files = (
         not execute
         and compile_result is not None
@@ -5522,6 +5608,11 @@ def _project_facade_vasp_prepare(
                         "local_bundle_dir": str(local_bundle_path),
                         "remote_workdir": remote_workdir,
                         "generate_remote_potcar": True,
+                        **(
+                            {"candidate_source_path": str(candidate_source_path)}
+                            if candidate_source_path is not None
+                            else {}
+                        ),
                     },
                     run_remote_process,
                 )
@@ -5542,6 +5633,8 @@ def _project_facade_vasp_prepare(
                     "backend": "remote",
                     "target": target,
                     "workdir": remote_workdir,
+                    "remote_root": optional_string(arguments.get("remote_root"))
+                    or REMOTE_PROJECT_ROOT,
                     "profile": "vaspkit_default",
                     "write": True,
                     "authorization_ticket_path": potcar_ticket["ticket_path"],
@@ -5579,7 +5672,7 @@ def _project_facade_vasp_prepare(
                 safe_input_identity = {
                     name: {"sha256": str(details.get("sha256") or ""), "source": "remote_stage"}
                     for name, details in staged_identity.items()
-                    if name in {"INCAR", "POSCAR", "KPOINTS"}
+                    if name in {"INCAR", "POSCAR", "KPOINTS", "candidate-source.json"}
                     and isinstance(details, dict)
                     and re.fullmatch(r"[a-fA-F0-9]{64}", str(details.get("sha256") or ""))
                 }
@@ -5600,6 +5693,11 @@ def _project_facade_vasp_prepare(
                 stage_info["readback_verified"] = bool(
                     staged.get("readback_verified")
                     and {"INCAR", "POSCAR", "KPOINTS"} <= set(safe_input_identity)
+                    and (
+                        candidate_source_path is None
+                        or safe_input_identity.get("candidate-source.json", {}).get("sha256")
+                        == candidate_source_hash
+                    )
                     and "POTCAR" in safe_input_identity
                     and verification.get("status") == "ok"
                 )
@@ -5686,6 +5784,8 @@ def _project_facade_vasp_prepare(
                     "backend": "remote",
                     "target": target,
                     "workdir": remote_workdir,
+                    "remote_root": optional_string(arguments.get("remote_root"))
+                    or REMOTE_PROJECT_ROOT,
                     "profile": "vaspkit_default",
                     "write": False,
                     "timeout_seconds": int(arguments.get("timeout_seconds") or 600),
@@ -5768,6 +5868,54 @@ def _project_facade_vasp_prepare(
         if arguments.get(key) is not None:
             delegated_arguments[key] = arguments[key]
     return chem_compute_real_run_preflight(delegated_arguments), stage_info, None
+
+
+def _project_facade_candidate_source_bytes(value: object) -> bytes:
+    required = {
+        "schema_version",
+        "candidate_id",
+        "candidate_rank",
+        "engineering_score",
+        "score_unit",
+        "structure_sha256",
+        "manifest_sha256",
+        "screening_receipt_sha256",
+        "screening_output_ref",
+        "candidate_preview_sha256",
+        "poscar_sha256",
+    }
+    if not isinstance(value, dict) or set(value) != required:
+        raise ValueError("candidate_source_invalid")
+    if value.get("schema_version") != "chem.compute.vasp.candidate-source.v1":
+        raise ValueError("candidate_source_invalid")
+    if not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", str(value.get("candidate_id") or "")
+    ):
+        raise ValueError("candidate_source_invalid")
+    if type(value.get("candidate_rank")) is not int or value["candidate_rank"] < 1:
+        raise ValueError("candidate_source_invalid")
+    score = value.get("engineering_score")
+    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
+        raise ValueError("candidate_source_invalid")
+    if value.get("score_unit") != "eV":
+        raise ValueError("candidate_source_invalid")
+    for key in (
+        "structure_sha256",
+        "manifest_sha256",
+        "screening_receipt_sha256",
+        "candidate_preview_sha256",
+        "poscar_sha256",
+    ):
+        if not isinstance(value.get(key), str) or not re.fullmatch(r"[a-f0-9]{64}", value[key]):
+            raise ValueError("candidate_source_invalid")
+    output_ref = value.get("screening_output_ref")
+    if (
+        not isinstance(output_ref, dict)
+        or output_ref.get("sha256") != value["screening_receipt_sha256"]
+        or not isinstance(output_ref.get("ref_id"), str)
+    ):
+        raise ValueError("candidate_source_invalid")
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 def _project_facade_projection(

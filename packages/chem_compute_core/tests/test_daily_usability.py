@@ -161,7 +161,10 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
     _, args, _ = project
     local = Path(args["project_root"]) / "inputs"
     local.mkdir()
-    payloads = {name: (name + " fixture\n").encode() for name in ("INCAR", "POSCAR", "KPOINTS")}
+    payloads = {
+        name: (name + " fixture\n").encode()
+        for name in ("INCAR", "POSCAR", "KPOINTS", "candidate-source.json")
+    }
     for name, data in payloads.items():
         (local / name).write_bytes(data)
 
@@ -184,6 +187,7 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
             "remote_root": "/scratch/project",
             "remote_workdir": remote_workdir,
             "local_bundle_dir": str(local),
+            "candidate_source_path": str(local / "candidate-source.json"),
             "generate_remote_potcar": True,
             "execute": True,
         },
@@ -192,7 +196,12 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
 
     assert result["status"] == "prepared"
     assert result["readback_verified"] is True
-    assert set(result["input_identity"]) == {"INCAR", "POSCAR", "KPOINTS"}
+    assert set(result["input_identity"]) == {
+        "INCAR",
+        "POSCAR",
+        "KPOINTS",
+        "candidate-source.json",
+    }
     assert "POTCAR" not in observed["command"]
     assert observed["paths"] == [remote_workdir]
     assert not (local / "POTCAR").exists()
@@ -337,6 +346,8 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
     assert payload["input_identity"]["POTCAR"] == {
         "sha256": potcar_hash,
         "bytes": 1234,
+        "source": "remote_vaspkit_default",
+        "content_redacted": True,
     }
     assert payload["source_mode"] == "real.remote"
     assert payload["execution_performed"] is True

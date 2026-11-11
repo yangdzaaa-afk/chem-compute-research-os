@@ -1484,3 +1484,70 @@ def test_vasp_input_bundle_compile_emits_submit_handoff_summary(tmp_path: Path) 
         assert summary["materialization_preflight"]["materialization_permitted"] is False
     finally:
         process.kill()
+
+
+def test_vasp_input_bundle_compile_accepts_inline_poscar_without_preview_writes(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "inline" / "ads_static"
+    poscar = """candidate source
+1.0
+3.0 0.0 0.0
+0.0 3.0 0.0
+0.0 0.0 12.0
+Cu
+1
+Selective dynamics
+Direct
+0.0 0.0 0.5 F F F
+"""
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        preview = call_mcp_tool(
+            process,
+            "vasp_input_bundle_compile",
+            {
+                "project_root": str(tmp_path),
+                "workdir": str(workdir),
+                "task_family": "static",
+                "poscar_content": poscar,
+                "defer_potcar": True,
+                "write": False,
+            },
+        )
+        assert preview["status"] == "preview"
+        assert all(item["would_write"] for item in preview["files"].values())
+        assert not (workdir / "POSCAR").exists()
+
+        written = call_mcp_tool(
+            process,
+            "vasp_input_bundle_compile",
+            {
+                "project_root": str(tmp_path),
+                "workdir": str(workdir),
+                "task_family": "static",
+                "poscar_content": poscar,
+                "defer_potcar": True,
+                "write": True,
+            },
+        )
+        assert written["status"] == "partial"
+        assert (workdir / "POSCAR").read_text() == poscar
+
+        conflict = call_mcp_tool(
+            process,
+            "vasp_input_bundle_compile",
+            {
+                "project_root": str(tmp_path),
+                "workdir": str(workdir),
+                "task_family": "static",
+                "poscar_content": poscar.replace("0.0 0.0 0.5", "0.1 0.0 0.5"),
+                "defer_potcar": True,
+                "write": True,
+            },
+        )
+        assert conflict["status"] == "BLOCK"
+        assert (workdir / "POSCAR").read_text() == poscar
+    finally:
+        process.kill()

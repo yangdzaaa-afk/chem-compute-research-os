@@ -300,6 +300,7 @@ class CandidatePreparePreview(BaseModel):
     engineering_score: float
     score_unit: Literal["eV"]
     structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    structure: LocalStructureSnapshot
     element_order: tuple[str, ...] = Field(min_length=1)
     atom_rows: tuple[CandidatePrepareRow, ...] = Field(min_length=1)
     poscar_preview: str = Field(min_length=1)
@@ -308,6 +309,12 @@ class CandidatePreparePreview(BaseModel):
     potcar_materialized: Literal[False] = False
     remote_upload_performed: Literal[False] = False
     scheduler_submit_performed: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_structure_binding(self) -> CandidatePreparePreview:
+        if self.structure.content_sha256 != self.structure_sha256:
+            raise ValueError("candidate prepare preview structure hash mismatch")
+        return self
 
 
 class VaspCandidatePreparePreview(BaseModel):
@@ -318,6 +325,8 @@ class VaspCandidatePreparePreview(BaseModel):
     )
     manifest_id: str
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_manifest: CandidateStructureManifest
+    screening_receipt: CandidateScreeningReceipt
     screening_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     screening_output_ref: OutputRef
     top_k: int = Field(ge=1)
@@ -333,6 +342,17 @@ class VaspCandidatePreparePreview(BaseModel):
 
     @model_validator(mode="after")
     def validate_hashes(self) -> VaspCandidatePreparePreview:
+        if (
+            self.source_manifest.manifest_id != self.manifest_id
+            or self.source_manifest.content_sha256 != self.manifest_sha256
+            or self.screening_receipt.manifest_id != self.manifest_id
+            or self.screening_receipt.manifest_sha256 != self.manifest_sha256
+            or self.screening_receipt.output_sha256 != self.screening_receipt_sha256
+            or self.screening_output_ref != screening_output_ref(self.screening_receipt)
+            or tuple(item.candidate_id for item in self.selected_candidates)
+            != self.screening_receipt.selected_candidate_ids
+        ):
+            raise ValueError("prepare preview sources do not match its candidate handoff")
         if self.input_sha256 != _digest(
             {"manifest_sha256": self.manifest_sha256, "screening_receipt_sha256": self.screening_receipt_sha256}
         ):
@@ -357,6 +377,8 @@ class VaspCandidatePreparePreview(BaseModel):
             "schema_version": "chem.compute.vasp.candidate-prepare-preview.v1",
             "manifest_id": manifest.manifest_id,
             "manifest_sha256": manifest.content_sha256,
+            "source_manifest": manifest.model_dump(mode="json"),
+            "screening_receipt": receipt.model_dump(mode="json"),
             "screening_receipt_sha256": receipt.output_sha256,
             "screening_output_ref": output_ref.model_dump(mode="json"),
             "top_k": receipt.top_k,
@@ -605,6 +627,7 @@ def _candidate_prepare_preview(
         engineering_score=score.score,
         score_unit="eV",
         structure_sha256=entry.structure_sha256,
+        structure=snapshot,
         element_order=element_order,
         atom_rows=tuple(row_bindings),
         poscar_preview="\n".join(lines),

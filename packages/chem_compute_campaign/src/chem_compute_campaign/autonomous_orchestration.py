@@ -2159,6 +2159,7 @@ def _invoke_registered_recipe_stage(
     resume_stage_receipts: Mapping[str, StageReceipt],
     workflow_id: str,
     resume_token: str | None,
+    project_root: str | None,
 ) -> Mapping[str, Any]:
     if step.tool_name != stage.tool_name:
         raise ValueError("workflow_step_tool_identity_mismatch")
@@ -2182,7 +2183,19 @@ def _invoke_registered_recipe_stage(
             or previous.result.get("attempt_id") != receipt.attempt_id
         ):
             raise ValueError("workflow_predecessor_attempt_mismatch")
-        if receipt.state != "completed" or not receipt.output_refs or not receipt.output_collected:
+        operational_handoff = bool(receipt.output_refs) and all(
+            ref.media_type
+            in {
+                "application/vnd.chem-compute.scheduler-job+json",
+                "application/vnd.chem-compute.scheduler-observation+json",
+            }
+            for ref in receipt.output_refs
+        )
+        if (
+            receipt.state != "completed"
+            or not receipt.output_refs
+            or not (receipt.output_collected or operational_handoff)
+        ):
             raise ValueError("workflow_predecessor_output_unavailable")
         handoffs.append(build_next_stage_handoff(receipt, workflow_stage))
         predecessor_receipts[predecessor] = receipt
@@ -2208,6 +2221,7 @@ def _invoke_registered_recipe_stage(
         stage=stage,
         attempt_id=attempt_id,
         arguments=arguments,
+        project_root=project_root,
         handoffs=tuple(handoffs),
         resume_token=resume_token,
         stage_continuation_token=stage_continuation_token,
@@ -2356,6 +2370,9 @@ def orchestrate_autonomous_research(
                 resume_stage_receipts=resume_receipts,
                 workflow_id=plan_id,
                 resume_token=resume_token,
+                project_root=_scope_string(
+                    request.available_resources, "project_root", "workspace_root"
+                ),
             )
 
         step_invoker = invoke_registered_step
@@ -2515,12 +2532,6 @@ def continue_autonomous_research(
     recipe_registry: WorkflowRecipeRegistry | None = None,
 ) -> AutonomousRunReceipt:
     """Re-observe waiting jobs; never replay successful, failed or skipped calls."""
-    current_stage = previous_receipt.current_stage
-    by_id = {step.step_id: step for step in request.steps}
-    ordered = _topological_order(request.steps)
-    waiting_ids = previous_receipt.waiting_stages or ([current_stage] if current_stage else [])
-    waiting_set = set(waiting_ids)
-    recorded = {step.step_id: step for step in previous_receipt.completed_steps}
     registry = (
         (recipe_registry or get_default_workflow_recipe_registry()) if request.recipe_id else None
     )
@@ -2530,6 +2541,14 @@ def continue_autonomous_research(
             recipe = registry.recipe(request.recipe_id, mode="execute")
         except (ValueError, TypeError):
             recipe = None
+    if recipe is not None and not request.steps:
+        request = request.model_copy(update={"steps": _recipe_steps(recipe)})
+    current_stage = previous_receipt.current_stage
+    by_id = {step.step_id: step for step in request.steps}
+    ordered = _topological_order(request.steps)
+    waiting_ids = previous_receipt.waiting_stages or ([current_stage] if current_stage else [])
+    waiting_set = set(waiting_ids)
+    recorded = {step.step_id: step for step in previous_receipt.completed_steps}
 
     def history_consistent() -> bool:
         if not recorded.keys() <= by_id.keys():
@@ -2732,7 +2751,9 @@ def _resume_token(
 
 
 def _is_allowed_project_tool(tool_name: str) -> bool:
-    return tool_name in _ALLOWED_PROJECT_TOOLS and tool_name.startswith(_ALLOWED_TOOL_PREFIXES)
+    return tool_name in _ALLOWED_PROJECT_TOOLS and (
+        tool_name.startswith(_ALLOWED_TOOL_PREFIXES) or tool_name == "chem_compute_real_run_qualify"
+    )
 
 
 def _validate_acyclic(steps: Sequence[AutonomousToolStep]) -> None:

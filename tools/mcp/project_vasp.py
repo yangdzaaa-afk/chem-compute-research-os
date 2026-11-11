@@ -23,11 +23,26 @@ def stage_remote_inputs(arguments, executor):
     sources = dict(arguments.get("remote_input_sources") or {})
     if set(sources) - set((*INPUTS, *CHECKPOINTS)):
         raise ValueError("remote_input_name_invalid")
+    candidate_source_path = arguments.get("candidate_source_path")
+    if candidate_source_path is not None:
+        candidate_source_path = Path(candidate_source_path).absolute()
+        if candidate_source_path.is_symlink():
+            raise ValueError("candidate_source_file_missing_or_unsafe")
+        candidate_source_path = candidate_source_path.resolve()
+        project_path = Path(arguments["project_root"]).resolve()
+        if (
+            not candidate_source_path.is_relative_to(project_path)
+            or candidate_source_path.name != "candidate-source.json"
+            or not candidate_source_path.is_file()
+            or candidate_source_path.stat().st_size > 2_000_000
+        ):
+            raise ValueError("candidate_source_file_missing_or_unsafe")
     generate_potcar = arguments.get("generate_remote_potcar") is True
     if generate_potcar and "POTCAR" in sources:
         raise ValueError("remote_potcar_source_conflicts_with_generation")
     input_names = tuple(name for name in INPUTS if not (generate_potcar and name == "POTCAR"))
     checkpoints = set(sources) & set(CHECKPOINTS)
+    identity_files = ("candidate-source.json",) if candidate_source_path is not None else ()
     identity = arguments.get("restart_identity") or {}
     if checkpoints and (
         set(identity) != checkpoints
@@ -49,7 +64,8 @@ def stage_remote_inputs(arguments, executor):
     if not local.is_relative_to(project):
         raise ValueError("local_input_outside_project")
     checks, writes = [], []
-    for name in (*input_names, *sorted(checkpoints)):
+    staged_names = (*input_names, *sorted(checkpoints), *identity_files)
+    for name in staged_names:
         if name in sources:
             source = str(sources[name])
             checks.extend(
@@ -72,7 +88,12 @@ def stage_remote_inputs(arguments, executor):
                 ]
             )
         else:
-            path = local / name
+            path = (
+                candidate_source_path
+                if name == "candidate-source.json"
+                else local / name
+            )
+            assert path is not None
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 8_000_000:
                 raise ValueError("local_input_missing_or_unsafe:" + name)
             data = path.read_bytes()
@@ -96,14 +117,14 @@ def stage_remote_inputs(arguments, executor):
             f"mkdir -- {quote_linux(workdir)}",
             *writes,
             f"cd -- {quote_linux(workdir)}",
-            "sha256sum -- " + " ".join((*input_names, *sorted(checkpoints))),
+            "sha256sum -- " + " ".join(staged_names),
         ]
     )
     if arguments.get("execute") is not True:
         return {"status": "planned", "remote_command": command, "readback_verified": False}
     execution = mutation(arguments, executor, command, paths=[workdir, *sources.values()])
     hashes = {}
-    expected_names = set(input_names) | checkpoints
+    expected_names = set(staged_names)
     for line in str(execution.get("stdout") or "").splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9_.-]+)", line)
         if match and match[2] in expected_names:

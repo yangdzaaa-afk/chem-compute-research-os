@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -19,7 +20,11 @@ from chem_compute_core.workflow_envelope import (
     WorkflowPlan,
     output_refs_sha256,
 )
-from chem_compute_vasp.modeling import CandidateStructureManifest
+from chem_compute_vasp.modeling import (
+    CandidateStructureManifest,
+    VaspCandidatePreparePreview,
+    build_vasp_candidate_prepare_preview,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _RECIPE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -40,6 +45,7 @@ PROJECT_TOOL_ALLOWLIST = frozenset(
         "chem_compute_project_tasks",
         "chem_compute_project_vasp_assess",
         "chem_compute_project_workflow",
+        "chem_compute_real_run_qualify",
     }
 )
 _RECEIPT_FIELDS = frozenset({"attempt_id", "checkpoint_ref", "exit_code", "legacy_run_id"})
@@ -49,9 +55,12 @@ _STAGE_KINDS = frozenset(
 VASP_COLLECT_ANALYZE_RECIPE_ID = "vasp.collect-analyze.v1"
 VASP_STRUCTURE_SCREENING_RECIPE_ID = "vasp.structure-screening.v1"
 VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID = "vasp.adsorbate-structure-screening.v1"
+VASP_CANDIDATE_LIFECYCLE_RECIPE_ID = "vasp.candidate-lifecycle.v1"
 _PROJECT_ADAPTER_BACKEND = "project.facade.v1"
 _STRUCTURE_SCREENING_ADAPTER_BACKEND = "local.ase-emt.structure-screening.v1"
+_CANDIDATE_HANDOFF_ADAPTER_BACKEND = "local.vasp-candidate-handoff.v1"
 _VASP_ANALYSIS_KINDS = frozenset({"output", "convergence"})
+_VASP_JOB_REF_PREFIX = "scheduler-job:"
 
 
 class RecipeParameterSource(BaseModel):
@@ -181,6 +190,7 @@ class WorkflowStepInvocation:
     stage: WorkflowRecipeStage
     attempt_id: str
     arguments: Mapping[str, Any]
+    project_root: str | None = None
     handoffs: tuple[NextStageHandoff, ...] = ()
     resume_token: str | None = None
     stage_continuation_token: str | None = None
@@ -338,6 +348,23 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
             _STRUCTURE_SCREENING_ADAPTER_BACKEND,
             _screen_vasp_structure_candidates,
         ),
+        WorkflowStepAdapter(
+            "chem_compute_project_structure_screen",
+            _CANDIDATE_HANDOFF_ADAPTER_BACKEND,
+            _validate_vasp_candidate_handoff,
+        ),
+        WorkflowStepAdapter(
+            "chem_compute_project_prepare", _PROJECT_ADAPTER_BACKEND, _prepare_vasp_candidate
+        ),
+        WorkflowStepAdapter(
+            "chem_compute_project_submit", _PROJECT_ADAPTER_BACKEND, _submit_vasp_candidate
+        ),
+        WorkflowStepAdapter(
+            "chem_compute_project_status", _PROJECT_ADAPTER_BACKEND, _monitor_vasp_candidate
+        ),
+        WorkflowStepAdapter(
+            "chem_compute_real_run_qualify", _PROJECT_ADAPTER_BACKEND, _qualify_vasp_candidate
+        ),
     )
     screening_inputs = (
         "manifest",
@@ -414,8 +441,147 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
             ),
         ),
     )
+    lifecycle_inputs = (
+        "candidate_prepare_preview",
+        "selected_candidate_id",
+        "task_id",
+        "task_family",
+        "workdir",
+        "backend",
+        "target",
+        "remote_root",
+        "remote_workdir",
+        "local_bundle_dir",
+        "local_dir",
+        "potential_family",
+        "potential_mapping",
+        "kpoints_strategy",
+        "kpoints",
+        "incar_overrides",
+        "resources",
+        "timeout_seconds",
+        "project_lease_path",
+        "lease_id",
+        "submit_authorized",
+        "artifact_names",
+        "analysis_kind",
+        "qualification_arguments",
+    )
+    candidate_input_sources = {
+        "candidate_prepare_preview": RecipeParameterSource(
+            source="recipe_input", input_name="candidate_prepare_preview"
+        ),
+        "selected_candidate_id": RecipeParameterSource(
+            source="recipe_input", input_name="selected_candidate_id"
+        ),
+    }
+    lifecycle_shared = {
+        name: RecipeParameterSource(source="recipe_input", input_name=name)
+        for name in lifecycle_inputs
+        if name not in {"candidate_prepare_preview", "selected_candidate_id"}
+    }
+    lifecycle_recipe = WorkflowRecipe(
+        recipe_id=VASP_CANDIDATE_LIFECYCLE_RECIPE_ID,
+        input_names=lifecycle_inputs,
+        stages=(
+            WorkflowRecipeStage(
+                stage_id="validate-selection",
+                tool_name="chem_compute_project_structure_screen",
+                backend=_CANDIDATE_HANDOFF_ADAPTER_BACKEND,
+                stage_kind="operation",
+                side_effect_level="none",
+                argument_sources=candidate_input_sources,
+            ),
+            WorkflowRecipeStage(
+                stage_id="prepare",
+                tool_name="chem_compute_project_prepare",
+                backend=_PROJECT_ADAPTER_BACKEND,
+                stage_kind="prepare",
+                depends_on=("validate-selection",),
+                side_effect_level="remote_write",
+                argument_sources={
+                    **lifecycle_shared,
+                    **candidate_input_sources,
+                    "candidate_handoff": RecipeParameterSource(
+                        source="output_ref", predecessor_stage="validate-selection", output_index=0
+                    ),
+                },
+            ),
+            WorkflowRecipeStage(
+                stage_id="submit",
+                tool_name="chem_compute_project_submit",
+                backend=_PROJECT_ADAPTER_BACKEND,
+                stage_kind="submit",
+                depends_on=("prepare",),
+                side_effect_level="remote_write",
+                argument_sources={
+                    **lifecycle_shared,
+                    "prepared_input": RecipeParameterSource(
+                        source="output_ref", predecessor_stage="prepare", output_index=0
+                    ),
+                },
+            ),
+            WorkflowRecipeStage(
+                stage_id="monitor",
+                tool_name="chem_compute_project_status",
+                backend=_PROJECT_ADAPTER_BACKEND,
+                stage_kind="monitor",
+                depends_on=("submit",),
+                side_effect_level="read_only",
+                argument_sources={
+                    **lifecycle_shared,
+                    "scheduler_job": RecipeParameterSource(
+                        source="output_ref", predecessor_stage="submit", output_index=0
+                    ),
+                },
+            ),
+            WorkflowRecipeStage(
+                stage_id="collect",
+                tool_name="chem_compute_project_collect",
+                backend=_PROJECT_ADAPTER_BACKEND,
+                stage_kind="collect",
+                depends_on=("monitor",),
+                side_effect_level="local_write",
+                argument_sources={
+                    **lifecycle_shared,
+                    "scheduler_observation": RecipeParameterSource(
+                        source="output_ref", predecessor_stage="monitor", output_index=0
+                    ),
+                },
+            ),
+            WorkflowRecipeStage(
+                stage_id="parse",
+                tool_name="chem_compute_project_analyze",
+                backend=_PROJECT_ADAPTER_BACKEND,
+                stage_kind="analyze",
+                depends_on=("collect",),
+                side_effect_level="read_only",
+                argument_sources={
+                    **lifecycle_shared,
+                    "collected_output": RecipeParameterSource(
+                        source="output_ref", predecessor_stage="collect", output_index=0
+                    ),
+                },
+            ),
+            WorkflowRecipeStage(
+                stage_id="qualify",
+                tool_name="chem_compute_real_run_qualify",
+                backend=_PROJECT_ADAPTER_BACKEND,
+                stage_kind="qualify",
+                depends_on=("parse",),
+                side_effect_level="read_only",
+                argument_sources={
+                    **lifecycle_shared,
+                    "parsed_output": RecipeParameterSource(
+                        source="output_ref", predecessor_stage="parse", output_index=0
+                    ),
+                },
+            ),
+        ),
+    )
     return WorkflowRecipeRegistry(
-        recipes=(recipe, screening_recipe, adsorbate_screening_recipe), adapters=adapters
+        recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe),
+        adapters=adapters,
     )
 
 
@@ -705,6 +871,14 @@ def _collect_vasp_outputs(
     invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
 ) -> StageReceipt:
     try:
+        observation_ref = _verified_handoff_ref(
+            invocation, prefix="scheduler-observation:"
+        )
+        supplied_observation = OutputRef.model_validate(
+            invocation.arguments["scheduler_observation"]
+        )
+        if supplied_observation != observation_ref:
+            raise ValueError("workflow_vasp_scheduler_observation_handoff_mismatch")
         names = _validate_vasp_inputs(invocation.arguments)
     except (TypeError, ValueError) as exc:
         return StageReceipt(
@@ -712,8 +886,20 @@ def _collect_vasp_outputs(
                 invocation, state="blocked", blockers=(str(exc),), backend="remote"
             )
         )
-    tool_arguments = dict(invocation.arguments)
-    tool_arguments.pop("analysis_kind")
+    tool_arguments = {
+        key: invocation.arguments[key]
+        for key in (
+            "task_id",
+            "workdir",
+            "target",
+            "remote_workdir",
+            "artifact_names",
+            "local_dir",
+        )
+        if invocation.arguments.get(key) is not None
+    }
+    if invocation.project_root:
+        tool_arguments["project_root"] = invocation.project_root
     tool_arguments.update(engine="vasp", backend="remote", execute=True, dry_run=False)
     result = invoke_tool(invocation.stage.tool_name, tool_arguments)
     state = _receipt_state(result)
@@ -809,6 +995,61 @@ def _collect_vasp_outputs(
     )
 
 
+def _qualify_vasp_candidate(
+    invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
+) -> StageReceipt:
+    try:
+        parsed_ref = _verified_handoff_ref(invocation, prefix="parsed-vasp-output:")
+        supplied = OutputRef.model_validate(invocation.arguments["parsed_output"])
+        if supplied != parsed_ref:
+            raise ValueError("workflow_vasp_parse_handoff_mismatch")
+        local_dir = invocation.arguments.get("local_dir")
+        if not isinstance(local_dir, str) or not Path(local_dir).is_absolute():
+            raise ValueError("workflow_vasp_qualification_workdir_invalid")
+        task_family = invocation.arguments.get("task_family")
+        if not isinstance(task_family, str) or not task_family.strip():
+            raise ValueError("workflow_vasp_qualification_task_family_required")
+        gate_arguments = invocation.arguments.get("qualification_arguments") or {}
+        if not isinstance(gate_arguments, Mapping):
+            raise ValueError("workflow_vasp_qualification_arguments_invalid")
+        tool_arguments = {
+            "engine": "vasp",
+            "task_family": task_family,
+            "workdir": local_dir,
+            "gate_arguments": dict(gate_arguments),
+            "execute": True,
+        }
+    except (KeyError, TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=(str(exc) or "workflow_vasp_qualification_inputs_invalid",),
+                backend="local",
+            )
+        )
+    result = invoke_tool(invocation.stage.tool_name, tool_arguments)
+    status = str(result.get("status") or "BLOCK").upper()
+    blockers = tuple(
+        str(item)
+        for item in result.get("qualification_blockers", result.get("blockers", []))
+        if isinstance(item, str) and item.strip()
+    )
+    completed = status in {"OK", "PASS", "PASSED"} and result.get("target_call_status", "ok") == "ok"
+    return StageReceipt(
+        **_base_receipt_values(
+            invocation,
+            state="completed" if completed else "blocked",
+            blockers=() if completed else (blockers or ("workflow_vasp_qualification_blocked",)),
+            backend="local",
+        ),
+        legacy_input_hash=parsed_ref.sha256,
+        integrity_passed=bool(result.get("integrity_passed")),
+        scientific_qualification_passed=False,
+        qualification_ceiling="engineering_validation",
+    )
+
+
 def _analyze_vasp_outputs(
     invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
 ) -> StageReceipt:
@@ -839,6 +1080,7 @@ def _analyze_vasp_outputs(
 
     collection_dir = Path(str(invocation.arguments["local_dir"])).resolve()
     tool_arguments = {
+        **({"project_root": invocation.project_root} if invocation.project_root else {}),
         "task_id": invocation.arguments["task_id"],
         "workdir": invocation.arguments["workdir"],
         "engine": "vasp",
@@ -865,13 +1107,489 @@ def _analyze_vasp_outputs(
         blockers = ("workflow_vasp_analysis_output_identity_mismatch",)
     elif state in {"blocked", "failed"}:
         blockers = _result_blockers(result, "workflow_vasp_analysis_failed")
+    output_refs = ()
+    if parsed:
+        digest = _payload_sha256(
+            {
+                "analysis_result": analysis_result,
+                "output_identity": dict(identity),
+                "input_refs": [ref.model_dump(mode="json") for ref in refs],
+            }
+        )
+        output_refs = (
+            OutputRef(
+                workflow_id=invocation.workflow_id,
+                recipe_id=invocation.recipe_id,
+                stage_id=invocation.stage.stage_id,
+                attempt_id=invocation.attempt_id,
+                ref_id="parsed-vasp-output:" + digest[:24],
+                sha256=digest,
+                media_type="application/vnd.chem-compute.vasp-parsed-output+json",
+            ),
+        )
     return StageReceipt(
         **_base_receipt_values(
             invocation, state=state, blockers=blockers, backend="local"
         ),
+        output_refs=output_refs,
         output_collected=parsed,
         output_parsed=parsed,
         integrity_passed=parsed,
+    )
+
+
+def _payload_sha256(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _checked_vasp_candidate_preview(arguments: Mapping[str, Any]):
+    preview = VaspCandidatePreparePreview.model_validate(arguments["candidate_prepare_preview"])
+    rebuilt = build_vasp_candidate_prepare_preview(
+        manifest=preview.source_manifest,
+        receipt=preview.screening_receipt,
+        output_ref=preview.screening_output_ref,
+    )
+    if rebuilt.model_dump(mode="json") != preview.model_dump(mode="json"):
+        raise ValueError("workflow_vasp_candidate_preview_content_mismatch")
+    candidate_id = arguments.get("selected_candidate_id")
+    if not isinstance(candidate_id, str) or not candidate_id.strip():
+        raise ValueError("workflow_vasp_selected_candidate_required")
+    candidate = next(
+        (item for item in preview.selected_candidates if item.candidate_id == candidate_id), None
+    )
+    if candidate is None:
+        raise ValueError("workflow_vasp_candidate_not_selected")
+    return preview, candidate
+
+
+def _candidate_preview_ref(
+    invocation: WorkflowStepInvocation,
+    preview,
+    candidate,
+    *,
+    stage_id: str | None = None,
+    attempt_id: str | None = None,
+) -> OutputRef:
+    digest = _payload_sha256(
+        {
+            "candidate_prepare_preview_sha256": preview.output_sha256,
+            "candidate_id": candidate.candidate_id,
+            "structure_sha256": candidate.structure_sha256,
+        }
+    )
+    return OutputRef(
+        workflow_id=invocation.workflow_id,
+        recipe_id=invocation.recipe_id,
+        stage_id=stage_id or invocation.stage.stage_id,
+        attempt_id=attempt_id or invocation.attempt_id,
+        ref_id=f"vasp-candidate-preview:{candidate.candidate_id}",
+        sha256=digest,
+        media_type="application/vnd.chem-compute.vasp-candidate-preview+json",
+    )
+
+
+def _validate_vasp_candidate_handoff(
+    invocation: WorkflowStepInvocation, _invoke_tool: ToolInvoker
+) -> StageReceipt:
+    try:
+        preview, candidate = _checked_vasp_candidate_preview(invocation.arguments)
+    except (KeyError, TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=(str(exc) or "workflow_vasp_candidate_preview_invalid",),
+                backend="local",
+            )
+        )
+    output = _candidate_preview_ref(invocation, preview, candidate)
+    return StageReceipt(
+        **_base_receipt_values(invocation, state="completed", backend="local"),
+        output_refs=(output,),
+        output_collected=True,
+        integrity_passed=True,
+        qualification_ceiling="engineering_validation",
+    )
+
+
+def _candidate_source_payload(preview, candidate) -> dict[str, Any]:
+    poscar_text = candidate.poscar_preview.replace("\r\n", "\n").replace("\r", "\n")
+    if not poscar_text.endswith("\n"):
+        poscar_text += "\n"
+    return {
+        "schema_version": "chem.compute.vasp.candidate-source.v1",
+        "candidate_id": candidate.candidate_id,
+        "candidate_rank": candidate.candidate_rank,
+        "engineering_score": candidate.engineering_score,
+        "score_unit": candidate.score_unit,
+        "structure_sha256": candidate.structure_sha256,
+        "manifest_sha256": preview.manifest_sha256,
+        "screening_receipt_sha256": preview.screening_receipt_sha256,
+        "screening_output_ref": preview.screening_output_ref.model_dump(mode="json"),
+        "candidate_preview_sha256": preview.output_sha256,
+        "poscar_sha256": hashlib.sha256(poscar_text.encode("utf-8")).hexdigest(),
+    }
+
+
+def _verified_handoff_ref(invocation: WorkflowStepInvocation, *, prefix: str) -> OutputRef:
+    refs = _input_refs(invocation)
+    if len(refs) != 1 or not refs[0].ref_id.startswith(prefix):
+        raise ValueError("workflow_vasp_predecessor_handoff_invalid")
+    return refs[0]
+
+
+def _prepare_vasp_candidate(
+    invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
+) -> StageReceipt:
+    try:
+        preview, candidate = _checked_vasp_candidate_preview(invocation.arguments)
+        handoff_ref = _verified_handoff_ref(invocation, prefix="vasp-candidate-preview:")
+        expected_ref = _candidate_preview_ref(
+            invocation,
+            preview,
+            candidate,
+            stage_id="validate-selection",
+            attempt_id=handoff_ref.attempt_id,
+        )
+        supplied_ref = OutputRef.model_validate(invocation.arguments["candidate_handoff"])
+        if supplied_ref != expected_ref or handoff_ref != expected_ref:
+            raise ValueError("workflow_vasp_candidate_handoff_mismatch")
+        for name in (
+            "task_id",
+            "task_family",
+            "workdir",
+            "target",
+            "remote_workdir",
+            "remote_root",
+        ):
+            if not isinstance(invocation.arguments.get(name), str) or not invocation.arguments[name].strip():
+                raise ValueError("workflow_vasp_prepare_inputs_invalid")
+        project_root = invocation.project_root
+        if not isinstance(project_root, str) or not Path(project_root).is_absolute():
+            raise ValueError("workflow_vasp_project_root_must_be_absolute")
+        backend = invocation.arguments.get("backend")
+        if backend not in {"remote", "cluster", "yzw-cluster"}:
+            raise ValueError("workflow_vasp_prepare_requires_remote_backend")
+        local_bundle_dir = invocation.arguments.get("local_bundle_dir")
+        if not isinstance(local_bundle_dir, str) or not Path(local_bundle_dir).is_absolute():
+            raise ValueError("workflow_vasp_local_bundle_dir_must_be_absolute")
+        input_bundle_arguments = {
+            key: invocation.arguments[key]
+            for key in (
+                "potential_family",
+                "potential_mapping",
+                "kpoints_strategy",
+                "kpoints",
+                "incar_overrides",
+            )
+            if invocation.arguments.get(key) is not None
+        }
+        input_bundle_arguments["poscar_content"] = candidate.poscar_preview
+        tool_arguments = {
+            "task_id": invocation.arguments["task_id"],
+            "project_root": project_root,
+            "engine": "vasp",
+            "task_family": invocation.arguments["task_family"],
+            "workdir": invocation.arguments["workdir"],
+            "backend": backend,
+            "target": invocation.arguments["target"],
+            "remote_root": invocation.arguments["remote_root"],
+            "remote_workdir": invocation.arguments["remote_workdir"],
+            "local_bundle_dir": local_bundle_dir,
+            "input_bundle_arguments": input_bundle_arguments,
+            "candidate_source": _candidate_source_payload(preview, candidate),
+            "execute": True,
+        }
+        for name in ("resources", "timeout_seconds", "project_lease_path", "lease_id"):
+            if invocation.arguments.get(name) is not None:
+                tool_arguments[name] = invocation.arguments[name]
+    except (KeyError, TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=(str(exc) or "workflow_vasp_prepare_inputs_invalid",),
+                backend="remote",
+            )
+        )
+    try:
+        result = invoke_tool(invocation.stage.tool_name, tool_arguments)
+    except (OSError, TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="failed",
+                blockers=(str(exc) or "workflow_vasp_prepare_failed",),
+                backend="remote",
+            ),
+            execution_requested=True,
+            execution_performed=True,
+        )
+    stages = result.get("prepare_stages")
+    stages = stages if isinstance(stages, Mapping) else {}
+    identity = stages.get("input_identity")
+    identity = identity if isinstance(identity, Mapping) else result.get("input_identity")
+    identity = identity if isinstance(identity, Mapping) else {}
+    candidate_digest = _candidate_source_payload(preview, candidate)
+    expected_sidecar_digest = _payload_sha256(candidate_digest)
+    sidecar = identity.get("candidate-source.json")
+    poscar_identity = identity.get("POSCAR")
+    readback = stages.get("readback_verified") is True and (
+        isinstance(sidecar, Mapping) and sidecar.get("sha256") == expected_sidecar_digest
+    ) and (
+        isinstance(poscar_identity, Mapping)
+        and poscar_identity.get("sha256") == candidate_digest["poscar_sha256"]
+    )
+    if not readback:
+        blockers = _result_blockers(result, "workflow_vasp_prepare_readback_unverified")
+        if not blockers:
+            blockers = ("workflow_vasp_prepare_readback_unverified",)
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation, state="blocked", blockers=blockers, backend="remote"
+            ),
+            execution_requested=True,
+            execution_performed=bool(result.get("execution_performed")),
+            files_written=bool(result.get("files_written")),
+        )
+    digest = _payload_sha256(
+        {
+            "input_identity": dict(identity),
+            "candidate_source_sha256": expected_sidecar_digest,
+            "candidate_handoff": expected_ref.model_dump(mode="json"),
+        }
+    )
+    output = OutputRef(
+        workflow_id=invocation.workflow_id,
+        recipe_id=invocation.recipe_id,
+        stage_id=invocation.stage.stage_id,
+        attempt_id=invocation.attempt_id,
+        ref_id="vasp-prepared-input:" + candidate.candidate_id,
+        sha256=digest,
+        media_type="application/vnd.chem-compute.vasp-prepared-input+json",
+    )
+    return StageReceipt(
+        **_base_receipt_values(invocation, state="completed", backend="remote"),
+        output_refs=(output,),
+        legacy_input_hash=(
+            result["input_hash"]
+            if isinstance(result.get("input_hash"), str)
+            and re.fullmatch(r"[a-f0-9]{64}", result["input_hash"])
+            else None
+        ),
+        execution_requested=True,
+        execution_performed=bool(result.get("execution_performed")),
+        files_written=bool(result.get("files_written")),
+        output_collected=True,
+        integrity_passed=True,
+        qualification_ceiling="engineering_validation",
+    )
+
+
+def _project_lifecycle_arguments(
+    arguments: Mapping[str, Any], *, project_root: str | None
+) -> dict[str, Any]:
+    keys = (
+        "task_id",
+        "task_family",
+        "workdir",
+        "backend",
+        "target",
+        "remote_root",
+        "remote_workdir",
+        "resources",
+        "timeout_seconds",
+        "project_lease_path",
+        "lease_id",
+    )
+    values = {key: arguments[key] for key in keys if arguments.get(key) is not None}
+    if project_root:
+        values["project_root"] = project_root
+    return values
+
+
+def _submit_vasp_candidate(
+    invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
+) -> StageReceipt:
+    try:
+        prepared = _verified_handoff_ref(invocation, prefix="vasp-prepared-input:")
+        supplied = OutputRef.model_validate(invocation.arguments["prepared_input"])
+        if supplied != prepared:
+            raise ValueError("workflow_vasp_prepared_input_handoff_mismatch")
+        if invocation.arguments.get("submit_authorized") is not True:
+            return StageReceipt(
+                **_base_receipt_values(
+                    invocation,
+                    state="blocked",
+                    blockers=("workflow_vasp_submit_authorization_required",),
+                    backend="remote",
+                )
+            )
+        tool_arguments = {
+            **_project_lifecycle_arguments(
+                invocation.arguments, project_root=invocation.project_root
+            ),
+            "engine": "vasp",
+            "execute": True,
+        }
+    except (KeyError, TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=(str(exc) or "workflow_vasp_submit_inputs_invalid",),
+                backend="remote",
+            )
+        )
+    result = invoke_tool(invocation.stage.tool_name, tool_arguments)
+    details = result.get("details")
+    details = details if isinstance(details, Mapping) else {}
+    submission = details.get("submission")
+    submission = submission if isinstance(submission, Mapping) else {}
+    job_id = result.get("job_id") or submission.get("job_id")
+    accepted = result.get("submit_executed") is True or submission.get("submission_performed") is True
+    if not accepted or not isinstance(job_id, (str, int)) or not str(job_id).strip():
+        attempted = submission.get("submission_attempted") is True
+        blocker = (
+            "workflow_vasp_submission_outcome_unknown_do_not_resubmit"
+            if attempted
+            else "workflow_vasp_scheduler_acceptance_unverified"
+        )
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation, state="blocked", blockers=(blocker,), backend="remote"
+            ),
+            execution_requested=True,
+            execution_performed=bool(result.get("execution_performed") or attempted),
+        )
+    job_ref = OutputRef(
+        workflow_id=invocation.workflow_id,
+        recipe_id=invocation.recipe_id,
+        stage_id=invocation.stage.stage_id,
+        attempt_id=invocation.attempt_id,
+        ref_id=_VASP_JOB_REF_PREFIX + str(job_id),
+        sha256=_payload_sha256(
+            {
+                "job_id": str(job_id),
+                "task_id": invocation.arguments["task_id"],
+                "remote_workdir": invocation.arguments["remote_workdir"],
+            }
+        ),
+        media_type="application/vnd.chem-compute.scheduler-job+json",
+    )
+    return StageReceipt(
+        **_base_receipt_values(invocation, state="completed", backend="remote"),
+        output_refs=(job_ref,),
+        legacy_run_id=str(result.get("run_id") or job_id),
+        execution_requested=True,
+        execution_performed=True,
+        scheduler_accepted=True,
+        qualification_ceiling="engineering_validation",
+    )
+
+
+def _monitor_vasp_candidate(
+    invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
+) -> StageReceipt:
+    try:
+        job_ref = _verified_handoff_ref(invocation, prefix=_VASP_JOB_REF_PREFIX)
+        supplied = OutputRef.model_validate(invocation.arguments["scheduler_job"])
+        if supplied != job_ref:
+            raise ValueError("workflow_vasp_scheduler_job_handoff_mismatch")
+        job_id = job_ref.ref_id.removeprefix(_VASP_JOB_REF_PREFIX)
+        arguments = {
+            **_project_lifecycle_arguments(
+                invocation.arguments, project_root=invocation.project_root
+            ),
+            "engine": "vasp",
+            "job_ids": [job_id],
+            "execute": True,
+        }
+    except (KeyError, TypeError, ValueError) as exc:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=(str(exc) or "workflow_vasp_status_inputs_invalid",),
+                backend="remote",
+            )
+        )
+    result = invoke_tool(invocation.stage.tool_name, arguments)
+    details = result.get("details")
+    details = details if isinstance(details, Mapping) else {}
+    scheduler = result.get("scheduler") or details.get("scheduler")
+    scheduler = scheduler if isinstance(scheduler, Mapping) else {}
+    observed_ids = [result.get("job_id"), scheduler.get("job_id")]
+    observed_ids = [str(value) for value in observed_ids if value is not None]
+    evidence_complete = result.get("status_evidence_complete") is True or details.get(
+        "status_evidence_complete"
+    ) is True
+    status = str(result.get("status") or "unknown").strip().lower()
+    if not evidence_complete or not observed_ids or any(value != job_id for value in observed_ids):
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=_result_blockers(result, "workflow_vasp_status_evidence_incomplete"),
+                backend="remote",
+            ),
+            execution_requested=True,
+            execution_performed=True,
+        )
+    if status in {"running", "pending", "waiting", "queued", "submitted"}:
+        return StageReceipt(
+            **_base_receipt_values(invocation, state="waiting", backend="remote"),
+            continuation_token=f"vasp-job:{job_id}",
+            pending_task_run_attempt=f"{invocation.arguments['task_id']}:{job_id}:{invocation.attempt_id}",
+            execution_requested=True,
+            execution_performed=True,
+        )
+    terminal = result.get("scheduler_terminal_confirmed") is True or details.get(
+        "scheduler_terminal_confirmed"
+    ) is True
+    if status not in {"completed", "failed", "cancelled", "canceled"} or not terminal:
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state="blocked",
+                blockers=_result_blockers(result, "workflow_vasp_terminal_status_unconfirmed"),
+                backend="remote",
+            ),
+            execution_requested=True,
+            execution_performed=True,
+        )
+    if status != "completed":
+        state = "cancelled" if status in {"cancelled", "canceled"} else "failed"
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state=state,
+                blockers=_result_blockers(result, f"workflow_vasp_job_{state}"),
+                backend="remote",
+            ),
+            execution_requested=True,
+            execution_performed=True,
+            execution_completed=True,
+        )
+    digest = _payload_sha256({"job_ref": job_ref.model_dump(mode="json"), "status": result})
+    observation_ref = OutputRef(
+        workflow_id=invocation.workflow_id,
+        recipe_id=invocation.recipe_id,
+        stage_id=invocation.stage.stage_id,
+        attempt_id=invocation.attempt_id,
+        ref_id="scheduler-observation:" + job_id,
+        sha256=digest,
+        media_type="application/vnd.chem-compute.scheduler-observation+json",
+    )
+    return StageReceipt(
+        **_base_receipt_values(invocation, state="completed", backend="remote"),
+        output_refs=(observation_ref,),
+        legacy_run_id=str(result.get("run_id") or job_id),
+        execution_requested=True,
+        execution_performed=True,
+        execution_completed=True,
+        qualification_ceiling="engineering_validation",
     )
 
 

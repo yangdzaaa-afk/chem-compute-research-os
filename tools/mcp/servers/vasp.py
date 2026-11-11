@@ -69,6 +69,7 @@ from chem_compute_vasp.text_output import (
     collect_outcar_error_markers,
     detect_nelm_reached,
     parse_poscar_summary,
+    parse_poscar_summary_text,
     parse_runbook_summary,
     parse_vasp_stderr,
     read_bounded,
@@ -840,6 +841,7 @@ def tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "task_family": {"type": "string"},
                     "poscar_path": {"type": "string"},
+                    "poscar_content": {"type": "string"},
                     "potcar_path": {"type": "string"},
                     "kpoints_strategy": {"type": "string"},
                     "kpoints": {"type": "array", "items": {"type": "integer"}},
@@ -1257,6 +1259,7 @@ def tools() -> list[ToolSpec]:
                     "workdir": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "profile": {"type": "string"},
                     "potcar_root": {"type": "string"},
                     "potential_family": {"type": "string"},
@@ -1989,6 +1992,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     poscar_path = Path(str(arguments.get("poscar_path") or workdir / "POSCAR")).resolve()
     potcar_path = Path(str(arguments.get("potcar_path") or workdir / "POTCAR")).resolve()
     defer_potcar = arguments.get("defer_potcar") is True
+    inline_poscar = arguments.get("poscar_content")
     runbook_text = (
         "\n".join(
             [
@@ -2012,7 +2016,61 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         if not normalized.endswith("\n"):
             normalized += "\n"
         planned[name] = normalized.encode("utf-8")
+    if inline_poscar is not None:
+        if not isinstance(inline_poscar, str) or len(inline_poscar.encode("utf-8")) > 8_000_000:
+            return {
+                "status": "BLOCK",
+                "workdir": str(workdir),
+                "task_family": family,
+                "blockers": ["inline_poscar_content_invalid"],
+                "files": {},
+                "files_written": False,
+                "can_promote_to_success": False,
+            }
+        if arguments.get("poscar_path"):
+            return {
+                "status": "BLOCK",
+                "workdir": str(workdir),
+                "task_family": family,
+                "blockers": ["inline_poscar_source_conflict"],
+                "files": {},
+                "files_written": False,
+                "can_promote_to_success": False,
+            }
+        if not defer_potcar and not arguments.get("write"):
+            return {
+                "status": "BLOCK",
+                "workdir": str(workdir),
+                "task_family": family,
+                "blockers": ["inline_poscar_preview_requires_deferred_potcar"],
+                "files": {},
+                "files_written": False,
+                "can_promote_to_success": False,
+            }
+        poscar_text = inline_poscar.replace("\r\n", "\n").replace("\r", "\n")
+        if not poscar_text.endswith("\n"):
+            poscar_text += "\n"
+        summary = parse_poscar_summary_text(poscar_text)
+        if (
+            summary is None
+            or not summary.get("symbols")
+            or not summary.get("counts")
+            or any(type(count) is not int or count < 1 for count in summary["counts"])
+            or summary["atom_count"] < 1
+        ):
+            return {
+                "status": "BLOCK",
+                "workdir": str(workdir),
+                "task_family": family,
+                "blockers": ["inline_poscar_unparseable"],
+                "files": {},
+                "files_written": False,
+                "can_promote_to_success": False,
+            }
+        planned["POSCAR"] = poscar_text.encode("utf-8")
     for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
+        if name == "POSCAR" and inline_poscar is not None:
+            continue
         if name == "POTCAR" and defer_potcar:
             continue
         source_path = Path(str(arguments.get(field) or workdir / name)).absolute()
@@ -2112,7 +2170,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         },
         "copied_files": copied_files,
         "source_files": {
-            "POSCAR": str(poscar_path),
+            "POSCAR": None if inline_poscar is not None else str(poscar_path),
             "POTCAR": None if defer_potcar else str(potcar_path),
         },
         "deferred_inputs": ["POTCAR"] if defer_potcar else [],
@@ -6851,7 +6909,8 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     remote_path = PurePosixPath(workdir)
-    remote_root = PurePosixPath(REMOTE_PROJECT_ROOT)
+    remote_root_value = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    remote_root = PurePosixPath(remote_root_value)
     if (
         not remote_path.is_absolute()
         or ".." in remote_path.parts

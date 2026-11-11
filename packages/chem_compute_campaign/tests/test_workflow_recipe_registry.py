@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+
 import pytest
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
@@ -9,6 +12,7 @@ from chem_compute_campaign.autonomous_orchestration import (
 )
 from chem_compute_campaign.workflow_recipe_registry import (
     VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
+    VASP_CANDIDATE_LIFECYCLE_RECIPE_ID,
     VASP_COLLECT_ANALYZE_RECIPE_ID,
     VASP_STRUCTURE_SCREENING_RECIPE_ID,
     RecipeParameterSource,
@@ -29,6 +33,10 @@ from chem_compute_vasp.modeling import (
     CandidateManifestEntry,
     CandidateStructureManifest,
     LocalStructureSnapshot,
+    StructureScreeningRequest,
+    build_vasp_candidate_prepare_preview,
+    prescreen_candidate_manifest,
+    screening_output_ref,
 )
 
 RECIPE_ID = "fixture.output-handoff.v1"
@@ -601,6 +609,252 @@ def test_screening_manifest_mismatch_stops_before_domain_tool_invocation() -> No
     )
     assert result.status in {"failed", "blocked"}
     assert calls == []
+
+
+def _candidate_prepare_preview_fixture():
+    snapshot = LocalStructureSnapshot.from_payload(
+        structure_id="cu-lifecycle",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+    manifest = CandidateStructureManifest.issue(
+        manifest_id="manifest-lifecycle",
+        source_kind="fixture",
+        source_ref="fixture:lifecycle",
+        candidates=(
+            CandidateManifestEntry(
+                candidate_id="cu-lifecycle",
+                source_ref="fixture:lifecycle/candidate:cu-lifecycle",
+                structure_sha256=snapshot.content_sha256,
+                structure=snapshot,
+            ),
+        ),
+    )
+    request = StructureScreeningRequest(
+        manifest=manifest,
+        mode="execute_local",
+        backend="ase_emt",
+        metric="potential_energy",
+        unit="eV",
+        top_k=1,
+        tie_break="score_ascending_candidate_id",
+        failure_policy="fail_all",
+        receipt_ttl_seconds=300,
+    )
+    receipt = prescreen_candidate_manifest(request)
+    return build_vasp_candidate_prepare_preview(
+        manifest=manifest,
+        receipt=receipt,
+        output_ref=screening_output_ref(receipt),
+    )
+
+
+def _candidate_lifecycle_recipe_inputs(preview, tmp_path, *, submit_authorized: bool):
+    return {
+        "candidate_prepare_preview": preview.model_dump(mode="json"),
+        "selected_candidate_id": "cu-lifecycle",
+        "task_id": "task-lifecycle",
+        "task_family": "static",
+        "workdir": str(tmp_path / "project" / "task-lifecycle"),
+        "backend": "remote",
+        "target": "yzw-cluster",
+        "remote_root": "/home/gengzi/yzw/vasp/codex_remote_command_tests/TP-WF-04",
+        "remote_workdir": "/home/gengzi/yzw/vasp/codex_remote_command_tests/TP-WF-04/task-lifecycle",
+        "local_bundle_dir": str(tmp_path / "project" / "task-lifecycle" / "inputs"),
+        "local_dir": str(tmp_path / "project" / "task-lifecycle" / "collected"),
+        "potential_family": "PBE",
+        "potential_mapping": {"Cu": "Cu"},
+        "kpoints_strategy": "slab-2d",
+        "kpoints": [1, 1, 1],
+        "incar_overrides": {"ENCUT": "100"},
+        "resources": {"nodes": 1, "tasks": 1, "walltime": "00:05:00"},
+        "timeout_seconds": 120,
+        "project_lease_path": None,
+        "lease_id": None,
+        "submit_authorized": submit_authorized,
+        "artifact_names": ["OUTCAR"],
+        "analysis_kind": "output",
+        "qualification_arguments": {},
+    }
+
+
+def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job(
+    tmp_path,
+) -> None:
+    preview = _candidate_prepare_preview_fixture()
+    candidate = preview.selected_candidates[0]
+    poscar = candidate.poscar_preview.replace("\r\n", "\n").replace("\r", "\n")
+    if not poscar.endswith("\n"):
+        poscar += "\n"
+    candidate_source = {
+        "schema_version": "chem.compute.vasp.candidate-source.v1",
+        "candidate_id": candidate.candidate_id,
+        "candidate_rank": candidate.candidate_rank,
+        "engineering_score": candidate.engineering_score,
+        "score_unit": candidate.score_unit,
+        "structure_sha256": candidate.structure_sha256,
+        "manifest_sha256": preview.manifest_sha256,
+        "screening_receipt_sha256": preview.screening_receipt_sha256,
+        "screening_output_ref": preview.screening_output_ref.model_dump(mode="json"),
+        "candidate_preview_sha256": preview.output_sha256,
+        "poscar_sha256": hashlib.sha256(poscar.encode()).hexdigest(),
+    }
+    sidecar_sha256 = hashlib.sha256(
+        json.dumps(candidate_source, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    artifact_dir = tmp_path / "project" / "task-lifecycle" / "collected"
+    artifact_dir.mkdir(parents=True)
+    artifact_path = artifact_dir / "OUTCAR"
+    artifact_path.write_text("VASP output fixture\n")
+    artifact_sha256 = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    recipe_inputs = _candidate_lifecycle_recipe_inputs(
+        preview, tmp_path, submit_authorized=True
+    )
+    expected_project_root = str(tmp_path / "project")
+    registry = default_workflow_recipe_registry()
+    tool_calls = []
+
+    def invoke(tool_name, arguments):
+        tool_calls.append((tool_name, arguments))
+        if tool_name == "chem_compute_project_prepare":
+            assert arguments["project_root"] == expected_project_root
+            assert arguments["input_bundle_arguments"]["poscar_content"] == candidate.poscar_preview
+            assert arguments["candidate_source"]["candidate_id"] == candidate.candidate_id
+            return {
+                "status": "ok",
+                "execution_performed": True,
+                "files_written": True,
+                "input_hash": SHA_A,
+                "prepare_stages": {
+                    "readback_verified": True,
+                    "input_identity": {
+                        "candidate-source.json": {"sha256": sidecar_sha256},
+                        "POSCAR": {"sha256": candidate_source["poscar_sha256"]},
+                    },
+                },
+            }
+        if tool_name == "chem_compute_project_submit":
+            assert arguments["project_root"] == expected_project_root
+            return {
+                "status": "submitted",
+                "submit_executed": True,
+                "execution_performed": True,
+                "job_id": "123456",
+                "run_id": "run-lifecycle",
+                "details": {
+                    "submission": {
+                        "job_id": "123456",
+                        "submission_performed": True,
+                    }
+                },
+            }
+        if tool_name == "chem_compute_project_status":
+            assert arguments["project_root"] == expected_project_root
+            if sum(name == tool_name for name, _ in tool_calls) == 1:
+                return {
+                    "status": "running",
+                    "job_id": "123456",
+                    "status_evidence_complete": True,
+                    "scheduler": {"job_id": "123456", "state": "RUNNING"},
+                }
+            return {
+                "status": "completed",
+                "job_id": "123456",
+                "run_id": "run-lifecycle",
+                "status_evidence_complete": True,
+                "scheduler_terminal_confirmed": True,
+                "scheduler": {"job_id": "123456", "state": "COMPLETED"},
+            }
+        if tool_name == "chem_compute_project_collect":
+            assert arguments["project_root"] == expected_project_root
+            return {
+                "status": "collected",
+                "execution_performed": True,
+                "vasp_collection": {
+                    "collection_status": "completed",
+                    "artifacts": [
+                        {
+                            "name": "OUTCAR",
+                            "local_path": str(artifact_path),
+                            "local_sha256": artifact_sha256,
+                        }
+                    ],
+                },
+            }
+        if tool_name == "chem_compute_project_analyze":
+            assert arguments["project_root"] == expected_project_root
+            assert arguments["analysis_kind"] == "output"
+            return {
+                "status": "ok",
+                "analysis_result": {"free_energy_ev": -1.0},
+                "output_identity": {"OUTCAR": {"sha256": artifact_sha256}},
+            }
+        if tool_name == "chem_compute_real_run_qualify":
+            return {
+                "status": "REVIEW",
+                "target_call_status": "ok",
+                "qualification_status": "REVIEW",
+                "qualification_gate_status": "REVIEW",
+                "qualification_blockers": ["result_qualification_refs_missing"],
+                "result_qualification_is_scientific_success": False,
+            }
+        raise AssertionError(f"unexpected tool: {tool_name}")
+
+    request = AutonomousResearchRequest(
+        research_question="Reevaluate the selected VASP candidate",
+        available_resources={"project_root": str(tmp_path / "project")},
+        execute_requested=True,
+        recipe_id=VASP_CANDIDATE_LIFECYCLE_RECIPE_ID,
+        recipe_inputs=recipe_inputs,
+    )
+    preview_result = orchestrate_autonomous_research(
+        request.model_copy(update={"execute_requested": False}),
+        invoke,
+        recipe_registry=registry,
+    )
+    assert preview_result.status == "planned"
+    assert tool_calls == []
+
+    unauthorized_inputs = {**recipe_inputs, "submit_authorized": False}
+    unauthorized = orchestrate_autonomous_research(
+        request.model_copy(update={"recipe_inputs": unauthorized_inputs}),
+        invoke,
+        recipe_registry=registry,
+    )
+    assert unauthorized.status == "blocked"
+    assert [name for name, _ in tool_calls] == ["chem_compute_project_prepare"]
+    assert unauthorized.stage_receipts[-1].blockers == (
+        "workflow_vasp_submit_authorization_required",
+    )
+
+    tool_calls.clear()
+    first = orchestrate_autonomous_research(request, invoke, recipe_registry=registry)
+    assert first.status == "waiting"
+    assert [name for name, _ in tool_calls] == [
+        "chem_compute_project_prepare",
+        "chem_compute_project_submit",
+        "chem_compute_project_status",
+    ]
+    submit_receipt = next(item for item in first.stage_receipts if item.stage_id == "submit")
+    assert submit_receipt.scheduler_accepted is True
+    assert submit_receipt.output_collected is False
+    assert first.stage_receipts[-1].state == "waiting"
+    first_monitor_attempt = first.stage_receipts[-1].attempt_id
+
+    final = continue_autonomous_research(request, first, invoke, recipe_registry=registry)
+    assert final.status == "blocked"
+    assert [name for name, _ in tool_calls].count("chem_compute_project_submit") == 1
+    assert final.stage_receipts[-1].stage_id == "qualify"
+    assert final.stage_receipts[-1].scientific_qualification_passed is False
+    assert "result_qualification_refs_missing" in final.stage_receipts[-1].blockers
+    monitor_receipt = next(item for item in final.stage_receipts if item.stage_id == "monitor")
+    assert monitor_receipt.attempt_id == first_monitor_attempt
+    collect_receipt = next(item for item in final.stage_receipts if item.stage_id == "collect")
+    assert collect_receipt.output_collected is True
+    parse_receipt = next(item for item in final.stage_receipts if item.stage_id == "parse")
+    assert parse_receipt.output_parsed is True
+    assert parse_receipt.integrity_passed is True
 
 
 def _adsorbate_recipe_request(*, coverage_fractions=(1.0,)):
