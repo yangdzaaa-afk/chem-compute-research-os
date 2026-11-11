@@ -2104,6 +2104,7 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_list_tools",
         "chem_compute_call_tool",
         "chem_compute_project_prepare",
+        "chem_compute_project_structure_screen",
         "chem_compute_project_submit",
         "chem_compute_project_status",
         "chem_compute_project_collect",
@@ -2313,6 +2314,7 @@ def project_facade_output_schema() -> JsonDict:
 
 
 def compute_router_tools() -> list[ToolSpec]:
+    from chem_compute_vasp.modeling import StructureScreeningRequest
     from servers.vasp_submission_outputs import SubmissionOutputsRequest
 
     native_output_schema = SubmissionOutputsRequest.model_json_schema()
@@ -2557,6 +2559,25 @@ def compute_router_tools() -> list[ToolSpec]:
                 "destructiveHint": False,
                 "idempotentHint": False,
                 "openWorldHint": True,
+            },
+        ),
+        ToolSpec(
+            name="chem_compute_project_structure_screen",
+            description=(
+                "Run the registered local ASE EMT candidate prescreen from a structure manifest "
+                "with checked schema/hash/reference consistency (issuer authenticity is not "
+                "verified), then return stable Top-K plus an in-memory VASP prepare "
+                "preview. This operation never writes files, uploads inputs, submits jobs, "
+                "materializes POTCAR, or establishes scientific qualification."
+            ),
+            input_schema=StructureScreeningRequest.model_json_schema(),
+            handler=chem_compute_project_structure_screen,
+            annotations={
+                "title": "Screen structure candidates",
+                "readOnlyHint": False,
+                "destructiveHint": False,
+                "idempotentHint": False,
+                "openWorldHint": False,
             },
         ),
         ToolSpec(
@@ -5972,7 +5993,35 @@ def _project_facade_projection(
 
 
 @project_authorization_call
-@project_task_call
+def chem_compute_project_structure_screen(arguments: JsonDict) -> JsonDict:
+    mode = active_execution_mode() or configured_execution_mode()
+    target_arguments = {
+        key: value
+        for key, value in arguments.items()
+        if key not in {"decision_context", "execution_mode", "execution_binding"}
+    }
+    delegated_arguments: JsonDict = {
+        "server": "vasp",
+        "tool": "vasp_modeling_structure_screen_preview",
+        "arguments": target_arguments,
+        "execution_mode": mode.value,
+    }
+    for key in ("decision_context", "execution_binding"):
+        if arguments.get(key) is not None:
+            delegated_arguments[key] = arguments[key]
+    result = chem_compute_call_tool(delegated_arguments)
+    if result.get("call_status") != "ok":
+        error = result.get("error")
+        error = error if isinstance(error, dict) else {}
+        return {
+            "status": result.get("result_status") or "blocked",
+            "blockers": [error.get("code") or "structure_screen_tool_call_failed"],
+            "details": error.get("details") or {},
+        }
+    payload = result.get("result")
+    return dict(payload) if isinstance(payload, dict) else {"status": "unknown"}
+
+
 def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
     """Prepare one project task through the existing engine preflight facade."""
 

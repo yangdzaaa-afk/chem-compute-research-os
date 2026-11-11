@@ -83,13 +83,25 @@ from chem_compute_vasp.modeling.preoptimization import (
     parse_remote_mlip_relaxation_summary,
     preoptimize_candidates,
 )
+from chem_compute_vasp.modeling.screening import (
+    CandidateManifestEntry,
+    CandidatePreparePreview,
+    CandidateScreeningReceipt,
+    CandidateStructureManifest,
+    ScreeningOutputRef,
+    StructureScreeningRequest,
+    VaspCandidatePreparePreview,
+    build_vasp_candidate_prepare_preview,
+    prescreen_candidate_manifest,
+    screening_output_ref,
+)
 from chem_compute_vasp.modeling.search import CrystalSearchRequest, generate_crystal_candidates
 from chem_compute_vasp.modeling.slab import (
     SlabModelingRequest,
     build_slab_candidate,
     enumerate_slab_candidates,
 )
-from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
+from chem_compute_vasp.modeling.structures import AtomIdentity, LocalStructureSnapshot
 from chem_compute_vasp.modeling.transforms import (
     SupercellModelingRequest,
     build_supercell_candidate,
@@ -99,9 +111,14 @@ __all__ = [
     "AdsorbateModelingRequest",
     "AdsorptionEnumeration",
     "AdsorptionSite",
+    "AtomIdentity",
     "CalculatorRegistry",
     "CalculatorSpec",
+    "CandidateManifestEntry",
+    "CandidatePreparePreview",
     "CandidateRankingRequest",
+    "CandidateScreeningReceipt",
+    "CandidateStructureManifest",
     "CrystalSearchRequest",
     "DefectFormationEnergyRequest",
     "DefectFormationEnergyResult",
@@ -129,8 +146,11 @@ __all__ = [
     "PreoptimizationRequest",
     "QualifiedEnergyState",
     "RemoteMLIPRelaxationSummary",
+    "ScreeningOutputRef",
     "SlabModelingRequest",
+    "StructureScreeningRequest",
     "SupercellModelingRequest",
+    "VaspCandidatePreparePreview",
     "VaspCollectedEnergyReceipt",
     "VaspCollectedEnergyRequest",
     "VaspCollectedEnergySource",
@@ -145,6 +165,7 @@ __all__ = [
     "build_remote_mlip_preoptimization_record",
     "build_slab_candidate",
     "build_supercell_candidate",
+    "build_vasp_candidate_prepare_preview",
     "build_vasp_reevaluation_handoff",
     "build_vasp_reevaluation_rendering_request",
     "calculate_defect_formation_energy",
@@ -163,8 +184,10 @@ __all__ = [
     "persist_genetic_search_session",
     "place_adsorbate_candidate",
     "preoptimize_candidates",
+    "prescreen_candidate_manifest",
     "rank_candidates",
     "run_genetic_search",
+    "screening_output_ref",
     "serialize_genetic_search_session",
     "snapshot_to_vasp_structure_inputs",
     "validate_vasp_collected_energy_receipt",

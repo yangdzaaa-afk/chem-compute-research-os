@@ -102,6 +102,7 @@ _EXECUTION_TOOL_NAMES = frozenset(
         "chem_compute_real_run_qualify",
         "chem_compute_real_run_record",
         "chem_compute_project_analyze",
+        "chem_compute_project_structure_screen",
         # Engine-specific execution and input-materialization entrypoints do
         # not all contain a scheduler verb, so keep them explicit here.
         "md_engine_gromacs_remote_smoke",
@@ -148,6 +149,7 @@ _EXECUTION_TOOL_NAMES = frozenset(
         "vasp_modeling_pyxtal_candidates",
         "vasp_modeling_genetic_search",
         "vasp_modeling_preoptimize_candidates",
+        "vasp_modeling_structure_screen_preview",
         "vasp_modeling_import_remote_mlip_relaxation",
         "vasp_modeling_rank_candidates",
         "vasp_modeling_reevaluation_render",

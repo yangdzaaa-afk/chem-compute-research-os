@@ -114,6 +114,7 @@ def test_existing_chem_vasp_server_publishes_local_modeling_tools() -> None:
         "vasp_modeling_pyxtal_candidates",
         "vasp_modeling_genetic_search",
         "vasp_modeling_preoptimize_candidates",
+        "vasp_modeling_structure_screen_preview",
         "vasp_modeling_rank_candidates",
         "vasp_modeling_reevaluation_render",
     }
@@ -175,6 +176,107 @@ def test_local_structure_candidates_allow_assist_without_decision_context() -> N
     assert payload["qualification_ceiling"] == "engineering_validation"
     assert "exploratory_structure_output_has_engineering_validation_ceiling" in payload["warnings"]
     assert payload["candidates"][0]["decision_context"] is None
+
+
+def test_structure_screen_tool_publishes_schema_and_runs_fixture_preview() -> None:
+    _vasp_module()
+    import chem_mcp_server
+    from chem_compute_vasp.modeling import (
+        CandidateManifestEntry,
+        CandidateStructureManifest,
+        LocalStructureSnapshot,
+    )
+    from execution_authority import execution_authority_required
+
+    tool = chem_mcp_server.build_tools("vasp")["vasp_modeling_structure_screen_preview"]
+    assert not execution_authority_required(
+        server="vasp", tool=tool.name, mode="assist"
+    )
+    assist_schema = chem_mcp_server.mcp_tool_input_schema("vasp", tool, mode="assist")
+    assert {"manifest", "mode", "backend", "metric", "unit", "top_k"} <= set(
+        assist_schema["properties"]
+    )
+    controlled_schema = chem_mcp_server.mcp_tool_input_schema(
+        "vasp", tool, mode="controlled"
+    )
+    assert "decision_context" in controlled_schema["required"]
+
+    project_tool = chem_mcp_server.build_tools("compute")[
+        "chem_compute_project_structure_screen"
+    ]
+    assert not execution_authority_required(
+        server="compute", tool=project_tool.name, mode="assist"
+    )
+    assert execution_authority_required(
+        server="compute", tool=project_tool.name, mode="controlled"
+    )
+    project_schema = chem_mcp_server.mcp_tool_input_schema(
+        "compute", project_tool, mode="assist"
+    )
+    assert {"manifest", "mode", "backend", "metric", "unit", "top_k"} <= set(
+        project_schema["properties"]
+    )
+    controlled_project_schema = chem_mcp_server.mcp_tool_input_schema(
+        "compute", project_tool, mode="controlled"
+    )
+    assert "decision_context" in controlled_project_schema["required"]
+
+    snapshot = LocalStructureSnapshot.from_payload(
+        structure_id="fixture-copper",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+    manifest = CandidateStructureManifest.issue(
+        manifest_id="mcp-screen-fixture",
+        source_kind="fixture",
+        source_ref="fixture:mcp-screen",
+        candidates=(
+            CandidateManifestEntry(
+                candidate_id="cu-one",
+                source_ref="fixture:mcp-screen/candidate:cu-one",
+                structure_sha256=snapshot.content_sha256,
+                structure=snapshot,
+            ),
+        ),
+    )
+    result = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": tool.name,
+            "execution_mode": "assist",
+            "arguments": {
+                "manifest": manifest.model_dump(mode="json"),
+                "mode": "preview",
+                "backend": "ase_emt",
+                "metric": "potential_energy",
+                "unit": "eV",
+                "top_k": 1,
+                "tie_break": "score_ascending_candidate_id",
+                "failure_policy": "fail_all",
+                "receipt_ttl_seconds": 600,
+            },
+        }
+    )
+    assert result["status"] == "ok", result
+    assert result["result"]["status"] == "planned"
+    assert result["result"]["local_backend_executed"] is False
+
+    project_result = project_tool.handler(
+        {
+            "manifest": manifest.model_dump(mode="json"),
+            "mode": "preview",
+            "backend": "ase_emt",
+            "metric": "potential_energy",
+            "unit": "eV",
+            "top_k": 1,
+            "tie_break": "score_ascending_candidate_id",
+            "failure_policy": "fail_all",
+            "receipt_ttl_seconds": 600,
+        }
+    )
+    assert project_result["status"] == "planned", project_result
+    assert project_result["local_backend_executed"] is False
 
 
 def test_assist_imports_project_confined_remote_mlip_relaxation(tmp_path, monkeypatch) -> None:

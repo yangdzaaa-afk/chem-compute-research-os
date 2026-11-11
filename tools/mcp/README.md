@@ -1,5 +1,13 @@
 # Chem Compute MCP Servers
 
+## Manifest 驱动的 VASP 候选筛选与输入预览 / TP-WF-03
+
+`vasp.structure-screening.v1` 接受带稳定 `candidate_id`、来源引用、结构快照及 SHA-256 的有限候选 manifest（1–128 个候选）。每个结构都必须同组成、同周期性和同晶胞，并为每个原子保留 `source_index`、`element`、`role` 与 `constraint_identity`；扩胞副本另保留 `parent_source_index`，并复制源原子的固定约束。manifest 来源标识与候选引用必须一致；当前 `fixture:` 来源仅用于测试，不能证明发布者身份或来源真实性。
+
+先用 `mode="preview"` 预览显式声明的 `backend="ase_emt"`、`metric="potential_energy"`、`unit="eV"`、`top_k`、`tie_break="score_ascending_candidate_id"`、`failure_policy="fail_all"` 和回执有效期。预览不运行 ASE。需要实际本地筛选时，显式调用 `mode="execute_local"`；筛选会直接从 manifest 快照计算所有候选，输出带 hash 的 receipt 和 `OutputRef`，按分数升序、候选 ID 稳定排序，并为 Top-K 生成仅在内存中的 VASP POSCAR/Selective Dynamics 预览。recipe 先验证 manifest 并发布结构摘要引用，再由筛选 stage 消费该引用；内容摘要不匹配或结构身份/约束/坐标映射变化时会阻断。
+
+ASE EMT 能量只代表 `engineering_candidate_ranking`（eV），不等同 DFT 能量、模型校准或科学资格。当前流程不写文件、不物化 POTCAR、不上传、不提交 Slurm/VASP，也不自动选择后续远端执行。执行证据只用于工程联调；此功能没有安装版 MCP fixture 之外的真实 VASP 资格证明。
+
 ## 原暂存名残留为双链接时的恢复 / TASK-0212
 
 原发布在最终链接建立后中断，可能留下准备记录中的暂存名；此时 `reconcile` 会因双链接拒绝。对同一 `vasp_submission_materialization` 请求显式选择 `operation="cleanup_staging"`，提供原 `materialization_id`、当前主记录完整摘要 `expected_record_sha256`、原来源/收集/归档计划与文件/记录预算，以及覆盖清理专用配置 `ops.artifact_materialization.staging_cleanup.v1` 的当前项目范围。目录和暂存名从原准备恢复；原发布/记录权限不能替代清理权限。

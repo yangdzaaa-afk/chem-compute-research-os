@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from chem_compute_vasp.modeling.adapters import (
     deduplicate_snapshots,
     snapshot_from_pymatgen,
+    snapshot_from_pymatgen_supercell,
     snapshot_to_pymatgen,
 )
 from chem_compute_vasp.modeling.common import (
@@ -16,7 +17,7 @@ from chem_compute_vasp.modeling.common import (
     ModelingRequestBase,
     dependency_version,
 )
-from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
+from chem_compute_vasp.modeling.structures import AtomIdentity, LocalStructureSnapshot
 
 
 class AdsorbateModelingRequest(ModelingRequestBase):
@@ -123,7 +124,12 @@ def place_adsorbate_candidate(
         base_atom_count=len(slab),
         minimum_distance=request.min_interatomic_distance_angstrom,
     )
-    snapshot = snapshot_from_pymatgen(placed, structure_id=f"{request.request_id}.{site.site_id}")
+    snapshot = _snapshot_after_adsorbate_addition(
+        placed,
+        base_snapshot=request.slab,
+        adsorbate_snapshot=request.adsorbate,
+        structure_id=f"{request.request_id}.{site.site_id}",
+    )
     return LocalModelCandidate.issue(
         candidate_id=f"{request.request_id}.{site.site_id}.candidate",
         operation="adsorbate_placement",
@@ -158,7 +164,14 @@ def enumerate_adsorbate_candidates(
 
     slab = snapshot_to_pymatgen(request.slab)
     slab.make_supercell(list(request.surface_supercell))
-    supercell_slab = snapshot_from_pymatgen(slab, structure_id=f"{request.request_id}.surface")
+    supercell_slab = _as_substrate_snapshot(
+        snapshot_from_pymatgen_supercell(
+            slab,
+            source_snapshot=request.slab,
+            scaling_matrix=request.surface_supercell,
+            structure_id=f"{request.request_id}.surface",
+        )
+    )
     expanded = request.model_copy(update={"slab": supercell_slab})
     sites = enumerate_adsorption_sites(expanded).sites
     adsorbate_structure = snapshot_to_pymatgen(request.adsorbate)
@@ -176,6 +189,7 @@ def enumerate_adsorbate_candidates(
         )
         for configuration_index, selected_indices in enumerate(configurations):
             current = slab
+            current_snapshot = supercell_slab
             selected_sites = [sites[index] for index in selected_indices]
             for site in selected_sites:
                 finder = AdsorbateSiteFinder(current)
@@ -189,11 +203,26 @@ def enumerate_adsorbate_candidates(
                     base_atom_count=base_atom_count,
                     minimum_distance=request.min_interatomic_distance_angstrom,
                 )
-            snapshot = snapshot_from_pymatgen(
-                current,
+                current_snapshot = _snapshot_after_adsorbate_addition(
+                    current,
+                    base_snapshot=current_snapshot,
+                    adsorbate_snapshot=request.adsorbate,
+                    structure_id=(
+                        f"{request.request_id}.coverage-{coverage_fraction:.6f}.config-"
+                        f"{configuration_index:04d}.site-{site.site_id}"
+                    ),
+                )
+            snapshot = LocalStructureSnapshot.from_payload(
                 structure_id=(
-                    f"{request.request_id}.coverage-{coverage_fraction:.6f}.config-{configuration_index:04d}"
+                    f"{request.request_id}.coverage-{coverage_fraction:.6f}.config-"
+                    f"{configuration_index:04d}"
                 ),
+                species=current_snapshot.species,
+                lattice_angstrom=current_snapshot.lattice_angstrom,
+                fractional_coordinates=current_snapshot.fractional_coordinates,
+                pbc=current_snapshot.pbc,
+                constraints=current_snapshot.constraints,
+                atom_identity=current_snapshot.atom_identity,
             )
             candidates.append(
                 LocalModelCandidate.issue(
@@ -255,3 +284,73 @@ def _surface_area_angstrom2(structure: Any) -> float:
     if area <= 0:
         raise ValueError("surface lattice vectors must define a positive area")
     return area
+
+
+def _as_substrate_snapshot(snapshot: LocalStructureSnapshot) -> LocalStructureSnapshot:
+    identities = tuple(
+        item.model_copy(update={"role": "substrate"})
+        if item.role == "unspecified"
+        else item
+        for item in snapshot.atom_identity
+    )
+    return LocalStructureSnapshot.from_payload(
+        structure_id=snapshot.structure_id,
+        species=snapshot.species,
+        lattice_angstrom=snapshot.lattice_angstrom,
+        fractional_coordinates=snapshot.fractional_coordinates,
+        pbc=snapshot.pbc,
+        constraints=snapshot.constraints,
+        atom_identity=identities,
+    )
+
+
+def _snapshot_after_adsorbate_addition(
+    structure: Any,
+    *,
+    base_snapshot: LocalStructureSnapshot,
+    adsorbate_snapshot: LocalStructureSnapshot,
+    structure_id: str,
+) -> LocalStructureSnapshot:
+    converted = snapshot_from_pymatgen(structure, structure_id=structure_id)
+    base_count = len(base_snapshot.species)
+    adsorbate_count = len(adsorbate_snapshot.species)
+    if converted.species[:base_count] != base_snapshot.species:
+        raise ValueError("adsorbate placement changed substrate atom order")
+    added_species = converted.species[base_count:]
+    if len(added_species) % adsorbate_count:
+        raise ValueError("adsorbate placement returned an incomplete adsorbate identity mapping")
+    repeats = len(added_species) // adsorbate_count
+    if added_species != adsorbate_snapshot.species * repeats:
+        raise ValueError("adsorbate placement changed adsorbate atom order")
+    identities = [
+        item.model_copy(update={"role": "substrate"})
+        if item.role == "unspecified"
+        else item
+        for item in base_snapshot.atom_identity
+    ]
+    next_source_index = max((item.source_index for item in identities), default=-1) + 1
+    for _ in range(repeats):
+        for item in adsorbate_snapshot.atom_identity:
+            identities.append(
+                AtomIdentity(
+                    source_index=next_source_index,
+                    parent_source_index=(
+                        item.parent_source_index
+                        if item.parent_source_index is not None
+                        else item.source_index
+                    ),
+                    element=item.element,
+                    role="adsorbate" if item.role == "unspecified" else item.role,
+                    constraint_identity="free",
+                )
+            )
+            next_source_index += 1
+    return LocalStructureSnapshot.from_payload(
+        structure_id=structure_id,
+        species=converted.species,
+        lattice_angstrom=converted.lattice_angstrom,
+        fractional_coordinates=converted.fractional_coordinates,
+        pbc=converted.pbc,
+        constraints=base_snapshot.constraints,
+        atom_identity=identities,
+    )

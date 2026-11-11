@@ -201,15 +201,50 @@ def test_slab_adsorption_and_supercell_are_hashed_candidates() -> None:
             sites.sites[0],
         )
 
+    supercell_source = LocalStructureSnapshot.from_payload(
+        structure_id=slab.structure.structure_id,
+        species=slab.structure.species,
+        lattice_angstrom=slab.structure.lattice_angstrom,
+        fractional_coordinates=slab.structure.fractional_coordinates,
+        pbc=slab.structure.pbc,
+        constraints=((0,),),
+        atom_identity=[
+            {
+                "source_index": 100 + index,
+                "element": symbol,
+                "role": "substrate",
+                "constraint_identity": "fixed:0" if index == 0 else "free",
+            }
+            for index, symbol in enumerate(slab.structure.species)
+        ],
+    )
     supercell = build_supercell_candidate(
         SupercellModelingRequest(
             request_id="sc-1",
             decision_context=context,
-            source_structure=slab.structure,
+            source_structure=supercell_source,
             scaling_matrix=((2, 0, 0), (0, 2, 0), (0, 0, 1)),
         )
     )
     assert len(supercell.structure.species) == len(slab.structure.species) * 4
+    assert len(supercell.structure.constraints[0]) == 4
+    assert {item.parent_source_index for item in supercell.structure.atom_identity} == {
+        item.source_index for item in supercell_source.atom_identity
+    }
+    assert all(item.role == "substrate" for item in supercell.structure.atom_identity)
+    fixed_identity = [
+        item for item in supercell.structure.atom_identity if item.constraint_identity == "fixed:0"
+    ]
+    assert len(fixed_identity) == 4
+    assert len({item.source_index for item in supercell.structure.atom_identity}) == len(
+        supercell.structure.species
+    )
+    assert sum(
+        flags == (False, False, False)
+        for flags in snapshot_to_vasp_structure_inputs(
+            supercell.structure
+        ).selective_dynamics_flags
+    ) == 4
 
 
 def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> None:
@@ -235,24 +270,50 @@ def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> N
         fractional_coordinates=[[0.5, 0.5, 0.5]],
         pbc=(False, False, False),
     )
+    constrained_coverage_slab = LocalStructureSnapshot.from_payload(
+        structure_id=terminations[0].structure.structure_id,
+        species=terminations[0].structure.species,
+        lattice_angstrom=terminations[0].structure.lattice_angstrom,
+        fractional_coordinates=terminations[0].structure.fractional_coordinates,
+        pbc=terminations[0].structure.pbc,
+        constraints=((0,),),
+        atom_identity=[
+            {
+                "source_index": 200 + index,
+                "element": symbol,
+                "role": "substrate",
+                "constraint_identity": "fixed:0" if index == 0 else "free",
+            }
+            for index, symbol in enumerate(terminations[0].structure.species)
+        ],
+    )
     coverage_request = AdsorbateModelingRequest(
         request_id="coverage-1",
         decision_context=context,
-        slab=terminations[0].structure,
+        slab=constrained_coverage_slab,
         adsorbate=adsorbate,
         distance_angstrom=2,
         site_kinds=("ontop",),
         surface_supercell=(2, 1, 1),
-        coverage_fractions=(0.5,),
+        coverage_fractions=(1.0,),
         max_configurations=2,
     )
     coverage_candidates = enumerate_adsorbate_candidates(coverage_request)
     assert coverage_candidates
-    assert all(candidate.metadata["coverage_fraction"] == 0.5 for candidate in coverage_candidates)
+    assert all(candidate.metadata["coverage_fraction"] == 1.0 for candidate in coverage_candidates)
     assert all(
         candidate.metadata["surface_area_angstrom2"] > 0 for candidate in coverage_candidates
     )
     assert all(candidate.metadata["adsorbates_per_nm2"] >= 0 for candidate in coverage_candidates)
+    for candidate in coverage_candidates:
+        substrate_count = len(constrained_coverage_slab.species) * 2
+        substrate_identity = candidate.structure.atom_identity[:substrate_count]
+        assert {item.parent_source_index for item in substrate_identity} == {
+            item.source_index for item in constrained_coverage_slab.atom_identity
+        }
+        assert sum(item.role == "adsorbate" for item in candidate.structure.atom_identity) == 1
+        assert sum(item.constraint_identity == "fixed:0" for item in substrate_identity) == 2
+        assert len(candidate.structure.constraints[0]) == 2
 
     defects = enumerate_defect_candidates(
         DefectModelingRequest(

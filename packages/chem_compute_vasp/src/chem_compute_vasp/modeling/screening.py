@@ -1,0 +1,569 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+from chem_compute_core.workflow_envelope import OutputRef
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from chem_compute_vasp.modeling.adapters import (
+    VaspStructureInputs,
+    snapshot_to_vasp_structure_inputs,
+)
+from chem_compute_vasp.modeling.common import dependency_version
+from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
+
+_SOURCE_PREFIX = {
+    "campaign_candidate_manifest": "campaign:",
+    "structure_provider_record": "provider:",
+    "fixture": "fixture:",
+}
+_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+
+
+class CandidateManifestEntry(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    candidate_id: str = Field(min_length=1, pattern=_ID_PATTERN)
+    source_ref: str = Field(min_length=1)
+    structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    structure: LocalStructureSnapshot
+
+    @model_validator(mode="after")
+    def validate_snapshot_binding(self) -> CandidateManifestEntry:
+        checked = LocalStructureSnapshot.model_validate_json(self.structure.model_dump_json())
+        if self.structure_sha256 != checked.content_sha256:
+            raise ValueError("candidate structure hash does not match its snapshot")
+        if not self.source_ref.strip():
+            raise ValueError("candidate source_ref is required")
+        return self
+
+
+class CandidateStructureManifest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal["chem.compute.candidate-structure-manifest.v1"] = (
+        "chem.compute.candidate-structure-manifest.v1"
+    )
+    manifest_id: str = Field(min_length=1, pattern=_ID_PATTERN)
+    source_kind: Literal[
+        "campaign_candidate_manifest", "structure_provider_record", "fixture"
+    ]
+    source_ref: str = Field(min_length=1)
+    candidates: tuple[CandidateManifestEntry, ...] = Field(min_length=1, max_length=128)
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def validate_manifest(self) -> CandidateStructureManifest:
+        prefix = _SOURCE_PREFIX[self.source_kind]
+        if not self.source_ref.startswith(prefix):
+            raise ValueError("candidate manifest source_ref does not match source_kind")
+        if not self.source_ref.strip() or self.source_ref.strip() != self.source_ref:
+            raise ValueError("candidate manifest source_ref must be a canonical non-empty reference")
+        candidate_ids = [item.candidate_id for item in self.candidates]
+        if len(candidate_ids) != len(set(candidate_ids)):
+            raise ValueError("candidate manifest contains duplicate candidate ids")
+        source_refs = [item.source_ref for item in self.candidates]
+        if len(source_refs) != len(set(source_refs)):
+            raise ValueError("candidate manifest contains duplicate candidate source refs")
+        if any(
+            item.source_ref != f"{self.source_ref}/candidate:{item.candidate_id}"
+            for item in self.candidates
+        ):
+            raise ValueError("candidate source_ref is not bound to its manifest and candidate id")
+        signatures = {_candidate_signature(item.structure) for item in self.candidates}
+        if len(signatures) != 1:
+            raise ValueError("candidate manifest contains heterogeneous structures")
+        if self.content_sha256 != _digest(self.payload()):
+            raise ValueError("candidate manifest hash does not match its content")
+        return self
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        manifest_id: str,
+        source_kind: Literal[
+            "campaign_candidate_manifest", "structure_provider_record", "fixture"
+        ],
+        source_ref: str,
+        candidates: tuple[CandidateManifestEntry, ...] | list[CandidateManifestEntry],
+    ) -> CandidateStructureManifest:
+        payload = {
+            "schema_version": "chem.compute.candidate-structure-manifest.v1",
+            "manifest_id": manifest_id,
+            "source_kind": source_kind,
+            "source_ref": source_ref,
+            "candidates": [item.model_dump(mode="json") for item in candidates],
+        }
+        return cls(**payload, content_sha256=_digest(payload))
+
+    def payload(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude={"content_sha256"})
+
+
+class StructureScreeningRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    manifest: CandidateStructureManifest
+    mode: Literal["preview", "execute_local"]
+    backend: Literal["ase_emt"]
+    metric: Literal["potential_energy"]
+    unit: Literal["eV"]
+    top_k: int = Field(ge=1, le=128)
+    tie_break: Literal["score_ascending_candidate_id"]
+    failure_policy: Literal["fail_all"]
+    receipt_ttl_seconds: int = Field(ge=1, le=3600)
+
+    @model_validator(mode="after")
+    def validate_top_k(self) -> StructureScreeningRequest:
+        if self.top_k > len(self.manifest.candidates):
+            raise ValueError("top_k cannot exceed candidate count")
+        return self
+
+
+class CandidateScore(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    candidate_id: str
+    structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    atom_identity_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    score: float
+    rank: int = Field(ge=1)
+
+
+class CandidateScreeningReceipt(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal["chem.compute.candidate-screening-receipt.v1"] = (
+        "chem.compute.candidate-screening-receipt.v1"
+    )
+    manifest_id: str
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_kind: str
+    source_ref: str
+    screening_mode: Literal["execute_local"]
+    backend: Literal["ase_emt"]
+    backend_version: str = Field(min_length=1)
+    metric: Literal["potential_energy"]
+    unit: Literal["eV"]
+    top_k: int = Field(ge=1)
+    tie_break: Literal["score_ascending_candidate_id"]
+    failure_policy: Literal["fail_all"]
+    created_at: datetime
+    expires_at: datetime
+    candidate_scores: tuple[CandidateScore, ...] = Field(min_length=1)
+    selected_candidate_ids: tuple[str, ...] = Field(min_length=1)
+    output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    qualification_ceiling: Literal["engineering_candidate_ranking"] = (
+        "engineering_candidate_ranking"
+    )
+
+    @model_validator(mode="after")
+    def validate_receipt(self) -> CandidateScreeningReceipt:
+        if self.created_at.tzinfo is None or self.expires_at.tzinfo is None:
+            raise ValueError("screening receipt timestamps must be timezone-aware")
+        if self.expires_at <= self.created_at:
+            raise ValueError("screening receipt expiry must follow creation")
+        if self.top_k > len(self.candidate_scores):
+            raise ValueError("screening receipt top_k exceeds candidate count")
+        if len({item.candidate_id for item in self.candidate_scores}) != len(self.candidate_scores):
+            raise ValueError("screening receipt contains duplicate candidates")
+        if any(not math.isfinite(item.score) for item in self.candidate_scores):
+            raise ValueError("screening receipt scores must be finite")
+        expected_order = tuple(
+            item.candidate_id
+            for item in sorted(self.candidate_scores, key=lambda item: (item.score, item.candidate_id))
+        )
+        if tuple(item.rank for item in sorted(self.candidate_scores, key=lambda item: item.rank)) != tuple(
+            range(1, len(self.candidate_scores) + 1)
+        ):
+            raise ValueError("screening receipt ranks are not contiguous")
+        if tuple(item.candidate_id for item in sorted(self.candidate_scores, key=lambda item: item.rank)) != expected_order:
+            raise ValueError("screening receipt ranking does not match its score and tie-break")
+        if self.selected_candidate_ids != expected_order[: self.top_k]:
+            raise ValueError("screening receipt selected candidates do not match top_k")
+        if self.output_sha256 != _digest(self.payload()):
+            raise ValueError("screening receipt output hash does not match its content")
+        return self
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        manifest: CandidateStructureManifest,
+        request: StructureScreeningRequest,
+        score_values: dict[str, float],
+        backend_version: str,
+        created_at: datetime,
+    ) -> CandidateScreeningReceipt:
+        ordered = sorted(score_values.items(), key=lambda item: (item[1], item[0]))
+        entries = {item.candidate_id: item for item in manifest.candidates}
+        records = tuple(
+            CandidateScore(
+                candidate_id=candidate_id,
+                structure_sha256=entries[candidate_id].structure_sha256,
+                atom_identity_sha256=_digest(
+                    [item.model_dump(mode="json") for item in entries[candidate_id].structure.atom_identity]
+                ),
+                score=float(score),
+                rank=rank,
+            )
+            for rank, (candidate_id, score) in enumerate(ordered, start=1)
+        )
+        payload = {
+            "schema_version": "chem.compute.candidate-screening-receipt.v1",
+            "manifest_id": manifest.manifest_id,
+            "manifest_sha256": manifest.content_sha256,
+            "source_kind": manifest.source_kind,
+            "source_ref": manifest.source_ref,
+            "screening_mode": "execute_local",
+            "backend": request.backend,
+            "backend_version": backend_version,
+            "metric": request.metric,
+            "unit": request.unit,
+            "top_k": request.top_k,
+            "tie_break": request.tie_break,
+            "failure_policy": request.failure_policy,
+            "created_at": _timestamp(created_at),
+            "expires_at": _timestamp(created_at + timedelta(seconds=request.receipt_ttl_seconds)),
+            "candidate_scores": [item.model_dump(mode="json") for item in records],
+            "selected_candidate_ids": [item.candidate_id for item in records[: request.top_k]],
+            "qualification_ceiling": "engineering_candidate_ranking",
+        }
+        return cls(**payload, output_sha256=_digest(payload))
+
+    def payload(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude={"output_sha256"})
+
+
+class ScreeningOutputRef(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    ref: OutputRef
+
+
+class CandidatePrepareRow(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    poscar_row: int = Field(ge=1)
+    element: str
+    fractional_coordinates: tuple[float, float, float]
+    source_index: int = Field(ge=0)
+    parent_source_index: int | None = Field(default=None, ge=0)
+    role: str
+    constraint_identity: str
+    selective_dynamics: tuple[bool, bool, bool]
+
+
+class CandidatePreparePreview(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    candidate_id: str
+    candidate_rank: int = Field(ge=1)
+    engineering_score: float
+    score_unit: Literal["eV"]
+    structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    element_order: tuple[str, ...] = Field(min_length=1)
+    atom_rows: tuple[CandidatePrepareRow, ...] = Field(min_length=1)
+    poscar_preview: str = Field(min_length=1)
+    source_mode: Literal["preview"] = "preview"
+    would_write: Literal[False] = False
+    potcar_materialized: Literal[False] = False
+    remote_upload_performed: Literal[False] = False
+    scheduler_submit_performed: Literal[False] = False
+
+
+class VaspCandidatePreparePreview(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: Literal["chem.compute.vasp.candidate-prepare-preview.v1"] = (
+        "chem.compute.vasp.candidate-prepare-preview.v1"
+    )
+    manifest_id: str
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    screening_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    screening_output_ref: OutputRef
+    top_k: int = Field(ge=1)
+    selected_candidates: tuple[CandidatePreparePreview, ...] = Field(min_length=1)
+    input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_mode: Literal["preview"] = "preview"
+    qualification_ceiling: Literal["engineering_candidate_ranking"] = (
+        "engineering_candidate_ranking"
+    )
+    scientific_qualification_passed: Literal[False] = False
+    vasp_calculation_performed: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_hashes(self) -> VaspCandidatePreparePreview:
+        if self.input_sha256 != _digest(
+            {"manifest_sha256": self.manifest_sha256, "screening_receipt_sha256": self.screening_receipt_sha256}
+        ):
+            raise ValueError("prepare preview input hash does not match its screening handoff")
+        if self.output_sha256 != _digest(self.payload()):
+            raise ValueError("prepare preview output hash does not match its content")
+        return self
+
+    @classmethod
+    def issue(
+        cls,
+        *,
+        manifest: CandidateStructureManifest,
+        receipt: CandidateScreeningReceipt,
+        output_ref: OutputRef,
+        selected_candidates: tuple[CandidatePreparePreview, ...],
+    ) -> VaspCandidatePreparePreview:
+        input_hash = _digest(
+            {"manifest_sha256": manifest.content_sha256, "screening_receipt_sha256": receipt.output_sha256}
+        )
+        payload = {
+            "schema_version": "chem.compute.vasp.candidate-prepare-preview.v1",
+            "manifest_id": manifest.manifest_id,
+            "manifest_sha256": manifest.content_sha256,
+            "screening_receipt_sha256": receipt.output_sha256,
+            "screening_output_ref": output_ref.model_dump(mode="json"),
+            "top_k": receipt.top_k,
+            "selected_candidates": [item.model_dump(mode="json") for item in selected_candidates],
+            "input_sha256": input_hash,
+            "source_mode": "preview",
+            "qualification_ceiling": "engineering_candidate_ranking",
+            "scientific_qualification_passed": False,
+            "vasp_calculation_performed": False,
+        }
+        return cls(**payload, output_sha256=_digest(payload))
+
+    def payload(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude={"output_sha256"})
+
+
+def prescreen_candidate_manifest(
+    request: StructureScreeningRequest,
+    *,
+    now: datetime | None = None,
+) -> CandidateScreeningReceipt:
+    """Run the one registered local engineering backend on manifest snapshots."""
+
+    if request.mode != "execute_local":
+        raise ValueError("local prescreen requires mode=execute_local")
+    from ase.calculators.emt import EMT
+
+    from chem_compute_vasp.modeling.adapters import snapshot_to_ase
+
+    scores: dict[str, float] = {}
+    for entry in request.manifest.candidates:
+        try:
+            atoms = snapshot_to_ase(entry.structure)
+            atoms.calc = EMT()
+            score = float(atoms.get_potential_energy())
+        except Exception as exc:
+            if request.failure_policy == "fail_all":
+                raise ValueError(
+                    f"prescreen backend failed for candidate {entry.candidate_id}"
+                ) from exc
+            raise ValueError("prescreen failure policy is not registered") from exc
+        if not math.isfinite(score):
+            raise ValueError(f"prescreen returned a non-finite score for {entry.candidate_id}")
+        scores[entry.candidate_id] = score
+    return CandidateScreeningReceipt.issue(
+        manifest=request.manifest,
+        request=request,
+        score_values=scores,
+        backend_version=dependency_version("ase"),
+        created_at=now or datetime.now(UTC),
+    )
+
+
+def screening_output_ref(receipt: CandidateScreeningReceipt) -> OutputRef:
+    checked = CandidateScreeningReceipt.model_validate_json(receipt.model_dump_json())
+    return OutputRef(
+        workflow_id=f"screen.{checked.manifest_id}",
+        recipe_id="vasp.structure-screening.v1",
+        stage_id="prescreen",
+        attempt_id=f"attempt.{checked.output_sha256[:20]}",
+        ref_id=f"screening:{checked.manifest_id}",
+        sha256=checked.output_sha256,
+        media_type="application/vnd.chem-compute.screening-receipt+json",
+    )
+
+
+def build_vasp_candidate_prepare_preview(
+    *,
+    manifest: CandidateStructureManifest,
+    receipt: CandidateScreeningReceipt,
+    output_ref: OutputRef,
+    now: datetime | None = None,
+) -> VaspCandidatePreparePreview:
+    """Consume a fresh prescreen output ref and render selected POSCAR rows in memory."""
+
+    checked_manifest = CandidateStructureManifest.model_validate_json(manifest.model_dump_json())
+    checked_receipt = CandidateScreeningReceipt.model_validate_json(receipt.model_dump_json())
+    actual_ref = screening_output_ref(checked_receipt)
+    if output_ref != actual_ref:
+        raise ValueError("screening OutputRef does not match the supplied receipt hash")
+    if checked_receipt.manifest_id != checked_manifest.manifest_id or (
+        checked_receipt.manifest_sha256 != checked_manifest.content_sha256
+    ):
+        raise ValueError("screening receipt is bound to a different candidate manifest")
+    if (now or datetime.now(UTC)) >= checked_receipt.expires_at:
+        raise ValueError("screening receipt has expired")
+
+    entries = {item.candidate_id: item for item in checked_manifest.candidates}
+    scores = {item.candidate_id: item for item in checked_receipt.candidate_scores}
+    previews: list[CandidatePreparePreview] = []
+    for candidate_id in checked_receipt.selected_candidate_ids:
+        entry = entries.get(candidate_id)
+        score = scores.get(candidate_id)
+        if entry is None or score is None:
+            raise ValueError("screening receipt candidate identity does not match manifest")
+        snapshot = entry.structure
+        if snapshot.pbc != (True, True, True):
+            raise ValueError("VASP reevaluation preview requires a fully periodic structure")
+        if score.structure_sha256 != snapshot.content_sha256:
+            raise ValueError("screening receipt structure hash does not match manifest snapshot")
+        identity_sha256 = _digest(
+            [item.model_dump(mode="json") for item in snapshot.atom_identity]
+        )
+        if score.atom_identity_sha256 != identity_sha256:
+            raise ValueError("screening receipt atom identity does not match manifest snapshot")
+        inputs = snapshot_to_vasp_structure_inputs(snapshot)
+        previews.append(_candidate_prepare_preview(entry, score, inputs))
+    return VaspCandidatePreparePreview.issue(
+        manifest=checked_manifest,
+        receipt=checked_receipt,
+        output_ref=actual_ref,
+        selected_candidates=tuple(previews),
+    )
+
+
+def _candidate_prepare_preview(
+    entry: CandidateManifestEntry,
+    score: CandidateScore,
+    inputs: VaspStructureInputs,
+) -> CandidatePreparePreview:
+    snapshot = entry.structure
+    row_bindings: list[CandidatePrepareRow] = []
+    fixed = {index for group in snapshot.constraints for index in group}
+    for row_index, (symbol, coordinates, identity, source_index, flags) in enumerate(
+        zip(
+            inputs.coordinate_set.atom_labels,
+            inputs.coordinate_set.coordinates,
+            inputs.atom_identity_by_row,
+            inputs.source_index_by_row,
+            inputs.selective_dynamics_flags,
+            strict=True,
+        ),
+        start=1,
+    ):
+        source_row = next(
+            index
+            for index, item in enumerate(snapshot.atom_identity)
+            if item.source_index == source_index
+        )
+        expected_identity = snapshot.atom_identity[source_row]
+        expected_flags = (False, False, False) if source_row in fixed else (True, True, True)
+        if identity != expected_identity or symbol != snapshot.species[source_row]:
+            raise ValueError("VASP element grouping changed atom identity mapping")
+        if not _fractional_coordinates_match(
+            coordinates, snapshot.fractional_coordinates[source_row]
+        ):
+            raise ValueError("VASP element grouping changed coordinate identity mapping")
+        if flags != expected_flags or identity.constraint_identity != _constraint_identity(
+            source_row, snapshot.constraints
+        ):
+            raise ValueError("VASP Selective Dynamics flags do not match atom constraints")
+        row_bindings.append(
+            CandidatePrepareRow(
+                poscar_row=row_index,
+                element=symbol,
+                fractional_coordinates=coordinates,
+                source_index=source_index,
+                parent_source_index=identity.parent_source_index,
+                role=identity.role,
+                constraint_identity=identity.constraint_identity,
+                selective_dynamics=flags,
+            )
+        )
+    if len({row.source_index for row in row_bindings}) != len(snapshot.species):
+        raise ValueError("VASP prepare preview atom mapping is incomplete")
+    element_order = tuple(dict.fromkeys(inputs.coordinate_set.atom_labels))
+    counts = [inputs.coordinate_set.atom_labels.count(element) for element in element_order]
+    lines = [
+        f"Chem Compute structure screening preview: {entry.candidate_id}",
+        "1.0",
+        *[" ".join(_number(value) for value in row) for row in inputs.lattice_vectors_angstrom],
+        " ".join(element_order),
+        " ".join(str(count) for count in counts),
+        "Selective dynamics",
+        "Direct",
+    ]
+    for row in row_bindings:
+        flags = " ".join("T" if enabled else "F" for enabled in row.selective_dynamics)
+        lines.append(f"{' '.join(_number(value) for value in row.fractional_coordinates)} {flags}")
+    return CandidatePreparePreview(
+        candidate_id=entry.candidate_id,
+        candidate_rank=score.rank,
+        engineering_score=score.score,
+        score_unit="eV",
+        structure_sha256=entry.structure_sha256,
+        element_order=element_order,
+        atom_rows=tuple(row_bindings),
+        poscar_preview="\n".join(lines),
+    )
+
+
+def _candidate_signature(snapshot: LocalStructureSnapshot) -> tuple[Any, ...]:
+    by_source = tuple(
+        sorted(
+            (
+                item.source_index,
+                -1 if item.parent_source_index is None else item.parent_source_index,
+                item.element,
+                item.role,
+                item.constraint_identity,
+            )
+            for item in snapshot.atom_identity
+        )
+    )
+    return (
+        tuple(sorted(snapshot.species)),
+        snapshot.pbc,
+        tuple(tuple(round(value, 8) for value in row) for row in snapshot.lattice_angstrom),
+        by_source,
+    )
+
+
+def _constraint_identity(index: int, constraints: tuple[tuple[int, ...], ...]) -> str:
+    groups = tuple(str(group_index) for group_index, group in enumerate(constraints) if index in group)
+    return "free" if not groups else "fixed:" + ",".join(groups)
+
+
+def _number(value: float) -> str:
+    return f"{float(value):.10f}".rstrip("0").rstrip(".") or "0"
+
+
+def _fractional_coordinates_match(
+    actual: tuple[float, float, float], expected: tuple[float, float, float]
+) -> bool:
+    return all(
+        abs((float(left) - float(right)) - round(float(left) - float(right))) <= 1e-10
+        for left, right in zip(actual, expected, strict=True)
+    )
+
+
+def _digest(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+        default=lambda value: value.isoformat() if isinstance(value, datetime) else str(value),
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _timestamp(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")

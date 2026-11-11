@@ -9,7 +9,7 @@ from chem_compute_vasp.modeling.common import (
     ModelingRequestBase,
     require_dependency,
 )
-from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
+from chem_compute_vasp.modeling.structures import AtomIdentity, LocalStructureSnapshot
 
 
 class VaspStructureInputs(BaseModel):
@@ -22,6 +22,8 @@ class VaspStructureInputs(BaseModel):
     lattice_vectors_angstrom: tuple[tuple[float, float, float], ...]
     coordinate_mode: Literal["direct"] = "direct"
     selective_dynamics_flags: tuple[tuple[bool, bool, bool], ...]
+    atom_identity_by_row: tuple[AtomIdentity, ...]
+    source_index_by_row: tuple[int, ...]
 
 
 def snapshot_to_vasp_structure_inputs(
@@ -45,6 +47,14 @@ def snapshot_to_vasp_structure_inputs(
         (False, False, False) if index in fixed_indices else (True, True, True)
         for index in range(len(snapshot.species))
     )
+    element_order = tuple(dict.fromkeys(snapshot.species))
+    source_rows = tuple(
+        index for symbol in element_order for index, item in enumerate(snapshot.species) if item == symbol
+    )
+    reordered_species = [snapshot.species[index] for index in source_rows]
+    reordered_coordinates = [snapshot.fractional_coordinates[index] for index in source_rows]
+    reordered_flags = tuple(selective_flags[index] for index in source_rows)
+    reordered_identity = tuple(snapshot.atom_identity[index] for index in source_rows)
     structure_id = canonical_object_id or f"canonical.vasp.{snapshot.content_sha256}"
     coordinate_set_id = f"coordinates.vasp.{snapshot.content_sha256}"
     canonical = CanonicalStructure(
@@ -54,7 +64,7 @@ def snapshot_to_vasp_structure_inputs(
             ref_type="artifact",
         ),
         representation_kind="periodic_structure",
-        element_symbols=list(snapshot.species),
+        element_symbols=reordered_species,
         coordinate_ref=DomainRef(ref_id=coordinate_set_id, ref_type="coordinate_set"),
         coordinate_units="fractional",
         cell_ref=DomainRef(
@@ -74,25 +84,31 @@ def snapshot_to_vasp_structure_inputs(
             "source_structure_id": snapshot.structure_id,
             "source_structure_sha256": snapshot.content_sha256,
             "constraints": [list(group) for group in snapshot.constraints],
+            "atom_identity_by_row": [item.model_dump(mode="json") for item in reordered_identity],
+            "source_index_by_row": [snapshot.atom_identity[index].source_index for index in source_rows],
         },
     )
     coordinates = CoordinateSet(
         coordinate_set_id=coordinate_set_id,
         coordinate_system="direct",
         unit="fractional",
-        atom_labels=list(snapshot.species),
-        coordinates=list(snapshot.fractional_coordinates),
+        atom_labels=reordered_species,
+        coordinates=reordered_coordinates,
         source_ref=canonical.ref(),
         metadata={
             "source_structure_sha256": snapshot.content_sha256,
             "constraints": [list(group) for group in snapshot.constraints],
+            "atom_identity_by_row": [item.model_dump(mode="json") for item in reordered_identity],
+            "source_index_by_row": [snapshot.atom_identity[index].source_index for index in source_rows],
         },
     )
     return VaspStructureInputs(
         canonical_structure=canonical,
         coordinate_set=coordinates,
         lattice_vectors_angstrom=tuple(snapshot.lattice_angstrom),
-        selective_dynamics_flags=selective_flags,
+        selective_dynamics_flags=reordered_flags,
+        atom_identity_by_row=reordered_identity,
+        source_index_by_row=tuple(snapshot.atom_identity[index].source_index for index in source_rows),
     )
 
 
@@ -116,6 +132,121 @@ def snapshot_from_pymatgen(structure: Any, *, structure_id: str) -> LocalStructu
         lattice_angstrom=structure.lattice.matrix.tolist(),
         fractional_coordinates=structure.frac_coords.tolist(),
         pbc=(True, True, True),
+    )
+
+
+def snapshot_from_pymatgen_supercell(
+    structure: Any,
+    *,
+    source_snapshot: LocalStructureSnapshot,
+    scaling_matrix: tuple[int, int, int] | tuple[tuple[int, int, int], ...],
+    structure_id: str,
+) -> LocalStructureSnapshot:
+    """Carry atom roles and fixed-atom constraints through a pymatgen supercell."""
+
+    matrix = _normalize_supercell_matrix(scaling_matrix)
+    determinant = _determinant_3x3(matrix)
+    if determinant == 0:
+        raise ValueError("supercell scaling matrix must be nonsingular")
+    converted = snapshot_from_pymatgen(structure, structure_id=structure_id)
+    expected_atom_count = len(source_snapshot.species) * abs(determinant)
+    if len(converted.species) != expected_atom_count:
+        raise ValueError("pymatgen supercell atom count does not match its scaling matrix")
+
+    source_rows: list[int] = []
+    for symbol, fractional in zip(
+        converted.species, converted.fractional_coordinates, strict=True
+    ):
+        source_coordinates = tuple(
+            sum(fractional[row] * matrix[row][column] for row in range(3))
+            for column in range(3)
+        )
+        matches = [
+            index
+            for index, (source_symbol, source_fractional) in enumerate(
+                zip(source_snapshot.species, source_snapshot.fractional_coordinates, strict=True)
+            )
+            if source_symbol == symbol
+            and _periodic_coordinates_match(source_coordinates, source_fractional)
+        ]
+        if len(matches) != 1:
+            raise ValueError("pymatgen supercell atom cannot be bound uniquely to its source")
+        source_rows.append(matches[0])
+
+    replicated_constraints = tuple(
+        tuple(
+            output_index
+            for output_index, source_index in enumerate(source_rows)
+            if source_index in source_group
+        )
+        for source_group in source_snapshot.constraints
+    )
+    base = LocalStructureSnapshot.from_payload(
+        structure_id=structure_id,
+        species=converted.species,
+        lattice_angstrom=converted.lattice_angstrom,
+        fractional_coordinates=converted.fractional_coordinates,
+        pbc=converted.pbc,
+        constraints=replicated_constraints,
+    )
+    identity = tuple(
+        AtomIdentity(
+            source_index=output_index,
+            parent_source_index=source_snapshot.atom_identity[source_index].source_index,
+            element=symbol,
+            role=source_snapshot.atom_identity[source_index].role,
+            constraint_identity=base.atom_identity[output_index].constraint_identity,
+        )
+        for output_index, (symbol, source_index) in enumerate(
+            zip(converted.species, source_rows, strict=True)
+        )
+    )
+    return LocalStructureSnapshot.from_payload(
+        structure_id=structure_id,
+        species=converted.species,
+        lattice_angstrom=converted.lattice_angstrom,
+        fractional_coordinates=converted.fractional_coordinates,
+        pbc=converted.pbc,
+        constraints=replicated_constraints,
+        atom_identity=identity,
+    )
+
+
+def _normalize_supercell_matrix(
+    scaling_matrix: tuple[int, int, int] | tuple[tuple[int, int, int], ...],
+) -> tuple[tuple[int, int, int], ...]:
+    if len(scaling_matrix) == 3 and all(type(value) is int for value in scaling_matrix):
+        vector = scaling_matrix
+        return (
+            (vector[0], 0, 0),
+            (0, vector[1], 0),
+            (0, 0, vector[2]),
+        )
+    if len(scaling_matrix) == 3 and all(
+        isinstance(row, (tuple, list))
+        and len(row) == 3
+        and all(type(value) is int for value in row)
+        for row in scaling_matrix
+    ):
+        return tuple(tuple(int(value) for value in row) for row in scaling_matrix)
+    raise ValueError("supercell scaling matrix must be a three-vector or 3x3 integer matrix")
+
+
+def _determinant_3x3(matrix: tuple[tuple[int, int, int], ...]) -> int:
+    a, b, c = matrix
+    return (
+        a[0] * (b[1] * c[2] - b[2] * c[1])
+        - a[1] * (b[0] * c[2] - b[2] * c[0])
+        + a[2] * (b[0] * c[1] - b[1] * c[0])
+    )
+
+
+def _periodic_coordinates_match(
+    actual: tuple[float, float, float], expected: tuple[float, float, float]
+) -> bool:
+    return all(
+        abs((left - right) - round(left - right)) <= 1e-6
+        for left, right in zip(actual, expected, strict=True)
     )
 
 

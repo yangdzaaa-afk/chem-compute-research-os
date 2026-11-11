@@ -8,17 +8,25 @@ from chem_compute_campaign.autonomous_orchestration import (
     orchestrate_autonomous_research,
 )
 from chem_compute_campaign.workflow_recipe_registry import (
+    VASP_COLLECT_ANALYZE_RECIPE_ID,
+    VASP_STRUCTURE_SCREENING_RECIPE_ID,
     RecipeParameterSource,
     WorkflowRecipe,
     WorkflowRecipeRegistry,
     WorkflowRecipeStage,
     WorkflowStepAdapter,
+    default_workflow_recipe_registry,
 )
 from chem_compute_core.workflow_envelope import (
     NextStageHandoff,
     OutputRef,
     StageReceipt,
     output_refs_sha256,
+)
+from chem_compute_vasp.modeling import (
+    CandidateManifestEntry,
+    CandidateStructureManifest,
+    LocalStructureSnapshot,
 )
 
 RECIPE_ID = "fixture.output-handoff.v1"
@@ -471,3 +479,123 @@ def test_continue_reexecutes_only_waiting_stage_and_passes_both_tokens() -> None
     assert calls == ["monitor", "analyze"]
     assert final.stage_receipts[0].stage_id == "prepare"
     assert final.stage_receipts[1].attempt_id == waiting_attempt[0]
+
+
+def test_default_screening_recipe_consumes_manifest_output_ref_and_hash() -> None:
+    snapshot = LocalStructureSnapshot.from_payload(
+        structure_id="cu-fixture",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+    manifest = CandidateStructureManifest.issue(
+        manifest_id="manifest-fixture",
+        source_kind="fixture",
+        source_ref="fixture:screening",
+        candidates=(
+            CandidateManifestEntry(
+                candidate_id="cu-a",
+                source_ref="fixture:screening/candidate:cu-a",
+                structure_sha256=snapshot.content_sha256,
+                structure=snapshot,
+            ),
+        ),
+    )
+    recipe_inputs = {
+        "manifest": manifest.model_dump(mode="json"),
+        "mode": "execute_local",
+        "backend": "ase_emt",
+        "metric": "potential_energy",
+        "unit": "eV",
+        "top_k": 1,
+        "tie_break": "score_ascending_candidate_id",
+        "failure_policy": "fail_all",
+        "receipt_ttl_seconds": 300,
+    }
+    calls = []
+
+    def fake_screen(tool_name, arguments):
+        calls.append((tool_name, arguments))
+        return {
+            "status": "ok",
+            "local_backend_executed": True,
+            "manifest_id": manifest.manifest_id,
+            "manifest_sha256": manifest.content_sha256,
+            "output_sha256": SHA_B,
+        }
+
+    request = AutonomousResearchRequest(
+        research_question="Screen manifest candidates",
+        available_resources={"project_root": "/tmp/fixture"},
+        execute_requested=True,
+        recipe_id=VASP_STRUCTURE_SCREENING_RECIPE_ID,
+        recipe_inputs=recipe_inputs,
+    )
+    result = orchestrate_autonomous_research(
+        request,
+        fake_screen,
+        recipe_registry=default_workflow_recipe_registry(),
+    )
+    assert result.status == "completed"
+    assert len(calls) == 1
+    producer, consumer = result.stage_receipts
+    assert producer.stage_id == "validate-manifest"
+    assert producer.output_refs[0].sha256 == manifest.content_sha256
+    assert consumer.stage_id == "screen-and-prepare-preview"
+    assert consumer.input_refs == producer.output_refs
+    assert consumer.input_hash == output_refs_sha256(producer.output_refs)
+    assert consumer.predecessor_refs == (producer.receipt_ref,)
+    assert result.next_stage_handoffs[0].input_refs == producer.output_refs
+    assert len(default_workflow_recipe_registry().recipe(
+        VASP_COLLECT_ANALYZE_RECIPE_ID, mode="execute"
+    ).stages) == 2
+
+
+def test_screening_manifest_mismatch_stops_before_domain_tool_invocation() -> None:
+    snapshot = LocalStructureSnapshot.from_payload(
+        structure_id="cu-fixture",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+    manifest = CandidateStructureManifest.issue(
+        manifest_id="manifest-fixture-mismatch",
+        source_kind="fixture",
+        source_ref="fixture:mismatch",
+        candidates=(
+            CandidateManifestEntry(
+                candidate_id="cu-a",
+                source_ref="fixture:mismatch/candidate:cu-a",
+                structure_sha256=snapshot.content_sha256,
+                structure=snapshot,
+            ),
+        ),
+    )
+    payload = manifest.model_dump(mode="json")
+    payload["candidates"][0]["structure_sha256"] = SHA_B
+    payload["content_sha256"] = "0" * 64
+    request = AutonomousResearchRequest(
+        research_question="Screen manifest candidates",
+        available_resources={"project_root": "/tmp/fixture"},
+        execute_requested=True,
+        recipe_id=VASP_STRUCTURE_SCREENING_RECIPE_ID,
+        recipe_inputs={
+            "manifest": payload,
+            "mode": "execute_local",
+            "backend": "ase_emt",
+            "metric": "potential_energy",
+            "unit": "eV",
+            "top_k": 1,
+            "tie_break": "score_ascending_candidate_id",
+            "failure_policy": "fail_all",
+            "receipt_ttl_seconds": 300,
+        },
+    )
+    calls = []
+    result = orchestrate_autonomous_research(
+        request,
+        lambda *args: calls.append(args) or {},
+        recipe_registry=default_workflow_recipe_registry(),
+    )
+    assert result.status in {"failed", "blocked"}
+    assert calls == []

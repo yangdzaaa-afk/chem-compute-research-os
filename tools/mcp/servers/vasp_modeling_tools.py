@@ -49,6 +49,7 @@ from chem_compute_vasp.modeling import (
     PreoptimizationRecord,
     PreoptimizationRequest,
     SlabModelingRequest,
+    StructureScreeningRequest,
     SupercellModelingRequest,
     analyze_elastic_stress_strain,
     analyze_phonon_force_set,
@@ -56,6 +57,7 @@ from chem_compute_vasp.modeling import (
     build_phonon_displacements,
     build_remote_mlip_preoptimization_record,
     build_supercell_candidate,
+    build_vasp_candidate_prepare_preview,
     build_vasp_reevaluation_rendering_request,
     calculate_defect_formation_energy,
     enumerate_adsorbate_candidates,
@@ -67,8 +69,10 @@ from chem_compute_vasp.modeling import (
     optimize_geometry_candidate,
     optimize_neb_path,
     preoptimize_candidates,
+    prescreen_candidate_manifest,
     rank_candidates,
     run_genetic_search,
+    screening_output_ref,
 )
 from chem_mcp_shared import JsonDict, ToolSpec
 from execution_authority import active_decision_authority_receipt, active_decision_context
@@ -325,6 +329,79 @@ def vasp_modeling_preoptimize_candidates(arguments: JsonDict) -> JsonDict:
         "output_sha256": _hash(_dump(records)),
         "qualification_ceiling": "engineering_validation",
         "warnings": ["preoptimization is candidate screening and not VASP evidence"],
+    }
+
+
+def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
+    request = StructureScreeningRequest.model_validate(arguments)
+    if request.mode == "preview":
+        return {
+            "status": "planned",
+            "operation": "structure_screening_preview",
+            "screening_mode": "preview",
+            "local_backend_executed": False,
+            "manifest_id": request.manifest.manifest_id,
+            "manifest_sha256": request.manifest.content_sha256,
+            "candidate_count": len(request.manifest.candidates),
+            "backend": request.backend,
+            "metric": request.metric,
+            "unit": request.unit,
+            "top_k": request.top_k,
+            "tie_break": request.tie_break,
+            "failure_policy": request.failure_policy,
+            "qualification_ceiling": "dry_run",
+            "would_write": False,
+            "remote_upload_performed": False,
+            "scheduler_submit_performed": False,
+        }
+    receipt = prescreen_candidate_manifest(request)
+    output_ref = screening_output_ref(receipt)
+    prepare_preview = build_vasp_candidate_prepare_preview(
+        manifest=request.manifest,
+        receipt=receipt,
+        output_ref=output_ref,
+    )
+    return {
+        "status": "ok",
+        "operation": "structure_screening_and_vasp_prepare_preview",
+        "screening_mode": "execute_local",
+        "local_backend_executed": True,
+        "backend": receipt.backend,
+        "backend_version": receipt.backend_version,
+        "metric": receipt.metric,
+        "unit": receipt.unit,
+        "failure_policy": receipt.failure_policy,
+        "tie_break": receipt.tie_break,
+        "top_k": receipt.top_k,
+        "manifest_id": receipt.manifest_id,
+        "manifest_sha256": receipt.manifest_sha256,
+        "input_sha256": receipt.manifest_sha256,
+        "prescreen_receipt": _dump(receipt),
+        "prescreen_output_ref": _dump(output_ref),
+        "prescreen_output_sha256": receipt.output_sha256,
+        "ranking": [
+            {
+                "candidate_id": item.candidate_id,
+                "rank": item.rank,
+                "score": item.score,
+                "unit": receipt.unit,
+                "structure_sha256": item.structure_sha256,
+            }
+            for item in receipt.candidate_scores
+        ],
+        "vasp_prepare_preview": _dump(prepare_preview),
+        "output_sha256": prepare_preview.output_sha256,
+        "qualification_ceiling": "engineering_candidate_ranking",
+        "scientific_qualification_passed": False,
+        "vasp_calculation_performed": False,
+        "would_write": False,
+        "potcar_materialized": False,
+        "remote_upload_performed": False,
+        "scheduler_submit_performed": False,
+        "warnings": [
+            "ASE EMT scores are engineering candidate rankings in eV, not DFT energies",
+            "VASP prepare preview does not establish scientific qualification",
+        ],
     }
 
 
@@ -676,6 +753,18 @@ def vasp_modeling_tools() -> list[ToolSpec]:
             "Preoptimize existing candidates with the explicit EMT development calculator.",
             PreoptimizationRequest,
             vasp_modeling_preoptimize_candidates,
+        ),
+        _spec(
+            "vasp_modeling_structure_screen_preview",
+            (
+                "Read a manifest with validated schema, hash, and reference consistency; this "
+                "does not authenticate its issuer. Optionally run the registered local ASE EMT "
+                "engineering prescreen, rank by potential_energy in eV with stable candidate-id "
+                "tie-break, and build an in-memory VASP prepare preview for top_k. Preview mode "
+                "does not run ASE; execute_local does not write, upload, submit, or qualify science."
+            ),
+            StructureScreeningRequest,
+            vasp_modeling_structure_screen_preview,
         ),
         ToolSpec(
             name="vasp_modeling_import_remote_mlip_relaxation",
