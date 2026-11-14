@@ -2657,6 +2657,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "submission_locator": {"type": "string"},
                     "remote_workdir": {"type": "string"},
                     "remote_root": {"type": "string"},
+                    "expected_input_identity": {
+                        "type": "object",
+                        "description": "Internal prepared VASP input hashes used to stop submission if remote files changed after preparation.",
+                    },
                     "input_file": {"type": "string"},
                     "mpi_library": {"type": "string"},
                     "mpi_type": {"type": "string"},
@@ -7119,6 +7123,8 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
     for key in ("parameters", "resources", "task_id", "logical_task_id"):
         if arguments.get(key) is not None:
             submit_arguments[key] = arguments[key]
+    if engine == "vasp" and arguments.get("expected_input_identity") is not None:
+        submit_arguments["expected_input_identity"] = arguments["expected_input_identity"]
     nested = arguments.get("submit_arguments")
     if isinstance(nested, dict):
         submit_arguments["submit_arguments"] = dict(nested)
@@ -9382,6 +9388,21 @@ def _project_facade_gaussian_analyze(
                 execute_requested=execute_requested,
             )
         log_path = Path(log_path_value).resolve(strict=False)
+        if not log_path.is_relative_to(project_root.resolve()):
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="gaussian",
+                workdir=workdir,
+                backend=backend,
+                delegated={
+                    "status": "blocked",
+                    "blockers": ["log_path_outside_project"],
+                },
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
         if not log_path.is_file():
             return _project_facade_projection(
                 action="analyze",
@@ -15075,13 +15096,13 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="remote_targets",
-            description="Return discoverable remote SSH targets and aliases for remote MCP calls.",
+            description="Return the configured remote target and concrete SSH config aliases. Pass a listed alias as target when no default is configured.",
             input_schema=object_schema({}),
             handler=remote_cluster_tool_handler("remote_targets"),
         ),
         ToolSpec(
             name="remote_run_command",
-            description="Run a remote executable through SSH with a quoted argument array.",
+            description="Run a bounded read-only probe through SSH. The built-in command allowlist does not need a ticket or project root; workdir is optional and is root-checked when supplied.",
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
@@ -15089,12 +15110,8 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "args": {"type": "array", "items": {"type": "string"}},
                     "workdir": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
                 },
-                required=["executable", "workdir"],
+                required=["executable"],
             ),
             handler=remote_run_command,
         ),
@@ -16360,34 +16377,60 @@ def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
 def remote_run_command(arguments: JsonDict) -> JsonDict:
     executable = str(arguments["executable"])
     args = [str(arg) for arg in arguments.get("args") or []]
-    workdir = str(arguments["workdir"])
-    policy_block = remote_generic_probe_admission_block(workdir=workdir, argv=[executable, *args])
+    argv = [executable, *args]
+    workdir = optional_string(arguments.get("workdir"))
+    if arguments.get("expected_outputs"):
+        return remote_generic_probe_policy_denial("remote_probe_outputs_not_supported")
+    policy_block = remote_generic_probe_admission_block(workdir=workdir, argv=argv)
     if policy_block:
         return policy_block
     timeout_seconds = int(arguments.get("timeout_seconds") or 120)
-    target = normalize_remote_target(optional_string(arguments.get("target")))
+    requested_target = optional_string(arguments.get("target"))
+    if requested_target and (
+        requested_target.startswith("-")
+        or any(character.isspace() or ord(character) < 32 for character in requested_target)
+    ):
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_target_invalid",
+            "blockers": ["remote_target_must_be_a_single_ssh_destination"],
+            "side_effects_executed": False,
+            "can_promote_to_success": False,
+        }
+    try:
+        target = normalize_remote_target(requested_target)
+    except ValueError:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_target_not_configured",
+            "blockers": ["remote_target_not_configured"],
+            "required_configuration": [
+                "Set CHEM_REMOTE_SSH_TARGET or pass a target listed by remote_targets"
+            ],
+            "side_effects_executed": False,
+            "can_promote_to_success": False,
+        }
+    if target.startswith("-") or any(
+        character.isspace() or ord(character) < 32 for character in target
+    ):
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_target_invalid",
+            "blockers": ["remote_target_must_be_a_single_ssh_destination"],
+            "side_effects_executed": False,
+            "can_promote_to_success": False,
+        }
     side_effect_level = "P3_remote_probe"
-    candidate = (
-        f"remote_run_command executable={executable} "
-        f"args={json.dumps(args, separators=(',', ':'))} "
-        f"workdir={workdir} side_effect={side_effect_level}"
+    remote_command = (
+        build_guarded_remote_probe_command(workdir=workdir, argv=argv)
+        if workdir
+        else build_bounded_remote_probe_command(argv)
     )
-    block = exact_remote_command_authorization_block(
-        arguments,
-        command_candidate=candidate,
-        target=target,
-        remote_paths=[workdir],
-        timeout_seconds=timeout_seconds,
-        side_effect_level=side_effect_level,
-    )
-    if block:
-        return block
-    remote_command = build_guarded_remote_probe_command(workdir=workdir, argv=[executable, *args])
     return run_remote_process(
         target=target,
         remote_command=remote_command,
         timeout_seconds=timeout_seconds,
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        expected_outputs=[],
         tool_id=Path(executable).name,
         side_effect_level=side_effect_level,
     )
@@ -16757,13 +16800,22 @@ REMOTE_GENERIC_NO_ARGUMENT_PROBES = {
 }
 
 
-def remote_generic_probe_admission_block(*, workdir: str, argv: list[str]) -> JsonDict | None:
-    path_blocker = remote_read_path_blocker(workdir)
-    if path_blocker:
-        return remote_generic_probe_policy_denial(path_blocker)
-    if remote_generic_probe_argv_allowed(argv):
-        return None
-    return remote_generic_probe_policy_denial()
+def remote_generic_probe_admission_block(
+    *, workdir: str | None, argv: list[str]
+) -> JsonDict | None:
+    if not remote_generic_probe_argv_allowed(argv):
+        return remote_generic_probe_policy_denial()
+    if workdir:
+        path_blocker = remote_read_path_blocker(workdir)
+        if path_blocker:
+            return remote_generic_probe_policy_denial(path_blocker)
+    return None
+
+
+def build_bounded_remote_probe_command(argv: list[str]) -> str:
+    """Build a root-independent probe that still resolves only trusted system binaries."""
+
+    return build_guarded_remote_probe_command(workdir=None, argv=argv)
 
 
 def remote_generic_probe_argv(command: str) -> list[str] | None:
@@ -16799,26 +16851,37 @@ def remote_generic_probe_argv_allowed(argv: list[str]) -> bool:
 
 
 def build_guarded_remote_probe_command(
-    *, workdir: str, argv: list[str], remote_root: str = REMOTE_PROJECT_ROOT
+    *, workdir: str | None, argv: list[str], remote_root: str = REMOTE_PROJECT_ROOT
 ) -> str:
-    script = "\n".join(
+    if not remote_generic_probe_argv_allowed(argv):
+        raise ValueError("remote probe command is outside the read-only allowlist")
+    argument_offset = 3 if workdir else 1
+    command_args = [remote_root, workdir, *argv] if workdir else list(argv)
+    script_lines = [
+        "set -eu",
+        "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+        "export PATH",
+        "probe_block() {",
+        '  printf "__CHEM_REMOTE_PROBE_BLOCK__|%s\\n" "$1" >&2',
+        '  exit "$2"',
+        "}",
+    ]
+    if workdir:
+        script_lines.extend(
+            [
+                'resolved_root=$(readlink -f -- "$1") || probe_block root_unresolved 64',
+                '[ -d "$resolved_root" ] || probe_block root_not_directory 65',
+                'resolved_workdir=$(readlink -f -- "$2") || probe_block workdir_unresolved 66',
+                '[ -d "$resolved_workdir" ] || probe_block workdir_not_directory 67',
+                'case "$resolved_workdir" in',
+                '  "$resolved_root"|"$resolved_root"/*) ;;',
+                "  *) probe_block workdir_outside_configured_root 68 ;;",
+                "esac",
+            ]
+        )
+    script_lines.extend(
         [
-            "set -eu",
-            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
-            "export PATH",
-            "probe_block() {",
-            '  printf "__CHEM_REMOTE_PROBE_BLOCK__|%s\\n" "$1" >&2',
-            '  exit "$2"',
-            "}",
-            'resolved_root=$(readlink -f -- "$1") || probe_block root_unresolved 64',
-            '[ -d "$resolved_root" ] || probe_block root_not_directory 65',
-            'resolved_workdir=$(readlink -f -- "$2") || probe_block workdir_unresolved 66',
-            '[ -d "$resolved_workdir" ] || probe_block workdir_not_directory 67',
-            'case "$resolved_workdir" in',
-            '  "$resolved_root"|"$resolved_root"/*) ;;',
-            "  *) probe_block workdir_outside_configured_root 68 ;;",
-            "esac",
-            'requested_executable="$3"',
+            f'requested_executable="${argument_offset}"',
             'executable_candidate=$(command -v "$requested_executable" 2>/dev/null || true)',
             'case "$executable_candidate" in',
             "  /*) ;;",
@@ -16842,7 +16905,7 @@ def build_guarded_remote_probe_command(
             '  */"$requested_executable") ;;',
             "  *) probe_block executable_basename_mismatch 71 ;;",
             "esac",
-            "shift 3",
+            f"shift {argument_offset}",
             'case "$requested_executable" in',
             "  echo|printf) ;;",
             "  date)",
@@ -16864,15 +16927,17 @@ def build_guarded_remote_probe_command(
             "    ;;",
             "  *) probe_block executable_policy_mismatch 72 ;;",
             "esac",
-            'cd -- "$resolved_workdir" || probe_block workdir_cd_failed 73',
-            'exec "$resolved_executable" "$@" || probe_block executable_exec_failed 74',
         ]
     )
+    if workdir:
+        script_lines.append('cd -- "$resolved_workdir" || probe_block workdir_cd_failed 73')
+    script_lines.append('exec "$resolved_executable" "$@" || probe_block executable_exec_failed 74')
+    script = "\n".join(script_lines)
     return (
         "/bin/bash -lc "
         + quote_linux(script)
         + " -- "
-        + quote_linux_args([remote_root, workdir, *argv])
+        + quote_linux_args(command_args)
     )
 
 

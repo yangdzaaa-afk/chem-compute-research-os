@@ -18,14 +18,19 @@ def daily(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     workdir = tmp_path / "remote project" / "task one"
     write_minimal_vasp_input_set(workdir)
     (workdir / "INCAR").write_text("ENCUT = 400\nEDIFF = 1E-5\nIBRION = 2\nNSW = 3\n")
+    (workdir / "candidate-source.json").write_text('{"candidate_id":"fixture"}\n')
     snapshot = {
         "status": "ok",
         "snapshot_workdir": str(workdir),
         "remote": {
             "status": "ok",
             "files": [
-                {"name": name, "sha256": hashlib.sha256((workdir / name).read_bytes()).hexdigest()}
-                for name in ("INCAR", "POSCAR", "KPOINTS", "POTCAR")
+                {
+                    "name": name,
+                    "sha256": hashlib.sha256((workdir / name).read_bytes()).hexdigest(),
+                    "size": (workdir / name).stat().st_size,
+                }
+                for name in ("INCAR", "POSCAR", "KPOINTS", "POTCAR", "candidate-source.json")
             ],
         },
     }
@@ -69,6 +74,28 @@ def daily(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     return module, arguments, workdir, snapshot
 
 
+def _prepared_input_identity(workdir: Path) -> dict[str, dict[str, str | int]]:
+    names = ("INCAR", "POSCAR", "KPOINTS", "POTCAR", "candidate-source.json")
+    identity = {}
+    for name in names:
+        data = (workdir / name).read_bytes()
+        identity[name] = {"sha256": hashlib.sha256(data).hexdigest()}
+        if name == "POTCAR":
+            identity[name]["bytes"] = len(data)
+    return identity
+
+
+def _update_snapshot_identity(snapshot: dict, workdir: Path, name: str) -> None:
+    data = (workdir / name).read_bytes()
+    next_row = {"name": name, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    rows = snapshot["remote"]["files"]
+    for index, row in enumerate(rows):
+        if row["name"] == name:
+            rows[index] = next_row
+            return
+    rows.append(next_row)
+
+
 def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> None:
     module, arguments, _, _ = daily
     result = module.daily_vasp_submit(arguments)
@@ -76,6 +103,63 @@ def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> No
     assert result["selected_partition"] == "short"
     assert result["authorization"]["status"] == "not_required"
     assert not result["publication_ready"]
+
+
+@pytest.mark.parametrize("changed_name", ["INCAR", "POSCAR", "candidate-source.json"])
+def test_daily_vasp_rejects_prepared_input_identity_drift_before_scheduler(
+    daily, monkeypatch, changed_name
+) -> None:
+    module, arguments, workdir, snapshot = daily
+    expected = _prepared_input_identity(workdir)
+    (workdir / changed_name).write_bytes(
+        (workdir / changed_name).read_bytes() + b"drift\n"
+    )
+    _update_snapshot_identity(snapshot, workdir, changed_name)
+    arguments = {**arguments, "expected_input_identity": expected}
+    monkeypatch.setattr(
+        module.vasp,
+        "collect_vasp_scheduler_snapshot",
+        lambda *a, **k: pytest.fail("scheduler must not be queried after input drift"),
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert result["submission_performed"] is False
+    assert f"prepared_input_identity_changed:{changed_name}" in result["blockers"]
+
+
+def test_daily_vasp_accepts_unchanged_prepared_identity_and_submits(daily, monkeypatch) -> None:
+    module, arguments, workdir, _ = daily
+    arguments = {
+        **arguments,
+        "dry_run": False,
+        "expected_input_identity": _prepared_input_identity(workdir),
+    }
+    calls = []
+    monkeypatch.setattr(
+        module,
+        "submit_daily_script",
+        lambda **kwargs: calls.append(kwargs)
+        or {"status": "submitted", "submission_performed": True, "job_id": "123"},
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert result["submission_performed"] is True, result
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("missing_name", ["POSCAR", "candidate-source.json"])
+def test_daily_vasp_rejects_missing_prepared_identity_entry_before_scheduler(
+    daily, monkeypatch, missing_name
+) -> None:
+    module, arguments, workdir, _ = daily
+    expected = _prepared_input_identity(workdir)
+    expected.pop(missing_name)
+    arguments = {**arguments, "expected_input_identity": expected}
+    monkeypatch.setattr(
+        module.vasp,
+        "collect_vasp_scheduler_snapshot",
+        lambda *a, **k: pytest.fail("scheduler must not be queried for incomplete identity"),
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert f"prepared_input_identity_missing:{missing_name}" in result["blockers"]
 
 
 def test_daily_vasp_missing_budget_stops_before_remote_read(daily, monkeypatch) -> None:

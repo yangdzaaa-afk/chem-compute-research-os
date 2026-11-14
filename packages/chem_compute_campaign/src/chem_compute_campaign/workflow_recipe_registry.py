@@ -48,7 +48,9 @@ PROJECT_TOOL_ALLOWLIST = frozenset(
         "chem_compute_real_run_qualify",
     }
 )
-_RECEIPT_FIELDS = frozenset({"attempt_id", "checkpoint_ref", "exit_code", "legacy_run_id"})
+_RECEIPT_FIELDS = frozenset(
+    {"attempt_id", "checkpoint_ref", "exit_code", "input_identity", "legacy_run_id"}
+)
 _STAGE_KINDS = frozenset(
     {"operation", "prepare", "submit", "monitor", "collect", "analyze", "qualify"}
 )
@@ -519,6 +521,11 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
                     "prepared_input": RecipeParameterSource(
                         source="output_ref", predecessor_stage="prepare", output_index=0
                     ),
+                    "expected_input_identity": RecipeParameterSource(
+                        source="receipt_field",
+                        predecessor_stage="prepare",
+                        receipt_field="input_identity",
+                    ),
                 },
             ),
             WorkflowRecipeStage(
@@ -871,14 +878,20 @@ def _collect_vasp_outputs(
     invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
 ) -> StageReceipt:
     try:
-        observation_ref = _verified_handoff_ref(
-            invocation, prefix="scheduler-observation:"
-        )
-        supplied_observation = OutputRef.model_validate(
-            invocation.arguments["scheduler_observation"]
-        )
-        if supplied_observation != observation_ref:
-            raise ValueError("workflow_vasp_scheduler_observation_handoff_mismatch")
+        # The candidate lifecycle collect stage is intentionally downstream of
+        # monitor and must consume its typed scheduler observation.  The legacy
+        # collect-analyze recipe predates that handoff and starts at collect, so
+        # requiring an observation there would make its established recovery
+        # entry point unusable.
+        if invocation.recipe_id == VASP_CANDIDATE_LIFECYCLE_RECIPE_ID:
+            observation_ref = _verified_handoff_ref(
+                invocation, prefix="scheduler-observation:"
+            )
+            supplied_observation = OutputRef.model_validate(
+                invocation.arguments["scheduler_observation"]
+            )
+            if supplied_observation != observation_ref:
+                raise ValueError("workflow_vasp_scheduler_observation_handoff_mismatch")
         names = _validate_vasp_inputs(invocation.arguments)
     except (TypeError, ValueError) as exc:
         return StageReceipt(
@@ -1335,6 +1348,7 @@ def _prepare_vasp_candidate(
     expected_sidecar_digest = _payload_sha256(candidate_digest)
     sidecar = identity.get("candidate-source.json")
     poscar_identity = identity.get("POSCAR")
+    safe_identity = _safe_vasp_prepared_identity(identity)
     readback = stages.get("readback_verified") is True and (
         isinstance(sidecar, Mapping) and sidecar.get("sha256") == expected_sidecar_digest
     ) and (
@@ -1348,6 +1362,41 @@ def _prepare_vasp_candidate(
         return StageReceipt(
             **_base_receipt_values(
                 invocation, state="blocked", blockers=blockers, backend="remote"
+            ),
+            execution_requested=True,
+            execution_performed=bool(result.get("execution_performed")),
+            files_written=bool(result.get("files_written")),
+        )
+    # The facade may complete the remote write and verify its input readback,
+    # then report that its preflight still blocks promotion (for example when
+    # the daily submit checks reject the task).  Keep that status on the
+    # prepare receipt so the orchestrator cannot advance to submit and so the
+    # returned facts about the performed write remain auditable.
+    result_state = _receipt_state(result)
+    # The project facade uses ``planned`` for an executed prepare that has
+    # completed its write/readback and leaves the submit action as the next
+    # operation. Treat that shape as a completed prepare only when execution
+    # actually occurred, the request was explicit, the facade allowed it, the
+    # readback was verified, and there are no blockers. A preview or blocked
+    # prepare must never unlock the submit stage.
+    if (
+        result_state == "blocked"
+        and str(result.get("status") or "").strip().lower() == "planned"
+        and result.get("execute_requested") is True
+        and result.get("execution_allowed") is True
+        and result.get("execution_performed") is True
+        and result.get("files_written") is True
+        and result.get("blockers") == []
+    ):
+        result_state = "completed"
+    if result_state != "completed":
+        blockers = _result_blockers(result, "workflow_vasp_prepare_blocked")
+        return StageReceipt(
+            **_base_receipt_values(
+                invocation,
+                state=result_state,
+                blockers=blockers,
+                backend="remote",
             ),
             execution_requested=True,
             execution_performed=bool(result.get("execution_performed")),
@@ -1372,6 +1421,7 @@ def _prepare_vasp_candidate(
     return StageReceipt(
         **_base_receipt_values(invocation, state="completed", backend="remote"),
         output_refs=(output,),
+        input_identity=safe_identity,
         legacy_input_hash=(
             result["input_hash"]
             if isinstance(result.get("input_hash"), str)
@@ -1409,6 +1459,23 @@ def _project_lifecycle_arguments(
     return values
 
 
+def _safe_vasp_prepared_identity(identity: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    safe: dict[str, dict[str, Any]] = {}
+    allowed = {"INCAR", "POSCAR", "KPOINTS", "POTCAR", "candidate-source.json"}
+    for name, details in identity.items():
+        if name not in allowed or not isinstance(details, Mapping):
+            continue
+        digest = details.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
+            continue
+        item: dict[str, Any] = {"sha256": digest.lower()}
+        byte_count = details.get("bytes")
+        if isinstance(byte_count, int) and not isinstance(byte_count, bool) and byte_count > 0:
+            item["bytes"] = byte_count
+        safe[name] = item
+    return safe
+
+
 def _submit_vasp_candidate(
     invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
 ) -> StageReceipt:
@@ -1426,12 +1493,19 @@ def _submit_vasp_candidate(
                     backend="remote",
                 )
             )
+        expected_identity = invocation.arguments.get("expected_input_identity")
+        expected_identity = (
+            _safe_vasp_prepared_identity(expected_identity)
+            if isinstance(expected_identity, Mapping)
+            else {}
+        )
         tool_arguments = {
             **_project_lifecycle_arguments(
                 invocation.arguments, project_root=invocation.project_root
             ),
             "engine": "vasp",
             "execute": True,
+            "expected_input_identity": expected_identity,
         }
     except (KeyError, TypeError, ValueError) as exc:
         return StageReceipt(

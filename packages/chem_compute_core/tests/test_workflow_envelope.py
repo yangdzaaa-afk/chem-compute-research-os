@@ -265,6 +265,10 @@ def test_legacy_stage_response_and_autonomous_step_projection_preserve_old_field
         "status": "collected",
         "step_id": "collect",
         "attempt_id": "attempt.3",
+        "input_identity": {
+            "POSCAR": {"sha256": SHA_A, "bytes": 128, "snapshot_path": "/redacted/POSCAR"},
+            "POTCAR": {"sha256": SHA_B, "bytes": 256, "content_redacted": True},
+        },
         "stage_response": build_stage_response(
             source_mode="fixture",
             backend="local.fake",
@@ -284,6 +288,10 @@ def test_legacy_stage_response_and_autonomous_step_projection_preserve_old_field
     assert receipt.integrity_passed is True
     assert receipt.qualification_ceiling == "fixture_only"
     assert receipt.claim_release_allowed is False
+    assert receipt.input_identity == {
+        "POSCAR": {"sha256": SHA_A, "bytes": 128},
+        "POTCAR": {"sha256": SHA_B, "bytes": 256},
+    }
     assert receipt.to_legacy_payload()["status"] == "collected"
     assert receipt.to_legacy_payload()["stage_response"]["output_parsed"] is True
     assert receipt.to_legacy_payload()["stage_response"]["claim_release_allowed"] is False

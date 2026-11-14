@@ -679,6 +679,86 @@ def _candidate_lifecycle_recipe_inputs(preview, tmp_path, *, submit_authorized: 
     }
 
 
+@pytest.mark.parametrize(
+    ("status", "files_written", "blockers"),
+    [
+        ("blocked", True, ["vasp_daily_preflight_blocked"]),
+        ("planned", False, []),
+    ],
+)
+def test_vasp_candidate_prepare_does_not_advance_without_verified_write(
+    tmp_path, status, files_written, blockers
+) -> None:
+    preview = _candidate_prepare_preview_fixture()
+    candidate = preview.selected_candidates[0]
+    poscar = candidate.poscar_preview.replace("\r\n", "\n").replace("\r", "\n")
+    if not poscar.endswith("\n"):
+        poscar += "\n"
+    candidate_source = {
+        "schema_version": "chem.compute.vasp.candidate-source.v1",
+        "candidate_id": candidate.candidate_id,
+        "candidate_rank": candidate.candidate_rank,
+        "engineering_score": candidate.engineering_score,
+        "score_unit": candidate.score_unit,
+        "structure_sha256": candidate.structure_sha256,
+        "manifest_sha256": preview.manifest_sha256,
+        "screening_receipt_sha256": preview.screening_receipt_sha256,
+        "screening_output_ref": preview.screening_output_ref.model_dump(mode="json"),
+        "candidate_preview_sha256": preview.output_sha256,
+        "poscar_sha256": hashlib.sha256(poscar.encode()).hexdigest(),
+    }
+    sidecar_sha256 = hashlib.sha256(
+        json.dumps(candidate_source, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    calls = []
+
+    def invoke(tool_name, arguments):
+        calls.append((tool_name, arguments))
+        assert tool_name == "chem_compute_project_prepare"
+        return {
+            "status": status,
+            "execute_requested": True,
+            "execution_allowed": True,
+            "execution_performed": True,
+            "files_written": files_written,
+            "blockers": blockers,
+            "prepare_stages": {
+                "readback_verified": True,
+                "input_identity": {
+                    "INCAR": {"sha256": SHA_A, "bytes": 20},
+                    "KPOINTS": {"sha256": SHA_B, "bytes": 30},
+                    "POTCAR": {"sha256": "c" * 64, "bytes": 40},
+                    "candidate-source.json": {"sha256": sidecar_sha256},
+                    "POSCAR": {"sha256": candidate_source["poscar_sha256"]},
+                },
+            },
+        }
+
+    request = AutonomousResearchRequest(
+        research_question="Prepare a selected VASP candidate",
+        available_resources={"project_root": str(tmp_path / "project")},
+        execute_requested=True,
+        recipe_id=VASP_CANDIDATE_LIFECYCLE_RECIPE_ID,
+        recipe_inputs=_candidate_lifecycle_recipe_inputs(
+            preview, tmp_path, submit_authorized=True
+        ),
+    )
+    result = orchestrate_autonomous_research(
+        request, invoke, recipe_registry=default_workflow_recipe_registry()
+    )
+
+    assert result.status == "blocked"
+    assert [name for name, _ in calls] == ["chem_compute_project_prepare"]
+    prepare_receipt = next(item for item in result.stage_receipts if item.stage_id == "prepare")
+    assert prepare_receipt.state == "blocked"
+    assert prepare_receipt.blockers == (
+        tuple(blockers) if blockers else ("workflow_vasp_prepare_blocked",)
+    )
+    assert prepare_receipt.execution_performed is True
+    assert prepare_receipt.files_written is files_written
+    assert prepare_receipt.output_refs == ()
+
+
 def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job(
     tmp_path,
 ) -> None:
@@ -722,13 +802,22 @@ def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job
             assert arguments["input_bundle_arguments"]["poscar_content"] == candidate.poscar_preview
             assert arguments["candidate_source"]["candidate_id"] == candidate.candidate_id
             return {
-                "status": "ok",
+                # This is the current facade shape after a successful executed
+                # prepare: the write/readback is complete, and the next action
+                # remains planned for the caller.
+                "status": "planned",
+                "execute_requested": True,
+                "execution_allowed": True,
                 "execution_performed": True,
                 "files_written": True,
+                "blockers": [],
                 "input_hash": SHA_A,
                 "prepare_stages": {
                     "readback_verified": True,
                     "input_identity": {
+                        "INCAR": {"sha256": SHA_A, "bytes": 20},
+                        "KPOINTS": {"sha256": SHA_B, "bytes": 30},
+                        "POTCAR": {"sha256": "c" * 64, "bytes": 40},
                         "candidate-source.json": {"sha256": sidecar_sha256},
                         "POSCAR": {"sha256": candidate_source["poscar_sha256"]},
                     },
@@ -736,6 +825,17 @@ def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job
             }
         if tool_name == "chem_compute_project_submit":
             assert arguments["project_root"] == expected_project_root
+            assert set(arguments["expected_input_identity"]) == {
+                "INCAR",
+                "POSCAR",
+                "KPOINTS",
+                "POTCAR",
+                "candidate-source.json",
+            }
+            assert all(
+                set(identity) <= {"sha256", "bytes"}
+                for identity in arguments["expected_input_identity"].values()
+            )
             return {
                 "status": "submitted",
                 "submit_executed": True,

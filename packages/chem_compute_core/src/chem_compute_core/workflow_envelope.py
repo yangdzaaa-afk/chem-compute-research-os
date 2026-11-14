@@ -266,6 +266,7 @@ class StageReceipt(_JsonDto):
     input_refs: tuple[OutputRef, ...] = ()
     input_hash: str | None = None
     output_refs: tuple[OutputRef, ...] = ()
+    input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     state: WorkflowState
     exit_code: int | None = None
     blockers: tuple[str, ...] = ()
@@ -376,6 +377,25 @@ class StageReceipt(_JsonDto):
 
     @model_validator(mode="after")
     def _validate_receipt(self) -> StageReceipt:
+        for name, details in self.input_identity.items():
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+                or name in {".", ".."}
+                or not isinstance(details, dict)
+                or set(details) - {"sha256", "bytes"}
+                or not isinstance(details.get("sha256"), str)
+                or not _SHA256_RE.fullmatch(details["sha256"].lower())
+                or (
+                    "bytes" in details
+                    and (
+                        isinstance(details["bytes"], bool)
+                        or not isinstance(details["bytes"], int)
+                        or details["bytes"] <= 0
+                    )
+                )
+            ):
+                raise ValueError("stage receipt input identity is invalid")
         for item in self.output_refs:
             if _output_identity(item) != self.identity:
                 raise ValueError("output ref identity does not match its stage attempt")
@@ -766,6 +786,7 @@ def stage_receipt_from_payload(
         input_refs=input_refs,
         input_hash=_first_hash(values, "input_hash") or _first_hash(response, "input_hash"),
         output_refs=output_refs,
+        input_identity=_legacy_input_identity(values.get("input_identity", response.get("input_identity"))),
         state=state,
         exit_code=values.get("exit_code") if isinstance(values.get("exit_code"), int) else None,
         blockers=tuple(legacy_stage.get("blockers", [])),
@@ -968,6 +989,25 @@ def _legacy_input_refs(values: object) -> tuple[OutputRef, ...]:
                     break
         refs.append(OutputRef.model_validate(item))
     return tuple(refs)
+
+
+def _legacy_input_identity(value: object) -> dict[str, dict[str, Any]]:
+    """Keep only hash/byte facts when restoring an older receipt payload."""
+    if not isinstance(value, Mapping):
+        return {}
+    identity: dict[str, dict[str, Any]] = {}
+    for name, details in value.items():
+        if not isinstance(name, str) or not isinstance(details, Mapping):
+            continue
+        digest = details.get("sha256")
+        if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest.lower()):
+            continue
+        item: dict[str, Any] = {"sha256": digest.lower()}
+        byte_count = details.get("bytes")
+        if isinstance(byte_count, int) and not isinstance(byte_count, bool) and byte_count > 0:
+            item["bytes"] = byte_count
+        identity[name] = item
+    return identity
 
 
 def _mapping_from_object(value: object) -> Mapping[str, Any]:

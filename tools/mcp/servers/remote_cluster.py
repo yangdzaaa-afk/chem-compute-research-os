@@ -18,10 +18,9 @@ from chem_compute_core.transport_observation import (
 from chem_mcp_shared import (
     PROJECT_ROOT,
     REMOTE_DEFAULT_TARGET,
-    REMOTE_PROFILE_ID,
     REMOTE_PROJECT_ROOT,
-    REMOTE_TARGET_ALIASES,
     JsonDict,
+    known_remote_targets,
     normalize_remote_target,
     optional_string,
     project_transport_receipt,
@@ -635,11 +634,16 @@ def resolve_remote_observation_target(
 
 
 def remote_targets(_arguments: JsonDict) -> JsonDict:
+    targets, target_aliases, ssh_config_aliases = known_remote_targets()
     return {
-        "status": "ok" if REMOTE_DEFAULT_TARGET else "needs_configuration",
-        "default_target": REMOTE_DEFAULT_TARGET,
-        "targets": [REMOTE_PROFILE_ID] if REMOTE_DEFAULT_TARGET else [],
-        "target_aliases": dict(REMOTE_TARGET_ALIASES),
+        "status": "ok" if targets else "needs_configuration",
+        "default_target": REMOTE_DEFAULT_TARGET or None,
+        "targets": targets,
+        "target_aliases": target_aliases,
+        "ssh_config_aliases": ssh_config_aliases,
+        "required_configuration": []
+        if targets
+        else ["Set CHEM_REMOTE_SSH_TARGET or pass a target listed in ~/.ssh/config"],
         "boundary": "developer SSH target discovery only",
         "can_promote_to_success": False,
     }

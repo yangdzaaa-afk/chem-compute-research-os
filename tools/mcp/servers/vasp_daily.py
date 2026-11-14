@@ -231,6 +231,61 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         }
         for name, digest in hashes.items()
     }
+    expected_input_identity = arguments.get("expected_input_identity")
+    if expected_input_identity is not None:
+        if not isinstance(expected_input_identity, dict):
+            blockers.append("prepared_input_identity_invalid")
+            expected_input_identity = {}
+        required_identity_names = {
+            "INCAR",
+            "POSCAR",
+            "KPOINTS",
+            "POTCAR",
+            "candidate-source.json",
+        }
+        allowed_identity_names = required_identity_names | {"candidate-source.json"}
+        actual_metadata = metadata
+        for name in sorted(required_identity_names - set(expected_input_identity)):
+            blockers.append("prepared_input_identity_missing:" + name)
+        invalid_names = set(expected_input_identity) - allowed_identity_names
+        if invalid_names:
+            blockers.append("prepared_input_identity_invalid")
+        for name, expected in expected_input_identity.items():
+            if name not in allowed_identity_names:
+                continue
+            if not isinstance(expected, dict):
+                blockers.append("prepared_input_identity_missing:" + name)
+                continue
+            expected_digest = expected.get("sha256")
+            if not isinstance(expected_digest, str) or not re.fullmatch(
+                r"[a-fA-F0-9]{64}", expected_digest
+            ):
+                blockers.append("prepared_input_identity_missing:" + name)
+                continue
+            expected_size = expected.get("bytes")
+            if name == "POTCAR" and (
+                isinstance(expected_size, bool)
+                or not isinstance(expected_size, int)
+                or expected_size <= 0
+            ):
+                blockers.append("prepared_input_identity_missing:POTCAR")
+                continue
+            actual = actual_metadata.get(name) or {}
+            actual_digest = actual.get("sha256")
+            actual_size = actual.get("size")
+            if actual_digest != expected_digest.lower() or (
+                expected_size is not None
+                and (
+                    isinstance(expected_size, bool)
+                    or not isinstance(expected_size, int)
+                    or expected_size <= 0
+                    or actual_size != expected_size
+                )
+            ):
+                blockers.append("prepared_input_identity_changed:" + name)
+        if blockers:
+            result["blockers"] = list(dict.fromkeys(blockers))
+            return result
     family_check = vasp.vasp_task_family_check(
         {
             "backend": "local",

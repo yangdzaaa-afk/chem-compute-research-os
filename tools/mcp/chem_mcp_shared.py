@@ -215,6 +215,19 @@ def declared_ssh_hosts() -> set[str]:
     return hosts
 
 
+def known_remote_targets() -> tuple[list[str], dict[str, str], list[str]]:
+    """Return configured and locally declared SSH targets without probing them."""
+
+    aliases = {alias: target for alias, target in REMOTE_TARGET_ALIASES.items() if target}
+    targets = [REMOTE_DEFAULT_TARGET] if REMOTE_DEFAULT_TARGET else []
+    for host in sorted(declared_ssh_hosts()):
+        aliases.setdefault(host, host)
+        targets.append(host)
+    if REMOTE_DEFAULT_TARGET:
+        aliases.setdefault(REMOTE_DEFAULT_TARGET, REMOTE_DEFAULT_TARGET)
+    return list(dict.fromkeys(targets)), aliases, sorted(declared_ssh_hosts())
+
+
 def normalize_remote_target(target: str | None) -> str:
     text = optional_string(target)
     resolved = REMOTE_TARGET_ALIASES.get(text, text) if text else REMOTE_DEFAULT_TARGET

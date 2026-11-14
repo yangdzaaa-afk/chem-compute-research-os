@@ -342,7 +342,7 @@ def test_remote_generic_execution_tool_specs_expose_file_ticket_scope() -> None:
         )
         tools = {tool["name"]: tool for tool in response["result"]["tools"]}
 
-        for name in ["remote_run_command", "remote_submit_short_smoke_job"]:
+        for name in ["remote_submit_short_smoke_job"]:
             schema = tools[name]["inputSchema"]
             assert schema["type"] == "object"
             assert schema["additionalProperties"] is False
@@ -358,7 +358,13 @@ def test_remote_generic_execution_tool_specs_expose_file_ticket_scope() -> None:
             }.issubset(properties)
         run_command_schema = tools["remote_run_command"]["inputSchema"]
         assert "workdir" in run_command_schema["properties"]
-        assert "workdir" in run_command_schema["required"]
+        assert "workdir" not in run_command_schema["required"]
+        assert not {
+            "resources",
+            "authorization_ticket",
+            "authorization_ticket_path",
+            "expected_outputs",
+        }.intersection(run_command_schema["properties"])
     finally:
         process.kill()
 
@@ -388,7 +394,7 @@ def test_direct_mcp_schema_errors_are_structured_tool_results() -> None:
         assert payload["handler_executed"] is False
         assert payload["error"]["contract_version"] == "chem.mcp.error.v1"
         assert payload["error"]["code"] == "schema_validation_failed"
-        assert "workdir" in payload["error"]["expected_fields"]
+        assert "executable" in payload["error"]["expected_fields"]
         assert json.loads(result["content"][0]["text"]) == payload
     finally:
         process.kill()

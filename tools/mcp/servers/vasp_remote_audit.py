@@ -43,6 +43,7 @@ REMOTE_VASP_AUDIT_FILES = [
     "KPOINTS",
     "POSCAR",
     "POTCAR",
+    "candidate-source.json",
     "OUTCAR",
     "OSZICAR",
     "CONTCAR",

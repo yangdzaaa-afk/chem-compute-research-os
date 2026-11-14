@@ -297,188 +297,142 @@ def test_local_command_path_ignores_even_existing_audited_executable(
     assert chem_mcp_shared.local_command_path("ssh") == "/usr/bin/other-ssh"
 
 
-def test_remote_run_command_requires_exact_file_ticket_before_transport(
-    monkeypatch: Any, tmp_path: Path
+def test_remote_run_command_allows_bounded_readonly_probe_without_ticket_or_root(
+    monkeypatch: Any,
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     import chem_mcp_server
+    import chem_mcp_shared
 
-    workdir = "/home/gengzi/yzw/generic/run-1"
-    canonical = (
-        "remote_run_command executable=hostname args=[] "
-        f"workdir={workdir} side_effect=P3_remote_probe"
-    )
-    ticket = write_remote_scope_ticket(
-        tmp_path / "generic.yaml",
-        allowed_commands=[canonical],
-        remote_scope=workdir,
-    )
-    wildcard_ticket = write_remote_scope_ticket(
-        tmp_path / "generic-wildcard.yaml",
-        allowed_commands=["remote_run_command*"],
-        remote_scope=workdir,
-    )
-    expired_ticket = write_remote_scope_ticket(
-        tmp_path / "generic-expired.yaml",
-        allowed_commands=[canonical],
-        remote_scope=workdir,
-        expires_at="2020-01-01T00:00:00Z",
-    )
-    target_mismatch_ticket = write_remote_scope_ticket(
-        tmp_path / "generic-target-mismatch.yaml",
-        target="other-cluster",
-        allowed_commands=[canonical],
-        remote_scope=workdir,
-    )
-    out_of_scope_ticket = write_remote_scope_ticket(
-        tmp_path / "generic-out-of-scope.yaml",
-        allowed_commands=[canonical],
-        remote_scope="/home/gengzi/yzw/generic/other",
-    )
-    whitespace_ticket = write_remote_scope_ticket(
-        tmp_path / "generic-whitespace.yaml",
-        allowed_commands=[
-            'remote_run_command executable=echo args=["hello world"] '
-            f"workdir={workdir} side_effect=P3_remote_probe"
-        ],
-        remote_scope=workdir,
-    )
-    forbidden_ticket = write_remote_scope_ticket(
-        tmp_path / "generic-forbidden.yaml",
-        allowed_commands=[
-            f'remote_run_command executable=cat args=["{path}"] '
-            f"workdir={workdir} side_effect=P3_remote_probe"
-            for path in ["/etc/passwd", "POTCAR"]
-        ]
-        + [
-            'remote_run_command executable=sbatch args=["job.sh"] '
-            f"workdir={workdir} side_effect=P3_remote_probe",
-            'remote_run_command executable=hostname args=["changed-host"] '
-            f"workdir={workdir} side_effect=P3_remote_probe",
-            'remote_run_command executable=date args=["-s","2026-01-01"] '
-            f"workdir={workdir} side_effect=P3_remote_probe",
-            'remote_run_command executable=nvidia-smi args=["--gpu-reset"] '
-            f"workdir={workdir} side_effect=P3_remote_probe",
-            'remote_run_command executable=/home/gengzi/yzw/bin/echo args=["hello"] '
-            f"workdir={workdir} side_effect=P3_remote_probe",
-            "remote_run_command executable=./hostname args=[] "
-            f"workdir={workdir} side_effect=P3_remote_probe",
-        ],
-        remote_scope=workdir,
-    )
-    outside_root_ticket = write_remote_scope_ticket(
-        tmp_path / "generic-outside-root.yaml",
-        allowed_commands=[
-            "remote_run_command executable=hostname args=[] "
-            "workdir=/etc side_effect=P3_remote_probe"
-        ],
-        remote_scope="/etc",
-    )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         chem_mcp_server,
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
-    base = {
-        "target": "default",
-        "executable": "hostname",
-        "args": [],
-        "workdir": workdir,
-        "timeout_seconds": 60,
-    }
+    monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(chem_mcp_shared, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "remote_read_path_blocker",
+        lambda path: "remote_root_not_configured",
+    )
 
-    for arguments, blocker in [
-        (base, "authorization_ticket_required"),
-        ({**base, "authorization_ticket": "inline-secret"}, "authorization_ticket_path_required"),
-        (
-            {**base, "authorization_ticket_path": str(wildcard_ticket)},
-            "authorization_command_not_allowed",
-        ),
-        (
-            {**base, "authorization_ticket_path": str(expired_ticket)},
-            "authorization_ticket_expired",
-        ),
-        (
-            {**base, "authorization_ticket_path": str(target_mismatch_ticket)},
-            "authorization_target_mismatch",
-        ),
-        (
-            {
-                **base,
-                "workdir": "/home/gengzi/yzw/generic/other",
-                "authorization_ticket_path": str(out_of_scope_ticket),
-            },
-            "authorization_command_not_allowed",
-        ),
-        (
-            {
-                **base,
-                "executable": "echo",
-                "args": ["hello  world"],
-                "authorization_ticket_path": str(whitespace_ticket),
-            },
-            "authorization_command_not_allowed",
-        ),
-        (
-            {
-                **base,
-                "resources": {"nodes": 2},
-                "authorization_ticket_path": str(ticket),
-            },
-            "authorization_resource_budget_exceeded",
-        ),
-        (
-            {
-                **base,
-                "timeout_seconds": 601,
-                "resources": {"walltime": "00:00:01"},
-                "authorization_ticket_path": str(ticket),
-            },
-            "authorization_walltime_budget_exceeded",
-        ),
-    ]:
-        payload = chem_mcp_server.remote_run_command(arguments)
-        assert payload["status"] == "BLOCK"
-        assert blocker in payload["blockers"]
+    payload = chem_mcp_server.remote_run_command(
+        {"target": "yzw-cluster", "executable": "hostname"}
+    )
+    assert payload["status"] == "completed"
+    assert calls[-1]["remote_command"].startswith("/bin/bash -lc ")
+    assert 'PATH=/usr/bin:/bin:/usr/sbin:/sbin' in calls[-1]["remote_command"]
+    assert 'command -v "$requested_executable"' in calls[-1]["remote_command"]
+    assert 'readlink -f -- "$executable_candidate"' in calls[-1]["remote_command"]
+    assert 'exec "$resolved_executable" "$@"' in calls[-1]["remote_command"]
+    assert 'case "$resolved_executable" in' in calls[-1]["remote_command"]
+    assert 'shift 1' in calls[-1]["remote_command"]
+    assert calls[-1]["remote_command"].endswith("-- 'hostname'")
+    assert calls[-1]["target"] == "yzw-cluster"
+    assert calls[-1]["side_effect_level"] == "P3_remote_probe"
+
+    payload = chem_mcp_server.remote_run_command(
+        {"target": "yzw-cluster", "executable": "printf", "args": ["%s", "a;whoami"]}
+    )
+    assert payload["status"] == "completed"
+    assert "printf" in calls[-1]["remote_command"]
+    assert "'%s' 'a;whoami'" in calls[-1]["remote_command"]
+
+    payload = chem_mcp_server.remote_run_command(
+        {"target": "yzw-cluster", "executable": "hostname", "workdir": "/home/yzw/test"}
+    )
+    assert payload["status"] == "BLOCK"
+    assert "remote_root_not_configured" in payload["blockers"]
+
     for executable, args in [
         ("cat", ["/etc/passwd"]),
-        ("cat", ["POTCAR"]),
         ("sbatch", ["job.sh"]),
         ("hostname", ["changed-host"]),
         ("date", ["-s", "2026-01-01"]),
         ("nvidia-smi", ["--gpu-reset"]),
-        ("/home/gengzi/yzw/bin/echo", ["hello"]),
+        ("/home/yzw/bin/echo", ["hello"]),
         ("./hostname", []),
     ]:
         payload = chem_mcp_server.remote_run_command(
             {
-                **base,
+                "target": "yzw-cluster",
                 "executable": executable,
                 "args": args,
-                "authorization_ticket_path": str(forbidden_ticket),
             }
         )
         assert payload["status"] == "BLOCK"
         assert payload["failure_class"] == "remote_command_policy"
         assert payload["blockers"] == ["dedicated_remote_tool_required"]
     payload = chem_mcp_server.remote_run_command(
-        {
-            **base,
-            "workdir": "/etc",
-            "authorization_ticket_path": str(outside_root_ticket),
-        }
+        {"target": "-oProxyCommand=touch /tmp/chem-probe-injection", "executable": "hostname"}
     )
     assert payload["status"] == "BLOCK"
-    assert payload["failure_class"] == "remote_command_policy"
-    assert payload["blockers"] == ["remote_path_outside_configured_root"]
-    assert calls == []
+    assert payload["failure_class"] == "remote_target_invalid"
+    assert payload["blockers"] == ["remote_target_must_be_a_single_ssh_destination"]
+    assert len(calls) == 2
 
-    payload = chem_mcp_server.remote_run_command({**base, "authorization_ticket_path": str(ticket)})
+    monkeypatch.setattr(chem_mcp_shared, "REMOTE_DEFAULT_TARGET", "")
+    monkeypatch.setattr(
+        chem_mcp_shared,
+        "REMOTE_TARGET_ALIASES",
+        {"default": "-oProxyCommand=evil"},
+    )
+    payload = chem_mcp_server.remote_run_command(
+        {"target": "default", "executable": "hostname"}
+    )
+    assert payload["status"] == "BLOCK"
+    assert payload["failure_class"] == "remote_target_invalid"
+    assert len(calls) == 2
+
+
+def test_remote_run_command_calls_transport_with_supported_arguments(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed", "exit_code": 0, "stdout": "yzw-cluster\n"}
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    payload = chem_mcp_server.remote_run_command(
+        {"target": "yzw-cluster", "executable": "hostname"}
+    )
     assert payload["status"] == "completed"
     assert len(calls) == 1
-    assert calls[0]["target"] == "yzw-cluster"
-    assert_guarded_remote_probe_command(calls[0]["remote_command"], workdir)
+    assert calls[0]["command"][-1].startswith("/bin/bash -lc ")
+    assert 'PATH=/usr/bin:/bin:/usr/sbin:/sbin' in calls[0]["command"][-1]
+    assert calls[0]["command"][-1].endswith("-- 'hostname'")
+    assert calls[0]["expected_outputs"] == []
+    assert calls[0]["side_effect_level"] == "P3_remote_probe"
+
+
+def test_remote_targets_includes_concrete_ssh_config_aliases(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_shared
+    from servers import remote_cluster
+
+    monkeypatch.setattr(chem_mcp_shared, "REMOTE_DEFAULT_TARGET", "")
+    monkeypatch.setattr(remote_cluster, "REMOTE_DEFAULT_TARGET", "")
+    monkeypatch.setattr(
+        chem_mcp_shared,
+        "REMOTE_TARGET_ALIASES",
+        {"default": "", "remote-cluster": ""},
+    )
+    monkeypatch.setattr(chem_mcp_shared, "declared_ssh_hosts", lambda: {"yzw-cluster", "other"})
+    payload = remote_cluster.remote_targets({})
+    assert payload["status"] == "ok"
+    assert payload["default_target"] is None
+    assert payload["targets"] == ["other", "yzw-cluster"]
+    assert payload["ssh_config_aliases"] == ["other", "yzw-cluster"]
+    assert payload["target_aliases"]["yzw-cluster"] == "yzw-cluster"
 
 
 def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(

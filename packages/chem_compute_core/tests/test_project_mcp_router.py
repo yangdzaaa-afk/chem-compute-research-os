@@ -598,7 +598,13 @@ def test_compute_router_mcp_lists_and_calls_all_domain_servers() -> None:
             tool for tool in remote_tools["tools"] if tool["name"] == "remote_run_command"
         )
         assert remote_run_command["inputSchema"]["additionalProperties"] is False
-        assert "workdir" in remote_run_command["inputSchema"]["required"]
+        assert "workdir" not in remote_run_command["inputSchema"]["required"]
+        assert not {
+            "expected_outputs",
+            "resources",
+            "authorization_ticket",
+            "authorization_ticket_path",
+        }.intersection(remote_run_command["inputSchema"]["properties"])
         assert "input_schema" not in remote_run_command
         assert remote_run_command["examples"]
         remote_alias_tools = call_mcp_tool(
@@ -5083,6 +5089,8 @@ def test_compute_router_project_gaussian_analyze_blocks_log_path_escape(
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    outside_log = tmp_path / "outside.log"
+    outside_log.write_text("outside project fixture", encoding="utf-8")
     monkeypatch.setattr(
         mcp_server,
         "lifecycle_delegate_tool",
@@ -5095,7 +5103,7 @@ def test_compute_router_project_gaussian_analyze_blocks_log_path_escape(
             "task_id": "gaussian-path-escape",
             "engine": "gaussian",
             "backend": "local",
-            "log_path": str(tmp_path / "outside.log"),
+            "log_path": str(outside_log),
             "execute": True,
         }
     )
@@ -6983,6 +6991,14 @@ def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
 
     monkeypatch.setattr(mcp_server, "chem_compute_real_run_submit", fake_submit)
 
+    expected_identity = {
+        "INCAR": {"sha256": "a" * 64, "bytes": 20},
+        "POSCAR": {"sha256": "b" * 64, "bytes": 30},
+        "KPOINTS": {"sha256": "c" * 64, "bytes": 40},
+        "POTCAR": {"sha256": "d" * 64, "bytes": 50},
+        "candidate-source.json": {"sha256": "e" * 64, "bytes": 60},
+    }
+
     result = mcp_server.chem_compute_project_submit(
         {
             "project_root": str(project_root),
@@ -6991,6 +7007,7 @@ def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
             "backend": "local",
             "parameters": {"top_level": True},
             "resources": {"nodes": 1},
+            **({"expected_input_identity": expected_identity} if engine == "vasp" else {}),
             "submit_arguments": {
                 "project_root": str(tmp_path / "wrong-project"),
                 "workdir": str(tmp_path / "wrong-workdir"),
@@ -7015,6 +7032,44 @@ def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
         (project_root / ".chem-compute" / "tasks" / "project-lifecycle-task").resolve()
     )
     assert delegated[0]["submit_arguments"]["backend"] == "local"
+    if engine == "vasp":
+        assert delegated[0]["expected_input_identity"] == expected_identity
+
+
+def test_compute_router_project_submit_preserves_expected_input_identity(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    expected_identity = {
+        "INCAR": {"sha256": "a" * 64, "bytes": 20},
+        "POSCAR": {"sha256": "b" * 64, "bytes": 30},
+        "KPOINTS": {"sha256": "c" * 64, "bytes": 40},
+        "POTCAR": {"sha256": "d" * 64, "bytes": 50},
+        "candidate-source.json": {"sha256": "e" * 64, "bytes": 60},
+    }
+    delegated: list[dict[str, object]] = []
+
+    def fake_submit(arguments: dict[str, object]) -> dict[str, object]:
+        delegated.append(arguments)
+        return {"status": "planned", "side_effects_executed": False}
+
+    monkeypatch.setattr(mcp_server, "chem_compute_real_run_submit", fake_submit)
+    result = mcp_server.chem_compute_project_submit(
+        {
+            "project_root": str(project_root),
+            "task_id": "project-input-identity-task",
+            "engine": "vasp",
+            "backend": "local",
+            "expected_input_identity": expected_identity,
+            "execute": False,
+        }
+    )
+
+    assert result["status"] == "planned"
+    assert delegated[0]["expected_input_identity"] == expected_identity
 
 
 @pytest.mark.parametrize("engine", ["vasp", "gaussian"])
@@ -8953,7 +9008,9 @@ def test_compute_router_gaussian_collect_validates_the_derived_ticket(
 ) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
-    lease = create_router_project_lease(project_root, remote_root="/scratch/project")
+    remote_root = "/home/gengzi/yzw/scratch/project"
+    remote_workdir = remote_root + "/gaussian-task"
+    lease = create_router_project_lease(project_root, remote_root=remote_root)
     ticket_root = Path(str(lease["ticket_root"]))
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(Path(str(lease["ticket_root"])).parent))
     monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(ticket_root))
@@ -9014,7 +9071,7 @@ def test_compute_router_gaussian_collect_validates_the_derived_ticket(
             "project_root": str(project_root),
             "project_lease_path": str(lease["lease_path"]),
             "target": "yzw-cluster",
-            "remote_workdir": "/scratch/project/gaussian-task",
+            "remote_workdir": remote_workdir,
             "local_dir": str(tmp_path / "collected"),
             "recursive": True,
             "timeout_seconds": 300,
@@ -9034,7 +9091,7 @@ def test_compute_router_gaussian_collect_validates_the_derived_ticket(
     assert validated[0][0]["authorization_ticket_path"] == str(ticket_path)
     assert validated[0][1] == "remote_collect_gaussian_outputs"
     assert validated[0][2]["status"] == "authorized"
-    assert validated[0][2]["requested_paths"] == ["/scratch/project/gaussian-task"]
+    assert validated[0][2]["requested_paths"] == [remote_workdir]
     assert validated[0][2]["artifact_allowed"] == mcp_server.GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS
     assert validated[0][2]["command_candidates"][0] == "remote_collect_gaussian_outputs"
     assert lower_authorizations[0]["status"] == "authorized", {
