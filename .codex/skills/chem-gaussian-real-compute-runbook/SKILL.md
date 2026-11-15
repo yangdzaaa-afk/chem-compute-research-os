@@ -7,7 +7,7 @@ description: Use when preparing, auditing, submitting, monitoring, collecting, p
 
 ## Core Rule
 
-Use this skill to route Gaussian real compute through the `chem-compute` router. Direct `chem-gaussian`, `chem-remote-cluster`, and `chem-remote-transfer` servers are diagnostic interfaces only. Current tool names and required schema fields are generated in the repository file `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` by `tools/mcp/generate_runbook_contract_refs.py`.
+Prefer the `chem-compute` router for Gaussian real compute. Direct domain MCP servers remain useful diagnostic interfaces, while SSH/shell/scp and scheduler commands are also valid execution routes for a user-requested, authorized calculation when the MCP path is unavailable, incomplete, or blocked by MCP-specific ticket/path configuration. Preserve the user's exact target, paths, actions, and resource scope; a tool blocker neither grants nor revokes authority. Current tool names and required schema fields are generated in `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` by `tools/mcp/generate_runbook_contract_refs.py`.
 
 ## Ordinary Work: assist and reproducible
 
@@ -18,6 +18,7 @@ Use `assist` for ordinary calculations; `reproducible` also does not require the
 - Check actual geometry, charge, multiplicity, method, basis, route, Link0 resources, scratch, and executable availability. A technical problem remains a blocker; absent research paperwork is not one.
 - Protect existing inputs, outputs, and checkpoints. Preserve original checkpoint evidence during recovery; do not silently change method, basis, charge, or multiplicity.
 - Cleanup, cancellation, or work outside the existing authorization scope requires appropriate separate authorization.
+- If an ordinary calculation is blocked only by MCP behavior, continue through direct SSH/shell when the user's existing authorization covers the requested action and scope; do not pause solely to repair MCP.
 
 An exploratory calculation does not need publication qualification before it can run. Normal termination, parsed outputs, scientific acceptance, and claim release remain distinct.
 
@@ -31,7 +32,7 @@ For controlled submission:
 - Require method/route/resource reasons from decision refs or a manual reproduction contract.
 - Apply the authorization checks required by the controlled execution contract.
 - Keep `normal_termination`, scientific gates, evidence records, and claim release separate.
-- Stop on any missing gate. Do not replace blocked MCP gates with direct shell commands.
+- Stop on a missing gate required by the selected `controlled` workflow. Do not apply controlled-only gates to ordinary work, and do not use SSH to bypass an applicable controlled gate.
 
 Pass decision and authority references in the controlled router call's decision context. Do not impose this context on ordinary work.
 

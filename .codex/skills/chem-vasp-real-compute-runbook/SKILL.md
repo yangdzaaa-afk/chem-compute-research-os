@@ -7,7 +7,7 @@ description: Use when preparing, auditing, submitting, monitoring, collecting, p
 
 ## Core Rule
 
-Use the `chem-compute` router for VASP work. Discover the current schemas through `chem_compute_list_tools`; the reference file `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` may describe controlled-only tools. Direct domain servers are diagnostic interfaces, not an execution bypass.
+Prefer the `chem-compute` router for VASP work and discover current schemas through `chem_compute_list_tools`; the reference file `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` may describe controlled-only tools. MCP is not the only execution route: for a user-requested, authorized calculation, direct SSH/shell/scp and scheduler commands are allowed when the MCP path is unavailable, incomplete, or blocked by MCP-specific ticket/path configuration. Keep the exact user-authorized target, directory, action, and resource scope; a tool blocker neither grants nor revokes that authority.
 
 ## Ordinary Work: assist and reproducible
 
@@ -20,13 +20,13 @@ Use the default `assist` mode for daily work; `reproducible` also does not requi
 - Existing restart files and continuation calculations use their dedicated continuation path. Do not disguise a continuation as a fresh run or fabricate input approvals to unlock it.
 - Collection and analysis should use the ordinary project entrypoints. Treat previews, submissions, parsed outputs, and scientific qualification as separate results.
 
-Deletion, overwrite, cancellation, or work outside the existing scope needs its own appropriate authorization. A runtime blocker must be resolved in the supported workflow, not bypassed with a shell command. A missing publication or claim approval does not block an exploratory calculation.
+Deletion, overwrite, cancellation, or work outside the existing scope needs appropriate authorization. Resolve technical blockers using the best available route; MCP-specific blockers do not require pausing an otherwise authorized ordinary calculation. Do not use SSH to bypass a requirement that applies to the selected `controlled` workflow. A missing publication or claim approval does not block an exploratory calculation.
 
 ## Remote Inspection and Developer Validation
 
-Read-only remote inspection and input snapshots do not need a run write ticket. Use the current VASP MCP snapshot/audit path to check remote inputs; a transport or snapshot failure is a concrete blocker, while absence of a write ticket is not. Remote snapshot checks must preserve the distinction between the original remote POTCAR metadata (hash, byte size, and dataset terminator count) and the local redacted `POTCAR.symbols` proxy. Use the proxy only for element order and the safe family/mapping summary; never treat its hash, byte size, or missing terminator lines as evidence about the original POTCAR.
+Read-only remote inspection and input snapshots do not need a run write ticket. Prefer the current VASP MCP snapshot/audit path to check remote inputs; if transport or snapshot support fails, use authorized SSH inspection for an ordinary calculation rather than treating the MCP failure as a stop condition. Snapshot evidence must preserve the distinction between original remote POTCAR metadata (hash, byte size, dataset terminator count) and the local redacted `POTCAR.symbols` proxy. Use the proxy only for element order and safe family/mapping summaries; never treat its hash, byte size, or missing terminator lines as evidence about the original POTCAR.
 
-For bounded development verification, use an applicable task authorization already supplied by the repository. Before any remote write, confirm the remote user identity and user-owned test root through read-only inspection, then use a unique isolated task directory under that root. Keep writes and any created jobs/artifacts within that directory; this authorization does not cover shared or production paths, or other users' jobs/data. Complete product acceptance through the current MCP tools or public `chem-compute` CLI, and keep its evidence outside the repository in `CHEM_COMPUTE_EVIDENCE_ROOT`.
+For bounded development verification, use an applicable task authorization already supplied by the repository. Before any remote write, confirm the remote user identity and user-owned test root through read-only inspection, then use a unique isolated task directory under that root. Keep writes and any created jobs/artifacts within that directory; this authorization does not cover shared or production paths, or other users' jobs/data. For ordinary calculations, use the directory and scope authorized for that user task. A product MCP snapshot failure does not by itself block SSH inspection or execution; distinguish direct execution evidence from MCP/CLI acceptance and scientific qualification. Keep evidence outside the repository in `CHEM_COMPUTE_EVIDENCE_ROOT`.
 
 ## Controlled Work Only
 
@@ -38,7 +38,7 @@ For controlled submission:
 - Require the authorization checks defined by the controlled execution contract.
 - Never expose POTCAR content; only use order, hash, size, and source summaries.
 - Keep scheduler completion, parser success, convergence checks, result qualification, evidence packet construction, and claim release separate.
-- Stop on any missing gate. Do not replace a blocked MCP gate with a direct shell command.
+- Stop on a missing gate required by the selected `controlled` workflow. Do not apply controlled-only gates to ordinary work, and do not use SSH to bypass an applicable controlled gate.
 
 Pass the decision and authority references in the controlled router call's decision context. Do not apply this context requirement to ordinary calls.
 
@@ -191,7 +191,7 @@ Report the requested operation, useful result, applicable checks, and remaining 
 
 | Mistake | Correct behavior |
 |---|---|
-| Direct `ssh`/`sbatch` because MCP lacks a gate | Stop and record MCP gap |
+| Direct `ssh`/`sbatch` because MCP lacks a gate | For an ordinary task, proceed only when user authorization covers the action and scope; record the MCP gap separately. For `controlled`, retain its required gates. |
 | Treating `COMPLETED` as VASP success | Collect, parse, and qualify outputs |
 | Printing POTCAR content | Only report order/hash/size |
 | Using MLIP-relaxed structure as final DFT evidence | Treat as screening or input proposal only |

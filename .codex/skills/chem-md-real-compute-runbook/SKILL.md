@@ -5,7 +5,7 @@ description: Use when preparing, authorizing, running, monitoring, collecting, o
 
 # Chem MD Real Compute Runbook
 
-Use the `chem-compute` router as the only normal MCP entrypoint. Direct `chem-md-engine` and `chem-md-analysis` servers are diagnostic interfaces and must not be used as an execution bypass.
+Prefer the `chem-compute` router as the integrated entrypoint. Direct `chem-md-engine` and `chem-md-analysis` servers remain diagnostic interfaces; SSH/shell/scp and scheduler commands are also allowed for a user-requested, authorized calculation when MCP is unavailable, incomplete, or blocked by MCP-specific ticket/path behavior. Preserve the user's authorized target, paths, action, and resources; an MCP blocker does not itself grant or revoke authority.
 
 ## Ordinary Work: assist and reproducible
 
@@ -16,7 +16,7 @@ Use default `assist` mode for daily work. Neither `assist` nor `reproducible` re
 - The existing bounded GROMACS short-run path can preview, submit, monitor, collect, and analyze within its implemented limits without a full ticket or project lease. Do not extend that exception to unbounded production runs or unrelated remote writes.
 - Other ordinary remote writes or calculations reuse an existing project authorization scope; the router derives operation tickets where required. Do not ask the user to recreate the same permission for each step.
 - Validate actual system/force-field compatibility, ensemble, integrator, timestep, thermostat/barostat, seed, run length, resource/storage limits, path boundaries, and stop conditions. Keep overwrite, cleanup, and cancellation controls.
-- Use current router execution paths; do not bypass a technical or authorization blocker with a shell fallback. Bounded developer validation follows repository standing authority rather than product ticket paperwork.
+- Prefer current router execution paths. If an ordinary calculation is blocked only by an MCP implementation or MCP-specific ticket/path restriction, continue through SSH/shell when the user's existing authorization covers the action and scope. A genuine missing authorization still blocks side effects. Bounded developer validation follows repository standing authority rather than product ticket paperwork.
 
 Record actual progress and collect useful outputs. Equilibration, effective sample size, uncertainty, replica agreement, finite-size/time-step sensitivity, and observable convergence determine what the outputs support. Missing statistical qualification limits the scientific conclusion; it does not prohibit an exploratory simulation or reading its results. Preserve `publication_ready=false` unless a separate product gate proves otherwise.
 
@@ -40,7 +40,7 @@ Controlled sequence:
 2. Validate the decision and authority context, system/force-field model, ensemble, integrator, timestep, thermostat/barostat, seed policy, equilibration, production length, and stop conditions.
 3. Validate trajectory/output manifest, storage budget, and artifact/provenance/evidence destinations.
 4. Create and check authorization before local writes, remote transfer, scheduler submission, or cleanup.
-5. Submit only through an engine-specific authorized MCP tool; never use direct `ssh`, `sbatch`, `qsub`, or shell fallback.
+5. Submit through an engine-specific authorized MCP tool. Do not use SSH/shell to bypass controlled-mode authorization or gates; the fallback described under ordinary work does not apply here.
 6. Monitor scheduler and MD progress separately. Scheduler completion is not trajectory validity.
 7. Collect byte-hashed trajectories, logs, topology/parameter files, seeds, and environment records.
 8. Parse with bounded tools and run statistical checks: equilibration removal, autocorrelation/effective sample size, block/bootstrap uncertainty, replica agreement, finite-size/time-step sensitivity where required, and convergence of the reported observable.

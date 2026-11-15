@@ -649,12 +649,19 @@ def authorization_check_project_lease(arguments: JsonDict) -> JsonDict:
 
 
 def _discover_project_lease_path(arguments: JsonDict) -> Path | None:
-    context = configured_authorization_context(arguments)
-    candidates = sorted(
-        context["ticket_root"].glob("*.lease.yaml"),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
+    approved_root, _ticket_root_policy_id = configured_approved_ticket_root(arguments)
+    search_root, _policy_id = resolve_requested_ticket_root(
+        arguments.get("ticket_root"), arguments
     )
+    candidates = []
+    for candidate in search_root.rglob("*.lease.yaml"):
+        try:
+            confined = assert_confined_ticket_path(candidate, approved_root=approved_root)
+        except (OSError, AuthorizationTicketRootPolicyError):
+            continue
+        if confined.is_file():
+            candidates.append(confined)
+    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     project_root = resolve_project_root(optional_string(arguments.get("project_root")))
     for candidate in candidates:
         try:

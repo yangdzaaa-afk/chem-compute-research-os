@@ -5,7 +5,7 @@ description: Use when preparing, authorizing, training, evaluating, or independe
 
 # Chem ML Real Compute Runbook
 
-Use the `chem-compute` router as the only normal MCP entrypoint. Direct `chem-ml-data`, `chem-ml-train`, and `chem-mlip` servers are diagnostic interfaces and must not bypass the router or authorization boundary.
+Prefer the `chem-compute` router as the integrated entrypoint. Direct `chem-ml-data`, `chem-ml-train`, and `chem-mlip` servers remain diagnostic interfaces; SSH/shell/scp and scheduler/backend commands are also allowed for a user-requested, authorized calculation or training task when MCP is unavailable, incomplete, or blocked by MCP-specific ticket/path behavior. Preserve the user's target, paths, actions, resource limits, and authorization scope; an MCP blocker does not itself grant or revoke authority.
 
 ## Ordinary Work: assist and reproducible
 
@@ -16,7 +16,7 @@ Use default `assist` mode for daily work. Neither `assist` nor `reproducible` re
 - Existing bounded MLIP single-structure scoring and short-relaxation paths retain their ticket exemptions, step/resource limits, allowed-target checks, project confinement, and output protection. Do not extend those exemptions to batch training or unbounded compute.
 - Ordinary batch training and other remote writes reuse an existing project authorization scope; the router derives operation tickets where required. Do not request duplicate manual tickets for each permitted step.
 - Validate actual data units and labels, dataset/model/checkpoint identity, resource limits, split consistency, path boundaries, and prevention of overwrite. Expose seed and parameter choices rather than silently changing them.
-- Use router execution paths. A technical or scope failure must be resolved, not bypassed with direct shell or scheduler calls. Bounded developer validation follows repository standing authority rather than product ticket paperwork.
+- Prefer router execution paths. If MCP blocks an ordinary task because of an implementation gap or MCP-specific ticket/path restriction, continue through SSH/shell when the user's existing authorization covers that exact task and scope. Resolve technical failures and do not bypass real authorization or resource limits. Bounded developer validation follows repository standing authority rather than product ticket paperwork.
 
 For model-quality claims, assess leakage, independent validation, uncertainty, seed variation, subgroup error, and out-of-distribution behavior. Missing independent evaluation prevents a validated-performance claim; it does not prohibit exploratory training or scoring. MLIP-relaxed structures remain screening/input proposals until independently validated. Preserve `publication_ready=false` unless a separate product claim gate passes.
 
@@ -40,7 +40,7 @@ Controlled sequence:
 2. Hash and validate dataset provenance, deduplication, train/validation/test or group split, leakage controls, units, labels, and missing-value policy.
 3. Validate model decision, parameter decision set, resource budget, checkpoint/artifact manifest, and independent evaluation plan.
 4. Create/check authorization before training, remote transfer, checkpoint writes, or cleanup.
-5. Execute only through an authorized router call; never use direct shell, scheduler, or backend fallback.
+5. Execute through an authorized router call. Do not use direct shell, scheduler, or backend execution to bypass controlled-mode authorization or gates; the fallback described under ordinary work does not apply here.
 6. Evaluate on a frozen independent split or external benchmark. Report uncertainty, seed/replica variation, calibration/error by subgroup, and out-of-distribution behavior.
 7. For MLIP relaxation or screening, label results as screening/input proposals until an independent scientific engine validates them.
 8. Persist artifacts, provenance, evidence, and report inputs. Keep model prediction, parser success, and scheduler completion separate from scientific acceptance and claim release.

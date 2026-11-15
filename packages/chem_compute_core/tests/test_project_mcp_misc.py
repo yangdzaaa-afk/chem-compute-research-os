@@ -463,6 +463,56 @@ def test_authorization_implicit_roots_are_isolated_by_project_root(
     assert Path(str(recorded["record_path"])).is_file()
 
 
+def test_authorization_discovers_project_lease_in_custom_scoped_subdirectory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.mcp.servers import authorization
+
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.delenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", raising=False)
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    approved_root, _policy_id = authorization.configured_approved_ticket_root(
+        {"project_root": str(project_root), "evidence_root": str(evidence_root)}
+    )
+    ticket_root = approved_root / "custom"
+    ticket_root.mkdir(parents=True)
+
+    created = authorization.authorization_create_project_lease(
+        {
+            "project_root": str(project_root),
+            "evidence_root": str(evidence_root),
+            "ticket_root": str(ticket_root),
+            "target": "yzw-cluster",
+            "remote_root": "/scratch/project",
+            "engines": ["vasp"],
+            "allowed_operations": ["submit"],
+            "resource_budget": "max_nodes=1 max_ntasks=1",
+            "walltime_budget": "max_walltime=00:10:00",
+            "ttl_seconds": 600,
+        }
+    )
+
+    lease_path = Path(str(created["lease_path"]))
+    assert lease_path.parent == ticket_root
+    lease_context = {"project_root": str(project_root), "evidence_root": str(evidence_root)}
+    assert authorization._discover_project_lease_path(lease_context) == lease_path
+    assert authorization._discover_project_lease_path(
+        {**lease_context, "ticket_root": str(ticket_root)}
+    ) == lease_path
+    checked = authorization.validate_project_lease_scope(
+        lease_context,
+        target="yzw-cluster",
+        engine="vasp",
+        operation="submit",
+        remote_paths=["/scratch/project/run"],
+    )
+    assert checked["status"] == "authorized"
+    assert checked["lease_path"] == str(lease_path)
+
+
 def test_authorization_record_execution_reuses_ticket_project_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
