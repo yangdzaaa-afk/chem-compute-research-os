@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -108,10 +109,18 @@ def test_neb_prepare_public_schema_accepts_project_lease_fields(neb_facade):
     assert errors == []
 
 
-def test_neb_prepare_execute_writes_exact_images_using_real_input_compiler(neb_facade):
+def test_neb_prepare_execute_writes_exact_images_when_hardlinks_are_unsupported(
+    neb_facade, monkeypatch
+):
     case = neb_facade
     source = case.project / "potcar-fixture"
     source.write_text("TITEL = PAW_PBE H 01Jan2000\nVRHFIN =H: s1\nEnd of Dataset\n")
+    import chem_compute_core.file_output
+
+    def unsupported_hardlink(*_args, **_kwargs):
+        raise OSError(errno.ENOTSUP, "hard links are unsupported by this filesystem")
+
+    monkeypatch.setattr(chem_compute_core.file_output.os, "link", unsupported_hardlink)
     result = case.server.chem_compute_project_prepare(
         {
             **case.arguments,

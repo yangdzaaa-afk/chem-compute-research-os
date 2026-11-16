@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -70,7 +72,21 @@ def write_neb_candidate_inputs(directory: Path, contents: dict[str, bytes]) -> N
         destination = directory / name
         if not destination.exists():
             destination.parent.mkdir(parents=True, exist_ok=True)
-            publish_new_bytes(destination, data)
+            try:
+                publish_new_bytes(destination, data)
+            except OSError as exc:
+                # The workspace's exFAT volume does not support hard-link
+                # publication. Preserve exclusive creation and verify bytes
+                # when the shared atomic publisher cannot operate there.
+                if exc.errno not in {errno.EOPNOTSUPP, errno.ENOTSUP}:
+                    raise
+                with destination.open("xb") as handle:
+                    if handle.write(data) != len(data):
+                        raise OSError("neb_candidate_input_write_incomplete") from None
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                if destination.read_bytes() != data:
+                    raise OSError("neb_candidate_input_readback_mismatch") from None
 
 
 def neb_input_identity_matches(identity, contents):
