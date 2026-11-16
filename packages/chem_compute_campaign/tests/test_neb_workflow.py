@@ -138,14 +138,17 @@ def test_neb_prepared_file_hash_mismatch_never_unlocks_submit(tmp_path, changed_
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("relative_local_dir", [False, True])
 @pytest.mark.parametrize("collected_input_mutation", [None, "neb-path.json", "01/POSCAR"])
 def test_neb_lifecycle_preserves_images_and_scheduler_attempt_to_honest_qualification(
-    tmp_path, collected_input_mutation
+    tmp_path, collected_input_mutation, relative_local_dir
 ):
     inputs = neb_inputs(tmp_path)
     calls = []
     local = Path(inputs["local_dir"])
     local.mkdir(parents=True)
+    if relative_local_dir:
+        inputs["local_dir"] = "collected"
     artifacts = []
     from chem_compute_vasp.modeling import NebCandidatePath
 
@@ -175,15 +178,18 @@ def test_neb_lifecycle_preserves_images_and_scheduler_attempt_to_honest_qualific
             return {"status": "running" if running else "completed", "job_id": "123",
                     "status_evidence_complete": True, "scheduler_terminal_confirmed": not running}
         if tool == "chem_compute_project_collect":
+            assert arguments["local_dir"] == str(local)
             assert arguments["artifact_names"] == inputs["artifact_names"]
             assert arguments["task_family"] == "neb"
             return {"status": "collected", "collect_executed": True,
                     "vasp_collection": {"collection_status": "completed", "artifacts": artifacts}}
         if tool == "chem_compute_project_analyze":
+            assert arguments["local_dir"] == str(local)
             assert arguments["analysis_kind"] == "neb"
             return {"status": "ok", "output_origin": "collected", "analysis_result": {"status": "parsed"},
                     "output_identity": {item["name"]: {"sha256": item["local_sha256"]} for item in artifacts}}
         assert tool == "chem_compute_real_run_qualify"
+        assert arguments["workdir"] == str(local)
         return {"status": "BLOCK", "qualification_blockers": ["neb_endpoint_energy_evidence_missing"]}
 
     request = _request(inputs, tmp_path)

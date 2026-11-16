@@ -312,7 +312,8 @@ NEB recipe 的其余输入沿用项目生命周期字段：`task_id`、绝对本
 输入 readback 和提交启动锁校验所有 image/hash，收回后再次核对候选身份；
 解析走已有 `vasp_parse_neb`，也可在项目 analyze 中指定 `analysis_kind="neb"`。
 现有 NEB parser 最多读取 32 个 image 目录；有约束的 endpoint 仍遵守原建模几何检查边界。
-每个阶段分别返回事实，正式 NEB barrier/transition-state 科学资格仍需已有专用资格入口的真实证据。
+recipe 的 qualify 当前仅记录通用资格门控观察，保持 `scientific_qualification_passed=false`；
+正式 NEB barrier/transition-state 科学资格仍需已有专用资格入口的真实证据。
 Slurm 完成、文件存在或 parser 成功都不会自动发布 barrier claim。
 
 同一问题包含多个量化输入时，由 Codex 在 `available_resources.material_settings`

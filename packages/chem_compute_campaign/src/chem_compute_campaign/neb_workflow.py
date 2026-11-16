@@ -198,7 +198,14 @@ def _prepare_neb_path(invocation, invoke_tool):
 def _with_neb_task(invocation):
     from dataclasses import replace
 
-    return replace(invocation, arguments={**invocation.arguments, "task_family": "neb"})
+    arguments = {**invocation.arguments, "task_family": "neb"}
+    local_dir = arguments.get("local_dir")
+    if (
+        isinstance(local_dir, str) and local_dir.strip()
+        and not Path(local_dir).is_absolute() and invocation.project_root
+    ):
+        arguments["local_dir"] = str((Path(invocation.project_root) / local_dir).resolve())
+    return replace(invocation, arguments=arguments)
 
 
 def _submit_neb_path(invocation, invoke_tool):
@@ -234,6 +241,7 @@ def _path_input_hashes(arguments):
 
 
 def _collection_arguments(invocation):
+    invocation = _with_neb_task(invocation)
     arguments = _project_lifecycle_arguments(invocation.arguments, project_root=invocation.project_root)
     arguments.pop("remote_root", None)
     return {
