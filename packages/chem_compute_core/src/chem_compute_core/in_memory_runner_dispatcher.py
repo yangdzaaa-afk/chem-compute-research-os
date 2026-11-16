@@ -14,6 +14,7 @@ from typing import Any
 from chem_compute_core._queue_authorization import (
     AuthorizationTicketResolver,
     LocalOperationAuthorization,
+    OperationAuthorizer,
 )
 from chem_compute_core._runner_dispatch_state import RunnerDispatchJournal, _json_identity
 from chem_compute_core.contracts import RunnerQueueState, RunnerQueueStatus
@@ -50,6 +51,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
         target_environment: str = "development",
         state_store: DurableStateStorePort | None = None,
         state_namespace: str | None = None,
+        operation_authorizer: OperationAuthorizer | None = None,
     ) -> None:
         """Initialize in-memory runner dispatcher.
 
@@ -78,6 +80,7 @@ class InMemoryRunnerDispatcher(RunnerDispatcherPort):
             skip_authorization=skip_authorization,
             authorization_ticket_resolver=authorization_ticket_resolver,
             target_environment=target_environment,
+            operation_authorizer=operation_authorizer,
         )
         self._journal = (
             RunnerDispatchJournal(

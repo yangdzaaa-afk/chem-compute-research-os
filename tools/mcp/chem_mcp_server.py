@@ -3315,6 +3315,9 @@ def compute_router_tools() -> list[ToolSpec]:
                 "Users do not prepare task graphs or tool calls. Preview is the default; execute=true "
                 "may submit within existing project authorization, never invents scientific parameters, "
                 "and requires durable plan/receipt saves. Unsupported routes remain previews."
+                " execution_backend=queue explicitly binds registered VASP recipe stages to the "
+                "existing durable queue and runner; dispatch_limit bounds ready-stage dispatches "
+                "per call (default 1, maximum 20). Preview never enqueues or dispatches."
             ),
             input_schema=object_schema(
                 {
@@ -3331,6 +3334,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "project_root": {"type": "string", "minLength": 1},
                     "recipe_id": {"type": "string", "minLength": 1},
                     "recipe_inputs": {"type": "object"},
+                    "execution_backend": {"type": "string", "enum": ["direct", "queue"]},
+                    "dispatch_limit": {"type": "integer", "minimum": 1, "maximum": 20},
                     "steps": {
                         "type": "array",
                         "items": {
@@ -3377,6 +3382,8 @@ def compute_router_tools() -> list[ToolSpec]:
                 "Continue a previously waiting research plan from its project-local plan record. "
                 "The current monitor stage is invoked again; completed prerequisite stages are not "
                 "repeated, and collection/analysis remain blocked until a terminal observation exists."
+                " Queued plans require execute=true to advance and rotate resume_token after "
+                "each bounded call; repeating the same token returns the saved outcome."
             ),
             input_schema=object_schema(
                 {
@@ -3384,6 +3391,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "plan_id": {"type": "string", "minLength": 1},
                     "resume_token": {"type": "string", "minLength": 1},
                     "execute": {"type": "boolean"},
+                    "dispatch_limit": {"type": "integer", "minimum": 1, "maximum": 20},
                 },
                 required=["project_root", "plan_id", "resume_token"],
             ),
@@ -12907,7 +12915,143 @@ def _research_contains_redacted(value: Any) -> bool:
     return isinstance(value, str) and "[redacted]" in value
 
 
-def _run_persisted_research(store, plan: JsonDict, request, *, previous=None) -> JsonDict:
+def _run_queued_research(
+    store, plan: JsonDict, *, dispatch_limit: int, consumed_token: str | None = None
+) -> JsonDict:
+    from chem_compute_campaign.queued_recipe import (
+        PROFILE,
+        advance_queued_recipe,
+        restore_recipe_context,
+    )
+    from chem_compute_campaign.workflow_recipe_registry import get_default_workflow_recipe_registry
+    from chem_compute_core.durable_state import (
+        DurableStateKey,
+        DurableStateWriteRequest,
+        durable_state_payload_sha256,
+    )
+    from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+    from chem_compute_core import SqliteQueueConsumer
+
+    saved = store.read(plan["plan_id"])
+    if saved is None:
+        raise ValueError("research_plan_missing")
+    # The derived plan deliberately redacts remote locations. Keep first-call
+    # operational inputs, then recover them from the existing durable adapter
+    # state on later calls; never dispatch the redacted view as real input.
+    plan = {**saved, **plan, "plan_content_sha256": saved["plan_content_sha256"]}
+    tools = build_tools("compute")
+    root = store.project_root
+    recipe = get_default_workflow_recipe_registry().recipe(plan["recipe_id"], mode="execute")
+    stage_ids = {stage.stage_id for stage in recipe.stages}
+
+    def authorize_operation(source, action):
+        # A queue operation authorizes only invoking this saved finite recipe.
+        # Each domain tool retains its current project/remote authorization gate.
+        if action not in {"queue.enqueue", "queue.dispatch", "runner.dispatch"} or (
+            source.campaign_id != plan["plan_id"]
+            or source.runner_profile_ref != PROFILE
+            or source.engine_family != "vasp"
+            or source.task_payload.get("plan_sha256") != plan["plan_content_sha256"]
+            or source.task_payload.get("recipe_id") != plan["recipe_id"]
+            or source.task_payload.get("stage_id") not in stage_ids
+            or source.task_id != f"{plan['plan_id']}.{source.task_payload.get('stage_id')}"
+            or source.task_payload.get("recipe_sha256")
+            != durable_state_payload_sha256(recipe.model_dump(mode="json"))
+        ):
+            raise ValueError("workflow_queue_operation_scope_mismatch")
+
+    def invoke(tool_name, tool_arguments):
+        tool_arguments.setdefault("project_root", str(root))
+        result = invoke_mcp_tool(
+            "compute",
+            tool_name,
+            tools,
+            tool_arguments,
+            execution_mode=active_execution_mode() or configured_execution_mode(),
+        )
+        payload = result.get("payload")
+        if result.get("call_status") != "ok":
+            return {
+                "status": "failed",
+                "blockers": [(result.get("error") or {}).get("code") or "project_tool_call_failed"],
+            }
+        return dict(payload) if isinstance(payload, dict) else {"status": "unknown"}
+
+    directory = root / ".chem-compute" / "workbench"
+    queue = SqliteQueueConsumer(
+        database_path=directory / "research-queue.sqlite3",
+        skip_authorization=False,
+        operation_authorizer=authorize_operation,
+    )
+    state = SqliteDurableStateStore(database_path=directory / "research-dispatch.sqlite3")
+    plan = restore_recipe_context(plan, state)
+    key = DurableStateKey(
+        scope="campaign.recipe_advance",
+        entity_id=hashlib.sha256(
+            f"{plan['plan_id']}:{consumed_token or 'initial'}".encode()
+        ).hexdigest(),
+    )
+    prior = state.read(key)
+    if prior is not None and "outcome" in prior.payload:
+        payload = {**prior.payload["outcome"], "side_effects_executed": False}
+    else:
+        if prior is None:
+            marker = state.compare_and_set(
+                DurableStateWriteRequest(
+                    key=key,
+                    schema_ref="chem_compute_campaign.recipe_advance.v1",
+                    expected_revision=0,
+                    payload={"status": "advancing"},
+                    recorded_at=datetime.now(UTC),
+                )
+            )
+            if marker.record is None:
+                raise ValueError("workflow_queue_advance_marker_failed")
+        payload = advance_queued_recipe(
+            plan=plan,
+            registry=get_default_workflow_recipe_registry(),
+            queue=queue,
+            state_store=state,
+            invoke_tool=invoke,
+            operation_authorizer=authorize_operation,
+            limit=dispatch_limit,
+            reconcile_only=prior is not None,
+        )
+        payload["continuation_request_ref"] = consumed_token
+    try:
+        state.compare_and_set(
+            DurableStateWriteRequest(
+                key=key,
+                schema_ref="chem_compute_campaign.recipe_advance.v1",
+                expected_revision=prior.revision if prior else 1,
+                payload={"outcome": payload},
+                recorded_at=datetime.now(UTC),
+            )
+        )
+        store.write_receipt(plan["plan_id"], payload)
+    except (ValueError, OSError, TypeError) as exc:
+        return {
+            **payload,
+            "status": "blocked",
+            "execution_outcome": payload["status"],
+            "blockers": [*payload.get("blockers", []), "research_receipt_persistence_failed"],
+            "plan_persistence": _research_persistence_error(exc),
+            "next_action": "队列已保存真实执行状态;先对账,不要重新提交。",
+            "needs_user_intervention": True,
+        }
+    return {
+        **payload,
+        "plan": _research_plan_view(plan),
+        "plan_persistence": {"status": "saved", "recoverable": True},
+    }
+
+
+def _run_persisted_research(
+    store, plan: JsonDict, request, *, previous=None, dispatch_limit: int = 1
+) -> JsonDict:
+    if plan.get("execution_backend") == "queue":
+        return _run_queued_research(store, plan, dispatch_limit=dispatch_limit)
     from chem_compute_campaign.autonomous_orchestration import (
         continue_autonomous_research,
         orchestrate_autonomous_research,
@@ -13012,6 +13156,16 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
         return _research_blocked(str(exc))
     recipe_registry = get_default_workflow_recipe_registry()
     recipe_id = arguments.get("recipe_id")
+    execution_backend = arguments.get("execution_backend", "direct")
+    if execution_backend not in {"direct", "queue"}:
+        return _research_blocked("workflow_execution_backend_not_supported")
+    if execution_backend == "queue" and (
+        not isinstance(recipe_id, str) or not recipe_id.startswith("vasp.")
+    ):
+        return _research_blocked("workflow_queue_requires_registered_vasp_recipe")
+    dispatch_limit = arguments.get("dispatch_limit", 1)
+    if type(dispatch_limit) is not int or not 1 <= dispatch_limit <= 20:
+        return _research_blocked("workflow_queue_dispatch_limit_invalid")
     if recipe_id is not None:
         if not isinstance(recipe_id, str):
             return _research_blocked("workflow_recipe_not_registered")
@@ -13049,6 +13203,14 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
     except (ValueError, TypeError) as exc:
         return _research_blocked(str(exc))
     plan_payload = plan.model_dump(mode="json")
+    if execution_backend == "queue":
+        # Backend belongs to plan identity: a queued execution cannot reuse a
+        # historical direct receipt or change execution paths on continuation.
+        plan_payload["execution_backend"] = "queue"
+        plan_payload["plan_id"] = "research-plan." + hashlib.sha256(
+            (plan.plan_id + ":queue").encode()
+        ).hexdigest()[:24]
+        plan = plan.model_copy(update={"plan_id": plan_payload["plan_id"]})
     if request.recipe_id is None:
         plan_payload.pop("recipe_id", None)
         plan_payload.pop("recipe_inputs", None)
@@ -13093,7 +13255,9 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
                         "plan_persistence": {"status": "saved", "recoverable": True},
                     }
                 execution_request = request.model_copy(update={"steps": plan.steps})
-                return _run_persisted_research(store, plan_payload, execution_request)
+                return _run_persisted_research(
+                    store, plan_payload, execution_request, dispatch_limit=dispatch_limit
+                )
     except (ValueError, OSError, TypeError) as exc:
         persistence = _research_persistence_error(exc)
         if execute:
@@ -13250,6 +13414,33 @@ def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
             if plan is None:
                 return _research_blocked("research_plan_missing")
             latest = plan.get("latest_receipt")
+            if plan.get("execution_backend") == "queue":
+                if not supplied_token or not isinstance(latest, dict):
+                    return _research_blocked(
+                        "research_resume_token_invalid", plan=_research_plan_view(plan)
+                    )
+                if supplied_token == latest.get("continuation_request_ref"):
+                    return {
+                        **latest,
+                        "side_effects_executed": False,
+                        "plan": _research_plan_view(plan),
+                    }
+                if supplied_token != latest.get("resume_token"):
+                    return _research_blocked(
+                        "research_resume_token_invalid", plan=_research_plan_view(plan)
+                    )
+                if arguments.get("execute") is not True:
+                    return {
+                        **latest,
+                        "plan": _research_plan_view(plan),
+                        "side_effects_executed": False,
+                    }
+                return _run_queued_research(
+                    store,
+                    plan,
+                    dispatch_limit=arguments.get("dispatch_limit", 1),
+                    consumed_token=supplied_token,
+                )
             if (
                 not supplied_token
                 or not isinstance(latest, dict)

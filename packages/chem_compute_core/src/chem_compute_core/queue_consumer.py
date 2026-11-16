@@ -58,8 +58,8 @@ class QueueTaskSpec(_FrozenModel):
     runner_profile_ref: str = Field(min_length=1)
     priority: QueueTaskPriority = QueueTaskPriority.NORMAL
     task_payload: dict[str, Any]
-    authorization_ref: DomainRef
-    decision_package_ref: DomainRef
+    authorization_ref: DomainRef | None = None
+    decision_package_ref: DomainRef | None = None
     evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
     depends_on_task_ids: tuple[str, ...] = Field(default_factory=tuple)
     resource_hints: dict[str, Any] = Field(default_factory=dict)

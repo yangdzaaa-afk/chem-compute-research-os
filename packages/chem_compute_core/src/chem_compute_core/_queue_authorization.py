@@ -23,6 +23,7 @@ from chem_compute_core.runner_dispatcher import RunnerDispatchRequest
 AuthorizationTicketResolver = Callable[
     [DomainRef], AuthorizationTicketModel | QueueTaskAuthorizationBinding | None
 ]
+OperationAuthorizer = Callable[[QueueTaskSpec | RunnerDispatchRequest, str], None]
 
 # Existing runner budget names, plus the explicit hints used by campaign callers.
 # Other hints are metadata, not an inferred or authorized resource budget.
@@ -70,6 +71,7 @@ class LocalOperationAuthorization:
         skip_authorization: bool,
         authorization_ticket_resolver: AuthorizationTicketResolver | None,
         target_environment: str,
+        operation_authorizer: OperationAuthorizer | None = None,
     ) -> None:
         if type(skip_authorization) is not bool:
             raise ValueError("skip_authorization must be a bool")
@@ -82,6 +84,9 @@ class LocalOperationAuthorization:
         self._skip = skip_authorization
         self._resolver = authorization_ticket_resolver
         self._environment = target_environment
+        if operation_authorizer is not None and not callable(operation_authorizer):
+            raise ValueError("operation_authorizer must be callable")
+        self._operation_authorizer = operation_authorizer
 
     @overload
     def authorize(self, spec: RunnerDispatchRequest, *, action: str) -> RunnerDispatchRequest: ...
@@ -92,6 +97,10 @@ class LocalOperationAuthorization:
     def authorize(
         self, spec: QueueTaskSpec | RunnerDispatchRequest, *, action: str
     ) -> QueueTaskSpec | RunnerDispatchRequest:
+        if self._operation_authorizer is not None:
+            checked = type(spec).model_validate_json(spec.model_dump_json())
+            self._operation_authorizer(checked, action)
+            return checked
         if self._skip:
             return spec
         try:
@@ -100,7 +109,7 @@ class LocalOperationAuthorization:
             )
             checked = model.model_validate(spec.model_dump(mode="python"))
             ref = checked.authorization_ref
-            if ref.ref_type != "authorization" or not ref.ref_id.strip():
+            if ref is None or ref.ref_type != "authorization" or not ref.ref_id.strip():
                 raise ValueError("authorization_reference_invalid")
             ticket = None
             bound = False
@@ -148,7 +157,7 @@ class LocalOperationAuthorization:
             if isinstance(checked, QueueTaskSpec):
                 refs.append(checked.graph_id)
             refs.extend([checked.task_id, ref.ref_id])
-            if isinstance(checked, RunnerDispatchRequest):
+            if isinstance(checked, RunnerDispatchRequest) and checked.decision_package_ref is not None:
                 refs.append(checked.decision_package_ref.ref_id)
             evaluation = evaluate_authorization_ticket_for_side_effect(
                 ticket,

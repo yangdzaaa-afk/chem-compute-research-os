@@ -1,0 +1,435 @@
+"""Bind finite registered recipes to the existing queue and dispatcher.
+
+The runner executes existing recipe adapters. Its records use the application's
+existing durable-state store; they are observations, never execution authority.
+An interrupted operation stays unknown. Only a saved waiting monitor can be
+observed again, with the same attempt and continuation identity.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import Any
+
+from chem_compute_core.durable_state import (
+    DurableStateKey,
+    DurableStateStorePort,
+    DurableStateWriteRequest,
+    DurableStateWriteStatus,
+    durable_state_payload_sha256,
+)
+from chem_compute_core.runner_dispatcher import RunnerSubmissionRejectedError
+from chem_compute_core.workflow_envelope import StageReceipt
+
+from chem_compute_campaign.autonomous_orchestration import (
+    AutonomousStepResult,
+    _invoke_registered_recipe_stage,
+    _recipe_steps,
+)
+from chem_compute_campaign.campaign_queue_orchestrator import CampaignQueueOrchestrator
+from chem_compute_campaign.task_graph import CampaignDagNodeSpec
+from chem_compute_campaign.workflow_recipe_registry import (
+    ToolInvoker,
+    WorkflowRecipeRegistry,
+    validate_recipe_inputs,
+)
+from chem_compute_core import (
+    InMemoryRunnerDispatcher,
+    QueueTaskSpec,
+    QueueTaskState,
+    RunnerCapabilities,
+    RunnerDispatchReceipt,
+    RunnerDispatchRequest,
+    RunnerQueueState,
+    RunnerQueueStatus,
+)
+
+PROFILE = "registered-recipe.v1"
+SCHEMA = "chem_compute_campaign.queued_recipe_stage.v1"
+
+
+def restore_recipe_context(plan: Mapping[str, Any], store: DurableStateStorePort) -> dict[str, Any]:
+    """Retain operational paths in existing adapter state, apart from plan views."""
+    key = DurableStateKey(scope="campaign.recipe_context", entity_id=plan["plan_id"])
+    schema = "chem_compute_campaign.queued_recipe_context.v1"
+    record = store.read(key)
+    if record is None:
+        payload = {
+            "plan_content_sha256": plan["plan_content_sha256"],
+            "recipe_inputs": plan["recipe_inputs"],
+            "resource_scope": {"project_root": plan["resource_scope"].get("project_root")},
+        }
+
+        def redacted(value):
+            if isinstance(value, Mapping):
+                if any(
+                    any(
+                        part in str(key).lower()
+                        for part in ("secret", "token", "password", "credential", "ticket")
+                    )
+                    for key in value
+                ):
+                    raise ValueError("workflow_queue_secret_input_not_persistable")
+                return any(redacted(item) for item in value.values())
+            if isinstance(value, list):
+                return any(redacted(item) for item in value)
+            return isinstance(value, str) and "[redacted]" in value
+
+        if redacted(payload):
+            raise ValueError("workflow_queue_execution_context_unavailable")
+        receipt = store.compare_and_set(
+            DurableStateWriteRequest(
+                key=key,
+                schema_ref=schema,
+                expected_revision=0,
+                payload=payload,
+                recorded_at=datetime.now(UTC),
+            )
+        )
+        record = receipt.record
+    if (
+        record is None
+        or record.schema_ref != schema
+        or (record.payload.get("plan_content_sha256") != plan["plan_content_sha256"])
+    ):
+        raise ValueError("workflow_queue_execution_context_mismatch")
+    return {**plan, **record.payload}
+
+
+class RegisteredRecipeRunner:
+    """Engine runner adapter for the finite application-owned recipe registry."""
+
+    def __init__(
+        self,
+        *,
+        plan: Mapping[str, Any],
+        registry: WorkflowRecipeRegistry,
+        queue,
+        state_store: DurableStateStorePort,
+        invoke_tool: ToolInvoker,
+    ):
+        self.plan = plan
+        self.registry = registry
+        self.recipe = registry.recipe(str(plan["recipe_id"]), mode="execute")
+        self.inputs = validate_recipe_inputs(self.recipe, plan.get("recipe_inputs") or {})
+        self.queue = queue
+        self.store = state_store
+        self.invoke_tool = invoke_tool
+        self.stages = {stage.stage_id: stage for stage in self.recipe.stages}
+        self.steps = {step.step_id: step for step in _recipe_steps(self.recipe)}
+
+    def _key(self, run_id: str) -> DurableStateKey:
+        return DurableStateKey(scope="campaign.recipe_stage", entity_id=run_id)
+
+    def _read(self, run_id: str):
+        record = self.store.read(self._key(run_id))
+        if record is None or record.schema_ref != SCHEMA:
+            raise ValueError("workflow_queue_run_missing")
+        return record
+
+    def _save(self, run_id: str, revision: int, payload: dict[str, Any]) -> None:
+        receipt = self.store.compare_and_set(
+            DurableStateWriteRequest(
+                key=self._key(run_id),
+                schema_ref=SCHEMA,
+                expected_revision=revision,
+                payload=payload,
+                recorded_at=datetime.now(UTC),
+            )
+        )
+        if receipt.status == DurableStateWriteStatus.CONFLICT:
+            raise ValueError("workflow_queue_stage_conflict")
+
+    def result(self, run_id: str) -> dict[str, Any] | None:
+        record = self._read(run_id)
+        value = record.payload.get("result")
+        return dict(value) if isinstance(value, dict) else None
+
+    def _execute(self, run_id: str, revision: int, payload: dict[str, Any], *, resumed=None):
+        stage = self.stages[payload["stage_id"]]
+        completed = {}
+        for parent in stage.depends_on:
+            task = self.queue.get_task(f"{self.plan['plan_id']}.{parent}")
+            if task is None or task.state != QueueTaskState.COMPLETED or not task.run_id:
+                raise ValueError("workflow_queue_predecessor_unavailable")
+            result = self.result(task.run_id)
+            if result is None:
+                raise ValueError("workflow_queue_predecessor_receipt_missing")
+            completed[parent] = AutonomousStepResult(
+                step_id=parent,
+                tool_name=self.stages[parent].tool_name,
+                status="completed",
+                result=result,
+            )
+        payload = {key: value for key, value in payload.items() if key != "result"}
+        self._save(run_id, revision, {**payload, "state": "executing"})
+        try:
+            result = dict(
+                _invoke_registered_recipe_stage(
+                    step=self.steps[stage.stage_id],
+                    stage=stage,
+                    recipe=self.recipe,
+                    inputs=self.inputs,
+                    registry=self.registry,
+                    invoke_tool=self.invoke_tool,
+                    completed=completed,
+                    resume_stage_receipts={stage.stage_id: resumed} if resumed else {},
+                    workflow_id=self.plan["plan_id"],
+                    resume_token=None,
+                    project_root=self.plan["resource_scope"].get("project_root"),
+                )
+            )
+        except Exception as exc:
+            # An exception after crossing the adapter boundary cannot prove
+            # that submit did not happen. Never replay this stage automatically.
+            self._save(
+                run_id,
+                revision + 1,
+                {
+                    **payload,
+                    "state": "unknown",
+                    "blocker": type(exc).__name__,
+                },
+            )
+            return
+        self._save(run_id, revision + 1, {**payload, "state": "observed", "result": result})
+
+    def submit_dispatch(self, request: RunnerDispatchRequest) -> str:
+        stage_id = request.task_payload.get("stage_id")
+        if stage_id not in self.stages:
+            raise RunnerSubmissionRejectedError("workflow_queue_stage_not_registered")
+        run_id = "recipe-run." + durable_state_payload_sha256({"task": request.task_id})[:32]
+        if self.store.read(self._key(run_id)) is not None:
+            raise ValueError("workflow_queue_stage_already_reserved")
+        payload = {"stage_id": stage_id, "request": request.model_dump(mode="json")}
+        self._execute(run_id, 0, payload)
+        return run_id
+
+    def submit_task(self, **kwargs):
+        raise RunnerSubmissionRejectedError("workflow_queue_requires_dispatch_context")
+
+    def recover_accepted_submission(self, request: RunnerDispatchRequest):
+        run_id = "recipe-run." + durable_state_payload_sha256({"task": request.task_id})[:32]
+        record = self.store.read(self._key(run_id))
+        if record is None:
+            return None
+        saved = RunnerDispatchRequest.model_validate(record.payload["request"])
+        if saved.model_dump(exclude={"requested_at"}) != request.model_dump(
+            exclude={"requested_at"}
+        ):
+            raise ValueError("workflow_queue_dispatch_identity_mismatch")
+        return RunnerDispatchReceipt(
+            task_id=request.task_id,
+            run_id=run_id,
+            engine_family=request.engine_family,
+            runner_profile_ref=request.runner_profile_ref,
+            initial_state=self.get_status(run_id).state,
+            dispatch_claim_id=request.dispatch_claim_id,
+            queue_task_spec_sha256=request.queue_task_spec_sha256,
+        )
+
+    def get_status(self, run_id: str) -> RunnerQueueStatus:
+        record = self._read(run_id)
+        result = record.payload.get("result") or {}
+        state = {
+            "completed": RunnerQueueState.COMPLETED,
+            "failed": RunnerQueueState.FAILED,
+            "blocked": RunnerQueueState.FAILED,
+            "cancelled": RunnerQueueState.CANCELLED,
+            "waiting": RunnerQueueState.RUNNING,
+        }.get(result.get("status"), RunnerQueueState.OBSERVED)
+        return RunnerQueueStatus(run_id=run_id, state=state)
+
+    def observe_waiting(self, run_id: str) -> None:
+        record = self._read(run_id)
+        result = record.payload.get("result") or {}
+        if result.get("status") != "waiting":
+            return
+        stage = self.stages[record.payload["stage_id"]]
+        if stage.stage_kind != "monitor":
+            raise ValueError("workflow_queue_waiting_operation_not_observable")
+        previous = StageReceipt.model_validate(result["stage_receipt"])
+        self._execute(run_id, record.revision, record.payload, resumed=previous)
+
+    def collect_artifacts(self, run_id: str) -> tuple[str, ...]:
+        result = self.result(run_id)
+        if result is None or result.get("status") != "completed":
+            raise ValueError("workflow_queue_output_unavailable")
+        receipt = StageReceipt.model_validate(result["stage_receipt"])
+        if not receipt.output_refs:
+            raise ValueError("workflow_queue_output_refs_missing")
+        return (receipt.receipt_ref, *(ref.ref_id for ref in receipt.output_refs))
+
+    def cancel(self, run_id: str):
+        raise ValueError("workflow_queue_cancel_not_supported")
+
+    def get_capabilities(self) -> RunnerCapabilities:
+        return RunnerCapabilities(
+            engine_family="vasp",
+            supported_profiles=(PROFILE,),
+            max_concurrent_runs=1,
+            current_load=0,
+            available_capacity=1,
+        )
+
+
+def advance_queued_recipe(
+    *,
+    plan,
+    registry,
+    queue,
+    state_store,
+    invoke_tool,
+    operation_authorizer,
+    limit: int = 1,
+    reconcile_only: bool = False,
+) -> dict[str, Any]:
+    """Enqueue idempotently and advance at most ``limit`` registered stages."""
+    if type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError("workflow_queue_dispatch_limit_invalid")
+    runner = RegisteredRecipeRunner(
+        plan=plan, registry=registry, queue=queue, state_store=state_store, invoke_tool=invoke_tool
+    )
+    plan_id = plan["plan_id"]
+    recipe = runner.recipe
+    if not recipe.recipe_id.startswith("vasp."):
+        raise ValueError("workflow_queue_engine_not_supported")
+    nodes = tuple(
+        CampaignDagNodeSpec(
+            node_id=stage.stage_id,
+            engine_family="vasp",
+            owner_package="chem_compute_campaign",
+            node_type="registered_recipe_stage",
+            task_ref_id=f"{plan_id}.{stage.stage_id}",
+            task_ref_type="workflow_stage",
+            depends_on=stage.depends_on,
+        )
+        for stage in recipe.stages
+    )
+    for stage in recipe.stages:
+        spec = QueueTaskSpec(
+            task_id=f"{plan_id}.{stage.stage_id}",
+            campaign_id=plan_id,
+            graph_id=plan_id,
+            node_id=stage.stage_id,
+            engine_family="vasp",
+            runner_profile_ref=PROFILE,
+            task_payload={
+                "plan_id": plan_id,
+                "recipe_id": recipe.recipe_id,
+                "stage_id": stage.stage_id,
+                "plan_sha256": plan["plan_content_sha256"],
+                "recipe_sha256": durable_state_payload_sha256(recipe.model_dump(mode="json")),
+            },
+            depends_on_task_ids=tuple(f"{plan_id}.{parent}" for parent in stage.depends_on),
+        )
+        existing = queue.get_task(spec.task_id)
+        if existing is None:
+            queue.enqueue_task(spec)
+        elif existing.spec.model_dump(exclude={"enqueued_at"}) != spec.model_dump(
+            exclude={"enqueued_at"}
+        ):
+            raise ValueError("workflow_queue_task_conflict")
+    dispatcher = InMemoryRunnerDispatcher(
+        skip_authorization=False,
+        operation_authorizer=operation_authorizer,
+        state_store=state_store,
+        state_namespace=plan_id,
+    )
+    dispatcher.register_runner("vasp", runner)
+    orchestrator = CampaignQueueOrchestrator(queue_consumer=queue, runner_dispatcher=dispatcher)
+    for stage in recipe.stages:
+        task = queue.get_task(f"{plan_id}.{stage.stage_id}")
+        if (
+            not reconcile_only
+            and task.run_id
+            and task.state in {QueueTaskState.DISPATCHED, QueueTaskState.RUNNING}
+        ):
+            runner.observe_waiting(task.run_id)
+    reconciliation = orchestrator.reconcile_active_tasks(
+        campaign_id=plan_id,
+        graph_id=plan_id,
+        nodes=nodes,
+    )
+    dispatched = (
+        ()
+        if reconcile_only
+        else orchestrator.dispatch_ready_tasks(campaign_id=plan_id, limit=limit)
+    )
+    schedule = orchestrator.poll_and_update(campaign_id=plan_id, graph_id=plan_id, nodes=nodes)
+    records = [queue.get_task(f"{plan_id}.{stage.stage_id}") for stage in recipe.stages]
+    bindings = []
+    for task in records:
+        result = runner.result(task.run_id) if task.run_id else None
+        receipt = StageReceipt.model_validate(result["stage_receipt"]) if result else None
+        bindings.append(
+            {
+                "node_id": task.spec.node_id,
+                "task_id": task.spec.task_id,
+                "dispatch_claim_id": task.dispatch_claim_id,
+                "run_id": task.run_id,
+                "queue_attempt_id": task.attempt_id,
+                "stage_attempt_id": receipt.attempt_id if receipt else None,
+                "stage_receipt_ref": receipt.receipt_ref if receipt else None,
+                "completion_receipt": task.completion_receipt.model_dump(mode="json")
+                if task.completion_receipt
+                else None,
+                "output_refs": [ref.model_dump(mode="json") for ref in receipt.output_refs]
+                if receipt
+                else [],
+            }
+        )
+    results = [runner.result(task.run_id) for task in records if task.run_id]
+    results = [result for result in results if result]
+    finished = all(task.state == QueueTaskState.COMPLETED for task in records)
+    failed = any(
+        task.state in {QueueTaskState.FAILED, QueueTaskState.CANCELLED, QueueTaskState.BLOCKED}
+        for task in records
+    )
+    unknown = any(
+        task.dispatch_claim_id
+        or (task.run_id and runner.get_status(task.run_id).state == RunnerQueueState.OBSERVED)
+        for task in records
+        if task.state != QueueTaskState.COMPLETED
+    )
+    status = "completed" if finished else "blocked" if failed or unknown else "waiting"
+    return {
+        "status": status,
+        "plan_id": plan_id,
+        "execution_backend": "queue",
+        "resume_token": f"queue:{plan_id}:"
+        + durable_state_payload_sha256(
+            {
+                "tasks": [task.model_dump(mode="json") for task in records],
+                "runner_revisions": [
+                    runner._read(task.run_id).revision for task in records if task.run_id
+                ],
+            }
+        )[:20]
+        if status == "waiting"
+        else None,
+        "needs_continuation": status == "waiting",
+        "needs_user_intervention": status == "blocked",
+        "blockers": list(
+            dict.fromkeys(
+                [blocker for result in results for blocker in result.get("blockers", [])]
+                + [blocker for report in reconciliation for blocker in report.blockers]
+                + (["workflow_queue_submission_outcome_unknown"] if unknown else [])
+            )
+        ),
+        "next_action": "Continue the saved queue plan; unknown submissions require reconciliation.",
+        "qualification_ceiling": "not_qualified",
+        "publication_ready": False,
+        "can_promote_to_success": False,
+        "queue_tasks": [task.model_dump(mode="json") for task in records],
+        "stage_bindings": bindings,
+        "dispatch_results": [item.model_dump(mode="json") for item in dispatched],
+        "reconciliation": [item.model_dump(mode="json") for item in reconciliation],
+        "schedule": schedule.model_dump(mode="json"),
+        "stage_receipts": [result["stage_receipt"] for result in results],
+        "next_stage_handoffs": [
+            handoff for result in results for handoff in result.get("handoffs", [])
+        ],
+        "side_effects_executed": bool(dispatched),
+    }

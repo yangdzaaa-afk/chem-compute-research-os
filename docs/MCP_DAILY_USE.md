@@ -224,6 +224,74 @@ VASP 的输入生成、上传、预检设置分别用现有 `input_bundle_argume
 作业等待时保持等待，重复初始请求不会重投；结果收回和解析后进入已有工作台。
 该路径仍由活动调用推进。
 
+已注册的 VASP recipe 可通过同一个研究入口选择持久队列执行。在
+`chem_compute_research_orchestrate` 中声明 `execution_backend="queue"` 和 `recipe_id`，
+程序将 recipe 中的每个阶段自动绑定为现有 SQLite 队列 task，沿用现有 dispatcher、
+runner 和前驱输出回执。当前支持 `vasp.collect-analyze.v1`、
+`vasp.structure-screening.v1`、`vasp.adsorbate-structure-screening.v1`、
+`vasp.candidate-lifecycle.v1`；自由 `steps` 和 campaign/DAG 分类计划仍不能直接执行任意节点。
+`execution_backend` 默认 `direct`，未知 recipe/backend 不会切换执行方式。
+
+例如，已有 VASP 输出的收回与解析使用以下公开参数；路径应替换为当前项目已存在的范围：
+该 legacy recipe 的远端根目录沿用服务端 `CHEM_REMOTE_PROJECT_ROOT` 配置或既有任务上下文，
+`remote_workdir` 必须位于该范围内；recipe 不接受额外的 `remote_root` 参数。
+
+```json
+{
+  "research_question": "收回已有 VASP 输出并解析",
+  "project_root": "/local/project",
+  "available_resources": {"project_root": "/local/project"},
+  "execution_backend": "queue",
+  "recipe_id": "vasp.collect-analyze.v1",
+  "recipe_inputs": {
+    "task_id": "existing-vasp-task",
+    "workdir": "/local/project/task",
+    "target": "my-cluster",
+    "remote_workdir": "/remote/project/task",
+    "artifact_names": ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml"],
+    "local_dir": "/local/project/collected",
+    "analysis_kind": "output"
+  },
+  "dispatch_limit": 1,
+  "execute": false
+}
+```
+
+预览只保存计划，不创建队列数据库、不 dispatch、不调用 adapter 或远端工具。
+确认后以相同参数设置 `execute=true`：所有受支持阶段逐项出现在 `queue_tasks`，
+每次最多派发 `dispatch_limit` 个就绪节点（默认 1，上限 20）。收回阶段成功产生
+completion receipt 后，解析阶段才就绪，解析参数直接消费已有 typed `OutputRef`。
+需要继续时使用返回的标识，显式调用：
+
+```json
+{
+  "project_root": "/local/project",
+  "plan_id": "research-plan.<returned-id>",
+  "resume_token": "<returned-resume-token>",
+  "dispatch_limit": 1,
+  "execute": true
+}
+```
+
+队列模式的 `continue` 默认仅返回已保存状态，只有 `execute=true` 才推进。
+计划、队列和 dispatch/adapter 观察分别复用项目 `.chem-compute/workbench/` 内的
+既有计划存储与 SQLite 实现。派生计划继续隐藏远端位置；执行所需路径单独保留在
+同一既有 SQLite adapter 状态内，不保存资源提示中的凭据。新进程按相同
+plan/task/run/attempt 恢复；重复初始 execute 返回已保存回执。
+继续使用每次响应的新 token；相同 token 重试只返回上次结果，不推进第二次。
+已提交但结果未知、执行中断或无法确认的 dispatch claim
+保持原绑定并阻断下游，不自动重提、修复或取消。只有已保存的 waiting monitor
+会在继续时再次查询，保持原阶段 attempt 与 continuation identity。
+
+`stage_bindings` 把计划节点、queue task/run/attempt、阶段 receipt 和输出引用明确关联；
+`stage_receipts` 分别报告 `scheduler_accepted`、`execution_completed`、
+`output_collected`、`output_parsed`、`scientific_qualification_passed` 和
+`evidence_recorded`。queue completed 表示该阶段的输出回执已取得，不代表整个
+计算通过科学资格或可发布 claim。失败、取消、blocked 或未知父节点不能释放子任务。
+普通 `assist/reproducible` 复用项目工具当前授权，不需要额外科研审批或决策引用；
+远端提交仍由已有项目入口检查目标、路径、资源和输入。真实证据继续写入仓库外的
+`CHEM_COMPUTE_EVIDENCE_ROOT`。该执行方式由有界活动调用推进，不启动后台服务。
+
 同一问题包含多个量化输入时，由 Codex 在 `available_resources.material_settings`
 中按 `materials` 的完整字符串逐一匹配配置，不需要用户拆写工具链。例如：
 

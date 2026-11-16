@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from chem_compute_core._queue_authorization import (
     AuthorizationTicketResolver,
     LocalOperationAuthorization,
+    OperationAuthorizer,
 )
 from chem_compute_core.contracts import RunnerQueueState
 from chem_compute_core.queue_consumer import (
@@ -116,12 +117,14 @@ class SqliteQueueConsumer(QueueConsumerPort):
         skip_authorization: bool = True,
         authorization_ticket_resolver: AuthorizationTicketResolver | None = None,
         target_environment: str = "development",
+        operation_authorizer: OperationAuthorizer | None = None,
     ) -> None:
         # Validate trusted application configuration before creating the database.
         self._authorization = LocalOperationAuthorization(
             skip_authorization=skip_authorization,
             authorization_ticket_resolver=authorization_ticket_resolver,
             target_environment=target_environment,
+            operation_authorizer=operation_authorizer,
         )
         path = Path(database_path).expanduser()
         if not str(path) or str(path) == ":memory:":

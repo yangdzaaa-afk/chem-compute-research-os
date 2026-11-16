@@ -200,8 +200,8 @@ class RunnerDispatchRequest(_FrozenModel):
     engine_family: str = Field(min_length=1)  # vasp, gaussian, md, ml
     runner_profile_ref: str = Field(min_length=1)
     task_payload: dict[str, Any]
-    authorization_ref: DomainRef
-    decision_package_ref: DomainRef
+    authorization_ref: DomainRef | None = None
+    decision_package_ref: DomainRef | None = None
     evidence_refs: tuple[str, ...] = Field(default_factory=tuple)
     resource_hints: dict[str, Any] = Field(default_factory=dict)
     requested_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
