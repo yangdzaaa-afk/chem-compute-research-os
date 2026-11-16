@@ -90,6 +90,24 @@ def test_neb_prepare_preview_runs_real_compiler_and_review_without_input_writes(
     assert "IMAGES = 1" in stages["local_generation"]["files"]["INCAR"]["content"]
 
 
+def test_neb_prepare_public_schema_accepts_project_lease_fields(neb_facade):
+    case = neb_facade
+    tool = next(
+        item for item in case.server.compute_router_tools()
+        if item.name == "chem_compute_project_prepare"
+    )
+    errors = case.server.validate_mcp_arguments(
+        tool.input_schema,
+        {
+            "task_id": "neb-authorized-prepare",
+            "engine": "vasp",
+            "project_lease_path": str(case.project / "lease.yaml"),
+            "lease_id": "neb-prepare",
+        },
+    )
+    assert errors == []
+
+
 def test_neb_prepare_execute_writes_exact_images_using_real_input_compiler(neb_facade):
     case = neb_facade
     source = case.project / "potcar-fixture"

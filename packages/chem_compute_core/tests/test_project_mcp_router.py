@@ -3407,6 +3407,7 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
             "output",
             "convergence",
             "dos",
+                "neb",
         ]
         assert "analysis_kind" not in analyze_schema["required"]
 

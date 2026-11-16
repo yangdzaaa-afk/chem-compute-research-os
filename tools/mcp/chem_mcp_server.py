@@ -2526,6 +2526,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "campaign_root": {"type": "string"},
                     "parameters": {"type": "object"},
                     "resources": {"type": "object"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
                     "input_bundle_arguments": {
                         "type": "object",
                         "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options; read-only POSCAR sources may be outside project_root, while generated inputs stay in the project. Remote daily preparation may defer licensed POTCAR to configured remote VASPKIT, returning only its hash, size, and safe order verification.",
