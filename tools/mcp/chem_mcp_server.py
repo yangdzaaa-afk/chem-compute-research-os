@@ -2534,6 +2534,10 @@ def compute_router_tools() -> list[ToolSpec]:
                         "type": "object",
                         "description": "Hash-bound source identity for an explicitly selected VASP candidate; written as candidate-source.json only during execute=true preparation and included in remote readback checks.",
                     },
+                    "neb_path": {
+                        "type": "object",
+                        "description": "Complete hash-bound NEB path returned by the modeling interpolation/optimization entry. Preserves endpoints and every ordered image; prepare checks the existing NEB review before writing inputs and never submits.",
+                    },
                     "materialize_arguments": {"type": "object"},
                     "system_asset_ref": {"type": "string"},
                     "topology_ref": {"type": "string"},
@@ -2715,6 +2719,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "project_root": {"type": "string", "minLength": 1},
                         "task_id": {"type": "string", "minLength": 1},
                         "engine": {"type": "string", "minLength": 1},
+                        "task_family": {"type": "string"},
                         "workdir": {"type": "string"},
                         "remote_workdir": {"type": "string"},
                         "tpr_path": {"type": "string"},
@@ -2783,7 +2788,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "runtime_prefix": {"type": "string", "minLength": 1},
                     "analysis_kind": {
                         "type": "string",
-                        "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos"],
+                        "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos", "neb"],
                     },
                     **GromacsRdfParameters.model_json_schema()["properties"],
                     **GromacsMsdParameters.model_json_schema()["properties"],
@@ -5292,6 +5297,26 @@ def _project_facade_vasp_prepare(
             None,
         )
 
+    neb_contents: dict[str, bytes] = {}
+    neb_review: JsonDict | None = None
+    if arguments.get("neb_path") is not None:
+        from project_neb import neb_candidate_inputs
+
+        try:
+            neb_path, neb_review, input_bundle_arguments, neb_contents = neb_candidate_inputs(
+                arguments,
+                input_bundle_arguments,
+                project_root=project_root,
+                directory=local_bundle_path,
+            )
+            arguments = {**arguments, "neb_image_count": neb_path.intermediate_image_count}
+        except (OSError, TypeError, ValueError) as exc:
+            return (
+                {"status": "blocked", "blockers": [str(exc) or "neb_candidate_invalid"]},
+                {"execution_order": [], "neb_review": neb_review},
+                None,
+            )
+
     explicit_local_poscar = optional_string(
         input_bundle_arguments.get("poscar_path")
     ) or optional_string(nested_preflight.get("poscar_path"))
@@ -5458,6 +5483,7 @@ def _project_facade_vasp_prepare(
             "submission_preflight",
         ],
         "local_bundle_dir": str(local_bundle_path),
+        **({"neb_review": neb_review} if neb_review is not None else {}),
         **(
             {
                 "candidate_source": {
@@ -5498,6 +5524,17 @@ def _project_facade_vasp_prepare(
         stage_info["local_generation"] = _project_facade_result_payload(compile_result)
         if _project_facade_delegated_blocked(compile_result):
             return compile_result, stage_info, None
+    if neb_contents and execute:
+        from project_neb import write_neb_candidate_inputs
+
+        try:
+            write_neb_candidate_inputs(local_bundle_path, neb_contents)
+        except (OSError, TypeError, ValueError) as exc:
+            return (
+                {"status": "blocked", "blockers": [str(exc) or "neb_candidate_write_failed"]},
+                stage_info,
+                None,
+            )
     if candidate_source_path is not None and execute and not candidate_source_exists:
         try:
             publish_new_bytes(
@@ -5684,7 +5721,7 @@ def _project_facade_vasp_prepare(
                 safe_input_identity = {
                     name: {"sha256": str(details.get("sha256") or ""), "source": "remote_stage"}
                     for name, details in staged_identity.items()
-                    if name in {"INCAR", "POSCAR", "KPOINTS", "candidate-source.json"}
+                    if (name in {"INCAR", "POSCAR", "KPOINTS", "candidate-source.json"} or name in neb_contents)
                     and isinstance(details, dict)
                     and re.fullmatch(r"[a-fA-F0-9]{64}", str(details.get("sha256") or ""))
                 }
@@ -5711,6 +5748,14 @@ def _project_facade_vasp_prepare(
                         == candidate_source_hash
                     )
                     and "POTCAR" in safe_input_identity
+                    and (
+                        not neb_contents
+                        or all(
+                            safe_input_identity.get(name, {}).get("sha256")
+                            == hashlib.sha256(data).hexdigest()
+                            for name, data in neb_contents.items()
+                        )
+                    )
                     and verification.get("status") == "ok"
                 )
                 if not stage_info["readback_verified"]:
@@ -5723,6 +5768,27 @@ def _project_facade_vasp_prepare(
                         stage_info,
                         None,
                     )
+            elif neb_contents:
+                from project_neb import neb_input_identity_matches
+                from project_vasp import stage_remote_inputs
+
+                staged = stage_remote_inputs(
+                    {
+                        **arguments,
+                        "project_root": str(project_root),
+                        "local_bundle_dir": str(local_bundle_path),
+                        "remote_workdir": remote_workdir,
+                    },
+                    run_remote_process,
+                )
+                stage_info["remote_staging"] = staged
+                identity = staged.get("input_identity") or {}
+                stage_info["input_identity"] = identity
+                stage_info["readback_verified"] = bool(
+                    staged.get("readback_verified") and neb_input_identity_matches(identity, neb_contents)
+                )
+                if not stage_info["readback_verified"]:
+                    return staged, stage_info, None
             else:
                 materialize_arguments = (
                     dict(arguments.get("materialize_arguments"))
@@ -5842,6 +5908,27 @@ def _project_facade_vasp_prepare(
                 "dry_run": True,
             }
         )
+        if neb_contents and isinstance(daily.get("input_identity"), dict):
+            from project_neb import neb_input_identity_matches
+
+            actual = daily["input_identity"]
+            previous_identity = stage_info.get("input_identity") or {}
+            unchanged = all(
+                actual.get(name, {}).get("sha256") == identity.get("sha256")
+                for name, identity in previous_identity.items()
+            ) and neb_input_identity_matches(actual, neb_contents)
+            if unchanged:
+                # Reuse the submit preflight's measured byte counts, including
+                # the redacted POTCAR size, without exposing licensed content.
+                stage_info["input_identity"] = {
+                    name: {key: value for key, value in identity.items() if key in {"sha256", "bytes"}}
+                    for name, identity in actual.items()
+                }
+            else:
+                stage_info["readback_verified"] = False
+                daily = {**daily, "status": "BLOCK", "blockers": [
+                    *(daily.get("blockers") or []), "neb_prepared_input_readback_changed"
+                ]}
         return {"result": daily, "status": daily["status"]}, stage_info, None
     nested_preflight.update(
         {
@@ -7651,13 +7738,18 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
         )
     if backend != "local" and read_only_remote_collection:
+        from project_neb import safe_neb_artifact_name
+
         names = [str(name) for name in arguments.get("artifact_names") or []]
         names_precheck_blocked = False
         if arguments.get("execute") is not True or arguments.get("dry_run") is True:
             delegated = {"status": "planned", "blockers": []}
         elif not names or any(
             invalid_remote_artifact_pattern(name)
-            or PurePosixPath(name).name != name
+            or (
+                PurePosixPath(name).name != name
+                and not (engine == "vasp" and safe_neb_artifact_name(name))
+            )
             or is_remote_sensitive_content_name(name)
             or (engine == "gaussian" and Path(name).suffix.lower() not in {".log", ".out"})
             for name in names
@@ -8182,7 +8274,7 @@ def _project_facade_vasp_analyze(
         ExecutionMode.REPRODUCIBLE,
     }
     analysis_kind = optional_string(arguments.get("analysis_kind")) or "output"
-    if analysis_kind not in {"output", "convergence", "dos"}:
+    if analysis_kind not in {"output", "convergence", "dos", "neb"}:
         return _project_facade_projection(
             action="analyze",
             project_root=project_root,
@@ -8193,7 +8285,7 @@ def _project_facade_vasp_analyze(
             delegated={
                 "status": "blocked",
                 "blockers": ["vasp_output_analysis_kind_required"],
-                "supported_analysis_kinds": ["output", "convergence", "dos"],
+                "supported_analysis_kinds": ["output", "convergence", "dos", "neb"],
             },
             execution_allowed=False,
             execute_requested=execute_requested,
@@ -8319,8 +8411,13 @@ def _project_facade_vasp_analyze(
         for name in requested_artifact_names
         or ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR"]
     ]
+    from project_neb import safe_neb_artifact_name
+
     if not artifact_names or any(
-        invalid_remote_artifact_pattern(name) or PurePosixPath(name).name != name
+        invalid_remote_artifact_pattern(name) or (
+            PurePosixPath(name).name != name
+            and not (analysis_kind == "neb" and safe_neb_artifact_name(name))
+        )
         for name in artifact_names
     ):
         return _project_facade_projection(
@@ -8559,6 +8656,18 @@ def _project_facade_vasp_parse_local_outputs(
 ) -> JsonDict:
     from output_identity import verified_output_snapshot
 
+    if arguments.get("analysis_kind") == "neb":
+        return _project_facade_vasp_parse_neb_outputs(
+            arguments,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            output_dir=output_dir,
+            backend=backend,
+            execute_requested=execute_requested,
+            collection=collection,
+        )
+
     names = ("OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR", "runbook.md")
     try:
         with verified_output_snapshot(
@@ -8636,6 +8745,122 @@ def _project_facade_vasp_parse_local_outputs(
             workdir=workdir,
             backend=backend,
             delegated={"status": "blocked", "blockers": [code]},
+            execution_allowed=False,
+            execute_requested=execute_requested,
+            extra={"output_identity": {}, "output_origin": None},
+        )
+
+
+def _project_facade_vasp_parse_neb_outputs(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    output_dir: Path,
+    backend: str,
+    execute_requested: bool,
+    collection: JsonDict | None,
+) -> JsonDict:
+    from output_identity import verified_output_snapshot
+    from project_neb import safe_neb_artifact_name
+
+    if collection is not None:
+        names = list(collection.get("expected") or [])
+    else:
+        names = ["INCAR", "neb-path.json", "neb.dat", "NEB.dat", "vasp.err"]
+        for directory in sorted(output_dir.iterdir()):
+            if re.fullmatch(r"[0-9]{2,3}", directory.name) and directory.is_dir():
+                names.extend(
+                    directory.name + "/" + filename
+                    for filename in ("POSCAR", "CONTCAR", "OUTCAR", "OSZICAR", "vasprun.xml", "vasp.err")
+                )
+    try:
+        if not names or len(names) > 1024 or any(not safe_neb_artifact_name(name) for name in names):
+            raise ValueError("neb_output_artifact_names_invalid")
+        with verified_output_snapshot(
+            [output_dir / name for name in names],
+            collection=collection,
+            relative_root=output_dir,
+        ) as snapshot:
+            from chem_compute_vasp.daily_science import incar_values
+
+            incar_path = snapshot.directory / "INCAR"
+            incar = incar_values(incar_path.read_text()) if incar_path.is_file() else {}
+            image_ids = sorted(
+                (child.name for child in snapshot.directory.iterdir() if child.is_dir() and child.name.isdigit()),
+                key=int,
+            )
+            if "IMAGES" in incar and incar["IMAGES"] != str(len(image_ids) - 2):
+                raise ValueError("neb_images_incar_mismatch")
+            sidecar = snapshot.directory / "neb-path.json"
+            if sidecar.is_file():
+                from chem_compute_vasp.modeling import NebCandidatePath, review_neb_candidate_path
+
+                path = NebCandidatePath.model_validate_json(sidecar.read_bytes())
+                review = review_neb_candidate_path(path)
+                if review["status"] != "ok" or image_ids != [item["image_id"] for item in review["images"]]:
+                    raise ValueError("neb_collected_path_review_mismatch")
+                for image in review["images"]:
+                    poscar = snapshot.directory / image["image_id"] / "POSCAR"
+                    if not poscar.is_file() or file_sha256(poscar) != image["sha256"]:
+                        raise ValueError("neb_collected_image_hash_mismatch")
+            if len(image_ids) >= 3:
+                consistency = lifecycle_delegate_tool(
+                    server="vasp", tool="vasp_neb_input_consistency_gate",
+                    arguments={
+                        "initial_poscar": str(snapshot.directory / image_ids[0] / "POSCAR"),
+                        "final_poscar": str(snapshot.directory / image_ids[-1] / "POSCAR"),
+                        "neb_images": len(image_ids) - 2, "incar": incar,
+                    },
+                )
+                if _project_facade_delegated_blocked(consistency):
+                    raise ValueError("neb_collected_endpoint_consistency_blocked")
+            delegated = lifecycle_delegate_tool(
+                server="vasp",
+                tool="vasp_parse_neb",
+                arguments={"workdir": str(snapshot.directory), "backend": "local"},
+            )
+            observation = _project_facade_result_payload(delegated)
+            blockers = list(observation.get("parser_blockers") or [])
+            complete = observation.get("status") == "completed" and not blockers
+            payload = {
+                "status": "ok" if complete else "blocked",
+                "blockers": blockers or ([] if complete else ["neb_parser_observation_incomplete"]),
+                "scientific_warnings": ["neb_parser_success_is_not_barrier_qualification"],
+            }
+            result = _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine="vasp",
+                workdir=workdir,
+                backend=backend,
+                delegated=payload,
+                execution_allowed=True,
+                execute_requested=execute_requested,
+                extra={
+                    "analysis_result": observation,
+                    "output_identity": snapshot.identity,
+                    "output_origin": snapshot.origin,
+                    "parser_contract": "chem_compute_vasp.neb_observation.v1",
+                    "parser_parameters": {"analysis_kind": "neb"},
+                    "analyze_executed": True,
+                    "scientific_qualification_passed": False,
+                    "publication_ready": False,
+                    **({"vasp_collection": collection} if collection is not None else {}),
+                },
+            )
+        return result
+    except (ValueError, OSError) as exc:
+        return _project_facade_projection(
+            action="analyze",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": [str(exc)]},
             execution_allowed=False,
             execute_requested=execute_requested,
             extra={"output_identity": {}, "output_origin": None},

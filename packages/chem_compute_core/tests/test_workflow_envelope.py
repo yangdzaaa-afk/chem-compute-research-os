@@ -36,6 +36,25 @@ def _output(*, stage: str = "prepare", attempt: str = "attempt.1", digest: str =
     )
 
 
+@pytest.mark.parametrize("name", ["00/POSCAR", "01/POSCAR", "100/POSCAR"])
+def test_neb_image_input_identity_survives_typed_receipt_roundtrip(name):
+    receipt = StageReceipt(
+        workflow_id=WORKFLOW, recipe_id="vasp.neb-lifecycle.v1", stage_id="prepare",
+        attempt_id="attempt.1", state="completed",
+        input_identity={name: {"sha256": SHA_A, "bytes": 100}},
+    )
+    assert StageReceipt.model_validate_json(receipt.to_json()).input_identity == receipt.input_identity
+
+
+@pytest.mark.parametrize("name", ["../POSCAR", "01/../POSCAR", "01/POTCAR", "/01/POSCAR"])
+def test_neb_image_input_identity_rejects_unrelated_or_escaping_paths(name):
+    with pytest.raises(ValueError, match="input identity"):
+        StageReceipt(
+            workflow_id=WORKFLOW, recipe_id="vasp.neb-lifecycle.v1", stage_id="prepare",
+            attempt_id="attempt.1", state="completed", input_identity={name: {"sha256": SHA_A}},
+        )
+
+
 def test_dtos_are_json_safe_and_roundtrip() -> None:
     stage = StageSpec(
         workflow_id=WORKFLOW,

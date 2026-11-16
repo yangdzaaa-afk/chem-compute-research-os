@@ -36,6 +36,7 @@ from chem_compute_vasp.modeling import (
     analyze_elastic_stress_strain,
     analyze_phonon_force_set,
     build_elastic_strain_candidates,
+    build_neb_candidate_path,
     build_phonon_displacements,
     build_remote_mlip_preoptimization_record,
     build_slab_candidate,
@@ -382,25 +383,24 @@ def test_neb_local_optimization_requires_explicit_calculator() -> None:
 
     context = _context()
     spec = CalculatorSpec(calculator_ref="ase.EMT", distribution="ase", version="3.29.0")
-    result = optimize_neb_path(
-        NebOptimizationRequest(
-            request_id="neb-opt-1",
-            decision_context=context,
-            initial_structure=_cu_bulk(),
-            final_structure=LocalStructureSnapshot.from_payload(
-                structure_id="cu-neb-final",
-                species=["Cu"],
-                lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
-                fractional_coordinates=[[0.1, 0, 0]],
-            ),
-            intermediate_image_count=1,
-            calculator_spec=spec,
-            max_steps=1,
+    request = NebOptimizationRequest(
+        request_id="neb-opt-1",
+        decision_context=context,
+        initial_structure=_cu_bulk(),
+        final_structure=LocalStructureSnapshot.from_payload(
+            structure_id="cu-neb-final",
+            species=["Cu"],
+            lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+            fractional_coordinates=[[0.1, 0, 0]],
         ),
-        calculator=EMT(),
+        intermediate_image_count=1,
+        calculator_spec=spec,
+        max_steps=1,
     )
+    result = optimize_neb_path(request, calculator=EMT())
     assert len(result) == 1
     assert result[0].metadata["calculator_ref"] == "ase.EMT"
+    assert build_neb_candidate_path(request, result).operation == "neb_local_optimization"
 
 
 def test_modeling_allows_unbound_local_exploration() -> None:

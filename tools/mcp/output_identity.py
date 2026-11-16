@@ -14,7 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+_NAME = re.compile(
+    r"(?:[A-Za-z0-9_.-]{1,128}|[0-9]{2,3}/(?:POSCAR|CONTCAR|OUTCAR|OSZICAR|vasprun\.xml|vasp\.err))"
+)
 _DIGEST = re.compile(r"[a-fA-F0-9]{64}")
 _MAX_BYTES = 128_000_000
 
@@ -75,7 +77,10 @@ def collected_file_identity(collection: dict, *, project_root: Path) -> dict[str
         if not raw_path:
             raise ValueError("output_manifest_path_missing")
         path = Path(raw_path)
-        if path.name != name or not path.resolve().is_relative_to(project_root.resolve()):
+        if (
+            tuple(path.parts[-len(Path(name).parts):]) != Path(name).parts
+            or not path.resolve().is_relative_to(project_root.resolve())
+        ):
             raise ValueError("output_manifest_path_mismatch")
         if (
             path.is_symlink()
@@ -172,6 +177,7 @@ def verified_output_bytes_snapshot(
     with TemporaryDirectory(prefix="chem-output-parse-", dir=temporary_root) as temporary:
         directory = Path(temporary).resolve(strict=True)
         for name, data in payloads.items():
+            (directory / name).parent.mkdir(parents=True, exist_ok=True)
             if (directory / name).write_bytes(data) != len(data):
                 raise OSError("output_bytes_snapshot_write_incomplete")
         yield OutputSnapshot(directory, checked, "collected_bytes")
@@ -179,9 +185,12 @@ def verified_output_bytes_snapshot(
 
 @contextmanager
 def verified_output_snapshot(
-    paths: Sequence[Path], *, collection: dict | None = None
+    paths: Sequence[Path], *, collection: dict | None = None, relative_root: Path | None = None
 ) -> Iterator[OutputSnapshot]:
-    candidates = {path.name: path for path in paths}
+    candidates = {
+        path.relative_to(relative_root).as_posix() if relative_root is not None else path.name: path
+        for path in paths
+    }
     selected: dict[str, tuple[Path, dict | None]] = {}
     if collection is not None:
         if collection.get("collection_status") != "completed":
@@ -230,6 +239,7 @@ def verified_output_snapshot(
                 size = item.get("size", item.get("bytes"))
                 if size is not None and (type(size) is not int or size != len(data)):
                     raise ValueError("output_manifest_size_mismatch")
+            (directory / name).parent.mkdir(parents=True, exist_ok=True)
             (directory / name).write_bytes(data)
             identity[name] = {"sha256": digest, "bytes": len(data)}
         yield OutputSnapshot(

@@ -41,6 +41,16 @@ def stage_remote_inputs(arguments, executor):
     if generate_potcar and "POTCAR" in sources:
         raise ValueError("remote_potcar_source_conflicts_with_generation")
     input_names = tuple(name for name in INPUTS if not (generate_potcar and name == "POTCAR"))
+    neb_count = arguments.get("neb_image_count")
+    if neb_count is not None and (
+        isinstance(neb_count, bool) or not isinstance(neb_count, int) or not 1 <= neb_count <= 99
+    ):
+        raise ValueError("neb_image_count_invalid")
+    neb_names = (
+        ("neb-path.json", *(f"{index:02d}/POSCAR" for index in range(neb_count + 2)))
+        if neb_count is not None
+        else ()
+    )
     checkpoints = set(sources) & set(CHECKPOINTS)
     identity_files = ("candidate-source.json",) if candidate_source_path is not None else ()
     identity = arguments.get("restart_identity") or {}
@@ -64,7 +74,7 @@ def stage_remote_inputs(arguments, executor):
     if not local.is_relative_to(project):
         raise ValueError("local_input_outside_project")
     checks, writes = [], []
-    staged_names = (*input_names, *sorted(checkpoints), *identity_files)
+    staged_names = (*input_names, *sorted(checkpoints), *identity_files, *neb_names)
     for name in staged_names:
         if name in sources:
             source = str(sources[name])
@@ -94,7 +104,13 @@ def stage_remote_inputs(arguments, executor):
                 else local / name
             )
             assert path is not None
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > 8_000_000:
+            if (
+                path.is_symlink()
+                or any(parent.is_symlink() for parent in path.parents if parent != local.parent)
+                or not path.resolve().is_relative_to(project.resolve())
+                or not path.is_file()
+                or not 0 < path.stat().st_size <= 8_000_000
+            ):
                 raise ValueError("local_input_missing_or_unsafe:" + name)
             data = path.read_bytes()
             encoded = base64.b64encode(data).decode("ascii")
@@ -115,6 +131,14 @@ def stage_remote_inputs(arguments, executor):
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
             *checks,
             f"mkdir -- {quote_linux(workdir)}",
+            *(
+                [
+                    f"mkdir -- {quote_linux(workdir + '/' + str(index).zfill(2))}"
+                    for index in range(neb_count + 2)
+                ]
+                if neb_count is not None
+                else []
+            ),
             *writes,
             f"cd -- {quote_linux(workdir)}",
             "sha256sum -- " + " ".join(staged_names),
@@ -126,7 +150,7 @@ def stage_remote_inputs(arguments, executor):
     hashes = {}
     expected_names = set(staged_names)
     for line in str(execution.get("stdout") or "").splitlines():
-        match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9_.-]+)", line)
+        match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9_./-]+)", line)
         if match and match[2] in expected_names:
             hashes[match[2]] = {"sha256": match[1]}
     verified = execution.get("status") == "completed" and set(hashes) == expected_names

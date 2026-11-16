@@ -95,7 +95,11 @@ def _validated_interpolation(
                 end[:, axis] %= 1.0
     snapshots = []
     for index, image in enumerate(images):
-        snapshot = snapshot_from_ase(image, structure_id=f"{request.request_id}.image-{index:02d}")
+        snapshot = snapshot_from_ase(
+            image,
+            structure_id=f"{request.request_id}.image-{index:02d}",
+            constraints=initial.constraints,
+        ).model_copy(update={"atom_identity": initial.atom_identity})
         endpoint = index in (0, len(images) - 1)
         source = initial if index == 0 else request.final_structure
         reference = source.fractional_coordinates if endpoint else start
@@ -152,8 +156,10 @@ def optimize_neb_path(
     candidates: list[LocalModelCandidate] = []
     for index, image in enumerate(images[1:-1], start=1):
         snapshot = snapshot_from_ase(
-            image, structure_id=f"{request.request_id}.optimized-{index:02d}"
-        )
+            image,
+            structure_id=f"{request.request_id}.optimized-{index:02d}",
+            constraints=request.initial_structure.constraints,
+        ).model_copy(update={"atom_identity": request.initial_structure.atom_identity})
         candidates.append(
             LocalModelCandidate.issue(
                 candidate_id=f"{snapshot.structure_id}.candidate",

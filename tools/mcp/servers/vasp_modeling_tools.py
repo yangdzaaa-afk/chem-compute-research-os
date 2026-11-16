@@ -54,6 +54,7 @@ from chem_compute_vasp.modeling import (
     analyze_elastic_stress_strain,
     analyze_phonon_force_set,
     build_elastic_strain_candidates,
+    build_neb_candidate_path,
     build_phonon_displacements,
     build_remote_mlip_preoptimization_record,
     build_supercell_candidate,
@@ -245,7 +246,11 @@ def vasp_modeling_defect_candidates(arguments: JsonDict) -> JsonDict:
 
 def vasp_modeling_neb_interpolate(arguments: JsonDict) -> JsonDict:
     request = _request(NebInterpolationRequest, arguments)
-    return _candidate_result("neb_initial_interpolation", interpolate_neb_candidates(request))
+    candidates = interpolate_neb_candidates(request)
+    return {
+        **_candidate_result("neb_initial_interpolation", candidates),
+        "neb_path": _dump(build_neb_candidate_path(request, candidates)),
+    }
 
 
 def vasp_modeling_geometry_preoptimize(arguments: JsonDict) -> JsonDict:
@@ -257,7 +262,10 @@ def vasp_modeling_geometry_preoptimize(arguments: JsonDict) -> JsonDict:
 def vasp_modeling_neb_optimize(arguments: JsonDict) -> JsonDict:
     request = _request(NebOptimizationRequest, arguments)
     results = optimize_neb_path(request, calculator=_calculator(arguments))
-    return _candidate_result("neb_local_optimization", results)
+    return {
+        **_candidate_result("neb_local_optimization", results),
+        "neb_path": _dump(build_neb_candidate_path(request, results)),
+    }
 
 
 def vasp_modeling_phonon_displacements(arguments: JsonDict) -> JsonDict:

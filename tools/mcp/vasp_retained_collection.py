@@ -19,7 +19,9 @@ from servers.authorization import AuthorizationTicketRootPolicyError, assert_no_
 _VERSION = "chem.compute.retained-vasp-collection.v1"
 _FIELD = "retained_vasp_collection"
 _DIGEST = re.compile(r"[0-9a-f]{64}")
-_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+_NAME = re.compile(
+    r"(?:[A-Za-z0-9_.-]{1,128}|[0-9]{2,3}/(?:POSCAR|CONTCAR|OUTCAR|OSZICAR|vasprun\.xml|vasp\.err))"
+)
 
 
 def _daily_mode(value=None):
@@ -83,7 +85,7 @@ def _canonical_collection(project, binding):
     if (
         not isinstance(entries, list)
         or not entries
-        or len(entries) > 32
+        or len(entries) > 1024
         or not isinstance(expected, list)
         or any(not isinstance(name, str) or not _NAME.fullmatch(name) for name in expected)
         or len(set(expected)) != len(expected)
@@ -108,7 +110,7 @@ def _canonical_collection(project, binding):
         ):
             raise ValueError("retained_vasp_collection_manifest_invalid")
         path = _relative_path(project, item.get("relative_path"))
-        if path.parent != directory or path.name != name:
+        if path != directory / name:
             raise ValueError("retained_vasp_collection_path_invalid")
         artifacts.append(
             {

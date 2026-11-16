@@ -229,7 +229,7 @@ VASP 的输入生成、上传、预检设置分别用现有 `input_bundle_argume
 程序将 recipe 中的每个阶段自动绑定为现有 SQLite 队列 task，沿用现有 dispatcher、
 runner 和前驱输出回执。当前支持 `vasp.collect-analyze.v1`、
 `vasp.structure-screening.v1`、`vasp.adsorbate-structure-screening.v1`、
-`vasp.candidate-lifecycle.v1`；自由 `steps` 和 campaign/DAG 分类计划仍不能直接执行任意节点。
+`vasp.candidate-lifecycle.v1`、`vasp.neb-lifecycle.v1`；自由 `steps` 和 campaign/DAG 分类计划仍不能直接执行任意节点。
 `execution_backend` 默认 `direct`，未知 recipe/backend 不会切换执行方式。
 
 例如，已有 VASP 输出的收回与解析使用以下公开参数；路径应替换为当前项目已存在的范围：
@@ -291,6 +291,29 @@ plan/task/run/attempt 恢复；重复初始 execute 返回已保存回执。
 普通 `assist/reproducible` 复用项目工具当前授权，不需要额外科研审批或决策引用；
 远端提交仍由已有项目入口检查目标、路径、资源和输入。真实证据继续写入仓库外的
 `CHEM_COMPUTE_EVIDENCE_ROOT`。该执行方式由有界活动调用推进，不启动后台服务。
+
+NEB 路径先调用 `chem_compute_call_tool(server="vasp", tool="vasp_modeling_neb_interpolate")`
+（或已有的 `vasp_modeling_neb_optimize`），把返回的完整 `neb_path` 原样交给
+`vasp.neb-lifecycle.v1` 的 `recipe_inputs.neb_path`。该交接保留两个 endpoint、显式选择的
+中间 image 数、原子顺序及每个候选的结构/hash；不需要再次重建 image 或 endpoint 映射。
+recipe 沿用同一 queue/continue，依次执行 `review → prepare → submit → monitor → collect → parse → qualify`。
+`execute=false` 只预览，`execute=true` 才推进；`submit_authorized=true` 才能执行 submit，
+项目授权、资源和重复提交检查继续生效。prepare 也可直接接收同一个 `neb_path`，
+但必须声明 `task_family="neb"`；它只准备输入，不提交。
+
+NEB recipe 的其余输入沿用项目生命周期字段：`task_id`、绝对本地 `workdir`、`backend="remote"`、
+`target`、`remote_root`、`remote_workdir`、`local_bundle_dir`、`local_dir`、
+`potential_family`、`potential_mapping`、`kpoints_strategy`、`kpoints`、`incar_overrides`、
+`resources`、`timeout_seconds`、`project_lease_path`、`lease_id`、`submit_authorized`、
+`artifact_names` 和 `qualification_arguments`（未使用的可选值显式传 `null`）。
+其中 `artifact_names` 必须显式包含 `INCAR`、`neb-path.json` 和所有 `NN/POSCAR`，
+再列出要回收的各 image `OUTCAR`、`OSZICAR`、`CONTCAR` 或其他受支持输出；
+`neb.dat` 只有实际生成时才声明。禁止回收 POTCAR 内容。
+输入 readback 和提交启动锁校验所有 image/hash，收回后再次核对候选身份；
+解析走已有 `vasp_parse_neb`，也可在项目 analyze 中指定 `analysis_kind="neb"`。
+现有 NEB parser 最多读取 32 个 image 目录；有约束的 endpoint 仍遵守原建模几何检查边界。
+每个阶段分别返回事实，正式 NEB barrier/transition-state 科学资格仍需已有专用资格入口的真实证据。
+Slurm 完成、文件存在或 parser 成功都不会自动发布 barrier claim。
 
 同一问题包含多个量化输入时，由 Codex 在 `available_resources.material_settings`
 中按 `materials` 的完整字符串逐一匹配配置，不需要用户拆写工具链。例如：

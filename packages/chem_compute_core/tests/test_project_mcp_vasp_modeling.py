@@ -121,6 +121,52 @@ def test_existing_chem_vasp_server_publishes_local_modeling_tools() -> None:
     assert expected <= set(tools)
 
 
+def test_public_neb_interpolation_returns_hash_bound_full_path_handoff() -> None:
+    _vasp_module()
+    import chem_mcp_server
+    from chem_compute_vasp.modeling import (
+        LocalStructureSnapshot,
+        NebCandidatePath,
+        review_neb_candidate_path,
+    )
+
+    initial = LocalStructureSnapshot.from_payload(
+        structure_id="neb-initial",
+        species=("Cu",),
+        lattice_angstrom=((8, 0, 0), (0, 8, 0), (0, 0, 8)),
+        fractional_coordinates=((0.1, 0.1, 0.1),),
+    )
+    final = initial.model_copy(
+        update={
+            "structure_id": "neb-final",
+            "fractional_coordinates": ((0.2, 0.1, 0.1),),
+        }
+    )
+    response = chem_mcp_server.chem_compute_call_tool(
+        {
+            "server": "vasp",
+            "tool": "vasp_modeling_neb_interpolate",
+            "execution_mode": "assist",
+            "arguments": {
+                "request_id": "public-neb-path",
+                "initial_structure": initial.model_dump(mode="json"),
+                "final_structure": final.model_dump(mode="json"),
+                "intermediate_image_count": 2,
+            },
+        }
+    )
+    assert response["call_status"] == "ok"
+    result = response["result"]
+    path = NebCandidatePath.model_validate(result["neb_path"])
+    assert len(result["candidates"]) == 2
+    assert path.initial_structure == initial
+    assert path.final_structure == final
+    review = review_neb_candidate_path(path)
+    assert review["status"] == "ok"
+    assert len(review["images"]) == 4
+    assert review["publication_ready"] is False
+
+
 def test_modeling_tools_use_the_existing_authority_schema() -> None:
     _vasp_module()
     import chem_mcp_server

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 import os
 import re
+import tempfile
 from pathlib import Path, PurePosixPath
 
 from chem_compute_core.slurm_queue import validate_dependency
@@ -32,6 +36,119 @@ _NO_OVERWRITE = (
     "stdout",
     "stderr",
 )
+
+
+def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
+    """Re-read the exact candidate-bound image tree before the scheduler boundary."""
+    from chem_compute_vasp.daily_science import incar_values
+    from chem_compute_vasp.modeling import NebCandidatePath, review_neb_candidate_path
+
+    result: JsonDict = {"status": "blocked", "blockers": [], "input_identity": {}}
+    blockers = result["blockers"]
+    incar = incar_values((snapshot / "INCAR").read_text(encoding="utf-8"))
+    count_text = incar.get("IMAGES", "")
+    if not re.fullmatch(r"[1-9][0-9]?", count_text):
+        blockers.append("neb_image_count_invalid")
+        return result
+    count = int(count_text)
+    image_ids = [f"{index:02d}" for index in range(count + 2)]
+    names = ["neb-path.json", *(image + "/POSCAR" for image in image_ids)]
+    workdir = str(arguments["workdir"])
+    command = [
+        "set -euo pipefail",
+        f"root=$(readlink -f -- {quote_linux(str(arguments['remote_root']))})",
+        f"path=$(readlink -f -- {quote_linux(workdir)})",
+        'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+        'cd -- "$path"',
+        'for image in [0-9]*; do',
+        '  [[ "$image" =~ ^[0-9]+$ ]] || continue',
+        '  test -e "$image" || test -L "$image" || continue',
+        '  test ! -L "$image"; test -d "$image"',
+        '  printf "DIR %s\\n" "$image"',
+        "done",
+    ]
+    for name in names:
+        quoted = quote_linux(name)
+        command.extend(
+            [
+                f"test ! -L {quoted}; test -s {quoted}",
+                f"bytes=$(wc -c < {quoted} | tr -d '[:space:]'); test \"$bytes\" -le 8000000",
+                f"before=$(sha256sum -- {quoted} | cut -d ' ' -f 1)",
+                f"printf 'FILE %s %s %s ' {quoted} \"$before\" \"$bytes\"",
+                f"base64 < {quoted} | tr -d '\\n'; printf '\\n'",
+                f"test \"$before\" = \"$(sha256sum -- {quoted} | cut -d ' ' -f 1)\"",
+            ]
+        )
+    execution = run_remote_process(
+        target=arguments["target"],
+        remote_command="bash -lc " + quote_linux("\n".join(command)),
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        tool_id="vasp_neb_input_identity",
+        side_effect_level="P3_remote_probe",
+        expected_outputs=[],
+    )
+    result["execution_status"] = execution.get("status")
+    if execution.get("status") != "completed":
+        blockers.append("neb_input_tree_read_failed")
+        return result
+    observed_dirs, files = [], {}
+    try:
+        for line in str(execution.get("stdout") or "").splitlines():
+            if line.startswith("DIR "):
+                observed_dirs.append(line[4:])
+                continue
+            match = re.fullmatch(r"FILE ([A-Za-z0-9_./-]+) ([a-f0-9]{64}) ([0-9]+) (\S+)", line)
+            if match is None or match[1] not in names or match[1] in files:
+                raise ValueError("neb_input_tree_observation_invalid")
+            data = base64.b64decode(match[4], validate=True)
+            if len(data) != int(match[3]) or hashlib.sha256(data).hexdigest() != match[2]:
+                raise ValueError("neb_input_tree_observation_hash_mismatch")
+            files[match[1]] = data
+        if sorted(observed_dirs, key=int) != image_ids or set(files) != set(names):
+            raise ValueError("neb_image_count_mismatch")
+        path = NebCandidatePath.model_validate(json.loads(files["neb-path.json"]))
+        review = review_neb_candidate_path(path)
+        if path.intermediate_image_count != count:
+            raise ValueError("neb_images_incar_mismatch")
+        if review.get("status") != "ok":
+            blockers.extend(review.get("blockers") or ["neb_path_review_blocked"])
+        for image in review["images"]:
+            name = image["image_id"] + "/POSCAR"
+            if files[name] != image["poscar_content"].encode("utf-8"):
+                raise ValueError("neb_image_candidate_hash_mismatch:" + name)
+        if files["00/POSCAR"] != (snapshot / "POSCAR").read_bytes():
+            raise ValueError("neb_initial_root_poscar_mismatch")
+        with tempfile.TemporaryDirectory(prefix="chem-neb-input-") as raw:
+            local = Path(raw)
+            for name, data in files.items():
+                destination = local / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(data)
+            consistency = vasp.vasp_neb_input_consistency_gate(
+                {
+                    "initial_poscar": str(local / "00/POSCAR"),
+                    "final_poscar": str(local / image_ids[-1] / "POSCAR"),
+                    "neb_images": count,
+                    "incar": incar,
+                }
+            )
+            family = vasp.check_neb(local, incar, {}, {}, "preflight")
+        blockers.extend(consistency["blockers"])
+        blockers.extend(family["blockers"])
+        result.update(
+            input_identity={
+                name: {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+                for name, data in files.items()
+            },
+            image_ids=image_ids,
+            review=review,
+            consistency=consistency,
+            family_check={"status": "BLOCK" if family["blockers"] else "ok", **family},
+        )
+    except (ValueError, TypeError, KeyError, OSError) as exc:
+        blockers.append(str(exc) or "neb_input_tree_invalid")
+    result["status"] = "blocked" if blockers else "ok"
+    return result
 
 
 def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> JsonDict:
@@ -141,6 +258,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         "backend": "remote",
         "target": target,
         "workdir": workdir,
+        "remote_root": root,
         "resources": {**resources, "mem": resources.get("mem")},
     }
     authorization = (
@@ -182,13 +300,27 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             result["project_geometry_check"] = scientific
             blockers.extend(scientific["blockers"])
     metadata = {str(row.get("name")): row for row in (inputs.get("remote") or {}).get("files", [])}
+    neb = None
+    if family == "neb":
+        neb = inspect_neb_input_tree(checked, snapshot)
+        result["neb_input_tree"] = neb
+        if neb["status"] != "ok":
+            blockers.extend(neb["blockers"])
+            return result
+        metadata.update(
+            {name: {**identity, "size": identity["bytes"]} for name, identity in neb["input_identity"].items()}
+        )
     restart_identity = arguments.get("restart_identity") or {}
     if set(restart_identity) - {"WAVECAR", "CHGCAR"}:
         blockers.append("restart_checkpoint_name_invalid")
     protected = [name for name in _NO_OVERWRITE if name not in restart_identity]
+    if neb is not None:
+        protected.extend(f"{image}/{name}" for image in neb["image_ids"] for name in _NO_OVERWRITE)
     if any((metadata.get(name) or {}).get("exists") for name in protected):
         blockers.append("existing_outputs_require_new_workdir")
     hashes = {name: str((metadata.get(name) or {}).get("sha256") or "") for name in _INPUTS}
+    if neb is not None:
+        hashes.update({name: identity["sha256"] for name, identity in neb["input_identity"].items()})
     for name, identity in restart_identity.items():
         digest = identity.get("sha256")
         if not digest or digest != (metadata.get(name) or {}).get("sha256"):
@@ -243,6 +375,8 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             "POTCAR",
             "candidate-source.json",
         }
+        if neb is not None:
+            required_identity_names = {*_INPUTS, *neb["input_identity"]}
         allowed_identity_names = required_identity_names | {"candidate-source.json"}
         actual_metadata = metadata
         for name in sorted(required_identity_names - set(expected_input_identity)):
@@ -286,7 +420,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         if blockers:
             result["blockers"] = list(dict.fromkeys(blockers))
             return result
-    family_check = vasp.vasp_task_family_check(
+    family_check = neb["family_check"] if neb is not None else vasp.vasp_task_family_check(
         {
             "backend": "local",
             "workdir": str(snapshot),
@@ -430,6 +564,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             script=script,
             input_hashes=hashes,
             protected_outputs=protected,
+            **({"protected_symlink_paths": tuple(neb["image_ids"])} if neb is not None else {}),
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
             executor=run_remote_process,
             maximum_project_nodes=(authorization.get("resource_limits") or {}).get(

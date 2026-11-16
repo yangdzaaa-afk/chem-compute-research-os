@@ -380,7 +380,7 @@ class StageReceipt(_JsonDto):
         for name, details in self.input_identity.items():
             if (
                 not isinstance(name, str)
-                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+                or not re.fullmatch(r"(?:[A-Za-z0-9_.-]{1,128}|[0-9]{2,3}/POSCAR)", name)
                 or name in {".", ".."}
                 or not isinstance(details, dict)
                 or set(details) - {"sha256", "bytes"}

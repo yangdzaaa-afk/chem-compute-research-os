@@ -56,6 +56,11 @@ from chem_compute_vasp.modeling.neb import (
     interpolate_neb_candidates,
     optimize_neb_path,
 )
+from chem_compute_vasp.modeling.neb_path import (
+    NebCandidatePath,
+    build_neb_candidate_path,
+    review_neb_candidate_path,
+)
 from chem_compute_vasp.modeling.optimization import (
     CalculatorRegistry,
     CalculatorSpec,
@@ -139,6 +144,7 @@ __all__ = [
     "LocalModelCandidate",
     "LocalStructureSnapshot",
     "ModelingRequestBase",
+    "NebCandidatePath",
     "NebInterpolationRequest",
     "NebOptimizationRequest",
     "PhononAnalysisRequest",
@@ -164,6 +170,7 @@ __all__ = [
     "analyze_phonon_force_set",
     "bind_vasp_collected_energy_state",
     "build_elastic_strain_candidates",
+    "build_neb_candidate_path",
     "build_phonon_displacements",
     "build_remote_mlip_preoptimization_record",
     "build_slab_candidate",
@@ -190,6 +197,7 @@ __all__ = [
     "preoptimize_candidates",
     "prescreen_candidate_manifest",
     "rank_candidates",
+    "review_neb_candidate_path",
     "run_genetic_search",
     "screening_output_ref",
     "serialize_genetic_search_session",

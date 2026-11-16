@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
@@ -507,6 +508,10 @@ def _verification_sha256(
 
 
 def _validate_collection_artifact_name(name: str) -> None:
+    if re.fullmatch(
+        r"[0-9]{2,3}/(?:POSCAR|CONTCAR|OUTCAR|OSZICAR|vasprun\.xml|vasp\.err)", name
+    ):
+        return
     if name != PurePosixPath(name).name or name in {".", ".."}:
         raise ValueError("remote collection artifact name must be a safe basename")
     if "/" in name or "\\" in name:

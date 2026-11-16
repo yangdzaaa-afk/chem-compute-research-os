@@ -58,6 +58,7 @@ VASP_COLLECT_ANALYZE_RECIPE_ID = "vasp.collect-analyze.v1"
 VASP_STRUCTURE_SCREENING_RECIPE_ID = "vasp.structure-screening.v1"
 VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID = "vasp.adsorbate-structure-screening.v1"
 VASP_CANDIDATE_LIFECYCLE_RECIPE_ID = "vasp.candidate-lifecycle.v1"
+VASP_NEB_LIFECYCLE_RECIPE_ID = "vasp.neb-lifecycle.v1"
 _PROJECT_ADAPTER_BACKEND = "project.facade.v1"
 _STRUCTURE_SCREENING_ADAPTER_BACKEND = "local.ase-emt.structure-screening.v1"
 _CANDIDATE_HANDOFF_ADAPTER_BACKEND = "local.vasp-candidate-handoff.v1"
@@ -586,9 +587,12 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
             ),
         ),
     )
+    from chem_compute_campaign.neb_workflow import registered_neb_workflow
+
+    neb_recipe, neb_adapters = registered_neb_workflow()
     return WorkflowRecipeRegistry(
-        recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe),
-        adapters=adapters,
+        recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe, neb_recipe),
+        adapters=(*adapters, *neb_adapters),
     )
 
 
@@ -1486,9 +1490,9 @@ def _project_lifecycle_arguments(
 
 def _safe_vasp_prepared_identity(identity: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     safe: dict[str, dict[str, Any]] = {}
-    allowed = {"INCAR", "POSCAR", "KPOINTS", "POTCAR", "candidate-source.json"}
+    allowed = {"INCAR", "POSCAR", "KPOINTS", "POTCAR", "candidate-source.json", "neb-path.json"}
     for name, details in identity.items():
-        if name not in allowed or not isinstance(details, Mapping):
+        if (name not in allowed and not re.fullmatch(r"\d{2,3}/POSCAR", name)) or not isinstance(details, Mapping):
             continue
         digest = details.get("sha256")
         if not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest):
@@ -1724,6 +1728,7 @@ __all__ = [
     "PROJECT_TOOL_ALLOWLIST",
     "VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID",
     "VASP_COLLECT_ANALYZE_RECIPE_ID",
+    "VASP_NEB_LIFECYCLE_RECIPE_ID",
     "VASP_STRUCTURE_SCREENING_RECIPE_ID",
     "RecipeParameterSource",
     "WorkflowRecipe",
