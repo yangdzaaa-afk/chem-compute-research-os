@@ -1,21 +1,23 @@
 ---
 name: chem-vasp-real-compute-runbook
-description: Use when preparing, auditing, submitting, monitoring, collecting, parsing, or qualifying Chem Compute VASP real-compute runs through MCP tools.
+description: Use when preparing, auditing, submitting, monitoring, collecting, parsing, or qualifying Chem Compute VASP work through MCP or an already authorized direct cluster route.
 ---
 
 # Chem VASP Real Compute Runbook
 
 ## Core Rule
 
-Prefer the `chem-compute` router for VASP work and discover current schemas through `chem_compute_list_tools`; the reference file `docs/mcp/VASP_GAUSSIAN_TOOL_CONTRACTS.md` may describe controlled-only tools. MCP is not the only execution route: for a user-requested, authorized calculation, direct SSH/shell/scp and scheduler commands are allowed when the MCP path is unavailable, incomplete, or blocked by MCP-specific ticket/path configuration. Keep the exact user-authorized target, directory, action, and resource scope; a tool blocker neither grants nor revokes that authority.
+Prefer the public `chem_compute_project_*` facade for daily VASP work. Discover domains with `chem_compute_list_servers`, inspect live schemas with `chem_compute_list_tools(server="vasp")` or `server="remote-cluster"`, and invoke domain tools through `chem_compute_call_tool`; generated contract docs and names in this skill are examples, not a complete live inventory. MCP is not the only execution route: for a user-requested, authorized calculation, direct SSH/shell/scp and scheduler commands are allowed when the MCP path is unavailable, incomplete, or blocked by MCP-specific ticket/path behavior. Keep the exact user-authorized target, directory, action, and resource scope; a tool blocker neither grants nor revokes that authority.
 
 ## Ordinary Work: assist and reproducible
 
 Use the default `assist` mode for daily work; `reproducible` also does not require the full research approval chain. Do not ask for `ResearchDecisionPackage`, `TaskCenter`, `StateCenter`, or signed scientific review merely to inspect, prepare, submit, or analyze an ordinary calculation.
 
 - Reading status and existing results needs no authorization ticket.
-- Use `project_prepare` to prepare inputs and preview the actual technical checks. Local file creation must respect project boundaries and avoid overwriting existing files.
-- Use `project_submit` for an ordinary calculation in a new remote work directory. Supply explicit `target`, `remote_workdir`, `task_family`, and `resources` including nodes, tasks, walltime, and partition. Reuse an existing project authorization scope; the router derives the operation ticket. Do not create a second manual ticket for the same permitted operation.
+- Apply the latest applicable user authorization when resources or actions change. A conversation update can replace an old ticket's limits; an agent-selected default is not a permanent user cap. Record an authorized change with the existing `authorization_create_project_lease` under a new ID, retain the prior record, and pass its returned `lease_path` explicitly as `project_lease_path` instead of reusing the old ticket. Do not request the same permission again. Flexible scheduling stays within the user's updated scope, remaining limits, and site policy; see `chem-real-compute-orchestration` for the update procedure.
+- Use `chem_compute_project_prepare` to inspect or prepare inputs. `execute=false` is a plan/preview; `execute=true` may write and stage inputs and run preflight, but does not submit a job. Local file creation must respect project boundaries and avoid overwriting existing files.
+- Use `chem_compute_project_submit` with `execute=false` for submit preflight and `execute=true` for an explicit submission. Supply explicit `target`, `remote_workdir`, `task_family`, and `resources` including nodes, tasks, walltime, and partition. Reuse an existing project authorization scope; the router derives the operation ticket. Do not create a second manual ticket for the same permitted operation.
+- `chem_compute_project_status` defaults to a read-only plan; opt into live observation explicitly. `chem_compute_project_collect` defaults to a preview; `execute=true` performs collection under the applicable project scope. Do not describe explicit collection or other writes as ticket-free merely because read-only inspection is.
 - Input consistency, task-family checks, geometry, input hashes, remote path boundaries, budget, duplicate-job checks, and existing-output protection remain necessary.
 - Existing restart files and continuation calculations use their dedicated continuation path. Do not disguise a continuation as a fresh run or fabricate input approvals to unlock it.
 - Collection and analysis should use the ordinary project entrypoints. Treat previews, submissions, parsed outputs, and scientific qualification as separate results.
@@ -44,9 +46,15 @@ Pass the decision and authority references in the controlled router call's decis
 
 Use the router field `decision_context` with `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.
 
+## Candidate Prescreen and VASP Handoff
+
+Use `chem_compute_project_structure_screen` when a checked candidate manifest or an adsorption request should be prescreened before VASP. The adsorption route calls the registered VASP candidate generator, then the registered local ASE EMT backend ranks candidates by potential energy and returns a stable Top-K plus an in-memory VASP preparation preview. Discover the current schema before calling it; the registered mode is `preview` or `execute_local`, and the backend is `ase_emt`.
+
+This is an engineering prescreen only: the manifest issuer is not authenticated, EMT scores are not DFT energies, and the operation does not write files, materialize POTCAR, upload inputs, submit jobs, or establish scientific qualification. It does not automatically dispatch the selected candidates or return a ready-to-run prepare request. After reviewing a candidate, create a separate task and explicitly provide its selected `poscar_preview` as `input_bundle_arguments.poscar_content` to `chem_compute_project_prepare`; inspect input/readback verification, then explicitly submit with `chem_compute_project_submit` if appropriate. Attach the candidate identity only when the current prepare schema accepts the complete hash-bound `candidate_source`; do not claim the lineage is bound when it is only present in the screen response.
+
 ## Local Modeling Tools
 
-The existing `chem-vasp` server also exposes local modeling adapters before a
+The `vasp` domain catalog also exposes local modeling adapters before a
 VASP run is prepared. Discover their exact schemas through
 `chem_compute_list_tools` with `server="vasp"`.
 
@@ -74,44 +82,33 @@ They do not submit VASP jobs and do not establish a scientific result. The
 ordinary local modeling adapters do not require persisted research authority.
 Inspect current schemas for operation-specific resource and write limits.
 
+## Remote POTCAR Preparation
+
+For daily remote VASP preparation, a local licensed `POTCAR` is not always required. If the configured remote VASPKIT profile is available, `chem_compute_project_prepare` can stage the other inputs, generate POTCAR on the remote host, and verify safe element order plus redacted hash/size metadata. `execute=false` only previews; `execute=true` performs preparation and still does not submit. POTCAR contents are not returned or copied to the local machine. This route is currently unavailable to `controlled` execution because its remote POTCAR bundle-binding gate is not implemented; do not describe the controlled path as supported.
+
 ## Controlled MCP Sequence
 
 The following complete approval sequence applies to `controlled` work. It is not a mandatory checklist for an ordinary calculation. Confirm current tool schemas; locator-only controlled submit tools do not accept a fabricated dry-run flag.
 
+Rows named `server.tool` identify a domain catalog entry and are invoked through `chem_compute_call_tool`, not as separate required MCP endpoints.
+
 | Step | Purpose | MCP/tool surface | Stop when |
 |---|---|---|---|
 | 1 | Decision source | `ResearchDecisionPackage`, `MethodDecision`, `ModelingDecision`, `ParameterDecisionSet`, or `manual_reproduction_contract` | No decision refs or manual contract |
-| 2 | Structure source | `chem-structure.structure_resolve_source_record` | Source metadata is absent or untrusted |
-| 3 | Canonical package | `chem-structure.structure_prepare_canonical_package` | Conversion receipt, lineage, or task-family gate is missing |
-| 4 | VASP input audit | `chem-vasp.vasp_validate_input_set`, `vasp_task_readiness_audit`, `vasp_task_family_check` | Required files or task-family checks block |
-| 5 | Input bundle | `chem-vasp.vasp_input_bundle_compile` | Submit handoff, file hashes, materialization preflight, or POTCAR safe summary missing |
-| 6 | Parameter reasons | `chem-vasp.vasp_parameter_reason_coverage` when available | Critical INCAR reasons missing; if tool absent, record as MCP gap |
-| 7 | Cost and queue | `chem-vasp.vasp_cost_queue_strategy`, `chem-remote-cluster.remote_node_status`, `remote_slurm_queue` | Resource estimate exceeds budget |
-| 8 | Authorization | `chem-authorization.authorization_create_ticket`, `authorization_check_ticket`, `authorization_side_effect_preview` | Ticket invalid, expired, or command not allowed |
+| 2 | Structure source | `structure.structure_resolve_source_record` | Source metadata is absent or untrusted |
+| 3 | Canonical package | `structure.structure_prepare_canonical_package` | Conversion receipt, lineage, or task-family gate is missing |
+| 4 | VASP input audit | `vasp.vasp_validate_input_set`, `vasp_task_readiness_audit`, `vasp_task_family_check` | Required files or task-family checks block |
+| 5 | Input bundle | `vasp.vasp_input_bundle_compile` | Submit handoff, file hashes, materialization preflight, or POTCAR safe summary missing |
+| 6 | Parameter reasons | `vasp.vasp_parameter_reason_coverage`; inspect the VASP submit preflight's `parameter_reason_coverage.gate_status` for the actual task | Critical INCAR reasons or decision source are missing |
+| 7 | Cost and queue | Discover current `vasp` and `remote-cluster` tools; for example `vasp_cost_queue_strategy`, `remote_node_status`, `remote_slurm_queue` | Resource estimate exceeds budget |
+| 8 | Authorization | Discover current `authorization` tools; for example `authorization_create_ticket`, `authorization_check_ticket`, `authorization_side_effect_preview` | Selected mode's applicable authorization check fails |
 | 9 | Submit preflight | Controlled project preparation and submission preflight | Structure/input/decision/auth gates do not pass |
-| 10 | Authorized submit | `chem-vasp.submit_canonical_vasp_task` or `chem-remote-cluster.remote_submit_canonical_vasp_task` | No valid ticket or unsafe command |
-| 11 | Monitor | `chem-remote-cluster.remote_job_detail`, `remote_slurm_queue`, `remote_vasp_progress` | Only scheduler was checked; OUTCAR/OSZICAR not inspected |
-| 12 | Collect | `chem-remote-transfer.remote_collect_vasp_artifacts` | Artifact hashes or transfer manifest missing |
-| 13 | Parse | `chem-vasp.vasp_parse_oszicar`, `vasp_parse_outcar_summary`, `vasp_parse_vasprun` | Parser fails or outputs incomplete |
-| 14 | Qualify | `chem-vasp.vasp_acceptance_check`, `vasp_compute_task_audit`, result-qualification gate | Gate not passing |
-| 15 | Record | `chem-authorization.authorization_record_execution` and compute run registry when task scope allows | Job ID, commands, artifacts, or outcome not recorded |
-
-## Current MCP Gap Capture
-
-When a required controlled step is missing, record the gap rather than fabricate approval. Do not impose that missing research approval step on an ordinary task. Example:
-
-```json
-{
-  "gap_type": "missing_mcp_capability",
-  "engine": "vasp",
-  "missing_tool_or_gate": "vasp_parameter_reason_coverage",
-  "blocked_step": "parameter reasons",
-  "required_behavior": "Block final-ish VASP submit when critical INCAR parameters lack decision-backed reasons.",
-  "candidate_test": "test_vasp_submit_blocks_missing_parameter_reason_summary"
-}
-```
-
-Use those gap items as acceptance criteria for the next MCP optimization batch.
+| 10 | Authorized submit | `chem_compute_project_submit` for daily work; discover `vasp` submit tools through `chem_compute_call_tool` for specialized workflows | Preflight blocks or the selected authorization check fails |
+| 11 | Monitor | Discover `remote-cluster` tools such as `remote_job_detail`, `remote_slurm_queue`, `remote_vasp_progress` | Only scheduler was checked; engine output was not inspected |
+| 12 | Collect | `chem_compute_project_collect` or a discovered `remote-transfer` collector | Collection was not explicitly executed or hashes/manifest are missing |
+| 13 | Parse | Discover `vasp` parser tools such as `vasp_parse_oszicar`, `vasp_parse_outcar_summary`, `vasp_parse_vasprun` | Parser fails or outputs are incomplete |
+| 14 | Qualify | Discover `vasp` task-family gates and inspect the actual result | Scientific gate does not pass |
+| 15 | Record | Use the applicable router execution record and task response | Job ID, commands, artifacts, or outcome are not recorded |
 
 ## Parameter Reason Gate
 
@@ -147,7 +144,7 @@ For NEB, require these before submit:
 - `LCLIMB`, `SPRING`, and VTST optimizer settings are explicit or recorded as warnings.
 - NEB output parsing never substitutes for NEB input validation.
 
-If `vasp_neb_input_consistency_gate` does not exist, record it as a P1 MCP gap.
+The registered `vasp_neb_input_consistency_gate` checks endpoint parseability, atom count, element order/count, and an `IMAGES` mismatch when both values are supplied. These mismatches block. Non-`ISIF=2`, missing `LCLIMB`, and `IBRION=3` without `IOPT` are warnings, not blockers; review them explicitly and do not describe the tool as enforcing those settings.
 
 ## Monitoring Rule
 

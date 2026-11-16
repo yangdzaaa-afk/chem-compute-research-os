@@ -11,6 +11,8 @@ Use this skill to coordinate real compute across Chem Compute MCP tools and auth
 
 Normal invocation is through the `chem-compute` router. Default to `assist` for daily computation; use `reproducible` for reproducible exploratory runs. Neither requires research-decision records, TaskCenter/StateCenter admission or signed research review. Discover the current tool schema rather than imposing a fixed sequence on every operation.
 
+For MCP discovery, call `chem_compute_list_servers`, then `chem_compute_list_tools` for the relevant domain. Prefer the public `chem_compute_project_*` facade for daily project work; invoke a domain tool through `chem_compute_call_tool` with its current `server`, `tool`, `arguments`, and `execution_mode`. Domain server names below identify catalog groups, not separate required product entrypoints. Treat live schemas as authoritative over remembered names or older documentation.
+
 For daily work, prefer the project facade to inspect, prepare, submit, monitor, collect, and interpret. Reuse an in-scope project authorization when the MCP route supports it. If MCP is unavailable, incomplete, or blocked by MCP-specific ticket/path configuration, continue a user-requested calculation through SSH/shell/scp and the scheduler when the user's existing authorization clearly covers the target, paths, action, and resources. Do not request authorization already provided or invent missing scope, duration, or budget. MCP rejection does not itself prohibit or authorize direct execution. Read-only operations and published bounded MLIP/GROMACS paths do not need a research authorization packet.
 
 Keep explicit targets, project directories, input checks, budgets, no-overwrite and duplicate-submission protections. Report scientific warnings honestly; a computed result is not automatically a validated claim. Missing convergence or independent validation limits interpretation rather than blocking ordinary inspection.
@@ -26,6 +28,14 @@ This skill applies before any real:
 - VASP, Gaussian, MD, ML training, or queue execution
 - remote file mutation or artifact transfer
 - database, object-store, vector-store, or queue-worker side effect
+
+## Updated User Authorization
+
+The user's latest applicable instruction can revise an earlier authorization. Natural-language authorization in the conversation is sufficient for ordinary work; a ticket records it and cannot overrule it. Do not ask again for an adjustment the user has already authorized. Distinguish an explicit user limit from a resource choice or conservative default previously selected by the agent. Update only the dimensions the user changed and retain the remaining scope.
+
+If the user delegates flexible node/core selection according to idle capacity, choose a suitable bounded configuration from actual scheduler availability and record the selected ranks, nodes, partition, memory, walltime, and concurrency. Do not keep an obsolete CPU/partition cap solely because an old ticket contains it. Permission to change only a partition while retaining an explicit CPU cap does not remove that cap. Ask a focused question only if the conversation leaves a material part of the change unresolved.
+
+For MCP, use the existing `authorization_create_project_lease` with a new unique `lease_id` and the updated scope, then pass the returned `lease_path` explicitly as `project_lease_path` on subsequent calls. Preserve the previous record and original jobs' execution evidence; do not edit a lease already bound by an internal ticket or keep passing a cached old ticket. Automatic discovery alone may select the wrong lease when several coexist. Encode supported machine-readable budgets with keys such as `nodes<=1; ntasks<=104` and a walltime value like `00:30:00`; those numbers are examples, not defaults or authorization. Keep structured limits consistent with the latest scope. If MCP cannot express the already authorized adjustment, ordinary work can use the authorized direct route and record the discrepancy. This does not bypass an operating-system/site access denial or a required `controlled` scientific gate, and does not itself authorize cancelling or resubmitting an existing job.
 
 ## Controlled Authorization Packet
 
@@ -66,7 +76,7 @@ failed
 cancelled
 ```
 
-The lifecycle is a developer/operator coordination view, not product TaskCenter/StateCenter.
+The lifecycle is a developer/operator coordination view, not product TaskCenter/StateCenter. For facade and router responses, inspect `stage_response` and `blockers`: top-level `status=ok`, a generated plan, or scheduler acceptance does not imply collected output, successful parsing, scientific qualification, evidence recording, or claim release.
 
 For bounded developer validation, distinguish read-only environment/path discovery, real execution in the authorized isolated test directory, MCP or public CLI acceptance, and scientific qualification. For user calculations, record whether execution used MCP or SSH/shell and keep that evidence distinct from product MCP acceptance. In either case, SSH/shell proves only the actions and outputs directly observed; it does not prove scientific qualification. Record the actual command/tool, target path, job ID and scheduler state when applicable, exit code, concise stdout/stderr result, artifact paths and hashes, and cleanup outcome in `CHEM_COMPUTE_EVIDENCE_ROOT` outside the repository.
 
@@ -75,19 +85,19 @@ For bounded developer validation, distinguish read-only environment/path discove
 | Stage | Preferred behavior | Common MCP surfaces |
 |---|---|---|
 | plan | Identify engine, task family, inputs, expected artifacts, and budget; add decision refs for `controlled` work or formal claim qualification | `chem-compute` router, engine profile tools |
-| prepare | Run engine-specific source/input/readiness gates | `chem-structure`, `chem-vasp`, `chem-gaussian`, `chem-md-engine`, `chem-mlip` |
+| prepare | Run engine-specific source/input/readiness gates | `structure`, `vasp`, `gaussian`, `md-engine`, `mlip` via `chem_compute_call_tool` |
 | authorize | For a new side effect, check/reuse the applicable project scope and preview it; create a ticket only when the current workflow requires one | `chem-authorization`, project facade |
-| stage | Package and transfer inputs with manifests | `chem-remote-transfer` |
-| submit | Prefer engine-specific authorized MCP submit; for ordinary user-authorized work, use direct SSH/shell/scheduler execution if MCP cannot perform the operation | `chem-vasp`, `chem-remote-cluster`, Gaussian submit tools |
-| monitor | Check scheduler plus engine progress files | `chem-remote-cluster` |
-| collect | Collect artifacts with hashes/manifests | `chem-remote-transfer` |
+| stage | Package and transfer inputs with manifests | `remote-transfer` via `chem_compute_call_tool` |
+| submit | Prefer engine-specific authorized MCP submit; for ordinary user-authorized work, use direct SSH/shell/scheduler execution if MCP cannot perform the operation | `vasp`, `gaussian`, `remote-cluster` via `chem_compute_call_tool` |
+| monitor | Check scheduler plus engine progress files | `remote-cluster` via `chem_compute_call_tool` |
+| collect | Collect artifacts with hashes/manifests | `remote-transfer` via `chem_compute_call_tool` |
 | parse | Use engine parser tools or mature parser adapters | engine MCP tools |
 | qualify | Run result/scientific gates separate from parsing | engine qualification tools |
 | record | Record commands, job IDs, artifacts, status, usage, outcome | `chem-authorization`, compute run registry |
 
 ## Missing MCP Means Product Gap
 
-When a runbook needs a tool or gate that does not exist, record the product gap using this shape. For an ordinary user-authorized calculation, the missing MCP capability alone is not a reason to stop; use the direct route if the same task authorization and technical checks cover it. A missing authorization or an out-of-scope target/path/resource still blocks side effects.
+When a runbook needs a tool or gate that is absent from the live router catalog or its schema cannot express the required operation, record the product gap using this shape. Confirm the current catalog and implementation before declaring a gap; an old skill or documentation list is not evidence that a tool is absent. For an ordinary user-authorized calculation, the missing MCP capability alone is not a reason to stop; use the direct route if the same task authorization and technical checks cover it. A missing authorization or an out-of-scope target/path/resource still blocks side effects.
 
 ```json
 {
@@ -110,17 +120,17 @@ Use the engine runbook after this cross-engine skill:
 |---|---|
 | VASP | `chem-vasp-real-compute-runbook` |
 | Gaussian | `chem-gaussian-real-compute-runbook` |
-| MD | Use this orchestration skill plus current `chem-md-engine` / `chem-md-analysis` readiness gates |
-| ML/MLIP | Use this orchestration skill plus `chem-mlip`; predictions remain screening evidence |
+| MD | `chem-md-real-compute-runbook`; use current `md-engine` / `md-analysis` schemas |
+| ML/MLIP | `chem-ml-real-compute-runbook`; predictions remain screening evidence |
 
 ## Real-Compute Stop Conditions
 
 For a side-effecting run, stop immediately when any of these appear:
 
 - no applicable authorization for the requested write, execution, transfer, cancellation, or cleanup (read-only inspection does not require a run ticket)
-- command outside ticket scope
+- requested action or resources outside the latest applicable user authorization; an obsolete ticket alone requires updating the record, not asking for the same authorization again
 - remote target/account/project mismatch
-- budget or walltime exceeded
+- budget or walltime beyond the latest applicable user-authorized scope or site limit
 - requested operation deletes artifacts, cleans scratch, cancels jobs, or mutates shared data without explicit authorization
 - missing decision refs when `controlled` submission or formal claim qualification requires them
 - missing artifact manifest or checksum after transfer
@@ -146,19 +156,9 @@ Default final statement for real-compute tool results:
 This is execution evidence for the stated MCP or SSH/operator path only. It does not prove the other path, promote capability maturity, release a scientific claim, or make the result publication-ready.
 ```
 
-## Recommended First MCP Optimization Targets
+## Current MCP Capability Checks
 
-Use gaps from runbooks to drive implementation order:
-
-1. `vasp_parameter_reason_coverage`
-2. `gaussian_parameter_reason_coverage`
-3. `chem_compute_real_run_plan`
-4. `chem_compute_real_run_preflight`
-5. `chem_compute_real_run_status`
-6. `vasp_neb_input_consistency_gate`
-7. parser backend receipts with `pymatgen`, `py4vasp`, or `cclib`
-8. optional backend probes for `atomate2/jobflow/custodian`
-9. isolated MLIP backend profiles for MACE, MatGL, and FairChem
+Do not keep a fixed list of supposedly missing tools in this skill. Recheck the live router catalog and operation schema for each task. A registered audit tool may report a gate without being wired into submission; distinguish an explicit audit result from an enforced prepare/submit blocker. If a needed operation is genuinely absent, record the concrete gap and continue through an already authorized direct execution path for ordinary work when possible. Keep `controlled` workflow gates intact.
 
 ## Output Standard
 

@@ -5,7 +5,7 @@ description: Use when preparing, authorizing, training, evaluating, or independe
 
 # Chem ML Real Compute Runbook
 
-Prefer the `chem-compute` router as the integrated entrypoint. Direct `chem-ml-data`, `chem-ml-train`, and `chem-mlip` servers remain diagnostic interfaces; SSH/shell/scp and scheduler/backend commands are also allowed for a user-requested, authorized calculation or training task when MCP is unavailable, incomplete, or blocked by MCP-specific ticket/path behavior. Preserve the user's target, paths, actions, resource limits, and authorization scope; an MCP blocker does not itself grant or revoke authority.
+Prefer `chem_compute_project_*` for daily project work. Discover the live `ml-data`, `ml-train`, and `mlip` schemas with `chem_compute_list_tools`, then call domain tools through `chem_compute_call_tool`; domain names identify catalog groups, not independent required product entrypoints. SSH/shell/scp and scheduler/backend commands are also allowed for a user-requested, authorized calculation or training task when MCP is unavailable, incomplete, or blocked by MCP-specific behavior. Preserve the user's target, paths, actions, resource limits, and authorization scope; an MCP blocker does not itself grant or revoke authority.
 
 ## Ordinary Work: assist and reproducible
 
@@ -13,6 +13,7 @@ Use default `assist` mode for daily work. Neither `assist` nor `reproducible` re
 
 - Discover current `ml-data`, `ml-train`, and `mlip` schemas through `chem_compute_list_tools`.
 - Reading status or existing model/results needs no authorization ticket.
+- Apply the user's latest applicable resource/action authorization when it revises an older scope. Use a new ID with the existing `authorization_create_project_lease`, keep the prior execution record, and explicitly pass the returned `lease_path` as `project_lease_path` for subsequent calls. Do not reuse a stale ticket, treat an agent-selected default as a permanent user cap, or ask again for an already authorized adjustment. Preserve unchanged constraints and distinguish user authorization from actual backend/resource enforcement.
 - Existing bounded MLIP single-structure scoring and short-relaxation paths retain their ticket exemptions, step/resource limits, allowed-target checks, project confinement, and output protection. Do not extend those exemptions to batch training or unbounded compute.
 - Ordinary batch training and other remote writes reuse an existing project authorization scope; the router derives operation tickets where required. Do not request duplicate manual tickets for each permitted step.
 - Validate actual data units and labels, dataset/model/checkpoint identity, resource limits, split consistency, path boundaries, and prevention of overwrite. Expose seed and parameter choices rather than silently changing them.

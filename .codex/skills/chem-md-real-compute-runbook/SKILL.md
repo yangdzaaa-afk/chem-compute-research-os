@@ -1,24 +1,26 @@
 ---
 name: chem-md-real-compute-runbook
-description: Use when preparing, authorizing, running, monitoring, collecting, or statistically qualifying real molecular-dynamics work through the Chem Compute router.
+description: Use when preparing, authorizing, running, monitoring, collecting, or statistically qualifying Chem Compute molecular-dynamics work through MCP or an already authorized direct execution route.
 ---
 
 # Chem MD Real Compute Runbook
 
-Prefer the `chem-compute` router as the integrated entrypoint. Direct `chem-md-engine` and `chem-md-analysis` servers remain diagnostic interfaces; SSH/shell/scp and scheduler commands are also allowed for a user-requested, authorized calculation when MCP is unavailable, incomplete, or blocked by MCP-specific ticket/path behavior. Preserve the user's authorized target, paths, action, and resources; an MCP blocker does not itself grant or revoke authority.
+Prefer `chem_compute_project_*` for daily project work. Discover the live `md-engine` and `md-analysis` schemas with `chem_compute_list_tools`, then call domain tools through `chem_compute_call_tool`; the domain names identify catalog groups, not independent required product entrypoints. SSH/shell/scp and scheduler commands are also allowed for a user-requested, authorized calculation when MCP is unavailable, incomplete, or blocked by MCP-specific behavior. Preserve the user's authorized target, paths, action, and resources; an MCP blocker does not itself grant or revoke authority.
 
 ## Ordinary Work: assist and reproducible
 
 Use default `assist` mode for daily work. Neither `assist` nor `reproducible` requires the full research approval chain merely to prepare, execute, collect, or analyze an ordinary task. Do not request research decision packages, task-center admission, state-center snapshots, or signed scientific reviews for those operations.
 
 - Discover current `md-engine` and `md-analysis` schemas through `chem_compute_list_tools`.
-- Read status, collect existing outputs, and analyze through ordinary project entrypoints without a ticket.
-- The existing bounded GROMACS short-run path can preview, submit, monitor, collect, and analyze within its implemented limits without a full ticket or project lease. Do not extend that exception to unbounded production runs or unrelated remote writes.
+- Apply the user's latest resource/action authorization, including explicit changes to an earlier scope. Update the MCP record with a new `authorization_create_project_lease` ID, keep the old execution record, and explicitly pass its returned `lease_path` as `project_lease_path`; do not let an obsolete ticket override the user or request the same permission again. Keep unchanged constraints and actual backend limits; an agent-selected default is not a permanent user cap.
+- The current complete engine-specific remote run path is `md_engine_gromacs_run`, with `operation=preview|submit|status|collect|analyze`; submission requires explicit `execute=true` and the implemented resource/project checks. Do not extend its bounded execution path to other backends.
+- `md_engine_openmm_probe` checks only local OpenMM import/version. LAMMPS and CP2K tools are short remote executable/module smoke checks, not full run lifecycles. `md_system_preflight` checks declared reference presence; it does not validate force-field science or run MD.
+- Read-only status and local analysis do not need a write ticket. A project-facade collection with `execute=false` is a preview; explicit `execute=true` collection is a side effect and must use the applicable existing project authorization scope.
 - Other ordinary remote writes or calculations reuse an existing project authorization scope; the router derives operation tickets where required. Do not ask the user to recreate the same permission for each step.
 - Validate actual system/force-field compatibility, ensemble, integrator, timestep, thermostat/barostat, seed, run length, resource/storage limits, path boundaries, and stop conditions. Keep overwrite, cleanup, and cancellation controls.
 - Prefer current router execution paths. If an ordinary calculation is blocked only by an MCP implementation or MCP-specific ticket/path restriction, continue through SSH/shell when the user's existing authorization covers the action and scope. A genuine missing authorization still blocks side effects. Bounded developer validation follows repository standing authority rather than product ticket paperwork.
 
-Record actual progress and collect useful outputs. Equilibration, effective sample size, uncertainty, replica agreement, finite-size/time-step sensitivity, and observable convergence determine what the outputs support. Missing statistical qualification limits the scientific conclusion; it does not prohibit an exploratory simulation or reading its results. Preserve `publication_ready=false` unless a separate product gate proves otherwise.
+The current `md_analysis_energy_table` returns descriptive statistics with unverified units/sampling; `md_analysis_rdf_from_distances` returns an unnormalized raw histogram; `md_analysis_diffusion_from_msd` returns an estimate with source units, diffusion regime, PBC, correlation, uncertainty, and finite-size corrections unverified. None independently establishes statistical or scientific qualification. Record actual progress and collect useful outputs. Equilibration, effective sample size, uncertainty, replica agreement, finite-size/time-step sensitivity, and observable convergence determine what the outputs support. Missing statistical qualification limits the scientific conclusion; it does not prohibit an exploratory simulation or reading its results. Preserve `publication_ready=false` unless a separate product gate proves otherwise.
 
 ## Controlled Work Only
 

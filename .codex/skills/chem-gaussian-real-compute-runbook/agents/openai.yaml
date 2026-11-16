@@ -1,4 +1,4 @@
 interface:
   display_name: "Chem Gaussian Runbook"
-  short_description: "Gate Gaussian real compute through Chem Compute MCP molecule, route, authorization, scheduler, checkpoint, parse, and science gates."
-  default_prompt: "Use the Chem Gaussian real-compute runbook to prepare or audit this Gaussian run without bypassing authorization or scientific gates."
+  short_description: "Run Gaussian with MCP or an authorized direct route."
+  default_prompt: "Use $chem-gaussian-real-compute-runbook to carry out this Gaussian task under my latest authorization, prefer MCP, and use the authorized direct route when needed."
