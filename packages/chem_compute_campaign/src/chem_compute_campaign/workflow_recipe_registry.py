@@ -908,6 +908,9 @@ def _collect_vasp_outputs(
             "remote_workdir",
             "artifact_names",
             "local_dir",
+            "timeout_seconds",
+            "project_lease_path",
+            "lease_id",
         )
         if invocation.arguments.get(key) is not None
     }
@@ -1103,6 +1106,24 @@ def _analyze_vasp_outputs(
         "analysis_kind": analysis_kind,
         "execute": True,
     }
+    requires_collected_origin = (
+        invocation.recipe_id == VASP_CANDIDATE_LIFECYCLE_RECIPE_ID
+        or invocation.arguments.get("backend") == "remote"
+    )
+    if requires_collected_origin:
+        # The project facade loads its event-owned collection when the remote
+        # context and retained local directory match. An explicit local import
+        # would discard that provenance even when the bytes still match.
+        tool_arguments.pop("vasp_output_dir")
+        remote_arguments = _project_lifecycle_arguments(
+            invocation.arguments, project_root=invocation.project_root
+        )
+        remote_arguments.pop("remote_root", None)
+        tool_arguments.update(
+            remote_arguments,
+            backend="remote",
+            local_dir=str(collection_dir),
+        )
     result = invoke_tool(invocation.stage.tool_name, tool_arguments)
     state = _receipt_state(result)
     identity = result.get("output_identity")
@@ -1113,9 +1134,13 @@ def _analyze_vasp_outputs(
         for name, ref in zip(names, refs, strict=True)
     )
     analysis_result = result.get("analysis_result")
-    parsed = isinstance(analysis_result, Mapping) and output_matches
+    collected_origin = not requires_collected_origin or result.get("output_origin") == "collected"
+    parsed = isinstance(analysis_result, Mapping) and output_matches and collected_origin
     blockers = ()
-    if state == "completed" and not parsed:
+    if state == "completed" and not collected_origin:
+        state = "blocked"
+        blockers = ("workflow_vasp_analysis_collection_origin_unverified",)
+    elif state == "completed" and not parsed:
         state = "blocked"
         blockers = ("workflow_vasp_analysis_output_identity_mismatch",)
     elif state in {"blocked", "failed"}:

@@ -21575,7 +21575,20 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
                 "publication_error": type(exc).__name__,
                 "can_promote_to_success": False,
             }
-        shutil.rmtree(staging_root)
+        def cleanup_missing_entry(_function, path, error):
+            # On ExFAT, deleting a file can also remove its AppleDouble entry
+            # after Python 3.12's rmtree has enumerated the directory. Only an
+            # already-missing child is harmless; retain other cleanup errors.
+            if not isinstance(error, FileNotFoundError) or Path(path) == staging_root:
+                raise error
+
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(staging_root, onexc=cleanup_missing_entry)
+        else:
+            shutil.rmtree(
+                staging_root,
+                onerror=lambda function, path, info: cleanup_missing_entry(function, path, info[1]),
+            )
         result["artifacts"] = [
             {
                 "path": final_path,

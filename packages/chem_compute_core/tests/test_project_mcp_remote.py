@@ -4044,3 +4044,57 @@ def test_remote_transfer_get_can_create_local_parent_directory(
     assert staged.name == target.name
     assert staged.parent.parent == target.parent
     assert staged.parent.name.startswith(".chem-download-")
+
+
+@pytest.mark.parametrize("cleanup_error", [FileNotFoundError, PermissionError])
+def test_remote_transfer_get_handles_disappearing_staging_entry_only(
+    monkeypatch: Any, tmp_path: Path, cleanup_error: type[OSError]
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    remote_path = "/home/gengzi/yzw/security/transfer/OUTCAR"
+    destination = tmp_path / "OUTCAR"
+    staged_paths = []
+
+    def fake_transfer(**kwargs: Any) -> dict[str, Any]:
+        staged = Path(kwargs["command"][-1])
+        staged.write_bytes(b"real transfer payload\n")
+        staged_paths.append(staged)
+        return {"status": "completed", "exit_code": 0}
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_transfer)
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "resolve_remote_transfer_source",
+        lambda *_args, **_kwargs: {"status": "completed", "path": remote_path},
+    )
+    real_unlink = os.unlink
+
+    def unlink_stale_entry(path, *args, **kwargs):
+        # ExFAT can remove a sidecar after rmtree has enumerated it. Reproduce
+        # that exact cleanup failure after publication, without requiring ExFAT.
+        if Path(path).name == "OUTCAR":
+            if cleanup_error is FileNotFoundError:
+                real_unlink(path, *args, **kwargs)
+            raise cleanup_error("staging entry cleanup", str(path))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", unlink_stale_entry)
+    arguments = {
+        "target": "default",
+        "remote_path": remote_path,
+        "local_path": str(destination),
+        "allowed_local_root": str(tmp_path),
+    }
+    if cleanup_error is PermissionError:
+        with pytest.raises(PermissionError):
+            chem_mcp_server.remote_transfer_get(arguments)
+    else:
+        result = chem_mcp_server.remote_transfer_get(arguments)
+        assert result["status"] == "completed"
+        assert result["artifacts"] == [
+            {"path": str(destination), "exists": True, "size": 22}
+        ]
+        assert not staged_paths[0].parent.exists()
+    assert destination.read_bytes() == b"real transfer payload\n"

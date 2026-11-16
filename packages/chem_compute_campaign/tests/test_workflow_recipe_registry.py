@@ -868,6 +868,8 @@ def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job
             }
         if tool_name == "chem_compute_project_collect":
             assert arguments["project_root"] == expected_project_root
+            assert "remote_root" not in arguments
+            assert arguments["timeout_seconds"] == recipe_inputs["timeout_seconds"]
             return {
                 "status": "collected",
                 "execution_performed": True,
@@ -885,10 +887,17 @@ def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job
         if tool_name == "chem_compute_project_analyze":
             assert arguments["project_root"] == expected_project_root
             assert arguments["analysis_kind"] == "output"
+            assert arguments["backend"] == "remote"
+            assert arguments["target"] == recipe_inputs["target"]
+            assert arguments["remote_workdir"] == recipe_inputs["remote_workdir"]
+            assert arguments["local_dir"] == str(artifact_dir)
+            assert "vasp_output_dir" not in arguments
+            assert "remote_root" not in arguments
             return {
                 "status": "ok",
                 "analysis_result": {"free_energy_ev": -1.0},
                 "output_identity": {"OUTCAR": {"sha256": artifact_sha256}},
+                "output_origin": "collected",
             }
         if tool_name == "chem_compute_real_run_qualify":
             return {
