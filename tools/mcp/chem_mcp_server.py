@@ -249,6 +249,16 @@ SERVER_MODULES = {
     "method-advisor": "method_advisor",
 }
 MCP_PROTOCOL_VERSION = "0.1.0"
+REGISTERED_RECIPE_IDS = (
+    "vasp.collect-analyze.v1",
+    "vasp.structure-screening.v1",
+    "vasp.adsorbate-structure-screening.v1",
+    "vasp.candidate-lifecycle.v1",
+    "vasp.neb-lifecycle.v1",
+    "gaussian.lifecycle.v1",
+    "md.gromacs-lifecycle.v1",
+    "ml.random-forest-compute.v1",
+)
 
 
 def runtime_server_version() -> str:
@@ -3318,12 +3328,14 @@ def compute_router_tools() -> list[ToolSpec]:
                 "Single internal orchestration entry for Codex: turn the user's research question, "
                 "characterization, materials, and allowed resources into an inspectable plan, then "
                 "optionally run prepare/submit/monitor/collect/analyze through existing project tools. "
-                "The registered vasp.collect-analyze.v1 recipe collects explicitly named existing "
-                "VASP outputs and analyzes the verified local copy; it does not submit a calculation. "
-                "It requires task_id, workdir, target, remote_workdir, artifact_names, local_dir, and "
-                "analysis_kind in recipe_inputs; analysis_kind is output or convergence. Values "
-                "bind through declarations and validated "
-                "predecessor receipts. "
+                "The registered recipes are vasp.collect-analyze.v1, "
+                "vasp.structure-screening.v1, vasp.adsorbate-structure-screening.v1, "
+                "vasp.candidate-lifecycle.v1, vasp.neb-lifecycle.v1, gaussian.lifecycle.v1, "
+                "md.gromacs-lifecycle.v1, and ml.random-forest-compute.v1. "
+                "Each recipe declares its own recipe_inputs, stage dependencies, and side-effect "
+                "levels; values bind through declarations and validated predecessor receipts. "
+                "The collect-analyze recipe only collects explicitly named existing VASP outputs "
+                "and analyzes the verified local copy; it does not submit a calculation. "
                 "Users do not prepare task graphs or tool calls. Preview is the default; execute=true "
                 "may submit within existing project authorization, never invents scientific parameters, "
                 "and requires durable plan/receipt saves. Unsupported routes remain previews."
@@ -3344,7 +3356,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "materials": {"type": "array", "items": {"type": "string"}},
                     "available_resources": {"type": "object"},
                     "project_root": {"type": "string", "minLength": 1},
-                    "recipe_id": {"type": "string", "minLength": 1},
+                    "recipe_id": {
+                        "type": "string",
+                        "enum": list(REGISTERED_RECIPE_IDS),
+                        "description": "One of the finite recipes exposed by the current registry.",
+                    },
                     "recipe_inputs": {"type": "object"},
                     "execution_backend": {"type": "string", "enum": ["direct", "queue"]},
                     "dispatch_limit": {"type": "integer", "minimum": 1, "maximum": 20},
@@ -13432,11 +13448,10 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
         return _research_blocked("workflow_execution_backend_not_supported")
     if execution_backend == "queue" and (
         not isinstance(recipe_id, str) or (
-            not recipe_id.startswith("vasp.")
-            and recipe_id not in {"gaussian.lifecycle.v1", "md.gromacs-lifecycle.v1", "ml.random-forest-compute.v1"}
+            not recipe_id.startswith("vasp.") and recipe_id not in REGISTERED_RECIPE_IDS
         )
     ):
-        return _research_blocked("workflow_queue_requires_registered_vasp_recipe")
+        return _research_blocked("workflow_queue_requires_registered_recipe")
     dispatch_limit = arguments.get("dispatch_limit", 1)
     if type(dispatch_limit) is not int or not 1 <= dispatch_limit <= 20:
         return _research_blocked("workflow_queue_dispatch_limit_invalid")

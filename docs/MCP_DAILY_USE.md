@@ -224,12 +224,37 @@ VASP 的输入生成、上传、预检设置分别用现有 `input_bundle_argume
 作业等待时保持等待，重复初始请求不会重投；结果收回和解析后进入已有工作台。
 该路径仍由活动调用推进。
 
-已注册的 VASP recipe 可通过同一个研究入口选择持久队列执行。在
+已注册 recipe 可通过同一个研究入口选择持久队列执行。在
 `chem_compute_research_orchestrate` 中声明 `execution_backend="queue"` 和 `recipe_id`，
 程序将 recipe 中的每个阶段自动绑定为现有 SQLite 队列 task，沿用现有 dispatcher、
-runner 和前驱输出回执。当前支持 `vasp.collect-analyze.v1`、
-`vasp.structure-screening.v1`、`vasp.adsorbate-structure-screening.v1`、
-`vasp.candidate-lifecycle.v1`、`vasp.neb-lifecycle.v1`；自由 `steps` 和 campaign/DAG 分类计划仍不能直接执行任意节点。
+runner 和前驱输出回执。MCP `tools/list` 的 `recipe_id` schema 会列出当前 registry 的完整
+有限集合：`vasp.collect-analyze.v1`、`vasp.structure-screening.v1`、
+`vasp.adsorbate-structure-screening.v1`、`vasp.candidate-lifecycle.v1`、
+`vasp.neb-lifecycle.v1`、`gaussian.lifecycle.v1`、`md.gromacs-lifecycle.v1` 和
+`ml.random-forest-compute.v1`。自由 `steps` 和 campaign/DAG 分类计划仍不能直接执行任意节点，
+未知 `recipe_id` 或 `execution_backend` 会在任何 adapter、队列或远端工具调用前阻断。
+
+下面是每条 recipe 的最小使用边界。每条都通过同一个 `chem_compute_research_orchestrate`
+入口调用；省略 `execute` 或传 `execute=false` 只保存预览计划，只有 `execute=true` 才会进入
+其声明的阶段。阶段回执中的 `next_action_handoffs` 是下一步的可调用参数来源；它们不会把
+前一阶段的计划、fixture、队列入队或 parser 结果升级为科学结论。
+
+| recipe | 主要输入 | 阶段与副作用 | 下一步与上限 |
+| --- | --- | --- | --- |
+| `vasp.collect-analyze.v1` | `task_id`、`workdir`、`target`、`remote_workdir`、显式 `artifact_names`、`local_dir`、`analysis_kind` | `collect` 写本地收回物，`analyze` 只读解析；不提交作业 | 解析回执可给出记录入口；文件收回/解析成功仍不是 VASP 科学资格 |
+| `vasp.structure-screening.v1` | `manifest`、`mode`、`backend`、`metric`、`unit`、`top_k`、`tie_break`、失败策略和回执 TTL | 先核验 manifest，再以 `mode=execute_local` 执行本机 ASE/EMT 筛选 | 输出候选排序和 candidate prepare preview；排序不能替代 DFT |
+| `vasp.adsorbate-structure-screening.v1` | `adsorbate_request` 加筛选模式、指标、`top_k` 等字段 | 本机生成候选并筛选；不提交远端作业 | 输出候选身份/hash，交给 `vasp.candidate-lifecycle.v1` 前仍需显式复核 |
+| `vasp.candidate-lifecycle.v1` | candidate preview/选择、任务上下文、VASP 输入和资源、租约、`submit_authorized` | `validate-selection` 无副作用；`prepare`/`submit` 远端写；`monitor` 只读；`collect` 本地写；`parse`/`qualify` 只读 | 用最新 `resume_token` 调 `chem_compute_research_continue`；scheduler、parser 或通用 qualify 不等于科学通过 |
+| `vasp.neb-lifecycle.v1` | 完整 `neb_path`、任务上下文、各 image 输入、资源、租约和 `submit_authorized` | `review` 无副作用，随后沿 VASP prepare/submit/monitor/collect/parse/qualify 边界 | handoff 保留 endpoint/image/hash；不会由完成状态或 parser 成功发布 barrier claim |
+| `gaussian.lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定 `.gjf/.com`、模块、资源和 `.log` | `prepare`/`submit` 远端写，`monitor` 只读，`collect` 本地写，`parse`/`qualify` 使用已收回日志 | 继续使用 `plan_id`/`resume_token`；解析和任务资格观察不代表正式科学结论 |
+| `md.gromacs-lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定既有 `.tpr`、输出和 energy 分析 | 与 Gaussian 相同的生命周期；`parse` 可做已收回能量分析，但不生成 TPR/力场 | 当前通用 MD qualify 不支持时明确 blocked；短模拟和能量曲线不代表采样资格 |
+| `ml.random-forest-compute.v1` | 单一 `request`，含冻结数据、训练/推理 worker、证据根、排序及 VASP state 配置 | 本地冻结/清单/归档/排序/入队；训练和推理是显式 process_execution；不调用 sbatch/DFT | `enqueue-states` 后 handoff 到既有 VASP state queue；validation、Top-K=1 和候选入队不代表模型或 DFT 科学资格 |
+
+recipe 的 `recipe_inputs` 必须与 schema 声明完全匹配；缺字段、未知字段、未知 recipe/backend
+和不支持的 mode 会返回 `blocked`，不切换到另一个 recipe，也不产生远端副作用。要从已保存
+计划继续，使用响应中的 `plan_id` 和最新 `resume_token` 调用
+`chem_compute_research_continue`；队列模式需要显式 `execute=true` 才推进，重复同一个 token
+只返回保存结果。继续前先核对 waiting 作业，未知或不确定的提交不能盲目重投。
 `execution_backend` 默认 `direct`，未知 recipe/backend 不会切换执行方式。
 
 例如，已有 VASP 输出的收回与解析使用以下公开参数；路径应替换为当前项目已存在的范围：

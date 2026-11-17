@@ -3563,6 +3563,25 @@ def test_research_orchestration_tool_dispatches_internal_project_steps(monkeypat
     assert result["side_effects_executed"] is True
 
 
+def test_research_recipe_schema_matches_registered_recipe_registry() -> None:
+    server = load_chem_mcp_server()
+    tool = next(
+        spec
+        for spec in server.compute_router_tools()
+        if spec.name == "chem_compute_research_orchestrate"
+    )
+    from chem_compute_campaign.workflow_recipe_registry import (
+        get_default_workflow_recipe_registry,
+    )
+
+    declared = tool.input_schema["properties"]["recipe_id"]["enum"]
+    registered = [recipe.recipe_id for recipe in get_default_workflow_recipe_registry().recipes]
+    assert declared == registered
+    assert "ml.random-forest-compute.v1" in tool.description
+    assert "gaussian.lifecycle.v1" in tool.description
+    assert "md.gromacs-lifecycle.v1" in tool.description
+
+
 def test_research_orchestration_executes_generated_steps_when_steps_are_omitted(
     monkeypatch,
 ) -> None:

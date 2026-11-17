@@ -234,7 +234,7 @@ def test_queue_screening_runs_real_ase_once_and_continues_in_fresh_server(
     [
         ({"execution_backend": "unregistered"}, "workflow_execution_backend_not_supported"),
         ({"recipe_id": "vasp.unregistered.v1"}, "workflow_recipe_not_registered"),
-        ({"recipe_id": "fixture.unregistered.v1"}, "workflow_queue_requires_registered_vasp_recipe"),
+        ({"recipe_id": "fixture.unregistered.v1"}, "workflow_queue_requires_registered_recipe"),
     ],
 )
 def test_queue_entry_blocks_unknown_backend_or_recipe_before_dispatch(
