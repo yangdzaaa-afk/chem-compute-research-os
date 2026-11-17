@@ -59,6 +59,8 @@ VASP_STRUCTURE_SCREENING_RECIPE_ID = "vasp.structure-screening.v1"
 VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID = "vasp.adsorbate-structure-screening.v1"
 VASP_CANDIDATE_LIFECYCLE_RECIPE_ID = "vasp.candidate-lifecycle.v1"
 VASP_NEB_LIFECYCLE_RECIPE_ID = "vasp.neb-lifecycle.v1"
+GAUSSIAN_LIFECYCLE_RECIPE_ID = "gaussian.lifecycle.v1"
+MD_GROMACS_LIFECYCLE_RECIPE_ID = "md.gromacs-lifecycle.v1"
 _PROJECT_ADAPTER_BACKEND = "project.facade.v1"
 _STRUCTURE_SCREENING_ADAPTER_BACKEND = "local.ase-emt.structure-screening.v1"
 _CANDIDATE_HANDOFF_ADAPTER_BACKEND = "local.vasp-candidate-handoff.v1"
@@ -590,9 +592,13 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
     from chem_compute_campaign.neb_workflow import registered_neb_workflow
 
     neb_recipe, neb_adapters = registered_neb_workflow()
+    from chem_compute_campaign.molecular_workflow import registered_molecular_workflows
+
+    molecular_recipes, molecular_adapters = registered_molecular_workflows()
     return WorkflowRecipeRegistry(
-        recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe, neb_recipe),
-        adapters=(*adapters, *neb_adapters),
+        recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe, neb_recipe,
+                 *molecular_recipes),
+        adapters=(*adapters, *neb_adapters, *molecular_adapters),
     )
 
 

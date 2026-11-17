@@ -295,6 +295,26 @@ def test_gromacs_controlled_submit_uses_engine_command_and_cluster_module(
     assert calls[0]["side_effect_level"] == "P5_remote_scheduler_write"
 
 
+def test_gromacs_prepared_identity_is_checked_before_submit_lock_and_sbatch(tmp_path):
+    import subprocess
+
+    module = load_md_engine()
+    task = tmp_path / "task"
+    task.mkdir()
+    (task / "md.tpr").write_bytes(b"changed after preparation")
+    plan, blockers = module._gromacs_run_plan(gromacs_request(
+        operation="submit", remote_workdir=str(task), remote_root=str(tmp_path),
+        tpr_path="md.tpr", expected_input_identity={"md.tpr": {"sha256": "a" * 64}},
+    ), run_id="bound-tpr")
+    assert not blockers
+    command = module._gromacs_submit_command(plan)
+    assert command.index("PREPARED_INPUT_CHANGED") < command.index("mkdir -- .chem-compute-gromacs-submit.lock")
+    completed = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+    assert completed.returncode == 67
+    assert "PREPARED_INPUT_CHANGED" in completed.stderr
+    assert not (task / ".chem-compute-gromacs-submit.lock").exists()
+
+
 @pytest.mark.parametrize("mode", ["assist", "reproducible"])
 def test_gromacs_assist_submit_uses_bounded_daily_record_without_ticket(
     monkeypatch: Any,

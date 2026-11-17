@@ -2670,7 +2670,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "remote_root": {"type": "string"},
                     "expected_input_identity": {
                         "type": "object",
-                        "description": "Internal prepared VASP input hashes used to stop submission if remote files changed after preparation.",
+                        "description": "Prepared VASP/Gaussian/GROMACS input hashes used to stop submission if remote files changed after preparation.",
                     },
                     "input_file": {"type": "string"},
                     "mpi_library": {"type": "string"},
@@ -4835,9 +4835,34 @@ def _project_facade_engine_call(
             ):
                 # Reuse the actual submission checks without any remote access or
                 # mutation. A prepared TPR does not need the research object chain.
-                return _project_facade_engine_call(
+                preflight = _project_facade_engine_call(
                     engine="md", action="submit", arguments={**arguments, "execute": False}
                 )
+                if arguments.get("execute") is not True or _project_facade_delegated_blocked(preflight):
+                    return preflight
+                # Snapshot the existing TPR through the engine's metadata collector.
+                # Preparation does not generate a TPR or submit a simulation.
+                tpr_name = PurePosixPath(str(arguments["tpr_path"])).name
+                snapshot = lifecycle_delegate_tool(
+                    server="md-engine", tool="md_engine_gromacs_run",
+                    arguments={
+                        **_project_facade_md_gromacs_arguments(arguments, operation="collect"),
+                        "artifact_names": [tpr_name], "execute": True,
+                    },
+                )
+                payload = _project_facade_result_payload(snapshot)
+                present = (payload.get("artifact_manifest") or {}).get("present", [])
+                identity = {
+                    item["name"]: {"sha256": item["remote_sha256"]}
+                    for item in present if isinstance(item, dict)
+                    and item.get("name") == tpr_name and item.get("remote_sha256")
+                }
+                return {
+                    **snapshot,
+                    "result": {**payload, "input_identity": identity,
+                               "can_submit": not _project_facade_delegated_blocked(snapshot)
+                               and len(identity) == 1},
+                }
             call_arguments = lifecycle_filtered_target_arguments(
                 server="md-engine",
                 tool="md_system_preflight",
@@ -5002,6 +5027,7 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "remote_workdir": value("remote_workdir"),
         "remote_root": value("remote_root"),
         "tpr_path": value("tpr_path"),
+        "expected_input_identity": value("expected_input_identity"),
         "deffnm": value("deffnm"),
         "job_name": value("job_name"),
         "module": value("module"),
@@ -6486,6 +6512,7 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
             delegated=engine_result,
             execution_allowed=True,
             execute_requested=arguments.get("execute") is True,
+            extra={"input_identity": _project_facade_result_payload(engine_result).get("input_identity", {})},
         )
     if engine == "vasp" and (
         arguments.get("input_bundle_arguments")
@@ -13158,6 +13185,7 @@ def _run_queued_research(
     from chem_compute_campaign.queued_recipe import (
         PROFILE,
         advance_queued_recipe,
+        registered_recipe_engine,
         restore_recipe_context,
     )
     from chem_compute_campaign.workflow_recipe_registry import get_default_workflow_recipe_registry
@@ -13188,7 +13216,7 @@ def _run_queued_research(
         if action not in {"queue.enqueue", "queue.dispatch", "runner.dispatch"} or (
             source.campaign_id != plan["plan_id"]
             or source.runner_profile_ref != PROFILE
-            or source.engine_family != "vasp"
+            or source.engine_family != registered_recipe_engine(recipe.recipe_id)
             or source.task_payload.get("plan_sha256") != plan["plan_content_sha256"]
             or source.task_payload.get("recipe_id") != plan["recipe_id"]
             or source.task_payload.get("stage_id") not in stage_ids
@@ -13199,7 +13227,8 @@ def _run_queued_research(
             raise ValueError("workflow_queue_operation_scope_mismatch")
 
     def invoke(tool_name, tool_arguments):
-        tool_arguments.setdefault("project_root", str(root))
+        if "project_root" in tools[tool_name].input_schema.get("properties", {}):
+            tool_arguments.setdefault("project_root", str(root))
         result = invoke_mcp_tool(
             "compute",
             tool_name,
@@ -13318,7 +13347,8 @@ def _run_persisted_research(
 
     def invoke_project_tool(tool_name: str, tool_arguments: dict[str, Any]) -> JsonDict:
         nonlocal side_effects
-        tool_arguments.setdefault("project_root", str(store.project_root))
+        if "project_root" in tools[tool_name].input_schema.get("properties", {}):
+            tool_arguments.setdefault("project_root", str(store.project_root))
         result = invoke_mcp_tool(
             "compute",
             tool_name,
@@ -13401,7 +13431,10 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
     if execution_backend not in {"direct", "queue"}:
         return _research_blocked("workflow_execution_backend_not_supported")
     if execution_backend == "queue" and (
-        not isinstance(recipe_id, str) or not recipe_id.startswith("vasp.")
+        not isinstance(recipe_id, str) or (
+            not recipe_id.startswith("vasp.")
+            and recipe_id not in {"gaussian.lifecycle.v1", "md.gromacs-lifecycle.v1"}
+        )
     ):
         return _research_blocked("workflow_queue_requires_registered_vasp_recipe")
     dispatch_limit = arguments.get("dispatch_limit", 1)

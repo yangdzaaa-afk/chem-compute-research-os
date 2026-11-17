@@ -51,6 +51,16 @@ PROFILE = "registered-recipe.v1"
 SCHEMA = "chem_compute_campaign.queued_recipe_stage.v1"
 
 
+def registered_recipe_engine(recipe_id: str) -> str:
+    if recipe_id.startswith("vasp."):
+        return "vasp"
+    if recipe_id == "gaussian.lifecycle.v1":
+        return "gaussian"
+    if recipe_id == "md.gromacs-lifecycle.v1":
+        return "md"
+    raise ValueError("workflow_queue_engine_not_supported")
+
+
 def diagnostic_exception_message(message: str) -> str:
     """Retain diagnostic text while removing credential values from persisted failures."""
     text = re.sub(r"[\x00-\x1f\x7f]", " ", message)
@@ -357,7 +367,7 @@ class RegisteredRecipeRunner:
 
     def get_capabilities(self) -> RunnerCapabilities:
         return RunnerCapabilities(
-            engine_family="vasp",
+            engine_family=registered_recipe_engine(self.recipe.recipe_id),
             supported_profiles=(PROFILE,),
             max_concurrent_runs=1,
             current_load=0,
@@ -384,12 +394,11 @@ def advance_queued_recipe(
     )
     plan_id = plan["plan_id"]
     recipe = runner.recipe
-    if not recipe.recipe_id.startswith("vasp."):
-        raise ValueError("workflow_queue_engine_not_supported")
+    engine_family = registered_recipe_engine(recipe.recipe_id)
     nodes = tuple(
         CampaignDagNodeSpec(
             node_id=stage.stage_id,
-            engine_family="vasp",
+            engine_family=engine_family,
             owner_package="chem_compute_campaign",
             node_type="registered_recipe_stage",
             task_ref_id=f"{plan_id}.{stage.stage_id}",
@@ -404,7 +413,7 @@ def advance_queued_recipe(
             campaign_id=plan_id,
             graph_id=plan_id,
             node_id=stage.stage_id,
-            engine_family="vasp",
+            engine_family=engine_family,
             runner_profile_ref=PROFILE,
             task_payload={
                 "plan_id": plan_id,
@@ -428,7 +437,7 @@ def advance_queued_recipe(
         state_store=state_store,
         state_namespace=plan_id,
     )
-    dispatcher.register_runner("vasp", runner)
+    dispatcher.register_runner(engine_family, runner)
     orchestrator = CampaignQueueOrchestrator(queue_consumer=queue, runner_dispatcher=dispatcher)
     for stage in recipe.stages:
         task = queue.get_task(f"{plan_id}.{stage.stage_id}")

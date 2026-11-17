@@ -213,6 +213,15 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
             blockers.append("gaussian_input_readback_failed")
             return result
         raw = path.read_bytes()
+        expected_identity = arguments.get("expected_input_identity")
+        if expected_identity is not None and (
+            not isinstance(expected_identity, dict)
+            or set(expected_identity) != {name}
+            or not isinstance(expected_identity.get(name), dict)
+            or expected_identity[name].get("sha256") != hashlib.sha256(raw).hexdigest()
+        ):
+            blockers.append("gaussian_prepared_input_identity_mismatch")
+            return result
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:

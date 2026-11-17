@@ -316,6 +316,60 @@ recipe 的 qualify 当前仅记录通用资格门控观察，保持 `scientific_
 正式 NEB barrier/transition-state 科学资格仍需已有专用资格入口的真实证据。
 Slurm 完成、文件存在或 parser 成功都不会自动发布 barrier claim。
 
+Gaussian 和已有 GROMACS TPR 可使用同一 queue/continue 入口。分别选择
+`recipe_id="gaussian.lifecycle.v1"` 或 `recipe_id="md.gromacs-lifecycle.v1"`，
+阶段固定为 `prepare → submit → monitor → collect → parse → qualify`。
+`recipe_inputs` 的三个字段为 `request`、`submit_authorized` 和 `qualification_arguments`：
+
+```json
+{
+  "request": {
+    "task_id": "water-sp",
+    "task_family": "sp",
+    "workdir": "/local/project/task",
+    "target": "my-cluster",
+    "remote_root": "/remote/project",
+    "remote_workdir": "/remote/project/water",
+    "local_dir": "/local/project/collected",
+    "input_file": "water.gjf",
+    "artifact_names": ["water.log"],
+    "module": "<Gaussian module>",
+    "executable": "g16",
+    "resources": {"nodes": 1, "ntasks": 1, "mem": "1G", "walltime": "00:05:00"},
+    "project_lease_path": "/local/project/<returned-lease-path>"
+  },
+  "submit_authorized": true,
+  "qualification_arguments": {}
+}
+```
+
+以上对象放入 `chem_compute_research_orchestrate` 的 `recipe_inputs`；同时设置
+`project_root="/local/project"`、`research_question`、`available_resources`、
+对应 `recipe_id` 和 `execution_backend="queue"`。先用 `execute=false` 预览，
+再显式 `execute=true` 推进；后续使用响应中的 `plan_id` 和最新 `resume_token`
+调用 `chem_compute_research_continue`。资源、模块、路径和方法应按实际任务填写。
+Gaussian 限于现有日常单段输入路径，收回的文件必须为输入同名 `.log`。
+准备后的输入 hash 传给提交；输入变化会停止提交。收回后按 hash 核对日志，
+再调用现有本地 Gaussian parser，资格阶段固定使用该收回日志。
+
+GROMACS 的 `request` 使用相同上下文字段，将 Gaussian 的 `input_file` 换成
+`tpr_path="md.tpr"`，设置 `task_family="md"`、实际 GROMACS `module` 和
+`executable`，并采用该入口支持的资源字段，例如 `nodes=1`、`cpus_per_task=1`、
+`walltime="00:05:00"`。另提供 `deffnm="md"`、
+`artifact_names=["md.edr", "md.log", "md.gro"]`、
+`analysis_dir="/local/project/analysis"`、`analysis_kind="energy"`、
+`analysis_source_path="md.edr"`、`analysis_selection="Potential"` 和
+`analysis_output_name="potential.xvg"`。TPR 必须已存在于远端工作目录；
+recipe 不生成力场或 TPR。prepare 读取其 hash，submit 在创建提交锁之前再次核对。
+energy 分析调用现有远端工具，源 `.edr` 的 hash 必须匹配已收回的文件；
+`analysis_dir` 必须与 `local_dir` 不同，二者和 `workdir` 都须位于本地项目内。
+
+两条 recipe 均保留 waiting monitor、失败/取消/未知状态阻断和同 token 重试语义。
+`qualify` 是独立资格观察：Gaussian 调现有任务资格入口；当前通用资格入口不支持
+MD 时，MD 会在此明确 blocked，已完成的计算、回收和能量分析回执仍保留。
+两者都保持 `scientific_qualification_passed=false`，不发布科学 claim；
+短时 MD 能量输出也不能替代平衡、采样、误差和独立重复验证。
+
 同一问题包含多个量化输入时，由 Codex 在 `available_resources.material_settings`
 中按 `materials` 的完整字符串逐一匹配配置，不需要用户拆写工具链。例如：
 

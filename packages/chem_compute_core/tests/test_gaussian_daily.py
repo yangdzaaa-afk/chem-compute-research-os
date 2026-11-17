@@ -64,6 +64,16 @@ def test_gaussian_daily_preview_without_molecule_or_research_tickets(daily, monk
     assert not result["publication_ready"]
 
 
+def test_gaussian_daily_rejects_input_changed_since_prepare(daily, monkeypatch):
+    module, args, _ = daily
+    monkeypatch.setattr(module, "submit_daily_script", lambda **_: pytest.fail("changed input submitted"))
+    result = module.daily_gaussian_submit({
+        **args, "dry_run": False, "expected_input_identity": {"water.gjf": {"sha256": "a" * 64}},
+    })
+    assert result["blockers"] == ["gaussian_prepared_input_identity_mismatch"]
+    assert result["submission_performed"] is False
+
+
 @pytest.mark.parametrize(
     ("replacement", "blocker"),
     [

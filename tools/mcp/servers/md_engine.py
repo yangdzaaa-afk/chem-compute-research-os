@@ -5,7 +5,7 @@ import posixpath
 import re
 import tempfile
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from chem_compute_core.execution_mode import (
     ExecutionMode,
@@ -100,6 +100,7 @@ def tools() -> list[ToolSpec]:
                     "remote_workdir": {"type": "string"},
                     "remote_root": {"type": "string"},
                     "tpr_path": {"type": "string"},
+                    "expected_input_identity": {"type": "object"},
                     "deffnm": {"type": "string"},
                     "job_name": {"type": "string"},
                     "job_id": {"type": "string"},
@@ -527,6 +528,17 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         blockers.append("gromacs_tpr_path_invalid")
         resolved_tpr = remote_workdir
 
+    expected_identity = arguments.get("expected_input_identity")
+    expected_tpr_sha256 = None
+    if expected_identity is not None:
+        name = PurePosixPath(tpr_path).name
+        if (not isinstance(expected_identity, dict) or set(expected_identity) != {name}
+            or not isinstance(expected_identity.get(name), dict)
+            or not re.fullmatch(r"[a-f0-9]{64}", str(expected_identity[name].get("sha256") or ""))):
+            blockers.append("gromacs_prepared_input_identity_invalid")
+        else:
+            expected_tpr_sha256 = expected_identity[name]["sha256"]
+
     resource_plan, resource_blockers = _gromacs_resources(resources)
     blockers.extend(resource_blockers)
     artifact_names = [str(item) for item in arguments.get("artifact_names") or []]
@@ -631,6 +643,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "remote_workdir": remote_workdir,
         "remote_root": remote_root,
         "tpr_path": resolved_tpr,
+        "expected_tpr_sha256": expected_tpr_sha256,
         "deffnm": deffnm,
         "job_name": job_name,
         "module": module,
@@ -778,6 +791,10 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
         f"{{ test ! -e {quote_linux(name)} && test ! -L {quote_linux(name)}; }} || {{ echo EXISTING_OUTPUT >&2; exit 66; }}"
         for name in protected
     ]
+    identity_guard = (
+        [f"printf '%s  %s\\n' {quote_linux(plan['expected_tpr_sha256'])} {quote_linux(tpr_path)} | sha256sum --status -c - || {{ echo PREPARED_INPUT_CHANGED >&2; exit 67; }}"]
+        if plan.get("expected_tpr_sha256") else []
+    )
     path_guard = [
         f"resolved_root=$(readlink -f -- {quote_linux(plan.get('remote_root') or REMOTE_PROJECT_ROOT)})",
         f"resolved_workdir=$(readlink -f -- {quote_linux(workdir)})",
@@ -814,6 +831,7 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
             *path_guard,
             f"test -s {quote_linux(tpr_path)}",
             f"test ! -L {quote_linux(tpr_path)}",
+            *identity_guard,
             *output_guard,
             *[
                 f"{{ test ! -e {quote_linux(str(plan['deffnm']) + suffix)} && test ! -L {quote_linux(str(plan['deffnm']) + suffix)}; }} || exit 66"
