@@ -35,11 +35,11 @@ def molecular_inputs(project, engine):
 
 
 @pytest.mark.parametrize("engine", ["gaussian", "md"])
-@pytest.mark.parametrize("terminal,tamper", [
-    ("completed", None), ("failed", None), ("cancelled", None), ("unknown", None),
-    ("completed", "parse"), ("completed", "qualify"),
+@pytest.mark.parametrize("terminal,tamper,qualification_pass", [
+    ("completed", None, False), ("failed", None, False), ("cancelled", None, False), ("unknown", None, False),
+    ("completed", "parse", False), ("completed", "qualify", False), ("completed", None, True),
 ])
-def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, monkeypatch, engine, terminal, tamper):
+def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, monkeypatch, engine, terminal, tamper, qualification_pass):
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project))
@@ -95,7 +95,8 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
                 else:
                     assert arguments["backend"] == "local"
             elif tool.endswith("_qualify"):
-                payload.update(status="BLOCK", blockers=["qualification_evidence_missing"])
+                payload.update(status="PASS" if qualification_pass else "BLOCK",
+                               blockers=[] if qualification_pass else ["qualification_evidence_missing"])
             else:
                 pytest.fail(tool)
             return {"call_status": "ok", "payload": payload}
@@ -130,7 +131,7 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
         assert repeated["side_effects_executed"] is False
         assert repeated["queue_tasks"] == result["queue_tasks"]
         assert result["plan_id"] == previous["plan_id"]
-    assert result["status"] in {"blocked", "failed", "cancelled"}, result
+    assert result["status"] in {"blocked", "failed", "cancelled", "completed"}, result
     receipts = [StageReceipt.model_validate(r) for r in result["stage_receipts"]]
     assert sum(tool.endswith("_submit") for tool, _ in calls) == 1
     assert sum(tool.endswith("_status") for tool, _ in calls) == 2
@@ -150,7 +151,9 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
     elif terminal == "completed":
         assert [r.stage_id for r in receipts] == ["prepare", "submit", "monitor", "collect", "parse", "qualify"], result.get("blockers")
         assert receipts[-2].output_parsed is True
-        assert receipts[-1].state == "blocked"
+        assert receipts[-1].state == ("completed" if qualification_pass else "blocked")
+        assert receipts[-1].output_refs[0].ref_id == "molecular-qualification-observation:" + engine
+        assert receipts[-1].scientific_qualification_passed is False
     else:
         assert [r.stage_id for r in receipts] == (
             ["prepare", "submit"] if terminal == "unknown" else ["prepare", "submit", "monitor"]

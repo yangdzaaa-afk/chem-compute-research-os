@@ -298,9 +298,10 @@ def _advance_checked(invocation, invoke_tool):
         "workdir": request["local_dir"], "gate_arguments": gate, "execute": True,
     })
     passed = str(result.get("status") or "").upper() in {"OK", "PASS", "PASSED"}
+    output = _ref(invocation, "molecular-qualification-observation:" + engine, result)
     return _receipt(invocation, "completed" if passed else "blocked",
                     () if passed else _result_blockers(result, "workflow_molecular_qualification_not_established"),
-                    scientific_qualification_passed=False)
+                    output_refs=(output,), scientific_qualification_passed=False)
 
 
 def _verify_files(directory, refs):
