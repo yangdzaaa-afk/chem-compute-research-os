@@ -581,7 +581,16 @@ class NextStageHandoff(_JsonDto):
     input_hash: str
     next_stage: str
     next_tool: str
+    router_server: str = "chem-compute"
+    recipe_stage_tool: str | None = None
     side_effect_level: SideEffectLevel = "none"
+    # Optional projection metadata.  These fields describe how an existing
+    # recipe invocation can be reconstructed; they do not authorize it.
+    parameter_sources: dict[str, str] = Field(default_factory=dict)
+    tool_arguments: dict[str, Any] = Field(default_factory=dict)
+    preconditions: tuple[str, ...] = ()
+    requires_execution_authorization: bool = False
+    evidence_candidate: dict[str, Any] | None = None
 
     @field_validator("workflow_id", "recipe_id", "next_stage")
     @classmethod

@@ -292,6 +292,20 @@ plan/task/run/attempt 恢复；重复初始 execute 返回已保存回执。
 远端提交仍由已有项目入口检查目标、路径、资源和输入。真实证据继续写入仓库外的
 `CHEM_COMPUTE_EVIDENCE_ROOT`。该执行方式由有界活动调用推进，不启动后台服务。
 
+解析或资格阶段完成后，回执还会返回 `next_action_handoffs`。每一项给出可直接
+发现并调用的现有 `next_tool`、`tool_arguments`、每个参数的 `parameter_sources`
+（前驱 `OutputRef`、receipt 字段或 recipe input）、`preconditions`、副作用等级和
+`requires_execution_authorization`。这些参数来自带 SHA-256 的真实前驱引用，不需要
+用户重新猜路径或复制回执；缺少输出、失败、取消、unknown、fixture/preview 或不支持
+的资格会保留在 `preconditions` 与 `evidence_candidate.blockers` 中，不能生成空的
+evidence receipt。`evidence_candidate` 只是现有 evidence 入口的候选边界：它不会把
+解析成功提升为科学资格，也不会解锁 claim release。
+
+工作台和静态报告只读展示同一 `next_action_handoffs`，同时保留旧的 `next_actions`
+文字。查看、渲染或导出不会调用 handoff、提交作业、修复/取消执行或写入 evidence；
+真正记录仍须通过公开的 `chem_compute_real_run_record`，并补齐该工具 schema 要求的
+`ticket_path`、`command` 和实际作业/产物信息。
+
 NEB 路径先调用 `chem_compute_call_tool(server="vasp", tool="vasp_modeling_neb_interpolate")`
 （或已有的 `vasp_modeling_neb_optimize`），把返回的完整 `neb_path` 原样交给
 `vasp.neb-lifecycle.v1` 的 `recipe_inputs.neb_path`。该交接保留两个 endpoint、显式选择的

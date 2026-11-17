@@ -252,6 +252,7 @@ class WorkbenchResultExplanation(BaseModel):
     allowed_use: str = Field(min_length=1)
     scientific_boundary: str = Field(min_length=1)
     next_actions: list[str] = Field(default_factory=list)
+    next_action_handoffs: list[dict[str, Any]] = Field(default_factory=list)
     qualification_basis: WorkbenchQualificationBasis
 
 
@@ -294,6 +295,7 @@ class ResearchWorkbenchProjection(BaseModel):
     blockers: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     next_actions: list[str] = Field(default_factory=list)
+    next_action_handoffs: list[dict[str, Any]] = Field(default_factory=list)
     notice_task_ids: list[str] = Field(default_factory=list)
     evidence_refs: list[WorkbenchReference] = Field(default_factory=list)
     authoritative_refs: list[WorkbenchReference] = Field(default_factory=list)
@@ -540,6 +542,22 @@ def rebuild_project_projection_from_authority(
                 for task in rebuilt.tasks
                 for stage in task.stages
                 for action in (stage.result_note.next_actions if stage.result_note else [])
+            ],
+        )
+        rebuilt.next_action_handoffs = _merge_action_handoffs(
+            current.next_action_handoffs,
+            [
+                action
+                for authority in authority_records
+                if isinstance(authority, Mapping)
+                for payload in [
+                    authority.get("payload")
+                    if isinstance(authority.get("payload"), Mapping)
+                    else authority
+                ]
+                if isinstance(payload, Mapping)
+                for action in _as_list(payload.get("next_action_handoffs"))
+                if isinstance(action, Mapping)
             ],
         )
         rebuilt.notice_task_ids = [task.task_id for task in rebuilt.tasks]
@@ -981,6 +999,7 @@ def _operation_projection_update(
     next_actions = _safe_messages(_as_list(result.get("next_actions"))) or _next_actions(
         status, blockers
     )
+    next_action_handoffs = _safe_action_handoffs(result.get("next_action_handoffs"))
     update = ResearchWorkbenchProjection(
         workspace_id=current.workspace_id,
         title=current.title,
@@ -1010,6 +1029,7 @@ def _operation_projection_update(
         blockers=blockers,
         warnings=warnings,
         next_actions=next_actions,
+        next_action_handoffs=next_action_handoffs,
         notice_task_ids=[task_key],
         evidence_refs=_merge_refs(current.evidence_refs, refs),
         authoritative_refs=_merge_refs(
@@ -2303,6 +2323,7 @@ def _build_result_explanation(
     state: str,
     qualification: str,
     next_actions: Sequence[str],
+    next_action_handoffs: Sequence[Mapping[str, Any]] = (),
     evidence_refs: Sequence[str] = (),
     authoritative_refs: Sequence[str] = (),
     blockers: Sequence[str] = (),
@@ -2332,6 +2353,7 @@ def _build_result_explanation(
         allowed_use=qualification_text,
         scientific_boundary=boundary,
         next_actions=actions,
+        next_action_handoffs=_safe_action_handoffs(next_action_handoffs),
         qualification_basis=_build_qualification_basis(
             state=state,
             qualification=qualification,
@@ -2487,6 +2509,7 @@ def _derive_result_explanation(
         state=projection.result_state,
         qualification=projection.qualification_ceiling,
         next_actions=projection.next_actions,
+        next_action_handoffs=projection.next_action_handoffs,
         evidence_refs=[ref.ref_id for ref in projection.evidence_refs],
         authoritative_refs=[ref.ref_id for ref in projection.authoritative_refs],
         blockers=_projection_blockers(projection),
@@ -2810,6 +2833,44 @@ def _safe_messages(values: Sequence[Any]) -> list[str]:
     return list(dict.fromkeys(message for message in messages if message))[:_MAX_LIST_ITEMS]
 
 
+def _safe_action_handoffs(value: Any) -> list[dict[str, Any]]:
+    """Keep callable handoff metadata bounded and read-only in the projection."""
+    if not isinstance(value, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in value[:_MAX_LIST_ITEMS]:
+        if not isinstance(item, Mapping):
+            continue
+        action = dict(item)
+        for key in ("parameter_sources", "tool_arguments", "preconditions", "evidence_candidate"):
+            if key == "preconditions":
+                action[key] = _safe_messages(_as_list(action.get(key)))
+            elif key == "parameter_sources":
+                action[key] = {
+                    str(name)[:96]: _safe_text(source)
+                    for name, source in dict(action.get(key) or {}).items()
+                    if isinstance(source, str)
+                }
+            elif key == "tool_arguments":
+                action[key] = dict(action.get(key) or {})
+            elif key == "evidence_candidate" and isinstance(action.get(key), Mapping):
+                action[key] = dict(action[key])
+        result.append(action)
+    return result
+
+
+def _merge_action_handoffs(
+    current: Sequence[Mapping[str, Any]], update: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    values: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for item in [*current, *update]:
+        if not isinstance(item, Mapping):
+            continue
+        key = (str(item.get("workflow_id")), str(item.get("next_stage")), str(item.get("next_tool")))
+        values[key] = dict(item)
+    return _safe_action_handoffs(list(values.values()))
+
+
 def _merge_messages(current: Sequence[str], update: Sequence[str]) -> list[str]:
     return list(dict.fromkeys([*_safe_messages(current), *_safe_messages(update)]))[
         :_MAX_LIST_ITEMS
@@ -2940,6 +3001,7 @@ def merge_workbench_projection(
         "blockers",
         "warnings",
         "next_actions",
+        "next_action_handoffs",
         "notice_task_ids",
         "evidence_refs",
         "authoritative_refs",

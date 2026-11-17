@@ -21,7 +21,7 @@ from chem_compute_core.durable_state import (
     durable_state_payload_sha256,
 )
 from chem_compute_core.runner_dispatcher import RunnerSubmissionRejectedError
-from chem_compute_core.workflow_envelope import StageReceipt
+from chem_compute_core.workflow_envelope import NextStageHandoff, StageReceipt
 
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousStepResult,
@@ -504,11 +504,13 @@ def advance_queued_recipe(
         if task.state != QueueTaskState.COMPLETED
     )
     status = "completed" if finished else "blocked" if failed or unknown else "waiting"
-    return {
-        "status": status,
-        "plan_id": plan_id,
-        "execution_backend": "queue",
-        "resume_token": f"queue:{plan_id}:"
+    stage_receipts = [
+        StageReceipt.model_validate(result["stage_receipt"])
+        for result in results
+        if isinstance(result.get("stage_receipt"), dict)
+    ]
+    resume_token = (
+        f"queue:{plan_id}:"
         + durable_state_payload_sha256(
             {
                 "tasks": [task.model_dump(mode="json") for task in records],
@@ -518,7 +520,22 @@ def advance_queued_recipe(
             }
         )[:20]
         if status == "waiting"
-        else None,
+        else None
+    )
+    next_action_handoffs = _build_next_action_handoffs(
+        plan=plan, recipe=recipe, receipts=stage_receipts, resume_token=resume_token
+    )
+    legacy_next_action = (
+        "Use the listed next_action_handoffs with the existing public tool; missing prerequisites "
+        "remain blocked."
+        if next_action_handoffs
+        else "Continue the saved queue plan; unknown submissions require reconciliation."
+    )
+    return {
+        "status": status,
+        "plan_id": plan_id,
+        "execution_backend": "queue",
+        "resume_token": resume_token,
         "needs_continuation": status == "waiting",
         "needs_user_intervention": status == "blocked",
         "blockers": list(
@@ -528,7 +545,7 @@ def advance_queued_recipe(
                 + (["workflow_queue_submission_outcome_unknown"] if unknown else [])
             )
         ),
-        "next_action": "Continue the saved queue plan; unknown submissions require reconciliation.",
+        "next_action": legacy_next_action,
         "qualification_ceiling": "not_qualified",
         "publication_ready": False,
         "can_promote_to_success": False,
@@ -537,9 +554,7 @@ def advance_queued_recipe(
         "dispatch_results": [item.model_dump(mode="json") for item in dispatched],
         "reconciliation": [item.model_dump(mode="json") for item in reconciliation],
         "schedule": schedule.model_dump(mode="json"),
-        "stage_receipts": [
-            result["stage_receipt"] for result in results if isinstance(result.get("stage_receipt"), dict)
-        ],
+        "stage_receipts": [receipt.model_dump(mode="json") for receipt in stage_receipts],
         "failure_observations": [
             result["failure_observation"]
             for result in results
@@ -548,5 +563,158 @@ def advance_queued_recipe(
         "next_stage_handoffs": [
             handoff for result in results for handoff in result.get("handoffs", [])
         ],
+        "next_action_handoffs": next_action_handoffs,
         "side_effects_executed": bool(dispatched),
+    }
+
+
+def _build_next_action_handoffs(
+    *, plan, recipe, receipts: list[StageReceipt], resume_token: str | None
+) -> list[dict[str, Any]]:
+    """Project callable follow-ups from real receipts without granting authority.
+
+    Recipe inputs and producer refs are the same values the registered adapter
+    would resolve on continuation.  A candidate record is emitted only when a
+    parsed, integrity-checked output exists; it remains bounded by the receipt
+    state and never becomes a scientific claim or publication record.
+    """
+
+    by_stage = {receipt.stage_id: receipt for receipt in receipts}
+    actions: list[dict[str, Any]] = []
+    project_root = (plan.get("resource_scope") or {}).get("project_root")
+    for stage in recipe.stages:
+        receipt = by_stage.get(stage.stage_id)
+        if receipt is None:
+            continue
+        successors = [candidate for candidate in recipe.stages if stage.stage_id in candidate.depends_on]
+        for successor in successors:
+            next_receipt = by_stage.get(successor.stage_id)
+            if next_receipt is not None:
+                continue
+            if receipt.state != "completed" and not resume_token:
+                continue
+            arguments = {"plan_id": plan["plan_id"], "resume_token": resume_token, "execute": True}
+            sources = {
+                "plan_id": "research_plan:plan_id",
+                "resume_token": "queue_snapshot:current_resume_token",
+                "execute": "explicit_current_call",
+            }
+            missing: list[str] = []
+            if isinstance(project_root, str) and project_root.strip():
+                arguments["project_root"] = project_root
+                sources["project_root"] = "research_plan:resource_scope.project_root"
+            else:
+                missing.append("project_root:active_project_context_required")
+            if receipt.state != "completed":
+                missing.append(f"predecessor_state:{receipt.stage_id}={receipt.state}")
+            if not receipt.output_refs:
+                missing.append(f"predecessor_output_refs:{receipt.stage_id}")
+            sources["recipe_stage"] = f"recipe:{recipe.recipe_id}:stage:{successor.stage_id}"
+            sources["stage_inputs"] = ";".join(
+                f"{name}<-{binding.source}:{binding.predecessor_stage or binding.input_name or binding.receipt_field}"
+                for name, binding in successor.argument_sources.items()
+            )
+            action_payload = {
+                "workflow_id": receipt.workflow_id,
+                "recipe_id": receipt.recipe_id,
+                "predecessor_refs": [receipt.receipt_ref],
+                "input_refs": [ref.model_dump(mode="json") for ref in receipt.output_refs],
+                "input_hash": _output_hash(receipt.output_refs) if receipt.output_refs else None,
+                "next_stage": successor.stage_id,
+                "next_tool": "chem_compute_research_continue",
+                "router_server": "chem-compute",
+                "side_effect_level": successor.side_effect_level,
+                "parameter_sources": sources,
+                "tool_arguments": arguments,
+                "preconditions": list(dict.fromkeys(missing)),
+                "requires_execution_authorization": successor.side_effect_level
+                in {"remote_write", "process_execution"},
+                "recipe_stage_tool": successor.tool_name,
+                "evidence_candidate": _evidence_candidate(receipt),
+            }
+            if receipt.output_refs:
+                action_payload = NextStageHandoff.model_validate(action_payload).model_dump(mode="json")
+            actions.append(action_payload)
+
+        if receipt.output_parsed or receipt.scientific_qualification_passed:
+            engine = (
+                "gaussian" if recipe.recipe_id.startswith("gaussian.")
+                else "md" if recipe.recipe_id.startswith("md.")
+                else "vasp" if recipe.recipe_id.startswith("vasp.")
+                else "ml"
+            )
+            record_args = {
+                "engine": engine,
+                "run_id": receipt.legacy_run_id or receipt.attempt_id,
+                "status": receipt.state,
+                "artifact_ids": [ref.ref_id for ref in receipt.output_refs],
+                "qualification_status": (
+                    "passed" if receipt.scientific_qualification_passed else "parsed_only"
+                ),
+            }
+            candidate = _evidence_candidate(receipt)
+            missing = list(candidate["blockers"])
+            missing.extend(["ticket_path", "command"])
+            actions.append(
+                {
+                    "workflow_id": receipt.workflow_id,
+                    "recipe_id": receipt.recipe_id,
+                    "predecessor_refs": [receipt.receipt_ref],
+                    "input_refs": [ref.model_dump(mode="json") for ref in receipt.output_refs],
+                    "input_hash": _output_hash(receipt.output_refs),
+                    "next_stage": "evidence-record",
+                    "next_tool": "chem_compute_real_run_record",
+                    "router_server": "chem-compute",
+                    "side_effect_level": "local_write",
+                    "parameter_sources": {
+                        "run_id": f"receipt_field:{receipt.stage_id}.legacy_run_id|attempt_id",
+                        "artifact_ids": f"output_ref:{receipt.stage_id}[*].ref_id",
+                        "qualification_status": f"receipt_field:{receipt.stage_id}.qualification_ceiling",
+                    },
+                    "tool_arguments": record_args,
+                    "preconditions": list(dict.fromkeys(missing)),
+                    "requires_execution_authorization": True,
+                    "evidence_candidate": candidate,
+                }
+            )
+    return actions
+
+
+def _output_hash(refs) -> str:
+    from chem_compute_core.workflow_envelope import output_refs_sha256
+
+    return output_refs_sha256(refs)
+
+
+def _evidence_candidate(receipt: StageReceipt) -> dict[str, Any]:
+    blockers = list(receipt.blockers)
+    if receipt.state != "completed":
+        blockers.append(f"stage_state:{receipt.state}")
+    if not receipt.output_refs:
+        blockers.append("output_refs_missing")
+    if not receipt.output_parsed:
+        blockers.append("output_not_parsed")
+    if not receipt.integrity_passed:
+        blockers.append("output_integrity_not_passed")
+    if receipt.preview or receipt.source_mode in {"preview", "fixture", "mock"}:
+        blockers.append("preview_or_fixture_output")
+    candidate_ready = (
+        receipt.state == "completed"
+        and bool(receipt.output_refs)
+        and receipt.output_parsed
+        and receipt.integrity_passed
+        and not receipt.preview
+        and receipt.source_mode not in {"fixture", "mock", "preview", "dry_run", "unknown"}
+    )
+    return {
+        "status": "candidate" if candidate_ready else "blocked",
+        "evidence_level": "parsed_output_candidate" if candidate_ready else "not_eligible",
+        "receipt_ref": receipt.receipt_ref,
+        "attempt_id": receipt.attempt_id,
+        "output_refs": [ref.model_dump(mode="json") for ref in receipt.output_refs],
+        "input_refs": [ref.model_dump(mode="json") for ref in receipt.input_refs],
+        "qualification_ceiling": receipt.qualification_ceiling,
+        "scientific_qualification_passed": receipt.scientific_qualification_passed,
+        "claim_release_allowed": receipt.claim_release_allowed,
+        "blockers": list(dict.fromkeys(blockers)),
     }
