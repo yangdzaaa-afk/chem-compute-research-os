@@ -44,6 +44,7 @@ _BACKENDS = {
     "chem.structure.local.builder",
     "chem.structure.poscar.parser",
     "vasp",
+    "local.neb-review",
     "vaspkit",
     "gaussian",
     "md",
@@ -86,7 +87,11 @@ def build_stage_response(
     if mode not in _SOURCE_MODES:
         mode = "unknown"
         reasons.append("unknown_source_mode")
-    backend_name = _normalize_token(backend) if backend is not None else None
+    backend_name = _optional_text(backend) if backend is not None else None
+    backend_name = {
+        "ase_emt": "ase.emt",
+        "local.fake_runner": "local.fake",
+    }.get(backend_name, backend_name)
     backend_unknown = backend_name is not None and backend_name not in _BACKENDS
     if backend_unknown:
         reasons.append("unknown_backend")

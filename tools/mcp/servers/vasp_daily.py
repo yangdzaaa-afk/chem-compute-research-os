@@ -85,7 +85,6 @@ def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         tool_id="vasp_neb_input_identity",
         side_effect_level="P3_remote_probe",
-        expected_outputs=[],
     )
     result["execution_status"] = execution.get("status")
     if execution.get("status") != "completed":

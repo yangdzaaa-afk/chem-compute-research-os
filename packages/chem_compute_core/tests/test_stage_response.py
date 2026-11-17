@@ -188,6 +188,20 @@ def test_unknown_source_mode_and_backend_fail_closed() -> None:
     assert unknown_backend["claim_release_allowed"] is False
     assert unknown_backend["qualification_ceiling"] == "not_qualified"
     assert "unknown_backend" in unknown_backend["blockers"]
+    assert unknown_backend["backend"] == "custom-runner-typo"
+
+
+def test_neb_review_backend_is_recognized_exactly() -> None:
+    reviewed = build_stage_response(source_mode="real.local", backend="local.neb-review")
+    unknown = build_stage_response(source_mode="real.local", backend="local.neb-review-typo")
+    assert reviewed["backend"] == "local.neb-review"
+    assert "unknown_backend" not in reviewed["blockers"]
+    assert unknown["backend"] == "local.neb-review-typo"
+    assert "unknown_backend" in unknown["blockers"]
+    for backend in ("remote-slurm", "ssh_slurm", "local_neb-review"):
+        near_match = build_stage_response(source_mode="real.remote", backend=backend)
+        assert near_match["backend"] == backend
+        assert "unknown_backend" in near_match["blockers"]
 
 
 def test_empty_and_malformed_output_fail_closed() -> None:

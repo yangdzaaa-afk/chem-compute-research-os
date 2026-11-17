@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+import pytest
 import test_project_mcp_router as router_module
 from chem_compute_campaign.workflow_recipe_registry import VASP_NEB_LIFECYCLE_RECIPE_ID
 from chem_compute_core.workflow_envelope import NextStageHandoff, StageReceipt
@@ -16,7 +17,10 @@ from chem_compute_vasp.modeling import (
 from test_project_mcp_router import load_chem_mcp_server
 
 
-def test_neb_queue_restarts_from_real_review_without_replaying_same_token(tmp_path, monkeypatch):
+@pytest.mark.parametrize("prepare_blocked", [False, True])
+def test_neb_queue_restarts_from_real_review_without_replaying_same_token(
+    tmp_path, monkeypatch, prepare_blocked
+):
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project))
@@ -68,8 +72,10 @@ def test_neb_queue_restarts_from_real_review_without_replaying_same_token(tmp_pa
             ).encode()).hexdigest()}
             identity.update({image["image_id"] + "/POSCAR": {"sha256": image["sha256"]} for image in review["images"]})
             return {"call_status": "ok", "payload": {
-                "status": "planned", "execute_requested": True, "execution_allowed": True,
-                "execution_performed": True, "files_written": True, "blockers": [],
+                "status": "blocked" if prepare_blocked else "planned",
+                "execute_requested": True, "execution_allowed": True,
+                "execution_performed": True, "files_written": True,
+                "blockers": ["fixture_prepare_preflight_blocked"] if prepare_blocked else [],
                 "prepare_stages": {"readback_verified": True, "input_identity": identity},
             }}
 
@@ -82,6 +88,8 @@ def test_neb_queue_restarts_from_real_review_without_replaying_same_token(tmp_pa
     assert calls == []
     review_receipt = StageReceipt.model_validate(first["stage_receipts"][0])
     assert review_receipt.stage_id == "review" and review_receipt.integrity_passed
+    assert review_receipt.backend == "local.neb-review"
+    assert "unknown_backend" not in first["blockers"]
     assert review_receipt.legacy_input_hash == path.content_sha256
     assert [task["state"] for task in first["queue_tasks"]][:2] == ["completed", "ready"]
 
@@ -91,9 +99,14 @@ def test_neb_queue_restarts_from_real_review_without_replaying_same_token(tmp_pa
         "resume_token": first["resume_token"], "execute": True,
     }
     prepared = fresh.chem_compute_research_continue(continuation)
-    assert prepared["status"] == "waiting", prepared
+    assert prepared["status"] == ("blocked" if prepare_blocked else "waiting"), prepared
     assert len(calls) == 1
     prepare_receipt = StageReceipt.model_validate(prepared["stage_receipts"][1])
+    assert prepare_receipt.files_written is True
+    assert prepare_receipt.state == ("blocked" if prepare_blocked else "completed")
+    assert prepare_receipt.scheduler_accepted is False
+    assert prepare_receipt.execution_completed is False
+    assert prepared["status"] != "completed"
     handoff = NextStageHandoff.model_validate(prepared["next_stage_handoffs"][0])
     assert prepare_receipt.input_refs == review_receipt.output_refs == handoff.input_refs
     assert prepare_receipt.predecessor_refs == (review_receipt.receipt_ref,)
@@ -102,6 +115,15 @@ def test_neb_queue_restarts_from_real_review_without_replaying_same_token(tmp_pa
     repeated = fresh.chem_compute_research_continue(continuation)
     assert repeated["queue_tasks"] == prepared["queue_tasks"]
     assert repeated["side_effects_executed"] is False and len(calls) == 1
+    if prepare_blocked:
+        assert prepare_receipt.blockers == ("fixture_prepare_preflight_blocked",)
+        fresh, _ = fresh_server()
+        repeated = fresh.chem_compute_research_continue(continuation)
+        assert repeated["status"] == "blocked"
+        assert repeated["stage_receipts"][1]["files_written"] is True
+        assert len(calls) == 1
+        assert all(not task.get("run_id") for task in repeated["queue_tasks"][2:])
+        return
     blocked = fresh.chem_compute_research_continue({
         **continuation, "resume_token": prepared["resume_token"],
     })

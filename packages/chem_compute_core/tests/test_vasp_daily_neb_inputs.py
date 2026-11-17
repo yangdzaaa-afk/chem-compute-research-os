@@ -191,6 +191,29 @@ def test_neb_staging_materializes_and_reads_back_all_candidate_bound_images(neb_
     assert again["status"] == "blocked"
 
 
+def test_neb_prepare_inspection_uses_existing_shared_remote_transport(neb_inputs, monkeypatch):
+    daily, _, arguments, local, _, execute, calls = neb_inputs
+    import chem_mcp_shared
+
+    # Keep the real shared SSH adapter and replace only the process boundary.
+    # A permissive **kwargs remote mock hid the incompatible expected_outputs
+    # argument during prepare's dry-run submission preflight.
+    def process(**kwargs):
+        assert kwargs["command"][:2] == [
+            chem_mcp_shared.local_command_path("ssh"), arguments["target"]
+        ]
+        return execute(remote_command=kwargs["command"][2])
+
+    monkeypatch.setattr(chem_mcp_shared, "run_process", process)
+    monkeypatch.setattr(daily, "run_remote_process", chem_mcp_shared.run_remote_process)
+    result = daily.inspect_neb_input_tree(arguments, local)
+    assert result["status"] == "ok", result
+    assert not result["blockers"]
+    assert "01/POSCAR" in result["input_identity"]
+    assert len(calls) == 1
+    assert "sbatch" not in calls[0]["remote_command"]
+
+
 @pytest.mark.parametrize(
     "damage", ["image_hash", "image_count", "endpoint_order", "path_hash", "incar_count"]
 )

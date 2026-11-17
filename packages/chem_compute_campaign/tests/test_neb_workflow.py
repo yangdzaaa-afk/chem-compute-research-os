@@ -82,6 +82,32 @@ def _request(inputs, tmp_path):
     )
 
 
+@pytest.mark.parametrize("damage", ["endpoint_atom_count", "species_order", "image_count", "structure_hash", "path_identity"])
+def test_neb_invalid_path_retains_validation_reason_in_blocked_receipt(tmp_path, damage):
+    inputs = neb_inputs(tmp_path)
+    path = inputs["neb_path"]
+    if damage == "endpoint_atom_count":
+        path["request"]["final_structure"]["species"] = []
+    elif damage == "species_order":
+        path["request"]["final_structure"]["species"] = ["H"]
+    elif damage == "image_count":
+        path["candidates"].pop()
+    elif damage == "structure_hash":
+        path["request"]["final_structure"]["content_sha256"] = "0" * 64
+    else:
+        path["content_sha256"] = "0" * 64
+    result = orchestrate_autonomous_research(
+        _request(inputs, tmp_path),
+        lambda *_: pytest.fail("Invalid NEB path must block before tool/file/scheduler effects"),
+    )
+    assert result.status == "blocked"
+    receipt = result.stage_receipts[0]
+    assert receipt.state == "blocked" and receipt.blockers
+    assert "validation error" in receipt.blockers[0].lower()
+    assert all(char.isprintable() for char in receipt.blockers[0])
+    assert not receipt.files_written and not receipt.scheduler_accepted
+
+
 def test_neb_review_handoff_and_input_hashes_block_prepare_before_submit(tmp_path):
     inputs = neb_inputs(tmp_path)
     registry = default_workflow_recipe_registry()
@@ -136,6 +162,27 @@ def test_neb_prepared_file_hash_mismatch_never_unlocks_submit(tmp_path, changed_
     assert [receipt.stage_id for receipt in result.stage_receipts] == ["review", "prepare"]
     assert result.stage_receipts[-1].blockers == ("workflow_neb_prepare_readback_unverified",)
     assert len(calls) == 1
+
+
+def test_neb_submit_without_scheduler_acceptance_never_completes(tmp_path):
+    calls = []
+    inputs = neb_inputs(tmp_path)
+
+    def invoke(tool, _arguments):
+        calls.append(tool)
+        if tool == "chem_compute_project_prepare":
+            return prepared_result(inputs)
+        assert tool == "chem_compute_project_submit"
+        return {"status": "completed", "submit_executed": False, "job_id": "123"}
+
+    result = orchestrate_autonomous_research(_request(inputs, tmp_path), invoke)
+    assert result.status == "blocked"
+    assert calls == ["chem_compute_project_prepare", "chem_compute_project_submit"]
+    receipt = result.stage_receipts[-1]
+    assert receipt.stage_id == "submit" and receipt.state == "blocked"
+    assert receipt.blockers == ("workflow_vasp_scheduler_acceptance_unverified",)
+    assert receipt.scheduler_accepted is False
+    assert receipt.execution_completed is False
 
 
 @pytest.mark.parametrize("relative_local_dir", [False, True])

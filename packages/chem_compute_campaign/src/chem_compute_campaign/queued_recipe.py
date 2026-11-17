@@ -8,6 +8,7 @@ observed again, with the same attempt and continuation identity.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
@@ -25,6 +26,7 @@ from chem_compute_core.workflow_envelope import StageReceipt
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousStepResult,
     _invoke_registered_recipe_stage,
+    _recipe_attempt_id,
     _recipe_steps,
 )
 from chem_compute_campaign.campaign_queue_orchestrator import CampaignQueueOrchestrator
@@ -47,6 +49,22 @@ from chem_compute_core import (
 
 PROFILE = "registered-recipe.v1"
 SCHEMA = "chem_compute_campaign.queued_recipe_stage.v1"
+
+
+def diagnostic_exception_message(message: str) -> str:
+    """Retain diagnostic text while removing credential values from persisted failures."""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", message)
+    text = re.sub(
+        r"(?i)\b(?:password|secret(?:[-_ ]token)?|token|api[-_ ]?key|authorization)"
+        r"\s*[:=]\s*(?:\"[^\"]*\"|'[^']*'|[^,;\s]+)",
+        "[redacted credential]", text,
+    )
+    text = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "Bearer [redacted]", text)
+    text = re.sub(
+        r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@",
+        r"\1[redacted]@", text,
+    )
+    return text[:4096]
 
 
 def restore_recipe_context(plan: Mapping[str, Any], store: DurableStateStorePort) -> dict[str, Any]:
@@ -144,7 +162,35 @@ class RegisteredRecipeRunner:
     def result(self, run_id: str) -> dict[str, Any] | None:
         record = self._read(run_id)
         value = record.payload.get("result")
-        return dict(value) if isinstance(value, dict) else None
+        if isinstance(value, dict):
+            return dict(value)
+        failure = record.payload.get("failure_observation")
+        if not isinstance(failure, dict):
+            return None
+        return {
+            "status": "unknown",
+            "blockers": [
+                f"workflow_queue_handler_exception:{failure['exception_type']}: "
+                f"{failure['exception_message']}"
+            ],
+            "failure_observation": dict(failure),
+        }
+
+    def bind_queue_attempt(self, run_id: str, attempt_id: str | None) -> None:
+        if not attempt_id:
+            return
+        record = self._read(run_id)
+        failure = record.payload.get("failure_observation")
+        if not isinstance(failure, dict) or failure.get("queue_attempt_id") is not None:
+            return
+        self._save(
+            run_id,
+            record.revision,
+            {
+                **record.payload,
+                "failure_observation": {**failure, "queue_attempt_id": attempt_id},
+            },
+        )
 
     def _execute(self, run_id: str, revision: int, payload: dict[str, Any], *, resumed=None):
         stage = self.stages[payload["stage_id"]]
@@ -164,6 +210,13 @@ class RegisteredRecipeRunner:
             )
         payload = {key: value for key, value in payload.items() if key != "result"}
         self._save(run_id, revision, {**payload, "state": "executing"})
+        tool_invoked = False
+
+        def invoke_tracked(tool_name: str, arguments: dict[str, Any]):
+            nonlocal tool_invoked
+            tool_invoked = True
+            return self.invoke_tool(tool_name, arguments)
+
         try:
             result = dict(
                 _invoke_registered_recipe_stage(
@@ -172,7 +225,7 @@ class RegisteredRecipeRunner:
                     recipe=self.recipe,
                     inputs=self.inputs,
                     registry=self.registry,
-                    invoke_tool=self.invoke_tool,
+                    invoke_tool=invoke_tracked,
                     completed=completed,
                     resume_stage_receipts={stage.stage_id: resumed} if resumed else {},
                     workflow_id=self.plan["plan_id"],
@@ -183,6 +236,43 @@ class RegisteredRecipeRunner:
         except Exception as exc:
             # An exception after crossing the adapter boundary cannot prove
             # that submit did not happen. Never replay this stage automatically.
+            details = getattr(exc, "details", {})
+            details = details if isinstance(details, Mapping) else {}
+            crossed = (
+                tool_invoked
+                and details.get("handler_executed") is not False
+                and stage.side_effect_level in {"local_write", "remote_write", "process_execution"}
+            )
+            stage_attempt_id = (
+                resumed.attempt_id
+                if resumed
+                else _recipe_attempt_id(self.plan["plan_id"], stage.stage_id)
+            )
+            failure = {
+                "exception_type": str(details.get("exception_type") or type(exc).__name__),
+                "exception_message": diagnostic_exception_message(
+                    str(details.get("exception_message") or str(exc))
+                ),
+                "error_code": details.get("error_code"),
+                "stage_id": stage.stage_id,
+                "task_id": payload["request"]["task_id"],
+                "run_id": run_id,
+                "attempt_id": stage_attempt_id,
+                "stage_attempt_id": stage_attempt_id,
+                "queue_attempt_id": None,
+                "side_effect_boundary_crossed": crossed,
+                "file_side_effect_possible": crossed
+                and stage.side_effect_level in {"local_write", "remote_write"},
+                "scheduler_side_effect_possible": crossed and stage.stage_kind == "submit",
+                "retryable": False,
+                "continuation_allowed": False,
+                "manual_reconciliation_required": crossed,
+                "recovery_action": (
+                    "reconcile_side_effects_before_new_plan"
+                    if crossed
+                    else "correct_cause_and_create_new_plan"
+                ),
+            }
             self._save(
                 run_id,
                 revision + 1,
@@ -190,6 +280,7 @@ class RegisteredRecipeRunner:
                     **payload,
                     "state": "unknown",
                     "blocker": type(exc).__name__,
+                    "failure_observation": failure,
                 },
             )
             return
@@ -359,10 +450,17 @@ def advance_queued_recipe(
     )
     schedule = orchestrator.poll_and_update(campaign_id=plan_id, graph_id=plan_id, nodes=nodes)
     records = [queue.get_task(f"{plan_id}.{stage.stage_id}") for stage in recipe.stages]
+    for task in records:
+        if task.run_id:
+            runner.bind_queue_attempt(task.run_id, task.attempt_id)
     bindings = []
     for task in records:
         result = runner.result(task.run_id) if task.run_id else None
-        receipt = StageReceipt.model_validate(result["stage_receipt"]) if result else None
+        receipt = (
+            StageReceipt.model_validate(result["stage_receipt"])
+            if result and isinstance(result.get("stage_receipt"), dict)
+            else None
+        )
         bindings.append(
             {
                 "node_id": task.spec.node_id,
@@ -378,6 +476,7 @@ def advance_queued_recipe(
                 "output_refs": [ref.model_dump(mode="json") for ref in receipt.output_refs]
                 if receipt
                 else [],
+                "failure_observation": result.get("failure_observation") if result else None,
             }
         )
     results = [runner.result(task.run_id) for task in records if task.run_id]
@@ -427,7 +526,14 @@ def advance_queued_recipe(
         "dispatch_results": [item.model_dump(mode="json") for item in dispatched],
         "reconciliation": [item.model_dump(mode="json") for item in reconciliation],
         "schedule": schedule.model_dump(mode="json"),
-        "stage_receipts": [result["stage_receipt"] for result in results],
+        "stage_receipts": [
+            result["stage_receipt"] for result in results if isinstance(result.get("stage_receipt"), dict)
+        ],
+        "failure_observations": [
+            result["failure_observation"]
+            for result in results
+            if isinstance(result.get("failure_observation"), dict)
+        ],
         "next_stage_handoffs": [
             handoff for result in results for handoff in result.get("handoffs", [])
         ],

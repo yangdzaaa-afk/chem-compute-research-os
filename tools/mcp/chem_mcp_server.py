@@ -1085,7 +1085,12 @@ def _lifecycle_error_outcome(
 
 
 def _handler_exception_details(exc: Exception, lifecycle_error: JsonDict | None) -> JsonDict:
-    details: JsonDict = {"exception_type": type(exc).__name__}
+    from chem_compute_campaign.queued_recipe import diagnostic_exception_message
+
+    details: JsonDict = {
+        "exception_type": type(exc).__name__,
+        "exception_message": diagnostic_exception_message(str(exc)),
+    }
     exception_code = getattr(exc, "code", None)
     if exception_code is not None:
         details["exception_code"] = exception_code
@@ -13204,10 +13209,14 @@ def _run_queued_research(
         )
         payload = result.get("payload")
         if result.get("call_status") != "ok":
-            return {
-                "status": "failed",
-                "blockers": [(result.get("error") or {}).get("code") or "project_tool_call_failed"],
+            error = dict(result.get("error") or {})
+            failure = RuntimeError(error.get("message") or "project_tool_call_failed")
+            failure.details = {
+                **dict(error.get("details") or {}),
+                "error_code": error.get("code") or "project_tool_call_failed",
+                "handler_executed": result.get("handler_executed"),
             }
+            raise failure
         return dict(payload) if isinstance(payload, dict) else {"status": "unknown"}
 
     directory = root / ".chem-compute" / "workbench"

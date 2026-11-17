@@ -2535,7 +2535,10 @@ def test_compute_router_sanitizes_handler_exception(monkeypatch) -> None:
     assert payload["call_status"] == "error"
     assert payload["handler_executed"] is True
     assert payload["error"]["code"] == "handler_exception"
-    assert payload["error"]["details"] == {"exception_type": "ValueError"}
+    assert payload["error"]["details"] == {
+        "exception_type": "ValueError",
+        "exception_message": "[redacted credential]",
+    }
     assert "secret-token" not in json.dumps(payload, sort_keys=True)
     assert "Traceback" not in json.dumps(payload, sort_keys=True)
 

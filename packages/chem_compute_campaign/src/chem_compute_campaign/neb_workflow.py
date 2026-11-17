@@ -108,8 +108,11 @@ def _path_ref(invocation, path, review, *, attempt_id=None):
 
 
 def _blocked(invocation, exc, *, backend="local"):
+    # Pydantic validation errors contain newlines. Keep their cause readable
+    # within the receipt's printable-text contract instead of raising again.
+    reason = " ".join("".join(char if char.isprintable() else " " for char in str(exc)).split())
     return StageReceipt(**_base_receipt_values(
-        invocation, state="blocked", blockers=(str(exc),), backend=backend
+        invocation, state="blocked", blockers=(reason or type(exc).__name__,), backend=backend
     ))
 
 
