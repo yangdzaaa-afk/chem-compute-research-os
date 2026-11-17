@@ -231,7 +231,8 @@ runner 和前驱输出回执。MCP `tools/list` 的 `recipe_id` schema 会列出
 有限集合：`vasp.collect-analyze.v1`、`vasp.structure-screening.v1`、
 `vasp.adsorbate-structure-screening.v1`、`vasp.candidate-lifecycle.v1`、
 `vasp.neb-lifecycle.v1`、`gaussian.lifecycle.v1`、`md.gromacs-lifecycle.v1` 和
-`ml.random-forest-compute.v1`。自由 `steps` 和 campaign/DAG 分类计划仍不能直接执行任意节点，
+`ml.random-forest-compute.v1`，以及 `vasp.phonon-lifecycle.v1`、
+`vasp.elastic-lifecycle.v1`、`vasp.defect-lifecycle.v1`。自由 `steps` 和 campaign/DAG 分类计划仍不能直接执行任意节点，
 未知 `recipe_id` 或 `execution_backend` 会在任何 adapter、队列或远端工具调用前阻断。
 
 下面是每条 recipe 的最小使用边界。每条都通过同一个 `chem_compute_research_orchestrate`
@@ -246,6 +247,9 @@ runner 和前驱输出回执。MCP `tools/list` 的 `recipe_id` schema 会列出
 | `vasp.adsorbate-structure-screening.v1` | `adsorbate_request` 加筛选模式、指标、`top_k` 等字段 | 本机生成候选并筛选；不提交远端作业 | 输出候选身份/hash，交给 `vasp.candidate-lifecycle.v1` 前仍需显式复核 |
 | `vasp.candidate-lifecycle.v1` | candidate preview/选择、任务上下文、VASP 输入和资源、租约、`submit_authorized` | `validate-selection` 无副作用；`prepare`/`submit` 远端写；`monitor` 只读；`collect` 本地写；`parse`/`qualify` 只读 | 用最新 `resume_token` 调 `chem_compute_research_continue`；scheduler、parser 或通用 qualify 不等于科学通过 |
 | `vasp.neb-lifecycle.v1` | 完整 `neb_path`、任务上下文、各 image 输入、资源、租约和 `submit_authorized` | `review` 无副作用，随后沿 VASP prepare/submit/monitor/collect/parse/qualify 边界 | handoff 保留 endpoint/image/hash；不会由完成状态或 parser 成功发布 barrier claim |
+| `vasp.phonon-lifecycle.v1` | `modeling_request` 为既有 phonon displacement 请求；`analysis_parameters` 含显式 policy 和 mesh/温度等分析选择；`execution` 为共享执行范围 | 生成位移后，每个候选依次 prepare/submit/monitor/collect/parse，最后调用既有 phonopy analyzer | 从相应候选实际收回 XML 的 final forces 自动组装；保留 atom order、位移方向、源结构/hash 与 eV/angstrom 单位 |
+| `vasp.elastic-lifecycle.v1` | `modeling_request` 为既有 elastic strains 请求；同样提供 `analysis_parameters` 与 `execution` | 先执行未应变 host，再依次执行各形变；收回 stress 后调用既有 pymatgen analyzer | v1 限轴对齐立方晶胞、对称形变且每分量偏离单位阵不超过 0.02；转换为 infinitesimal strain，减 host stress，输出 clamped-ion 工程拟合 |
+| `vasp.defect-lifecycle.v1` | `modeling_request` 为既有 defect 请求；显式化学势、set ref、元素参考结构；共享 `execution` | host、每个 defect、每个 reference 均有独立任务与 typed refs；自动组装形成能输入 | v1 限中性 vacancy/substitution 与静态未弛豫能量；不推定化学势、不处理带电修正、不把形成能当科学资格 |
 | `gaussian.lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定 `.gjf/.com`、模块、资源和 `.log` | `prepare`/`submit` 远端写，`monitor` 只读，`collect` 本地写，`parse`/`qualify` 使用已收回日志 | 继续使用 `plan_id`/`resume_token`；解析和任务资格观察不代表正式科学结论 |
 | `md.gromacs-lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定既有 `.tpr`、输出和 energy 分析 | 与 Gaussian 相同的生命周期；`parse` 可做已收回能量分析，但不生成 TPR/力场 | 当前通用 MD qualify 不支持时明确 blocked；短模拟和能量曲线不代表采样资格 |
 | `ml.random-forest-compute.v1` | 单一 `request`，含冻结数据、训练/推理 worker、证据根、排序及 VASP state 配置 | 本地冻结/清单/归档/排序/入队；训练和推理是显式 process_execution；不调用 sbatch/DFT | `enqueue-states` 后 handoff 到既有 VASP state queue；validation、Top-K=1 和候选入队不代表模型或 DFT 科学资格 |
@@ -253,12 +257,42 @@ runner 和前驱输出回执。MCP `tools/list` 的 `recipe_id` schema 会列出
 `recipe_inputs` 的顶层字段名必须与所选 recipe 的声明匹配；缺少或多出声明字段会返回
 `blocked`。未知 `recipe_id` 或 `execution_backend` 经公开 MCP 调用时返回
 `schema_validation_failed`，且 `handler_executed=false`。预览核对计划所需字段，
-不会执行各阶段的领域输入校验；`planned` 不证明嵌套结构、文件、模型、mode 或资源有效。
+通常不会执行各阶段的领域输入校验；三个专项 recipe 会调用本机既有生成器核对结构并展开有限的候选阶段，仍不会物化输入或调用远端。
+`planned` 不证明远端文件、执行环境、资源或科学资格有效。
 实际推进时仍由对应 adapter 和领域工具检查，不会静默切换为其它 recipe 或 backend。要从已保存
 计划继续，使用响应中的 `plan_id` 和最新 `resume_token` 调用
 `chem_compute_research_continue`；队列模式需要显式 `execute=true` 才推进，重复同一个 token
 只返回保存结果。继续前先核对 waiting 作业，未知或不确定的提交不能盲目重投。
 `execution_backend` 默认 `direct`，未知 recipe/backend 不会切换执行方式。
+
+三个专项 recipe 的 `recipe_inputs` 顶层固定为 `modeling_request`、`analysis_parameters`、
+`execution`。`modeling_request` 使用对应 `vasp_modeling_*` 生成器的原 schema，包含带 hash 的
+`source_structure`；phonon 的 `supercell_matrix`/位移距离、elastic 的形变矩阵、defect 的目标位点
+物种与中性 `charge_states=[0]` 都由调用者明确选择。`analysis_parameters.policy` 必须是
+`static-specialized-series.v1`；phonon 可显式选择 `mesh`、`temperatures_k`、
+`cutoff_frequency_cm1` 等原分析器参数。频率和 cutoff 的公共单位为 cm^-1，内部按 phonopy 的
+THz 单位显式转换；没有 forces 参数让用户回填。elastic 当前只使用该 policy，不接收外来 stress。
+defect 还要求 `chemical_potentials_ev`、`chemical_potential_set_ref` 和按元素名索引的
+`reference_structures`（每项为该元素的周期结构 snapshot）。参考任务的 sigma0 能量与 hash 会保留，
+化学势数值仍是用户的显式选择，不会自动从某个能量推定热力学条件。
+
+`execution` 复用 VASP 生命周期参数：`task_id`、`backend="remote"`、`target`、
+`remote_root`、绝对的 `remote_workdir`/`workdir`/`local_bundle_dir`/`local_dir`、
+`resources`、现有 `project_lease_path`、`submit_authorized=true`，以及 potential、kpoints、
+INCAR、module/launcher 等显式选择。每个候选会在这些目录下用稳定的候选 key 建立独立子目录；
+v1 要求 `incar_overrides` 显式包含 `NSW=0`、`IBRION=-1`、`ISIF=2`，不允许 `NELECT` 覆盖。
+每个系列最多 32 次计算且顺序执行；没有新增执行后端或自由 DAG。应使用
+`execution_backend="queue"` 和最新 token 继续，进程恢复复用同一阶段身份，不重复 submit。
+
+收回范围固定为 `POSCAR`、`INCAR`、`KPOINTS`、`OUTCAR`、`vasprun.xml`、`CONTCAR`，
+POTCAR 只在远端生成并核验 metadata/hash。prepare readback、收回输入 hash、parser 的 collected
+origin 与全部输出 hash、XML 初末结构及原子顺序、末步数组完整性逐层核对；缺字段、错身份、失败、
+取消或 unknown 状态不会解锁下游。stress 从 VASP compressive kbar 乘 `-0.1` 转成 tensile GPa，
+energy 使用同一末步 `e_0_energy`（eV）。观察与最终分析 JSON 保存在项目的
+`.chem-compute/specialized/<plan_id>/` 并通过 typed refs 绑定。
+末尾 `qualification` 阶段只保存 `not_established` 的资格边界观察，
+`scientific_qualification_passed=false`、`claim_release=false`、`publication_ready=false`；
+`completed` 表示有限工程链结束，不代表声子稳定性、弹性稳定性或缺陷热力学结论获准发布。
 
 例如，已有 VASP 输出的收回与解析使用以下公开参数；路径应替换为当前项目已存在的范围：
 该 legacy recipe 的远端根目录沿用服务端 `CHEM_REMOTE_PROJECT_ROOT` 配置或既有任务上下文，

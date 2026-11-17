@@ -141,7 +141,7 @@ class RegisteredRecipeRunner:
     ):
         self.plan = plan
         self.registry = registry
-        self.recipe = registry.recipe(str(plan["recipe_id"]), mode="execute")
+        self.recipe = registry.recipe(str(plan["recipe_id"]), mode="execute", inputs=plan.get("recipe_inputs") or {})
         self.inputs = validate_recipe_inputs(self.recipe, plan.get("recipe_inputs") or {})
         self.queue = queue
         self.store = state_store

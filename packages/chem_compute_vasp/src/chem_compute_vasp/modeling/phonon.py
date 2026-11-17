@@ -100,10 +100,16 @@ def analyze_phonon_force_set(request: PhononAnalysisRequest) -> PhononAnalysisRe
     )
     phonon.run_mesh(request.mesh)
     mesh = phonon.get_mesh_dict()
-    frequencies = np.asarray(mesh["frequencies"], dtype=float)
+    from phonopy.physical_units import get_physical_units
+
+    # Phonopy's default VASP frequency unit is THz. The public contract uses
+    # cm^-1 for both frequencies and cutoffs; keep that conversion explicit.
+    thz_to_cm1 = get_physical_units().THzToCm
+    frequencies = np.asarray(mesh["frequencies"], dtype=float) * thz_to_cm1
     phonon.run_thermal_properties(
         temperatures=request.temperatures_k,
-        cutoff_frequency=request.cutoff_frequency_cm1,
+        cutoff_frequency=(None if request.cutoff_frequency_cm1 is None
+                          else request.cutoff_frequency_cm1 / thz_to_cm1),
         pretend_real=request.pretend_real,
     )
     thermal = phonon.get_thermal_properties_dict()
@@ -210,6 +216,8 @@ def build_phonon_displacements(
                     "displacement_index": index,
                     "supercell_matrix": [list(row) for row in request.supercell_matrix],
                     "displacement_distance_angstrom": request.displacement_distance_angstrom,
+                    "displaced_atom_index": int(records[index]["number"]),
+                    "displacement_cartesian_angstrom": [float(v) for v in records[index]["displacement"]],
                 },
             )
         )

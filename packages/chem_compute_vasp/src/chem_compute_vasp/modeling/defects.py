@@ -84,6 +84,11 @@ def enumerate_defect_candidates(
             generated_structures.append((candidate_structure, index, request.defect_kind))
     candidates: list[LocalModelCandidate] = []
     for index, (candidate_structure, site_index, defect_name) in enumerate(generated_structures):
+        # Defect generators may decorate neutral atoms as Species("Si", 0).
+        # VASP candidates require elemental symbols, while charge remains the
+        # explicit candidate metadata rather than an oxidation-state string.
+        candidate_structure = candidate_structure.copy()
+        candidate_structure.remove_oxidation_states()
         for charge_state in request.charge_states:
             charge_suffix = "" if charge_state == 0 else f".q{charge_state:+d}"
             snapshot = snapshot_from_pymatgen(
@@ -108,7 +113,7 @@ def enumerate_defect_candidates(
                         "defect_formation_energy_requires_chemical_potentials_charge_corrections_and_reference_states",
                     ),
                     metadata={
-                        "site_index": site_index,
+                        "site_index": None if site_index is None else int(site_index),
                         "defect_name": defect_name,
                         "target_species": request.target_species,
                         "charge_state": charge_state,

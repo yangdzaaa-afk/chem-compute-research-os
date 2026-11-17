@@ -288,7 +288,7 @@ def build_autonomous_research_plan(
     """Translate a user request into an internal, deterministic project-tool chain."""
     registry = recipe_registry or get_default_workflow_recipe_registry()
     recipe = (
-        registry.recipe(request.recipe_id, mode="preview")
+        registry.recipe(request.recipe_id, mode="preview", inputs=request.recipe_inputs)
         if request.recipe_id is not None
         else None
     )
@@ -2327,7 +2327,7 @@ def orchestrate_autonomous_research(
         registry = recipe_registry or get_default_workflow_recipe_registry()
         try:
             mode = "execute" if request.execute_requested else "preview"
-            recipe = registry.recipe(request.recipe_id, mode=mode)
+            recipe = registry.recipe(request.recipe_id, mode=mode, inputs=request.recipe_inputs)
             inputs = validate_recipe_inputs(recipe, request.recipe_inputs)
             recipe_steps = _recipe_steps(recipe)
             if request.steps and request.steps != recipe_steps:
@@ -2540,7 +2540,7 @@ def continue_autonomous_research(
     recipe = None
     if registry is not None and request.recipe_id is not None:
         try:
-            recipe = registry.recipe(request.recipe_id, mode="execute")
+            recipe = registry.recipe(request.recipe_id, mode="execute", inputs=request.recipe_inputs)
         except (ValueError, TypeError):
             recipe = None
     if recipe is not None and not request.steps:

@@ -246,12 +246,20 @@ class WorkflowRecipeRegistry:
     def recipes(self) -> tuple[WorkflowRecipe, ...]:
         return tuple(self._recipes.values())
 
-    def recipe(self, recipe_id: str, *, mode: str) -> WorkflowRecipe:
+    def recipe(self, recipe_id: str, *, mode: str, inputs: Mapping[str, Any] | None = None) -> WorkflowRecipe:
         if mode not in {"preview", "execute"}:
             raise ValueError("workflow_mode_not_registered")
         recipe = self._recipes.get(recipe_id)
         if recipe is None:
             raise ValueError("workflow_recipe_not_registered")
+        if inputs is not None:
+            from chem_compute_campaign.specialized_vasp_workflow import (
+                SPECIALIZED_RECIPE_IDS,
+                expand_specialized_recipe,
+            )
+
+            if recipe_id in SPECIALIZED_RECIPE_IDS:
+                recipe = expand_specialized_recipe(recipe_id, inputs)
         for stage in recipe.stages:
             if (stage.tool_name, stage.backend) not in self._adapters:
                 raise ValueError("workflow_tool_or_backend_not_registered")
@@ -599,10 +607,13 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
     from chem_compute_campaign.ml_compute_workflow import registered_ml_compute_workflow
 
     ml_recipe, ml_adapters = registered_ml_compute_workflow()
+    from chem_compute_campaign.specialized_vasp_workflow import registered_specialized_workflows
+
+    specialized_recipes, specialized_adapters = registered_specialized_workflows()
     return WorkflowRecipeRegistry(
         recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe, neb_recipe,
-                 *molecular_recipes, ml_recipe),
-        adapters=(*adapters, *neb_adapters, *molecular_adapters, *ml_adapters),
+                 *molecular_recipes, ml_recipe, *specialized_recipes),
+        adapters=(*adapters, *neb_adapters, *molecular_adapters, *ml_adapters, *specialized_adapters),
     )
 
 

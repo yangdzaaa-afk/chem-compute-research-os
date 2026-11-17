@@ -258,6 +258,9 @@ REGISTERED_RECIPE_IDS = (
     "gaussian.lifecycle.v1",
     "md.gromacs-lifecycle.v1",
     "ml.random-forest-compute.v1",
+    "vasp.phonon-lifecycle.v1",
+    "vasp.elastic-lifecycle.v1",
+    "vasp.defect-lifecycle.v1",
 )
 
 
@@ -3330,7 +3333,8 @@ def compute_router_tools() -> list[ToolSpec]:
                 "optionally run prepare/submit/monitor/collect/analyze through existing project tools. "
                 "The registered recipes are vasp.collect-analyze.v1, "
                 "vasp.structure-screening.v1, vasp.adsorbate-structure-screening.v1, "
-                "vasp.candidate-lifecycle.v1, vasp.neb-lifecycle.v1, gaussian.lifecycle.v1, "
+                "vasp.candidate-lifecycle.v1, vasp.neb-lifecycle.v1, vasp.phonon-lifecycle.v1, "
+                "vasp.elastic-lifecycle.v1, vasp.defect-lifecycle.v1, gaussian.lifecycle.v1, "
                 "md.gromacs-lifecycle.v1, and ml.random-forest-compute.v1. "
                 "Each recipe declares its own recipe_inputs, stage dependencies, and side-effect "
                 "levels; values bind through declarations and validated predecessor receipts. "
@@ -13223,7 +13227,9 @@ def _run_queued_research(
     plan = {**saved, **plan, "plan_content_sha256": saved["plan_content_sha256"]}
     tools = build_tools("compute")
     root = store.project_root
-    recipe = get_default_workflow_recipe_registry().recipe(plan["recipe_id"], mode="execute")
+    recipe = get_default_workflow_recipe_registry().recipe(
+        plan["recipe_id"], mode="execute", inputs=plan.get("recipe_inputs") or {}
+    )
     stage_ids = {stage.stage_id for stage in recipe.stages}
 
     def authorize_operation(source, action):
@@ -13749,7 +13755,7 @@ def chem_compute_research_continue(arguments: JsonDict) -> JsonDict:
             if recipe_id is not None:
                 if not isinstance(recipe_id, str):
                     return _research_blocked("workflow_recipe_not_registered")
-                recipe = recipe_registry.recipe(recipe_id, mode="execute")
+                recipe = recipe_registry.recipe(recipe_id, mode="execute", inputs=recipe_inputs)
                 validate_recipe_inputs(recipe, recipe_inputs)
             request = AutonomousResearchRequest(
                 research_question=str(
