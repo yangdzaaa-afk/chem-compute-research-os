@@ -225,7 +225,7 @@ def _advance_checked(invocation, invoke_tool):
         details = result.get("details") or {}
         scheduler = result.get("scheduler") or details.get("scheduler") or {}
         ids = [str(v) for v in (result.get("job_id"), scheduler.get("job_id")) if v is not None]
-        status = str(result.get("status") or "unknown").lower()
+        status = str((scheduler.get("status") if engine == "md" else result.get("status")) or "unknown").lower()
         complete = result.get("status_evidence_complete") is True or details.get("status_evidence_complete") is True
         if status in {"waiting", "pending"} and scheduler.get("observation_pending") is True:
             complete = True

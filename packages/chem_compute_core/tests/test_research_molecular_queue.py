@@ -74,6 +74,10 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
                 state = next(statuses)
                 payload.update(status=state, job_id="1234", status_evidence_complete=state != "unknown",
                                scheduler_terminal_confirmed=state in {"completed", "failed", "cancelled"})
+                if engine == "md":
+                    # The GROMACS facade exposes call success separately from
+                    # the scheduler lifecycle, as observed by public MCP.
+                    payload.update(status="ok", details={"scheduler": {"status": state, "job_id": "1234"}})
             elif tool.endswith("_collect"):
                 directory = Path(request["local_dir"])
                 directory.mkdir()
