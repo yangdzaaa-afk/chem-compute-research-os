@@ -2131,6 +2131,7 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_project_cancel",
         "chem_compute_project_tasks",
         "chem_compute_research_orchestrate",
+        "chem_compute_research_continue",
         "chem_compute_background_monitor",
     }
 )
