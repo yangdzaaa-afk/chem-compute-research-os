@@ -656,6 +656,49 @@ def test_remote_potcar_order_uses_snapshot_integrity_metadata_and_safe_proxy(
         assert result["problems"] == []
 
 
+@pytest.mark.parametrize("explicit_root", [True, False])
+def test_generated_remote_potcar_verification_keeps_the_effective_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, explicit_root: bool
+) -> None:
+    vasp = import_vasp_server()
+    root = "/review/request" if explicit_root else "/review/configured"
+    monkeypatch.setattr(vasp, "REMOTE_PROJECT_ROOT", "" if explicit_root else root)
+    poscar, potcar = _write_two_species_inputs(tmp_path / "snapshot")
+    original_hash = hashlib.sha256(potcar.read_bytes()).hexdigest()
+    original_size = potcar.stat().st_size
+    potcar.rename(potcar.with_name("POTCAR.symbols"))
+
+    def snapshot(**kwargs):
+        assert kwargs.get("remote_root") == root
+        return {
+            "status": "ok",
+            "local_workdir": poscar.parent,
+            "files": [{"name": "POTCAR", "sha256": original_hash,
+                       "size": original_size, "dataset_end_count": 2}],
+            "execution": {},
+        }
+
+    monkeypatch.setattr(vasp, "snapshot_remote_single_vasp_workdir", snapshot)
+    monkeypatch.setattr(
+        vasp, "validate_vasp_mutation_authorization", lambda *_a, **_k: {"status": "authorized"}
+    )
+    monkeypatch.setattr(
+        vasp, "run_remote_process", lambda **kwargs: {
+            "status": "completed", "exit_code": 0, "target": kwargs["target"],
+            "stdout": "__CHEM_POTCAR_RESULT__|exists=1|non_empty=1|"
+                      f"size={original_size}|sha256={original_hash}|task_exit=0\n",
+        }
+    )
+    result = vasp.generate_remote_potcar_default({
+        "target": "review-cluster", "workdir": root + "/task", "write": True,
+        **({"remote_root": root} if explicit_root else {}),
+    })
+    assert result["status"] == "written", result
+    assert result["verification"]["species_order"] == ["Fe", "O"]
+    assert result["verification"]["potcar_sha256"] == "sha256:" + original_hash
+    assert not (poscar.parent / "POTCAR").exists()
+
+
 def test_remote_snapshot_decoder_preserves_potcar_integrity_metadata_without_materializing(
     tmp_path: Path,
 ) -> None:

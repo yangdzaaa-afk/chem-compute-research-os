@@ -921,6 +921,7 @@ def tools() -> list[ToolSpec]:
                     "potcar_path": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
                     "potential_family": {"type": "string"},
@@ -3074,6 +3075,7 @@ def vasp_potcar_verify_order(arguments: JsonDict) -> JsonDict:
             fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
             max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
             prefix="chem_compute_vasp_potcar_",
+            remote_root=optional_string(arguments.get("remote_root")),
         )
         local_arguments = dict(arguments)
         local_arguments["backend"] = "local"
@@ -7055,6 +7057,7 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "potcar_path": f"{workdir}/POTCAR",
             "backend": "remote",
             "target": target,
+            "remote_root": remote_root_value,
             "potential_family": arguments.get("potential_family"),
             "potential_mapping": arguments.get("potential_mapping"),
             "require_complete": True,
