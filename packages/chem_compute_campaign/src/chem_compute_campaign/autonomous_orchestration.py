@@ -2380,7 +2380,9 @@ def orchestrate_autonomous_research(
     by_id = {step.step_id: step for step in ordered}
     # Reject an invalid tool plan before any independent side effect.
     for step in ordered:
-        if not _is_allowed_project_tool(step.tool_name):
+        if not _is_allowed_project_tool(step.tool_name) and not (
+            recipe is not None and step.tool_name == "chem_compute_call_tool"
+        ):
             return AutonomousRunReceipt(
                 status="blocked",
                 plan_id=plan_id,

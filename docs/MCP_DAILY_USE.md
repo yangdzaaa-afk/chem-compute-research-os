@@ -370,6 +370,61 @@ MD 时，MD 会在此明确 blocked，已完成的计算、回收和能量分析
 两者都保持 `scientific_qualification_passed=false`，不发布科学 claim；
 短时 MD 能量输出也不能替代平衡、采样、误差和独立重复验证。
 
+ML 到 VASP 队列可选择有限 recipe `ml.random-forest-compute.v1`。它连接已有
+CSV 数据冻结、随机森林训练 manifest、同步本机 worker、validation 分区评估、
+候选池真实推理、uncertainty sampling 排序和固定 VASP state 入队。
+当前仅支持 `top_k=1`；候选包含多个结构角色时，保留所选候选的全部结构角色。
+它复用 `execution_backend="queue"`、`execute` 和 `research_continue`，
+预览只持久化现有研究计划，不调用训练或域工具，不创建执行队列。
+
+在 `recipe_inputs.request` 中提供以下现有工具的配置，由 Codex 根据数据、方法、
+本机会话授权和工具 discovery 填入。无需手动复制阶段间的模型或预测回执：
+
+- `dataset`：`ml_data_freeze_dataset` 的 `request`，明确源 CSV、feature recipe、
+  固定 split、group、seed 和标签单位。
+- `input_request`、`manifest_request`：`ml_train_prepare_inputs` 和
+  `ml_train_prepare_training_manifest` 的 `request`。省略由前驱提供的
+  `dataset_snapshot`、`split_spec` 和 `training_preparation.input_preview`。
+- `training_worker`、`inference_worker`：既有 `chem-compute worker execute` 请求，
+  workload 分别为 `random_forest_training_archive.v1` 和
+  `random_forest_candidate_inference.v1`。省略训练 payload 的 `manifest` 和
+  推理 restoration 的 `handoff_receipt`；显式设置 task/run/profile、版本、seed、
+  CPU、内存、walltime、产物预算、候选 CSV artifact/hash 和结构角色列。
+- `publication_request`：`ml_train_publish_training_archive` 的 `request`，
+  提供本机 store profile 和 namespace policy；允许既有发布路径
+  `ml/training-archives/`、`ml/models/`、`ml/validation/`。省略
+  `archive_write_request` 的 `content`、`object_key` 和 `authorization_ticket`。
+  store root 必须在仓库外证据范围内，与归档操作目录互不嵌套；推理的
+  `artifact_read_root` 使用该 store root。
+- `ranking`：排序 request 的选择配置，固定 `top_k=1`，不填
+  `benchmark_payload`、`candidate_predictions`、`training_preview`。
+  `candidate_queue` 提供本地 `queue_database_path`、campaign/graph、VASP
+  runner profile 和资源；`structure_requests` 沿用
+  `ml_train_prepare_vasp_candidate` 的逐结构输入。
+  `state_assignments` 以 state ref 为 key，每项含 `structure_identity_ref`
+  和 `resource_hints`；`state_resource_budget` 为这些 state 的合计上限。
+- `compute_authorized=true`、`authorization_ref`、`authorization_expires_at`、
+  `resource_limits` 记录当前适用授权和资源上限；`python_env_id` 选择已有本机环境。
+  recipe 仅派生既有 worker 精确命令及本机归档写入票据，不扩大该上限。
+
+所有真实执行须设置仓库外的 `CHEM_COMPUTE_EVIDENCE_ROOT`。
+自动交接使用带 SHA-256 的阶段文件；数据、manifest、模型、预测和选中结构继续由
+既有域工具重读核验。同 token 重试读取已保存结果；失败或不确定的 worker 保留证据，
+不自动重训、恢复推理、提交或取消。重新计算需检查旧产物后明确建立新任务。
+
+`skops_defaults_only` 保持原恢复策略。`skops 0.16` 对 sklearn 内置 Tree 另需显式信任；
+仅对本 recipe 当次真实训练、原始可信来源且 hash 绑定的模型，可在
+`inference_worker.payload.inference_request.restoration_request.trust_policy`
+显式选择 `skops_trusted_local_random_forest_v1`。该版本策略只增加
+`sklearn.tree._tree.Tree`，仍检查固定 forest/tree 类型、参数和形状，拒绝其他类型。
+这不是任意外部模型的安全加载保证；不更改默认策略。
+
+recipe 完成意味着固定 VASP state 已入队；不执行后续 publish/dispatch/sbatch。
+后续使用已有 state 发布和提交入口，并保留其独立执行授权。
+validation 指标不代表独立 test 评估，tree dispersion 是未校准的采样启发量；
+EMT 或 ML 排名不能替代 DFT 结果。训练、预测和入队回执均不提升模型科学资格，
+`model_execution_verified=false`、`uncertainty_calibrated=false` 和 claim 边界沿用现有契约。
+
 同一问题包含多个量化输入时，由 Codex 在 `available_resources.material_settings`
 中按 `materials` 的完整字符串逐一匹配配置，不需要用户拆写工具链。例如：
 

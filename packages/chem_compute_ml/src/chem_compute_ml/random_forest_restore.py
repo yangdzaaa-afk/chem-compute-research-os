@@ -1,8 +1,10 @@
 """Explicit restricted restoration for an already authorized ML worker.
 
 Unlike archive inspection, calling restore_ml_random_forest deserializes a model
-object. Only original trusted-source archives, pinned backends and their default
-trusted types are supported. This is not a sandbox, execution authorization,
+object. Only original trusted-source archives and pinned backends are supported.
+An explicit versioned policy can trust sklearn's built-in Tree for locally
+produced random forests; the default policy still trusts no additional types.
+This is not a sandbox, execution authorization,
 model inference, proof of training, or scientific qualification. The explicit
 candidate worker may invoke it after authorization; ordinary reads never do.
 """
@@ -44,7 +46,7 @@ class MlRandomForestRestorationRequest(_RestorationModel):
     contract_version: Literal["chem_compute_ml.random_forest_restoration.v1"]
     request_id: str = Field(min_length=1)
     handoff_receipt: MlRandomForestHandoffReceipt
-    trust_policy: Literal["skops_defaults_only"]
+    trust_policy: Literal["skops_defaults_only", "skops_trusted_local_random_forest_v1"]
     max_model_members: int = Field(strict=True, gt=0, le=100_000)
     max_model_payload_bytes: int = Field(strict=True, gt=0, le=32_000_000)
     max_schema_bytes: int = Field(strict=True, gt=0, le=8_000_000)
@@ -248,14 +250,23 @@ def _restore_verified_context(
     _check_model_container(recovered.model_bytes, request, spec)
     backend = _load_restore_backend(spec)
     untrusted = backend.get_untrusted_types(data=recovered.model_bytes)
-    # Never turn discovery output into a trust list. No custom type escape hatch.
-    if not isinstance(untrusted, list) or untrusted:
+    # skops 0.16 deliberately requires explicit trust for Tree: malformed node
+    # indices can crash inference. This opt-in is only for original trusted
+    # local training output, never an assertion that arbitrary model bytes are
+    # safe. Keep the fixed type list independent of discovery and retain the
+    # default policy and exact forest/tree/parameter checks below.
+    trusted = (
+        ["sklearn.tree._tree.Tree"]
+        if request.trust_policy == "skops_trusted_local_random_forest_v1"
+        else []
+    )
+    if not isinstance(untrusted, list) or any(name not in trusted for name in untrusted):
         raise ValueError("restoration rejects non-default trusted types")
     # A backend compatibility warning must not silently produce an accepted
     # model. This scope is local to the explicit worker operation.
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        estimator = backend.loads(recovered.model_bytes, trusted=[])
+        estimator = backend.loads(recovered.model_bytes, trusted=trusted)
     _check_loaded_model(estimator, backend, recovered)
     return MlRestoredRandomForest(
         estimator=estimator, receipt=_restoration_receipt(request, handoff, recovered)

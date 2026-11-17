@@ -13433,7 +13433,7 @@ def chem_compute_research_orchestrate(arguments: JsonDict) -> JsonDict:
     if execution_backend == "queue" and (
         not isinstance(recipe_id, str) or (
             not recipe_id.startswith("vasp.")
-            and recipe_id not in {"gaussian.lifecycle.v1", "md.gromacs-lifecycle.v1"}
+            and recipe_id not in {"gaussian.lifecycle.v1", "md.gromacs-lifecycle.v1", "ml.random-forest-compute.v1"}
         )
     ):
         return _research_blocked("workflow_queue_requires_registered_vasp_recipe")

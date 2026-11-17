@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 _RECIPE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 PROJECT_TOOL_ALLOWLIST = frozenset(
     {
+        "chem_compute_call_tool",
         "chem_compute_project_advance",
         "chem_compute_project_adopt",
         "chem_compute_project_analyze",
@@ -595,10 +596,13 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
     from chem_compute_campaign.molecular_workflow import registered_molecular_workflows
 
     molecular_recipes, molecular_adapters = registered_molecular_workflows()
+    from chem_compute_campaign.ml_compute_workflow import registered_ml_compute_workflow
+
+    ml_recipe, ml_adapters = registered_ml_compute_workflow()
     return WorkflowRecipeRegistry(
         recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe, neb_recipe,
-                 *molecular_recipes),
-        adapters=(*adapters, *neb_adapters, *molecular_adapters),
+                 *molecular_recipes, ml_recipe),
+        adapters=(*adapters, *neb_adapters, *molecular_adapters, *ml_adapters),
     )
 
 

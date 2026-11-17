@@ -58,6 +58,8 @@ def registered_recipe_engine(recipe_id: str) -> str:
         return "gaussian"
     if recipe_id == "md.gromacs-lifecycle.v1":
         return "md"
+    if recipe_id == "ml.random-forest-compute.v1":
+        return "ml"
     raise ValueError("workflow_queue_engine_not_supported")
 
 

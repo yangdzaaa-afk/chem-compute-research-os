@@ -204,6 +204,41 @@ def test_discovered_unknown_types_are_never_automatically_trusted(restoration_ca
     assert [call[0] for call in fake.calls] == ["backend", "audit"]
 
 
+@pytest.mark.parametrize("policy,unknown,allowed", [
+    ("skops_defaults_only", ["sklearn.tree._tree.Tree"], False),
+    ("skops_trusted_local_random_forest_v1", ["sklearn.tree._tree.Tree"], True),
+    ("skops_trusted_local_random_forest_v1", [], True),
+    ("skops_trusted_local_random_forest_v1", ["sklearn.tree._tree.Tree", "custom.Untrusted"], False),
+])
+def test_local_forest_policy_trusts_only_explicit_builtin_tree(
+    restoration_case, monkeypatch, policy, unknown, allowed
+):
+    request, case, fake = restoration_case
+    request = request.model_copy(update={"trust_policy": policy})
+    fake.unknown = unknown
+    observed = []
+    original_loads = fake.backend.loads
+
+    def loads(data, *, trusted):
+        observed.append(trusted)
+        return original_loads(data, trusted=[])
+
+    from dataclasses import replace
+
+    backend = replace(fake.backend, loads=loads)
+    adapter = importlib.import_module("chem_compute_ml.random_forest_restore")
+    monkeypatch.setattr(adapter, "_load_restore_backend", lambda spec: backend)
+    if allowed:
+        result = ml.restore_ml_random_forest(request, artifact_store=case[3])
+        assert observed == [["sklearn.tree._tree.Tree"]]
+        assert result.receipt.request.trust_policy == policy
+        assert result.receipt.model_execution_verified is False
+    else:
+        with pytest.raises(ValueError, match="non-default trusted types"):
+            ml.restore_ml_random_forest(request, artifact_store=case[3])
+        assert not observed
+
+
 @pytest.mark.parametrize(
     "field",
     [
