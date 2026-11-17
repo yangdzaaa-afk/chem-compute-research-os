@@ -250,8 +250,11 @@ runner 和前驱输出回执。MCP `tools/list` 的 `recipe_id` schema 会列出
 | `md.gromacs-lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定既有 `.tpr`、输出和 energy 分析 | 与 Gaussian 相同的生命周期；`parse` 可做已收回能量分析，但不生成 TPR/力场 | 当前通用 MD qualify 不支持时明确 blocked；短模拟和能量曲线不代表采样资格 |
 | `ml.random-forest-compute.v1` | 单一 `request`，含冻结数据、训练/推理 worker、证据根、排序及 VASP state 配置 | 本地冻结/清单/归档/排序/入队；训练和推理是显式 process_execution；不调用 sbatch/DFT | `enqueue-states` 后 handoff 到既有 VASP state queue；validation、Top-K=1 和候选入队不代表模型或 DFT 科学资格 |
 
-recipe 的 `recipe_inputs` 必须与 schema 声明完全匹配；缺字段、未知字段、未知 recipe/backend
-和不支持的 mode 会返回 `blocked`，不切换到另一个 recipe，也不产生远端副作用。要从已保存
+`recipe_inputs` 的顶层字段名必须与所选 recipe 的声明匹配；缺少或多出声明字段会返回
+`blocked`。未知 `recipe_id` 或 `execution_backend` 经公开 MCP 调用时返回
+`schema_validation_failed`，且 `handler_executed=false`。预览核对计划所需字段，
+不会执行各阶段的领域输入校验；`planned` 不证明嵌套结构、文件、模型、mode 或资源有效。
+实际推进时仍由对应 adapter 和领域工具检查，不会静默切换为其它 recipe 或 backend。要从已保存
 计划继续，使用响应中的 `plan_id` 和最新 `resume_token` 调用
 `chem_compute_research_continue`；队列模式需要显式 `execute=true` 才推进，重复同一个 token
 只返回保存结果。继续前先核对 waiting 作业，未知或不确定的提交不能盲目重投。
