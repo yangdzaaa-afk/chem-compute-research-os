@@ -50,7 +50,14 @@ PROJECT_TOOL_ALLOWLIST = frozenset(
     }
 )
 _RECEIPT_FIELDS = frozenset(
-    {"attempt_id", "checkpoint_ref", "exit_code", "input_identity", "legacy_run_id"}
+    {
+        "attempt_id",
+        "checkpoint_ref",
+        "exit_code",
+        "input_identity",
+        "legacy_run_id",
+        "result_summary",
+    }
 )
 _STAGE_KINDS = frozenset(
     {"operation", "prepare", "submit", "monitor", "collect", "analyze", "qualify"}

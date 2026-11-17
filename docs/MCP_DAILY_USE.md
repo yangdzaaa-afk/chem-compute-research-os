@@ -251,7 +251,7 @@ runner 和前驱输出回执。MCP `tools/list` 的 `recipe_id` schema 会列出
 | `vasp.elastic-lifecycle.v1` | `modeling_request` 为既有 elastic strains 请求；同样提供 `analysis_parameters` 与 `execution` | 先执行未应变 host，再依次执行各形变；收回 stress 后调用既有 pymatgen analyzer | v1 限轴对齐立方晶胞、对称形变且每分量偏离单位阵不超过 0.02；转换为 infinitesimal strain，减 host stress，输出 clamped-ion 工程拟合 |
 | `vasp.defect-lifecycle.v1` | `modeling_request` 为既有 defect 请求；显式化学势、set ref、元素参考结构；共享 `execution` | host、每个 defect、每个 reference 均有独立任务与 typed refs；自动组装形成能输入 | v1 限中性 vacancy/substitution 与静态未弛豫能量；不推定化学势、不处理带电修正、不把形成能当科学资格 |
 | `gaussian.lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定 `.gjf/.com`、模块、资源和 `.log` | `prepare`/`submit` 远端写，`monitor` 只读，`collect` 本地写，`parse`/`qualify` 使用已收回日志 | 继续使用 `plan_id`/`resume_token`；解析和任务资格观察不代表正式科学结论 |
-| `md.gromacs-lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定既有 `.tpr`、输出和 energy 分析 | 与 Gaussian 相同的生命周期；`parse` 可做已收回能量分析，但不生成 TPR/力场 | 当前通用 MD qualify 不支持时明确 blocked；短模拟和能量曲线不代表采样资格 |
+| `md.gromacs-lifecycle.v1` | `request`、`submit_authorized`、`qualification_arguments`；request 指定既有 `.tpr`、输出和 energy 分析 | 与 Gaussian 相同的生命周期；`parse` 可做已收回能量分析，但不生成 TPR/力场 | `qualify` 返回绑定分析输出 SHA-256 的现有采样诊断和 `not_evaluated` 原因，并给出下一步检查；没有科学资格结论 |
 | `ml.random-forest-compute.v1` | 单一 `request`，含冻结数据、训练/推理 worker、证据根、排序及 VASP state 配置 | 本地冻结/清单/归档/排序/入队；训练和推理是显式 process_execution；不调用 sbatch/DFT | `enqueue-states` 后 handoff 到既有 VASP state queue；validation、Top-K=1 和候选入队不代表模型或 DFT 科学资格 |
 
 `recipe_inputs` 的顶层字段名必须与所选 recipe 的声明匹配；缺少或多出声明字段会返回
@@ -441,10 +441,12 @@ energy 分析调用现有远端工具，源 `.edr` 的 hash 必须匹配已收�
 `analysis_dir` 必须与 `local_dir` 不同，二者和 `workdir` 都须位于本地项目内。
 
 两条 recipe 均保留 waiting monitor、失败/取消/未知状态阻断和同 token 重试语义。
-`qualify` 是独立资格观察：Gaussian 调现有任务资格入口；当前通用资格入口不支持
-MD 时，MD 会在此明确 blocked，已完成的计算、回收和能量分析回执仍保留。
-两者都保持 `scientific_qualification_passed=false`，不发布科学 claim；
-短时 MD 能量输出也不能替代平衡、采样、误差和独立重复验证。
+`qualify` 是独立资格观察：Gaussian 调现有任务资格入口；MD 复核已收回 EDR、解析阶段
+生成的 XVG、分析输出 SHA-256 和采样诊断摘要之间的绑定，再以 `result_summary` 返回
+诊断状态、`not_evaluated` 原因、限制和下一步。MD 的科学资格仍明确 blocked / not evaluated；
+短时 MD 能量输出不能替代平衡段依据、平稳性、自相关、误差和独立重复验证，也不会发布
+科学 claim 或 publication-ready 标记。若诊断是 `too_few_samples`，下一步会指出现有诊断
+配置中的最小估计样本数，并建议延长轨迹或收集独立重复后重新分析。
 
 ML 到 VASP 队列可选择有限 recipe `ml.random-forest-compute.v1`。它连接已有
 CSV 数据冻结、随机森林训练 manifest、同步本机 worker、validation 分区评估、

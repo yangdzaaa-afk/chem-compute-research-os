@@ -267,6 +267,7 @@ class StageReceipt(_JsonDto):
     input_hash: str | None = None
     output_refs: tuple[OutputRef, ...] = ()
     input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    result_summary: dict[str, Any] = Field(default_factory=dict)
     state: WorkflowState
     exit_code: int | None = None
     blockers: tuple[str, ...] = ()

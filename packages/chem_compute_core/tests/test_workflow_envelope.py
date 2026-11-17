@@ -46,6 +46,22 @@ def test_neb_image_input_identity_survives_typed_receipt_roundtrip(name):
     assert StageReceipt.model_validate_json(receipt.to_json()).input_identity == receipt.input_identity
 
 
+def test_stage_receipt_accepts_legacy_payload_without_result_summary():
+    receipt = StageReceipt(
+        workflow_id=WORKFLOW,
+        recipe_id=RECIPE,
+        stage_id="parse",
+        attempt_id="attempt.legacy",
+        state="completed",
+    )
+    legacy = receipt.model_dump(mode="json")
+    legacy.pop("result_summary")
+
+    restored = StageReceipt.model_validate(legacy)
+
+    assert restored.result_summary == {}
+
+
 @pytest.mark.parametrize("name", ["../POSCAR", "01/../POSCAR", "01/POTCAR", "/01/POSCAR"])
 def test_neb_image_input_identity_rejects_unrelated_or_escaping_paths(name):
     with pytest.raises(ValueError, match="input identity"):

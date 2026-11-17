@@ -65,6 +65,10 @@ def registered_molecular_workflows():
                 sources["expected_input_identity"] = RecipeParameterSource(
                     source="receipt_field", predecessor_stage="prepare", receipt_field="input_identity"
                 )
+            if stage == "qualify" and recipe_id == MD_GROMACS_LIFECYCLE_RECIPE_ID:
+                sources["analysis_summary"] = RecipeParameterSource(
+                    source="receipt_field", predecessor_stage="parse", receipt_field="result_summary"
+                )
             parents = ("parse", "collect") if stage == "qualify" else ((previous,) if previous else ())
             spec = WorkflowRecipeStage(
                 stage_id=stage, tool_name=tool, backend=backend, stage_kind=kind,
@@ -273,6 +277,16 @@ def _advance_checked(invocation, invoke_tool):
             source = next(r for r in refs if r.ref_id == "artifact:" + request["analysis_source_path"])
             if (result.get("analysis_input_identity") or {}).get("source", {}).get("sha256") != source.sha256:
                 raise ValueError("workflow_gromacs_analysis_source_identity_mismatch")
+            analysis_summary = _md_analysis_summary(request, result, source)
+            _verify_identity_file(request["analysis_dir"], analysis_summary["analysis_output"])
+            output = _ref(invocation, "parsed-molecular-output:md", {
+                "input_refs": [r.model_dump(mode="json") for r in refs],
+                "result_summary": analysis_summary,
+            })
+            return _receipt(invocation, output_refs=(output,), result_summary=analysis_summary,
+                            output_collected=True, output_parsed=True, integrity_passed=True,
+                            execution_requested=True,
+                            execution_performed=bool(result.get("execution_performed")))
         else:
             _verify_files(request["local_dir"], refs)
             observed = result["output_identity"].get(request["artifact_names"][0], {})
@@ -283,8 +297,41 @@ def _advance_checked(invocation, invoke_tool):
         return _receipt(invocation, output_refs=(output,), output_collected=True,
                         output_parsed=True, integrity_passed=True,
                         execution_requested=True, execution_performed=bool(result.get("execution_performed")))
-    _prior(invocation, "parsed_output", "parsed-molecular-output:" + engine)
-    _verify_files(request["local_dir"], tuple(ref for ref in _input_refs(invocation) if ref.stage_id == "collect"))
+    parsed_ref = _prior(invocation, "parsed_output", "parsed-molecular-output:" + engine)
+    collected_refs = tuple(ref for ref in _input_refs(invocation) if ref.stage_id == "collect")
+    _verify_files(request["local_dir"], collected_refs)
+    if engine == "md":
+        summary = _validate_md_analysis_summary(invocation.arguments.get("analysis_summary"), request)
+        _verify_identity_file(request["analysis_dir"], summary["analysis_output"])
+        source_ref = next(
+            (ref for ref in collected_refs if ref.ref_id == "artifact:" + request["analysis_source_path"]),
+            None,
+        )
+        if source_ref is None or summary["analysis_source"]["sha256"] != source_ref.sha256:
+            raise ValueError("workflow_gromacs_analysis_source_identity_mismatch")
+        expected_sha = _payload_sha256({
+            "input_refs": [ref.model_dump(mode="json") for ref in collected_refs],
+            "result_summary": summary,
+        })
+        if parsed_ref.sha256 != expected_sha:
+            raise ValueError("workflow_gromacs_parsed_summary_identity_mismatch")
+        observation = _md_qualification_observation(summary)
+        output = _ref(invocation, "molecular-qualification-observation:md", {
+            "parsed_output": parsed_ref.model_dump(mode="json"),
+            "collected_refs": [ref.model_dump(mode="json") for ref in collected_refs],
+            "observation": observation,
+        })
+        return _receipt(
+            invocation,
+            "blocked",
+            ("md_sampling_qualification_not_evaluated",),
+            output_refs=(output,),
+            result_summary=observation,
+            output_collected=True,
+            output_parsed=True,
+            integrity_passed=True,
+            scientific_qualification_passed=False,
+        )
     gate = dict(invocation.arguments.get("qualification_arguments") or {})
     if engine == "gaussian":
         path = str(Path(request["local_dir"]) / request["artifact_names"][0])
@@ -302,6 +349,118 @@ def _advance_checked(invocation, invoke_tool):
     return _receipt(invocation, "completed" if passed else "blocked",
                     () if passed else _result_blockers(result, "workflow_molecular_qualification_not_established"),
                     output_refs=(output,), scientific_qualification_passed=False)
+
+
+def _md_analysis_summary(request, result, source_ref):
+    identity = _identity(result.get("output_identity"))
+    name = request["analysis_output_name"]
+    if result.get("output_origin") != "collected" or set(identity) != {name}:
+        raise ValueError("workflow_gromacs_analysis_output_identity_incomplete")
+    analysis = result.get("analysis_result")
+    if not isinstance(analysis, Mapping):
+        raise ValueError("workflow_gromacs_analysis_summary_missing")
+    diagnostic = analysis.get("sampling_diagnostics")
+    if not isinstance(diagnostic, Mapping):
+        raise ValueError("workflow_gromacs_sampling_diagnostics_missing")
+    output_sha = identity[name]["sha256"]
+    if diagnostic.get("source_sha256") != output_sha:
+        raise ValueError("workflow_gromacs_sampling_diagnostics_identity_mismatch")
+    if diagnostic.get("qualification") != "not_evaluated":
+        raise ValueError("workflow_gromacs_sampling_qualification_state_invalid")
+    if diagnostic.get("profile_id") != "gromacs.energy.sampling-diagnostics.v1":
+        raise ValueError("workflow_gromacs_sampling_diagnostics_profile_invalid")
+    plot_data = analysis.get("plot_data")
+    row_count = plot_data.get("row_count") if isinstance(plot_data, Mapping) else diagnostic.get("sample_count")
+    sample_count = diagnostic.get("sample_count")
+    if type(row_count) is not int or row_count < 1:
+        raise ValueError("workflow_gromacs_analysis_row_count_missing")
+    if type(sample_count) is not int or sample_count != row_count:
+        raise ValueError("workflow_gromacs_analysis_sample_count_mismatch")
+    return {
+        "schema_version": "chem.compute.md.lifecycle-analysis-summary.v1",
+        "analysis_kind": "energy",
+        "analysis_output": {"name": name, "sha256": output_sha},
+        "analysis_source": {"name": request["analysis_source_path"], "sha256": source_ref.sha256},
+        "row_count": row_count,
+        "sampling_diagnostics": dict(diagnostic),
+    }
+
+
+def _validate_md_analysis_summary(value, request):
+    if not isinstance(value, Mapping) or value.get("schema_version") != "chem.compute.md.lifecycle-analysis-summary.v1":
+        raise ValueError("workflow_gromacs_analysis_summary_missing")
+    output = value.get("analysis_output")
+    source = value.get("analysis_source")
+    diagnostic = value.get("sampling_diagnostics")
+    if (
+        not isinstance(output, Mapping)
+        or output.get("name") != request["analysis_output_name"]
+        or not isinstance(source, Mapping)
+        or source.get("name") != request["analysis_source_path"]
+        or not isinstance(diagnostic, Mapping)
+        or diagnostic.get("source_sha256") != output.get("sha256")
+        or diagnostic.get("qualification") != "not_evaluated"
+        or type(value.get("row_count")) is not int
+        or value["row_count"] < 1
+        or type(diagnostic.get("sample_count")) is not int
+        or diagnostic.get("sample_count") != value.get("row_count")
+    ):
+        raise ValueError("workflow_gromacs_analysis_summary_invalid")
+    identity = _identity({output["name"]: {"sha256": output.get("sha256")}})
+    _identity({source["name"]: {"sha256": source.get("sha256")}})
+    if diagnostic.get("profile_id") != "gromacs.energy.sampling-diagnostics.v1":
+        raise ValueError("workflow_gromacs_sampling_diagnostics_profile_invalid")
+    return {
+        "schema_version": value["schema_version"],
+        "analysis_kind": "energy",
+        "analysis_output": {"name": output["name"], "sha256": identity[output["name"]]["sha256"]},
+        "analysis_source": {"name": source["name"], "sha256": source["sha256"]},
+        "row_count": value["row_count"],
+        "sampling_diagnostics": dict(diagnostic),
+    }
+
+
+def _verify_identity_file(directory, identity):
+    name, expected = identity["name"], identity["sha256"]
+    if PurePosixPath(name).name != name:
+        raise ValueError("workflow_molecular_artifact_name_invalid")
+    path = Path(directory) / name
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("workflow_gromacs_analysis_output_missing")
+    with path.open("rb") as handle:
+        if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
+            raise ValueError("workflow_gromacs_analysis_output_hash_mismatch")
+
+
+def _md_qualification_observation(summary):
+    diagnostic = summary["sampling_diagnostics"]
+    reason = str(diagnostic.get("reason") or diagnostic.get("status") or "not_evaluated")
+    limitations = list(diagnostic.get("limitations") or [])
+    next_steps = [
+        "核对能量分量、单位和分析窗口是否对应研究问题。",
+        "明确平衡段处理依据, 并在平稳区间重新检查时间相关性和误差。",
+        "用独立重复轨迹评估轨迹间差异; 单条能量曲线不能证明采样充分。",
+    ]
+    if reason == "too_few_samples":
+        minimum = (diagnostic.get("parameters") or {}).get("minimum_samples", 32)
+        next_steps.insert(
+            0,
+            f"当前采样点少于现有诊断尝试估计所需的 {minimum} 点, 延长轨迹或收集独立重复后重新分析。",
+        )
+    return {
+        "schema_version": "chem.compute.md.lifecycle-qualification-observation.v1",
+        "status": "not_evaluated",
+        "reason": reason,
+        "analysis_output": summary["analysis_output"],
+        "analysis_source": summary["analysis_source"],
+        "row_count": summary["row_count"],
+        "sampling_diagnostics": dict(diagnostic),
+        "limitations": limitations,
+        "next_steps": next_steps,
+        "scientific_qualification_passed": False,
+        "claim_release_allowed": False,
+        "publication_ready": False,
+    }
 
 
 def _verify_files(directory, refs):
