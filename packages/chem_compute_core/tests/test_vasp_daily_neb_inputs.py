@@ -151,9 +151,10 @@ def neb_inputs(tmp_path, monkeypatch):
     return daily, stage, arguments, local, metadata, execute, calls
 
 
-def test_neb_staging_materializes_and_reads_back_all_candidate_bound_images(neb_inputs):
+@pytest.mark.parametrize("relative", ["new remote task", "new series/candidate-000"])
+def test_neb_staging_materializes_and_reads_back_all_candidate_bound_images(neb_inputs, relative):
     _, stage, arguments, local, _, execute, _ = neb_inputs
-    remote = local.parent / "new remote task"
+    remote = local.parent / relative
     result = stage.stage_remote_inputs(
         {
             **arguments,

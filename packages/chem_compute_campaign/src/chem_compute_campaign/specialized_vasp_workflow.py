@@ -270,7 +270,21 @@ def _advance(invocation, invoke_tool):
             or not {"POSCAR", "INCAR", "KPOINTS", "POTCAR"}.issubset(identity)
             or identity.get("POSCAR", {}).get("sha256") != hashlib.sha256(entry["poscar"].encode()).hexdigest()
             or result.get("blockers") or result.get("execution_performed") is not True):
-            raise ValueError("specialized_prepared_input_readback_unverified")
+            blockers = ["specialized_prepared_input_readback_unverified", *(result.get("blockers") or [])]
+            error = result.get("error")
+            if isinstance(error, dict) and error.get("code"):
+                blockers.append(str(error["code"]))
+            staging = prepared.get("remote_staging") or {}
+            execution = staging.get("execution") or {}
+            diagnostic = _save(invocation, {
+                "status": result.get("status"), "blockers": blockers,
+                "remote_staging": {name: execution.get(name) for name in ("status", "exit_code", "stderr")},
+            })
+            return StageReceipt(**_base_receipt_values(
+                invocation, state="blocked", blockers=tuple(blockers), backend="remote"),
+                output_refs=(diagnostic,), input_identity=identity,
+                execution_requested=True, execution_performed=result.get("execution_performed") is True,
+                files_written=result.get("files_written") is True, exit_code=execution.get("exit_code"))
         return _completed(invocation, [_ref(invocation, "vasp-prepared-input:", _payload_sha256(
             {"entry": entry, "input_identity": identity}))], input_identity=identity,
             execution_requested=True, execution_performed=True, files_written=True,

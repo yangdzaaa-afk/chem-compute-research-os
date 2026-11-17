@@ -130,6 +130,10 @@ def stage_remote_inputs(arguments, executor):
             f"path=$(readlink -m -- {quote_linux(workdir)})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
             *checks,
+            # Series append a candidate below a not-yet-created series path.
+            # Create its parents after scope resolution; reserve the leaf with
+            # exclusive mkdir so an existing calculation is never overwritten.
+            'mkdir -p -- "$(dirname -- "$path")"',
             f"mkdir -- {quote_linux(workdir)}",
             *(
                 [

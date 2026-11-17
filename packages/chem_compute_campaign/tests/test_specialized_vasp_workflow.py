@@ -260,3 +260,28 @@ def test_defect_scientific_inputs_and_charge_scope_are_explicit(tmp_path):
     inputs["modeling_request"]["charge_states"] = [1]
     with pytest.raises(ValueError, match="neutral"):
         build_specialized_series("defect", inputs["modeling_request"], inputs["analysis_parameters"])
+
+
+def test_failed_prepare_retains_execution_and_upstream_diagnostic(tmp_path):
+    inputs = inputs_for(tmp_path, "phonon")
+
+    def invoke(tool, arguments):
+        if tool == "chem_compute_call_tool":
+            series = build_specialized_series("phonon", inputs["modeling_request"], inputs["analysis_parameters"])
+            return {"status": "ok", "candidates": [item["metadata"]["candidate"] for item in series]}
+        assert tool == "chem_compute_project_prepare"
+        return {"status": "blocked", "execution_performed": True, "files_written": True,
+                "blockers": ["remote_input_staging_not_verified"], "prepare_stages": {
+                    "remote_staging": {"execution": {"status": "failed", "exit_code": 1,
+                                                       "stderr": "mkdir: parent missing"}}}}
+
+    result = orchestrate_autonomous_research(AutonomousResearchRequest(
+        research_question="Keep real prepare failure evidence", available_resources={"project_root": str(tmp_path)},
+        execute_requested=True, recipe_id="vasp.phonon-lifecycle.v1", recipe_inputs=inputs), invoke)
+    receipt = next(r for r in result.stage_receipts if r.stage_id.endswith("-prepare"))
+    assert receipt.state == "blocked"
+    assert receipt.execution_performed and receipt.files_written and receipt.exit_code == 1
+    assert "remote_input_staging_not_verified" in receipt.blockers
+    diagnostic = tmp_path / ".chem-compute/specialized" / result.plan_id / (receipt.stage_id + ".json")
+    assert hashlib.sha256(diagnostic.read_bytes()).hexdigest() == receipt.output_refs[0].sha256
+    assert json.loads(diagnostic.read_text())["remote_staging"]["stderr"] == "mkdir: parent missing"
