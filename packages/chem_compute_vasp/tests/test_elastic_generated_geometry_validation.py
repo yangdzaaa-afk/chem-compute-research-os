@@ -8,6 +8,7 @@ import pytest
 from chem_compute_vasp.modeling import elastic
 from chem_compute_vasp.modeling.common import LocalModelCandidate
 from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
+from pydantic import BaseModel
 
 CELL = ((4.0, 0.0, 0.0), (1.0, 5.0, 0.0), (0.5, 1.0, 6.0))
 SHEAR = ((1.0, 0.2, 0.0), (0.0, 1.0, 0.1), (0.0, 0.0, 1.0))
@@ -40,26 +41,35 @@ def _issue_spy(monkeypatch):
     return spy
 
 
+def _corrupt_snapshot(snapshot, **updates):
+    # Intentionally bypass snapshot validation/hash rebuilding: a faulty
+    # converter must return its malformed result to the generation boundary.
+    # Calling the snapshot override would re-enter the patched from_payload.
+    return BaseModel.model_copy(snapshot, update=updates)
+
+
 @pytest.mark.parametrize(
-    "fault",
+    ("fault", "error"),
     [
-        "right-multiply",
-        "transpose",
-        "fractional-drift",
-        "stationary-atom",
-        "whole-cell",
-        "same-species-swap",
-        "pbc",
-        "order",
-        "count",
-        "nan-cell",
-        "nan-coordinates",
-        "constraints",
+        pytest.param("right-multiply", "cell changed", id="right-multiply"),
+        pytest.param("transpose", "cell changed", id="transpose"),
+        pytest.param("fractional-drift", "Cartesian displacement mismatch", id="fractional-drift"),
+        pytest.param("stationary-atom", "stationary atom moved", id="stationary-atom"),
+        pytest.param("whole-cell", "Cartesian displacement mismatch", id="whole-cell"),
+        pytest.param("same-species-swap", "Cartesian displacement mismatch", id="same-species-swap"),
+        pytest.param("pbc", "periodic-boundary flags changed", id="pbc"),
+        pytest.param("order", "atom count or species ordering changed", id="order"),
+        pytest.param("count", "atom count or species ordering changed", id="count"),
+        pytest.param("nan-cell", "non-finite cell or atom coordinates", id="nan-cell"),
+        pytest.param("nan-coordinates", "non-finite cell or atom coordinates", id="nan-coordinates"),
+        pytest.param("constraints", "unexpected constraints", id="constraints"),
     ],
 )
-def test_bad_elastic_snapshot_is_rejected_before_issuance(monkeypatch, fault):
+def test_bad_elastic_snapshot_is_rejected_before_issuance(monkeypatch, fault, error):
     request = _request()
-    convert = LocalStructureSnapshot.from_payload
+    convert = Mock(wraps=LocalStructureSnapshot.from_payload)
+    boundary = Mock(wraps=elastic._validate_generated_geometry)
+    monkeypatch.setattr(elastic, "_validate_generated_geometry", boundary)
 
     def faulty_convert(cls, **kwargs):
         snapshot = convert(**kwargs)
@@ -67,24 +77,23 @@ def test_bad_elastic_snapshot_is_rejected_before_issuance(monkeypatch, fault):
             base = np.asarray(CELL)
             deformation = np.asarray(SHEAR)
             cell = base @ deformation if fault == "right-multiply" else deformation.T @ base
-            return snapshot.model_copy(update={"lattice_angstrom": tuple(map(tuple, cell))})
+            return _corrupt_snapshot(snapshot, lattice_angstrom=tuple(map(tuple, cell)))
         if fault == "pbc":
-            return snapshot.model_copy(update={"pbc": (False, False, False)})
+            return _corrupt_snapshot(snapshot, pbc=(False, False, False))
         if fault == "order":
-            return snapshot.model_copy(update={"species": ("Ge", "Si", "Si")})
+            return _corrupt_snapshot(snapshot, species=("Ge", "Si", "Si"))
         if fault == "count":
-            return snapshot.model_copy(
-                update={
-                    "species": snapshot.species[:-1],
-                    "fractional_coordinates": snapshot.fractional_coordinates[:-1],
-                }
+            return _corrupt_snapshot(
+                snapshot,
+                species=snapshot.species[:-1],
+                fractional_coordinates=snapshot.fractional_coordinates[:-1],
             )
         if fault == "constraints":
-            return snapshot.model_copy(update={"constraints": ((0,),)})
+            return _corrupt_snapshot(snapshot, constraints=((0,),))
         if fault == "nan-cell":
             cell = np.array(snapshot.lattice_angstrom, copy=True)
             cell[0, 0] = np.nan
-            return snapshot.model_copy(update={"lattice_angstrom": tuple(map(tuple, cell))})
+            return _corrupt_snapshot(snapshot, lattice_angstrom=tuple(map(tuple, cell)))
         coordinates = np.array(snapshot.fractional_coordinates, copy=True)
         if fault == "same-species-swap":
             coordinates[[0, 1]] = coordinates[[1, 0]]
@@ -93,15 +102,17 @@ def test_bad_elastic_snapshot_is_rejected_before_issuance(monkeypatch, fault):
         else:
             index = 0 if fault == "stationary-atom" else 1
             coordinates[index, 0] += 1 if fault == "whole-cell" else 0.03
-        return snapshot.model_copy(
-            update={"fractional_coordinates": tuple(map(tuple, coordinates))}
+        return _corrupt_snapshot(
+            snapshot, fractional_coordinates=tuple(map(tuple, coordinates))
         )
 
     monkeypatch.setattr(LocalStructureSnapshot, "from_payload", classmethod(faulty_convert))
     spy = _issue_spy(monkeypatch)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=f"elastic strain image 0: .*{error}"):
         elastic.build_elastic_strain_candidates(request)
+    convert.assert_called_once()
+    boundary.assert_called_once()
     spy.assert_not_called()
 
 
@@ -109,6 +120,8 @@ def test_bad_last_elastic_snapshot_prevents_issuance_of_the_whole_batch(monkeypa
     request = _request(strain_matrices=(IDENTITY, SHEAR))
     convert = LocalStructureSnapshot.from_payload
     conversions = []
+    boundary = Mock(wraps=elastic._validate_generated_geometry)
+    monkeypatch.setattr(elastic, "_validate_generated_geometry", boundary)
 
     def faulty_convert(cls, **kwargs):
         snapshot = convert(**kwargs)
@@ -116,15 +129,17 @@ def test_bad_last_elastic_snapshot_prevents_issuance_of_the_whole_batch(monkeypa
         if len(conversions) == 2:
             coordinates = list(snapshot.fractional_coordinates)
             coordinates[0] = (0.02, 0, 0)
-            return snapshot.model_copy(update={"fractional_coordinates": tuple(coordinates)})
+            return _corrupt_snapshot(snapshot, fractional_coordinates=tuple(coordinates))
         return snapshot
 
     monkeypatch.setattr(LocalStructureSnapshot, "from_payload", classmethod(faulty_convert))
     spy = _issue_spy(monkeypatch)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"elastic strain image 1: .*displacement mismatch"):
         elastic.build_elastic_strain_candidates(request)
     assert len(conversions) == 2
+    assert boundary.call_count == 2
+    assert boundary.call_args.args[0].fractional_coordinates[0] == (0.02, 0, 0)
     spy.assert_not_called()
 
 
@@ -148,15 +163,19 @@ def test_nonfinite_strain_matrix_is_rejected_before_issuance(monkeypatch, value,
 
 @pytest.mark.parametrize("field", ["lattice_angstrom", "fractional_coordinates"])
 def test_nonfinite_source_geometry_is_rejected_before_issuance(monkeypatch, field):
-    source = _source()
+    request = _request()
+    source = request.source_structure
     values = [list(row) for row in getattr(source, field)]
     values[0][0] = float("nan")
-    source = source.model_copy(update={field: tuple(map(tuple, values))})
-    request = _request(source_structure=source)
+    source = _corrupt_snapshot(source, **{field: tuple(map(tuple, values))})
+    request = request.model_copy(update={"source_structure": source})
+    boundary = Mock(wraps=elastic._validate_generation_source)
+    monkeypatch.setattr(elastic, "_validate_generation_source", boundary)
     spy = _issue_spy(monkeypatch)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="elastic strain source: non-finite cell or atom coordinates"):
         elastic.build_elastic_strain_candidates(request)
+    boundary.assert_called_once_with(source, label="elastic strain source")
     spy.assert_not_called()
 
 
