@@ -1153,10 +1153,17 @@ def _analyze_vasp_outputs(
     state = _receipt_state(result)
     identity = result.get("output_identity")
     identity = identity if isinstance(identity, Mapping) else {}
-    output_matches = set(identity) == set(names) and all(
+    # The generic VASP parser returns identities for parsed output artifacts;
+    # staged input files are already bound by the collect receipt. Accept an
+    # optional superset for fixtures that echo input identities, while requiring
+    # every requested output artifact to be present and hash matched.
+    input_names = {"POSCAR", "INCAR", "KPOINTS", "POTCAR", "candidate-source.json"}
+    expected_output_names = set(names) - input_names
+    refs_by_name = {ref.ref_id.removeprefix("artifact:"): ref for ref in refs}
+    output_matches = expected_output_names <= set(identity) and all(
         isinstance(identity.get(name), Mapping)
-        and identity[name].get("sha256") == ref.sha256
-        for name, ref in zip(names, refs, strict=True)
+        and identity[name].get("sha256") == refs_by_name[name].sha256
+        for name in expected_output_names
     )
     analysis_result = result.get("analysis_result")
     collected_origin = not requires_collected_origin or result.get("output_origin") == "collected"
