@@ -372,8 +372,10 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             "POSCAR",
             "KPOINTS",
             "POTCAR",
-            "candidate-source.json",
         }
+        candidate_source_metadata = metadata.get("candidate-source.json")
+        if candidate_source_metadata is not None and candidate_source_metadata.get("exists", True) is not False:
+            required_identity_names.add("candidate-source.json")
         if neb is not None:
             required_identity_names = {*_INPUTS, *neb["input_identity"]}
         allowed_identity_names = required_identity_names | {"candidate-source.json"}

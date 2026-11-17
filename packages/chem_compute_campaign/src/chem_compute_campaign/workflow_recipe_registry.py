@@ -1582,7 +1582,7 @@ def _submit_vasp_candidate(
         )
         return StageReceipt(
             **_base_receipt_values(
-                invocation, state="blocked", blockers=(blocker,), backend="remote"
+                invocation, state="blocked", blockers=(blocker, *(result.get("blockers") or [])), backend="remote"
             ),
             execution_requested=True,
             execution_performed=bool(result.get("execution_performed") or attempted),
@@ -1630,6 +1630,10 @@ def _monitor_vasp_candidate(
             "job_ids": [job_id],
             "execute": True,
         }
+        # Status is read-only and its published facade schema does not accept
+        # preparation/submission resource or lease fields.
+        for name in ("remote_root", "resources", "task_family", "project_lease_path", "lease_id"):
+            arguments.pop(name, None)
     except (KeyError, TypeError, ValueError) as exc:
         return StageReceipt(
             **_base_receipt_values(
