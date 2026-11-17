@@ -663,6 +663,90 @@ def project_task_call(handler):
     @wraps(handler)
     def tracked(arguments):
         action = handler.__name__.rsplit("_", 1)[-1]
+        execute = arguments.get("execute") is True and arguments.get("dry_run") is not True
+
+        def early_failure(error: Exception) -> JsonDict:
+            from chem_compute_core.execution_mode import (
+                active_execution_mode,
+                configured_execution_mode,
+                normalize_execution_mode,
+            )
+
+            try:
+                mode = (
+                    active_execution_mode()
+                    or normalize_execution_mode(
+                        arguments.get("execution_mode"), default=configured_execution_mode()
+                    )
+                ).value
+            except ValueError:
+                mode = configured_execution_mode().value
+            cause = getattr(error, "__cause__", None)
+            details = {
+                "exception_type": type(error).__name__,
+                "message": _safe_authority_text(str(error)),
+            }
+            if cause is not None:
+                details["cause_type"] = type(cause).__name__
+                sqlstate = getattr(cause, "sqlstate", None)
+                if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+                    details["sqlstate"] = sqlstate
+                # Report useful connection diagnostics without copying libpq's
+                # arbitrary message, which can contain credentials or DSNs.
+                message = str(cause).lower()
+                details["reason"] = next(
+                    (
+                        label
+                        for marker, label in (
+                            ("authentication", "authentication_failed"),
+                            ("connection refused", "connection_refused"),
+                            ("timeout", "connection_timeout"),
+                            ("timed out", "connection_timeout"),
+                            ("ssl", "tls_failure"),
+                            ("could not translate host", "host_resolution_failed"),
+                        )
+                        if marker in message
+                    ),
+                    "unclassified",
+                )
+            database_error = str(error) == "durable state database connect failed"
+            if database_error:
+                details.update(
+                    stage="connect",
+                    configuration_source="CHEM_COMPUTE_TASK_AUTHORITY_DSN",
+                )
+            return {
+                "contract_version": "chem.mcp.project-facade.v1",
+                "status": "blocked",
+                "action": action,
+                "project_root": arguments.get("project_root"),
+                "task_id": arguments.get("task_id") or arguments.get("task"),
+                "engine": str(arguments.get("engine") or "unknown"),
+                "backend": arguments.get("backend"),
+                "workdir": arguments.get("workdir") or arguments.get("remote_workdir"),
+                "execution_mode": mode,
+                "run_id": f"run.{mode}.{uuid.uuid4().hex[:16]}",
+                "execution_allowed": False,
+                "execute_requested": bool(arguments.get("execute") is True),
+                "execution_performed": False,
+                "quality_status": "not_evaluated",
+                "scientific_warnings": [],
+                "evidence_level": "none",
+                "blockers": [str(error)],
+                "details": {"task_authority_error": details},
+                "next_step": (
+                    "先恢复持久化状态服务。然后重试当前项目入口。"
+                    if database_error
+                    else "根据 task_authority_error 核对任务上下文。然后重试当前项目入口。"
+                ),
+                "side_effects_executed": False,
+                "mutating_side_effects_executed": False,
+                "can_promote_to_success": False,
+                "source_mode": "preview" if not execute else "mcp.handler",
+                "files_written": False,
+                "scientific_qualification_passed": False,
+                "claim_release_allowed": False,
+            }
 
         def finish(call_arguments, result):
             if result.get("recording_error"):
@@ -674,14 +758,28 @@ def project_task_call(handler):
             )
 
         try:
-            hydrated, record = hydrate_task(arguments)
+            from chem_compute_core.execution_mode import (
+                ExecutionMode,
+                active_execution_mode,
+                configured_execution_mode,
+                normalize_execution_mode,
+            )
+
+            mode = active_execution_mode() or normalize_execution_mode(
+                arguments.get("execution_mode"), default=configured_execution_mode()
+            )
+            # Daily submit previews inspect the supplied inputs, without
+            # requiring the optional authority service or restoring history.
+            if action == "submit" and not execute and mode is not ExecutionMode.CONTROLLED:
+                hydrated, record = dict(arguments), None
+            else:
+                hydrated, record = hydrate_task(arguments)
         except AuthorizationTicketRootPolicyError as exc:
             if exc.code == "evidence_root_not_configured":
                 return finish(arguments, handler(arguments))
             return finish(arguments, {"status": "blocked", "blockers": [exc.code]})
         except (ValueError, OSError) as exc:
-            return finish(arguments, {"status": "blocked", "blockers": [str(exc)]})
-        execute = arguments.get("execute") is True and arguments.get("dry_run") is not True
+            return finish(arguments, early_failure(exc))
         if hydrated.get("backend") == "local" and action in {"analyze", "collect", "prepare"}:
             hydrated.pop("remote_workdir", None)
         if (

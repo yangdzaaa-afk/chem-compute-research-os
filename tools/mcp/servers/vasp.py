@@ -868,6 +868,7 @@ def tools() -> list[ToolSpec]:
             description=(
                 "Materialize an approved VASP input bundle into a new exact local or "
                 "remote workdir with authorization and per-file SHA-256 readback."
+                " Without manifest_path, writes vasp_stage_manifest.json in local_bundle_dir."
             ),
             input_schema=object_schema(
                 {
@@ -875,7 +876,11 @@ def tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "local_bundle_dir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
-                    "manifest_path": {"type": "string"},
+                    "remote_root": {"type": "string"},
+                    "manifest_path": {
+                        "type": "string",
+                        "description": "Local receipt path; defaults to local_bundle_dir/vasp_stage_manifest.json.",
+                    },
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
                     "project_lease_path": {"type": "string"},

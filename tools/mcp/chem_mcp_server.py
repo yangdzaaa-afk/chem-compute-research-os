@@ -5825,6 +5825,11 @@ def _project_facade_vasp_prepare(
                         "remote_workdir": remote_workdir,
                         "manifest_path": str(manifest_path),
                         "project_root": str(project_root),
+                        **(
+                            {"remote_root": optional_string(arguments.get("remote_root"))}
+                            if optional_string(arguments.get("remote_root"))
+                            else {}
+                        ),
                     }
                 )
                 for key in (
@@ -21599,8 +21604,9 @@ def sftp_batch_remote_paths(batch_lines: list[str]) -> tuple[list[str], str | No
 
 
 def build_guarded_remote_transfer_destination_command(
-    remote_path: str, *, remote_root: str = REMOTE_PROJECT_ROOT
+    remote_path: str, *, remote_root: str | None = None
 ) -> str:
+    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
     script = "\n".join(
         [
             "set -eu",
@@ -21614,22 +21620,31 @@ def build_guarded_remote_transfer_destination_command(
             'printf "%s\\n" "$resolved_destination"',
         ]
     )
-    return "bash -lc " + quote_linux(script) + " -- " + quote_linux_args([remote_root, remote_path])
+    return "bash -lc " + quote_linux(script) + " -- " + quote_linux_args(
+        [effective_root, remote_path]
+    )
 
 
 def resolve_remote_transfer_destination(
-    target: str | None, path: str, *, timeout_seconds: int = 120
+    target: str | None,
+    path: str,
+    *,
+    timeout_seconds: int = 120,
+    remote_root: str | None = None,
 ) -> JsonDict:
+    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
     result = run_remote_process(
         target=target,
-        remote_command=build_guarded_remote_transfer_destination_command(path),
+        remote_command=build_guarded_remote_transfer_destination_command(
+            path, remote_root=effective_root
+        ),
         timeout_seconds=timeout_seconds,
         expected_outputs=[],
         tool_id="remote-transfer-destination-guard",
         side_effect_level="P0_readonly",
     )
     lines = [line.strip() for line in str(result.get("stdout") or "").splitlines() if line.strip()]
-    return {**result, "path": lines[-1] if lines else None}
+    return {**result, "path": lines[-1] if lines else None, "remote_root": effective_root}
 
 
 def _prepare_authorized_stage_transfer(
@@ -21642,10 +21657,16 @@ def _prepare_authorized_stage_transfer(
     target = normalize_remote_target(optional_string(arguments.get("target")))
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
     requested_workdir = str(arguments["remote_workdir"])
+    transfer_root = (
+        optional_string(arguments.get("remote_root"))
+        or optional_string(authorization.get("remote_root"))
+        or REMOTE_PROJECT_ROOT
+    )
     workdir_result = resolve_remote_transfer_destination(
         target,
         requested_workdir,
         timeout_seconds=timeout_seconds,
+        remote_root=transfer_root,
     )
     if workdir_result.get("status") != "completed" or not workdir_result.get("path"):
         return (
@@ -21663,6 +21684,7 @@ def _prepare_authorized_stage_transfer(
         target,
         requested_remote_path,
         timeout_seconds=timeout_seconds,
+        remote_root=transfer_root,
     )
     if archive_result.get("status") != "completed" or not archive_result.get("path"):
         return (
@@ -21686,6 +21708,10 @@ def _prepare_authorized_stage_transfer(
             None,
         )
     path_scopes = [str(scope) for scope in authorization.get("path_scopes") or []]
+    if not path_scopes and authorization.get("mode") == "project_lease":
+        lease_root = optional_string(authorization.get("remote_root"))
+        if lease_root:
+            path_scopes = [lease_root]
     resolved_paths = [resolved_workdir, resolved_remote_path]
     if authorization.get("status") != "authorized" or any(
         not any(path_in_scope(path, scope) for scope in path_scopes) for path in resolved_paths
@@ -22037,7 +22063,8 @@ def remote_transfer_put(arguments: JsonDict) -> JsonDict:
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
     expected_artifacts = [str(path) for path in arguments.get("expected_outputs") or []]
     resources = dict(arguments.get("resources") or {})
-    path_blocker = remote_read_path_blocker(requested_remote_path)
+    transfer_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    path_blocker = remote_read_path_blocker(requested_remote_path, remote_root=transfer_root)
     if path_blocker:
         return remote_policy_block(
             failure_class="remote_path_policy",
@@ -22070,6 +22097,7 @@ def remote_transfer_put(arguments: JsonDict) -> JsonDict:
         target,
         requested_remote_path,
         timeout_seconds=timeout_seconds,
+        remote_root=transfer_root,
     )
     if resolve_result.get("status") != "completed" or not resolve_result.get("path"):
         return remote_policy_block(
@@ -22079,7 +22107,7 @@ def remote_transfer_put(arguments: JsonDict) -> JsonDict:
             resolve_result=resolve_result,
         )
     remote_path = str(resolve_result["path"])
-    path_blocker = remote_read_path_blocker(remote_path)
+    path_blocker = remote_read_path_blocker(remote_path, remote_root=transfer_root)
     if path_blocker:
         return remote_policy_block(
             failure_class="remote_path_policy",
@@ -23693,7 +23721,9 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     source = Path(str(arguments["local_bundle_dir"])).expanduser().resolve()
     requested_workdir = str(arguments["remote_workdir"])
-    manifest_path = Path(str(arguments["manifest_path"])).expanduser().resolve()
+    manifest_path = Path(
+        optional_string(arguments.get("manifest_path")) or source / "vasp_stage_manifest.json"
+    ).expanduser().resolve()
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
     if not source.is_dir():
         return remote_policy_block(
@@ -23868,6 +23898,7 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
                 )
             ),
             timeout_seconds=timeout_seconds,
+            expected_outputs=[],
             tool_id="remote-vasp-materialization-mkdir",
             side_effect_level="P4_remote_file_write",
         )
@@ -23890,6 +23921,7 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
                     )
                 ),
                 timeout_seconds=timeout_seconds,
+                expected_outputs=[],
                 tool_id="remote-vasp-materialization-unpack",
                 side_effect_level="P4_remote_file_write",
             )
@@ -23904,6 +23936,7 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
                 _build_vasp_materialization_readback_command(resolved_workdir, expected_files)
             ),
             timeout_seconds=timeout_seconds,
+            expected_outputs=[],
             tool_id="remote-vasp-materialization-readback",
             side_effect_level="P3_remote_read",
         )
