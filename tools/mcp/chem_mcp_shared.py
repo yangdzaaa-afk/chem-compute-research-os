@@ -826,6 +826,19 @@ def _tail_text(value: str | bytes | None, limit: int = 20000) -> str:
     return value[-limit:]
 
 
+def is_transient_ssh_disconnect(result: JsonDict) -> bool:
+    return (
+        result.get("status") == "failed"
+        and result.get("exit_code") == 255
+        and not str(result.get("stdout") or "").strip()
+        and re.fullmatch(
+            r"Connection (?:closed|reset) by \S+ port \d+",
+            str(result.get("stderr") or "").strip(),
+        )
+        is not None
+    )
+
+
 def run_remote_process(
     *,
     target: str | None,

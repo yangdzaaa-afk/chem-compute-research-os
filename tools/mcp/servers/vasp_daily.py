@@ -150,6 +150,73 @@ def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
     return result
 
 
+def validate_reviewed_slurm_script(
+    script: str, digest: str, resources: JsonDict, logical_id: str
+) -> list[str]:
+    """Check the scheduler header without disturbing the reviewed shell body."""
+    if not isinstance(script, str) or not isinstance(digest, str):
+        raise ValueError("reviewed_slurm_script_and_sha256_required")
+    try:
+        payload = script.encode("utf-8")
+    except UnicodeError as exc:
+        raise ValueError("reviewed_slurm_script_invalid") from exc
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", digest) or hashlib.sha256(
+        payload
+    ).hexdigest() != digest.lower():
+        raise ValueError("reviewed_slurm_script_sha256_mismatch")
+    if not 0 < len(payload) <= 16384 or any(c in script for c in "\r\x00"):
+        raise ValueError("reviewed_slurm_script_invalid")
+    lines = script.split("\n")
+    if not re.fullmatch(r"#!(?:/bin/bash(?: -l)?|/usr/bin/env bash)", lines[0]):
+        raise ValueError("reviewed_slurm_script_bash_shebang_required")
+    options = {}
+    body_started = False
+    for line in lines[1:]:
+        if line.startswith("#SLURM"):
+            # sbatch also recognizes this deprecated directive prefix.
+            raise ValueError("reviewed_slurm_script_directive_invalid")
+        if line.startswith("#SBATCH"):
+            match = re.fullmatch(r"#SBATCH[ \t]+--([a-z-]+)(?:=([A-Za-z0-9_.:%,+-]+))?[ \t]*", line)
+            if body_started or match is None or match[1] in options:
+                raise ValueError("reviewed_slurm_script_directive_invalid")
+            options[match[1]] = match[2]
+        elif line.strip() and not line.lstrip().startswith("#"):
+            body_started = True
+    for name, expected in {
+        "job-name": logical_id,
+        "partition": resources["partition"],
+        "nodes": str(resources["nodes"]),
+        "ntasks": str(resources["ntasks"]),
+        "cpus-per-task": "1",
+    }.items():
+        if options.pop(name, "1" if name == "cpus-per-task" else None) != expected:
+            raise ValueError(f"reviewed_slurm_script_resource_mismatch:{name}")
+    if parse_walltime_seconds(options.pop("time", None)) != parse_walltime_seconds(
+        resources["walltime"]
+    ):
+        raise ValueError("reviewed_slurm_script_resource_mismatch:time")
+    mem = options.pop("mem", "")
+    if (mem != "" and not re.fullmatch(r"[1-9][0-9]*[KMGT]?", mem or "", re.I)) or (
+        parse_resource_memory_mb(mem) != parse_resource_memory_mb(resources.get("mem"))
+    ):
+        raise ValueError("reviewed_slurm_script_resource_mismatch:mem")
+    hosts = (options.pop("nodelist", None) or "").split(",")
+    if len(hosts) != resources["nodes"] or len(hosts) != len(set(hosts)) or any(
+        not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host) for host in hosts
+    ):
+        raise ValueError("reviewed_slurm_script_explicit_nodelist_required")
+    if "exclusive" in options and options.pop("exclusive") is not None:
+        raise ValueError("reviewed_slurm_script_directive_invalid:exclusive")
+    for name in ("output", "error"):
+        if name in options and not re.fullmatch(
+            r"[A-Za-z0-9_][A-Za-z0-9_.-]*%j[A-Za-z0-9_.-]*", options.pop(name) or ""
+        ):
+            raise ValueError(f"reviewed_slurm_script_directive_invalid:{name}")
+    if options:
+        raise ValueError(f"reviewed_slurm_script_directive_unsupported:{min(options)}")
+    return hosts
+
+
 def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> JsonDict:
     """Preview or submit an already staged input set within a project lease."""
     dry_run = arguments.get("dry_run", True)
@@ -251,6 +318,21 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         blockers.append("fixture_execution_forbidden")
     if blockers:
         return result
+
+    reviewed = arguments.get("reviewed_slurm_script")
+    reviewed_sha256 = arguments.get("reviewed_slurm_script_sha256")
+    reviewed_nodes = None
+    if reviewed is not None or reviewed_sha256 is not None:
+        if render_only:
+            blockers.append("reviewed_slurm_script_requires_individual_submission")
+            return result
+        try:
+            reviewed_nodes = validate_reviewed_slurm_script(reviewed, reviewed_sha256, resources, logical_id)
+        except ValueError as exc:
+            blockers.append(str(exc))
+            return result
+        reviewed_sha256 = reviewed_sha256.lower()
+        result["reviewed_slurm_script_sha256"] = reviewed_sha256
 
     checked = {
         **arguments,
@@ -479,7 +561,10 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             and partition in (node.get("eligible_partitions") or node.get("partitions") or [])
         )
     ]
-    selected = sorted({str(node["node"]) for node in candidates})[: resources["nodes"]]
+    candidate_names = {str(node["node"]) for node in candidates}
+    if reviewed_nodes is not None and not set(reviewed_nodes).issubset(candidate_names):
+        blockers.append("reviewed_slurm_script_nodes_outside_eligible_scope")
+    selected = reviewed_nodes or sorted(candidate_names)[: resources["nodes"]]
     if len(selected) != resources["nodes"]:
         blockers.append("no_nodes_satisfy_explicit_resources")
     excluded = sorted(
@@ -489,58 +574,60 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             if whitelist and str(node.get("node")) not in whitelist
         }
     )
-    node_list = ",".join(selected)
-    runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
-    script = vasp.render_vasp_slurm_script(
-        workdir=workdir,
-        job_name=logical_id,
-        partition=partition,
-        node=node_list,
-        runtime=runtime,
-        module=module or "__none__",
-        executable=executable,
-    )
-    # Keep arbitrary workdir characters out of SBATCH directives; pass cwd as an argument.
-    script = (
-        "\n".join(
-            line
-            for line in script.splitlines()
-            if not line.startswith(("#SBATCH --chdir=", "#SBATCH --nodelist="))
-        )
-        + "\n"
-    )
-    if excluded:
-        script = script.replace(
-            "set -euo pipefail\n", f"#SBATCH --exclude={','.join(excluded)}\nset -euo pipefail\n", 1
-        )
     if whitelist and not whitelist.issubset({str(node.get("node")) for node in nodes}):
         blockers.append("authorized_nodes_missing_from_scheduler_snapshot")
     if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", node) for node in excluded):
         blockers.append("scheduler_node_name_invalid")
-    script = script.replace("set -euo pipefail\n", "#SBATCH --exclusive\nset -euo pipefail\n", 1)
-    if dependency:
-        script = script.replace(
-            "set -euo pipefail\n",
-            f"#SBATCH --dependency={dependency}\n#SBATCH --kill-on-invalid-dep=yes\nset -euo pipefail\n",
-            1,
+    script = reviewed
+    if script is None:
+        node_list = ",".join(selected)
+        runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
+        script = vasp.render_vasp_slurm_script(
+            workdir=workdir,
+            job_name=logical_id,
+            partition=partition,
+            node=node_list,
+            runtime=runtime,
+            module=module or "__none__",
+            executable=executable,
         )
-    if not module:
-        script = script.replace("module load __none__\n", "")
-    if resources.get("mem"):
-        script = script.replace(
-            "set -euo pipefail\n", f"#SBATCH --mem={resources['mem']}\nset -euo pipefail\n", 1
+        # Keep arbitrary workdir characters out of SBATCH directives; pass cwd as an argument.
+        script = (
+            "\n".join(
+                line
+                for line in script.splitlines()
+                if not line.startswith(("#SBATCH --chdir=", "#SBATCH --nodelist="))
+            )
+            + "\n"
         )
-    mpi_setup = ""
-    if mpi_library:
-        mpi_setup = f"test -f {quote_linux(mpi_library)}\nexport I_MPI_PMI_LIBRARY={quote_linux(mpi_library)}\n"
-    launcher = (
-        "mpirun -np " + str(resources["ntasks"])
-        if launcher_name == "mpirun"
-        else "srun" + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
-    )
-    if launcher_name == "mpirun" and mpi_type:
-        blockers.append("mpi_type_only_supported_with_srun")
-    script = script.replace(f"srun {executable}\n", f"{mpi_setup}{launcher} {executable}\n")
+        if excluded:
+            script = script.replace(
+                "set -euo pipefail\n", f"#SBATCH --exclude={','.join(excluded)}\nset -euo pipefail\n", 1
+            )
+        script = script.replace("set -euo pipefail\n", "#SBATCH --exclusive\nset -euo pipefail\n", 1)
+        if dependency:
+            script = script.replace(
+                "set -euo pipefail\n",
+                f"#SBATCH --dependency={dependency}\n#SBATCH --kill-on-invalid-dep=yes\nset -euo pipefail\n",
+                1,
+            )
+        if not module:
+            script = script.replace("module load __none__\n", "")
+        if resources.get("mem"):
+            script = script.replace(
+                "set -euo pipefail\n", f"#SBATCH --mem={resources['mem']}\nset -euo pipefail\n", 1
+            )
+        mpi_setup = ""
+        if mpi_library:
+            mpi_setup = f"test -f {quote_linux(mpi_library)}\nexport I_MPI_PMI_LIBRARY={quote_linux(mpi_library)}\n"
+        launcher = (
+            "mpirun -np " + str(resources["ntasks"])
+            if launcher_name == "mpirun"
+            else "srun" + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
+        )
+        if launcher_name == "mpirun" and mpi_type:
+            blockers.append("mpi_type_only_supported_with_srun")
+        script = script.replace(f"srun {executable}\n", f"{mpi_setup}{launcher} {executable}\n")
     result.update(
         {
             "task_family": family,
@@ -573,6 +660,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             ),
             requested_nodes=resources["nodes"],
             scheduler_dependency=dependency,
+            **({"reviewed_script_sha256": reviewed_sha256} if reviewed_sha256 else {}),
         )
     )
     return result

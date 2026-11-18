@@ -102,6 +102,7 @@ from chem_mcp_shared import (
     extract_remote_path_probe_marker,
     gaussian_module_probe_command,
     is_remote_sensitive_content_name,
+    is_transient_ssh_disconnect,
     parse_gaussian_module_probe,
     project_transport_receipt,
     remote_read_path_blocker,
@@ -129,7 +130,11 @@ from execution_authority import (
 from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_script
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server
-from project_background import background_monitor_tools
+from project_background import (
+    background_monitor_tools,
+    recover_background_monitors,
+    sdk_monitor_thread_binding,
+)
 from project_tasks import latest_task, project_task_call, project_task_tools
 from pydantic import ValidationError
 from quantum_failure_diagnosis import quantum_failure_diagnosis
@@ -512,24 +517,288 @@ def _ensure_controlled_authority(mode: ExecutionMode, context: object) -> None:
         _configure_persistent_authority_from_environment(execution_mode=mode)
 
 
-async def run_sdk_mcp_server(server: str) -> None:
-    server_name = f"chem-{server}-mcp"
-    tools = build_tools(server)
-    app = Server(server_name)
+_REQUEST_CONTEXT_BINDING_TOOLS = frozenset(
+    {
+        "chem_compute_project_submit",
+        "chem_compute_background_monitor",
+        "chem_compute_real_run_submit",
+        "chem_compute_project_batch",
+        "chem_compute_project_advance",
+    }
+)
+# Domain submit tools are also callable directly and through
+# chem_compute_call_tool. Bind their post-submit follow-up to the SDK request,
+# while keeping wrapper tools (real_run/project) responsible for their own
+# single registration.
+_DIRECT_SLURM_SUBMIT_TOOLS = frozenset(
+    {
+        "remote_submit_gaussian_slurm",
+        "remote_submit_canonical_gaussian_task",
+        "gaussian_remote_slurm_smoke",
+        "remote_submit_gaussian_batch_from_manifest",
+        "gaussian_submit_ready_task",
+        "gaussian_submit_ready_batch",
+        "gaussian_prepare_and_submit_missing_tasks",
+        "submit_canonical_vasp_task",
+        "remote_submit_canonical_vasp_task",
+        "md_engine_gromacs_run",
+        "daily_vasp_submit",
+        "daily_gaussian_submit",
+    }
+)
+_THREAD_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
+_REQUEST_THREAD_ID_KEYS = ("threadId", "codex_thread_id", "thread_id")
 
-    @app.list_tools()
-    async def list_tools() -> list[mcp_types.Tool]:
-        return [mcp_sdk_tool(server, tool) for tool in tools.values()]
 
-    @app.call_tool(validate_input=False)
-    async def call_tool(
-        name: str, arguments: dict[str, Any] | None
-    ) -> mcp_types.CallToolResult | JsonDict:
-        call_arguments = dict(arguments or {})
-        execution_binding = call_arguments.pop("execution_binding", None)
-        execution_mode = call_arguments.pop("execution_mode", None)
-        outcome = await anyio.to_thread.run_sync(
-            lambda: invoke_mcp_tool(
+def _metadata_mapping(value: object) -> Mapping[str, object]:
+    """Return request metadata without relying on a particular MCP model version."""
+    if isinstance(value, Mapping):
+        return value
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        for kwargs in ({"by_alias": True}, {}):
+            try:
+                dumped = model_dump(**kwargs)
+            except TypeError:
+                continue
+            if isinstance(dumped, Mapping):
+                return dumped
+    return {}
+
+
+def _request_context_thread_identifiers(app: Server) -> list[tuple[str, object]]:
+    """Read every host-provided thread identifier without collapsing aliases."""
+    try:
+        context = app.request_context
+    except (LookupError, RuntimeError):
+        return []
+    identifiers: list[tuple[str, object]] = []
+    # MCP SDK versions expose the host metadata in slightly different places:
+    # the current RequestContext.meta field, the request/params _meta alias,
+    # or host adapters that attach the resolved thread directly to the context.
+    # Flatten only the metadata aliases; never infer identity from request_id
+    # or the transport session, which are not Codex chat identifiers.
+    candidates = (
+        getattr(context, "meta", None),
+        getattr(context, "_meta", None),
+        getattr(getattr(context, "request", None), "meta", None),
+        getattr(getattr(context, "request", None), "_meta", None),
+        getattr(getattr(getattr(context, "request", None), "params", None), "meta", None),
+        getattr(getattr(getattr(context, "request", None), "params", None), "_meta", None),
+        {
+            key: getattr(context, key, None)
+            for key in _REQUEST_THREAD_ID_KEYS
+            if getattr(context, key, None) is not None
+        },
+    )
+
+    def collect(value: object) -> None:
+        mapping = _metadata_mapping(value)
+        for key, item in mapping.items():
+            if key in {"_meta", "meta"}:
+                collect(item)
+            elif key in _REQUEST_THREAD_ID_KEYS:
+                identifiers.append((str(key), item))
+
+    for candidate in candidates:
+        collect(candidate)
+    return identifiers
+
+
+def _validated_thread_id(value: object, *, source: str) -> str | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str) or not _THREAD_ID_PATTERN.fullmatch(value.strip()):
+        raise ValueError(f"{source}_thread_id_invalid")
+    return value.strip()
+
+
+def _sdk_request_thread_binding(
+    app: Server,
+    canonical_tool: str,
+    arguments: Mapping[str, object],
+) -> tuple[str | None, JsonDict | None]:
+    """Resolve a wakeup target from this request, never from shared process state."""
+    if canonical_tool not in _REQUEST_CONTEXT_BINDING_TOOLS | _DIRECT_SLURM_SUBMIT_TOOLS:
+        return None, None
+    identifiers = _request_context_thread_identifiers(app)
+    host_thread_id = None
+    host_identifier_keys: set[str] = set()
+    for key, raw_value in identifiers:
+        candidate = _validated_thread_id(raw_value, source="request_context")
+        if candidate is None:
+            continue
+        host_identifier_keys.add(key)
+        if host_thread_id is not None and candidate != host_thread_id:
+            return None, {
+                "code": "request_context_thread_id_conflict",
+                "message": "The MCP request metadata contains conflicting Codex thread identifiers.",
+                "details": {"keys": sorted(host_identifier_keys)},
+            }
+        host_thread_id = candidate
+
+    explicit_present = "codex_thread_id" in arguments
+    explicit_thread_id = _validated_thread_id(
+        arguments.get("codex_thread_id"), source="argument"
+    ) if explicit_present else None
+    if explicit_thread_id and host_thread_id and explicit_thread_id != host_thread_id:
+        return None, {
+            "code": "request_context_thread_id_conflict",
+            "message": "codex_thread_id conflicts with the host-provided MCP request session identifier.",
+            "details": {"argument_thread_id": explicit_thread_id, "request_context_thread_id": host_thread_id},
+        }
+    if host_thread_id:
+        return host_thread_id, None
+    # A tool argument is not evidence of the current SDK session. Keep the
+    # submission path alive, but force monitor registration to report an
+    # unbound session instead of targeting an arbitrary thread.
+    # An explicit empty value prevents project_background's legacy environment
+    # fallback. Slurm registration will then return a binding failure.
+    return "", None
+
+
+def _register_direct_slurm_submit_monitor(
+    arguments: Mapping[str, object], payload: JsonDict, *, codex_thread_id: str | None
+) -> None:
+    """Attach follow-up to a direct domain submit using only returned IDs."""
+    monitor_requested = arguments.get("background_monitor", True)
+    if type(monitor_requested) is not bool:
+        payload["background_monitor"] = {
+            "status": "failed",
+            "reason": "background_monitor_invalid",
+            "submission_preserved": True,
+        }
+        return
+    if not monitor_requested:
+        payload["background_monitor"] = {
+            "status": "skipped",
+            "reason": "background_monitor_disabled",
+            "submission_preserved": True,
+        }
+        return
+    project_root = optional_string(arguments.get("project_root"))
+    if not project_root:
+        payload["background_monitor"] = {
+            "status": "failed",
+            "reason": "project_root_required_for_background_monitor",
+            "submission_preserved": True,
+        }
+        return
+
+    ids: list[str] = []
+
+    def collect(value: object) -> None:
+        if isinstance(value, Mapping):
+            for key in ("job_ids",):
+                raw = value.get(key)
+                if isinstance(raw, (list, tuple)):
+                    for item in raw:
+                        if isinstance(item, (str, int)) and str(item).strip():
+                            ids.append(str(item).strip())
+            for key in ("job_id", "scheduler_job_id"):
+                item = value.get(key)
+                if isinstance(item, (str, int)) and str(item).strip():
+                    ids.append(str(item).strip())
+            for key in ("result", "submission", "submissions", "tasks"):
+                collect(value.get(key))
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                collect(item)
+
+    collect(payload)
+    job_ids = list(dict.fromkeys(ids))
+    if not job_ids:
+        return
+    submitted = {
+        "scheduler": "slurm",
+        "submission_performed": True,
+        "job_ids": job_ids,
+        "job_id": job_ids[0],
+        "task_record_path": payload.get("task_record_path"),
+        "task_record_paths": payload.get("task_record_paths"),
+    }
+    from project_background import register_submission_monitor
+
+    monitor_arguments = {
+        **dict(arguments),
+        "project_root": project_root,
+        "execute": True,
+        "backend": arguments.get("backend", "remote"),
+        "target": arguments.get("target"),
+        "codex_thread_id": codex_thread_id or "",
+    }
+    payload["background_monitor"] = register_submission_monitor(monitor_arguments, submitted)
+
+
+async def _handle_sdk_call_tool(
+    app: Server,
+    server: str,
+    tools: dict[str, ToolSpec],
+    name: str,
+    arguments: dict[str, Any] | None,
+) -> mcp_types.CallToolResult | JsonDict:
+    call_arguments = dict(arguments or {})
+    execution_binding = call_arguments.pop("execution_binding", None)
+    execution_mode = call_arguments.pop("execution_mode", None)
+    canonical_tool = normalize_tool_call_name(server, name, tools)
+    binding_tool = canonical_tool
+    binding_arguments: Mapping[str, object] = call_arguments
+    nested_arguments: dict[str, object] | None = None
+    if canonical_tool == "chem_compute_call_tool" and server == "compute":
+        nested_server = normalize_compute_server_name(call_arguments.get("server"))
+        nested_name = str(call_arguments.get("tool") or "").strip()
+        nested_tools = build_tools(nested_server) if nested_server in SERVER_CHOICES else {}
+        binding_tool = normalize_tool_call_name(nested_server, nested_name, nested_tools)
+        raw_nested_arguments = call_arguments.get("arguments")
+        if isinstance(raw_nested_arguments, dict):
+            nested_arguments = dict(raw_nested_arguments)
+            binding_arguments = nested_arguments
+    try:
+        thread_id, binding_error = _sdk_request_thread_binding(
+            app, binding_tool, binding_arguments
+        )
+    except ValueError as exc:
+        return mcp_error_call_result(
+            {
+                "requested_tool": name,
+                "canonical_tool": canonical_tool,
+                "compatibility_alias_used": name != canonical_tool,
+                "handler_executed": False,
+                "call_status": "error",
+                "result_status": "failed",
+                "payload": None,
+                "error": canonical_mcp_error(
+                    code=str(exc),
+                    message="The host-provided MCP request session identifier is invalid.",
+                ),
+            }
+        )
+    if binding_error is not None:
+        return mcp_error_call_result(
+            {
+                "requested_tool": name,
+                "canonical_tool": canonical_tool,
+                "compatibility_alias_used": name != canonical_tool,
+                "handler_executed": False,
+                "call_status": "error",
+                "result_status": "failed",
+                "payload": None,
+                "error": canonical_mcp_error(
+                    code=str(binding_error["code"]),
+                    message=str(binding_error["message"]),
+                    details=binding_error.get("details"),
+                ),
+            }
+        )
+    if canonical_tool in _REQUEST_CONTEXT_BINDING_TOOLS:
+        call_arguments["codex_thread_id"] = thread_id
+    elif nested_arguments is not None and binding_tool in _REQUEST_CONTEXT_BINDING_TOOLS:
+        nested_arguments["codex_thread_id"] = thread_id
+        call_arguments["arguments"] = nested_arguments
+
+    def invoke() -> JsonDict:
+        with sdk_monitor_thread_binding(thread_id or None):
+            return invoke_mcp_tool(
                 server,
                 name,
                 tools,
@@ -539,10 +808,37 @@ async def run_sdk_mcp_server(server: str) -> None:
                 if isinstance(execution_binding, dict)
                 else None,
             )
-        )
-        if outcome["call_status"] == "error":
-            return mcp_error_call_result(outcome)
-        return mcp_success_call_result(outcome["payload"])
+
+    outcome = await anyio.to_thread.run_sync(invoke)
+    if binding_tool in _DIRECT_SLURM_SUBMIT_TOOLS and outcome.get("call_status") == "ok":
+        payload = outcome.get("payload")
+        if isinstance(payload, dict):
+            source_arguments = nested_arguments if nested_arguments is not None else call_arguments
+            _register_direct_slurm_submit_monitor(
+                source_arguments, payload, codex_thread_id=thread_id
+            )
+    if outcome["call_status"] == "error":
+        return mcp_error_call_result(outcome)
+    return mcp_success_call_result(outcome["payload"])
+
+
+async def run_sdk_mcp_server(server: str) -> None:
+    server_name = f"chem-{server}-mcp"
+    tools = build_tools(server)
+    app = Server(server_name)
+    # Reattach active monitor registrations after an MCP process restart. The
+    # registry is evidence-root scoped and workers remain read-only/bounded.
+    recover_background_monitors()
+
+    @app.list_tools()
+    async def list_tools() -> list[mcp_types.Tool]:
+        return [mcp_sdk_tool(server, tool) for tool in tools.values()]
+
+    @app.call_tool(validate_input=False)
+    async def call_tool(
+        name: str, arguments: dict[str, Any] | None
+    ) -> mcp_types.CallToolResult | JsonDict:
+        return await _handle_sdk_call_tool(app, server, tools, name, arguments)
 
     async with stdio_server() as (read_stream, write_stream):
         await app.run(
@@ -597,6 +893,34 @@ def mcp_tool_input_schema(
     arguments: JsonDict | None = None,
 ) -> JsonDict:
     schema = mcp_dispatch_schema(tool.input_schema)
+    if tool.name in _DIRECT_SLURM_SUBMIT_TOOLS:
+        properties = schema.setdefault("properties", {})
+        properties.update(
+            {
+                "project_root": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Local project identity used to scope monitor evidence for this exact submission.",
+                },
+                "background_monitor": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Register a read-only terminal-state monitor for the exact Slurm job IDs returned by this submission.",
+                },
+                "monitor_max_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 604800,
+                    "default": 86400,
+                },
+                "monitor_poll_seconds": {
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 3600,
+                    "default": 60,
+                },
+            }
+        )
     schema_mode = configured_execution_mode() if mode is None else normalize_execution_mode(mode)
     controlled_required = execution_authority_required(
         server=server, tool=tool.name, arguments=arguments, mode=schema_mode
@@ -2686,6 +3010,14 @@ def compute_router_tools() -> list[ToolSpec]:
                         "type": "object",
                         "description": "Prepared VASP/Gaussian/GROMACS input hashes used to stop submission if remote files changed after preparation.",
                     },
+                    "reviewed_slurm_script": {
+                        "type": "string",
+                        "description": "Exact reviewed UTF-8 Slurm script for an individual daily VASP submit. Supply its SHA-256 and matching explicit scheduler resources. The script owns its startup checks.",
+                    },
+                    "reviewed_slurm_script_sha256": {
+                        "type": "string",
+                        "pattern": "^[a-fA-F0-9]{64}$",
+                    },
                     "input_file": {"type": "string"},
                     "mpi_library": {"type": "string"},
                     "mpi_type": {"type": "string"},
@@ -2707,6 +3039,28 @@ def compute_router_tools() -> list[ToolSpec]:
                     "resources": {"type": "object"},
                     "submit_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
+                    "background_monitor": {
+                        "type": "boolean",
+                        "description": "Enable or disable background Slurm terminal follow-up. When omitted, it starts automatically when this calling Codex session can be bound.",
+                    },
+                    "codex_thread_id": {
+                        "type": "string",
+                        "description": "Target Codex thread for background follow-up. SDK calls bind this to host-provided request metadata. Slurm monitoring never infers a chat from shared process environment; only legacy direct VASP calls may use the validated CODEX_THREAD_ID compatibility source. If no binding is available, submission is preserved and monitor registration reports failure.",
+                    },
+                    "monitor_max_seconds": {
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 604800,
+                        "default": 86400,
+                        "description": "Maximum lifetime of the detached background monitor.",
+                    },
+                    "monitor_poll_seconds": {
+                        "type": "integer",
+                        "minimum": 15,
+                        "maximum": 3600,
+                        "default": 60,
+                        "description": "Seconds between read-only Slurm observations.",
+                    },
                     "execution_mode": {
                         "type": "string",
                         "enum": [item.value for item in ExecutionMode],
@@ -2743,6 +3097,10 @@ def compute_router_tools() -> list[ToolSpec]:
                         "task_family": {"type": "string"},
                         "workdir": {"type": "string"},
                         "remote_workdir": {"type": "string"},
+                        "remote_root": {
+                            "type": "string",
+                            "description": "Remote project root for read-only artifact collection.",
+                        },
                         "tpr_path": {"type": "string"},
                         "deffnm": {"type": "string"},
                         "job_name": {"type": "string"},
@@ -2801,6 +3159,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "engine": {"type": "string", "enum": ["md", "gaussian", "vasp"]},
                     "workdir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
+                    "remote_root": {
+                        "type": "string",
+                        "description": "Remote project root for read-only artifact collection.",
+                    },
                     "tpr_path": {"type": "string"},
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
@@ -2925,6 +3287,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "target_arguments": {"type": "object"},
                     "submit_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
+                    "background_monitor": {"type": "boolean"},
+                    "codex_thread_id": {"type": "string"},
+                    "monitor_max_seconds": {"type": "integer", "minimum": 60, "maximum": 604800},
+                    "monitor_poll_seconds": {"type": "integer", "minimum": 15, "maximum": 3600},
                 },
                 required=["engine"],
             ),
@@ -7036,6 +7402,7 @@ def _project_facade_daily_submit(
         execute_requested=arguments.get("execute") is True,
         extra={
             "submit_executed": result.get("submission_performed") is True,
+            "scheduler": "slurm",
             "job_id": result.get("job_id"),
             "run_id": run_id,
             "details": {"submission": result},
@@ -7249,11 +7616,14 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             delegated=engine_result,
             execution_allowed=lease_block is None,
             execute_requested=arguments.get("execute") is True,
-            extra=(
-                {"internal_authorization": internal_authorization}
-                if internal_authorization
-                else None
-            ),
+            extra={
+                **({"scheduler": "slurm"} if engine == "md" and backend != "local" else {}),
+                **(
+                    {"internal_authorization": internal_authorization}
+                    if internal_authorization
+                    else {}
+                ),
+            },
         )
     submit_arguments: JsonDict = {
         "engine": engine,
@@ -7269,6 +7639,10 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         "backend": backend,
         "target": optional_string(arguments.get("target")),
         "execute": bool(arguments.get("execute", False)),
+        # The project_task_call wrapper owns durable task recording and shared
+        # monitor registration for facade submits; avoid registering twice in
+        # the delegated direct-run helper.
+        "background_monitor": False,
     }
     for key in ("project_lease_path", "lease_id"):
         if arguments.get(key) is not None:
@@ -7294,7 +7668,10 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         delegated=delegated,
         execution_allowed=lease_block is None,
         execute_requested=arguments.get("execute") is True,
-        extra={"submit_executed": bool(delegated.get("side_effects_executed"))},
+        extra={
+            "submit_executed": bool(delegated.get("side_effects_executed")),
+            **({"scheduler": "slurm"} if backend != "local" else {}),
+        },
     )
 
 
@@ -8790,6 +9167,22 @@ def _project_facade_vasp_parse_local_outputs(
                     ),
                 },
             )
+            if (
+                execute_requested
+                and result.get("status") == "ok"
+                and (optional_string(arguments.get("analysis_kind")) or "output")
+                in {"output", "convergence"}
+                and snapshot.identity.get("OUTCAR", {}).get("bytes", 0) > 0
+                and result.get("analysis_result", {}).get("outcar_summary")
+            ):
+                # The parser consumed a local snapshot and its source bytes
+                # were rechecked after parsing. No execution or scientific
+                # qualification is inferred from that observation.
+                result.update(
+                    source_mode="real.local",
+                    output_collected=True,
+                    output_parsed=True,
+                )
         return result
     except (ValueError, OSError) as exc:
         code = (
@@ -9292,11 +9685,19 @@ def _project_facade_collect_vasp_read_only_outputs(
 
     target = optional_string(arguments.get("target"))
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
+    remote_root = optional_string(arguments.get("remote_root"))
+    if remote_root and (blocker := remote_read_path_blocker(remote_workdir, remote_root=remote_root)):
+        return {
+            "status": "blocked",
+            "result": {"status": "blocked", "blockers": [blocker]},
+            "side_effects_executed": False,
+            "mutating_side_effects_executed": False,
+        }
     resolved_workdir_result = resolve_remote_transfer_source(
         target,
         remote_workdir,
         timeout_seconds=timeout_seconds,
-        remote_root=optional_string(arguments.get("remote_root")),
+        remote_root=remote_root,
         scan_descendants=False,
     )
     if resolved_workdir_result.get("status") != "completed" or not resolved_workdir_result.get(
@@ -9324,7 +9725,7 @@ def _project_facade_collect_vasp_read_only_outputs(
             target,
             remote_path,
             timeout_seconds=timeout_seconds,
-            remote_root=optional_string(arguments.get("remote_root")),
+            remote_root=remote_root,
         )
         if resolved_result.get("status") != "completed" or not resolved_result.get("path"):
             blockers.append(f"remote_artifact_resolution_failed:{name}")
@@ -9348,11 +9749,12 @@ def _project_facade_collect_vasp_read_only_outputs(
         transfer = remote_transfer_get(
             {
                 "target": target,
-                "remote_root": optional_string(arguments.get("remote_root")),
+                "remote_root": remote_root,
                 "remote_path": resolved_remote_path,
                 "local_path": str(local_path),
                 "allowed_local_root": str(local_dir),
                 "method": "scp",
+                "_scp_compress": name == "vasprun.xml",
                 "create_parents": True,
                 "timeout_seconds": timeout_seconds,
                 **(
@@ -9365,6 +9767,9 @@ def _project_facade_collect_vasp_read_only_outputs(
         )
         transfer_results.append(transfer)
         transfer_status = str(transfer.get("status") or "").lower()
+        if transfer_status == "timeout":
+            blockers.append(f"vasp_artifact_transfer_timeout:{name}")
+            continue
         if transfer_status not in {"completed", "ok"} or not local_path.is_file():
             blockers.append(f"vasp_artifact_transfer_failed:{name}")
             continue
@@ -9372,7 +9777,7 @@ def _project_facade_collect_vasp_read_only_outputs(
         checksum = remote_checksum(
             {
                 "location": "remote",
-                "remote_root": optional_string(arguments.get("remote_root")),
+                "remote_root": remote_root,
                 "target": target,
                 "path": resolved_remote_path,
                 "algorithm": "sha256",
@@ -11154,7 +11559,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         if blocked
         else "REVIEW"
     )
-    return {
+    response = {
         "status": response_status,
         "schema_version": "chem_compute_real_run_submit.v1",
         "engine": engine,
@@ -11176,6 +11581,65 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         "claim_release_performed": False,
         **lifecycle_boundary_fields(),
     }
+    # Direct router submissions have no project-task decorator. When the
+    # caller explicitly enables the shared follow-up, register only the exact
+    # scheduler ID returned by the submitter; never discover account jobs.
+    if response.get("scheduler_submit_executed") and arguments.get("background_monitor", True):
+        if not optional_string(arguments.get("project_root")):
+            response["background_monitor"] = {
+                "status": "failed",
+                "reason": "project_root_required_for_background_monitor",
+                "submission_preserved": True,
+            }
+        else:
+            from project_background import register_submission_monitor
+
+            submitted = result.get("result") if isinstance(result.get("result"), dict) else result
+            submitted = submitted if isinstance(submitted, dict) else {}
+            raw_job_ids = submitted.get("job_ids")
+            job_ids = (
+                [
+                    str(value)
+                    for value in raw_job_ids
+                    if isinstance(value, (str, int)) and str(value).strip()
+                ]
+                if isinstance(raw_job_ids, list)
+                else []
+            )
+            job_id = submitted.get("job_id") or submitted.get("scheduler_job_id")
+            if (
+                isinstance(job_id, (str, int))
+                and str(job_id).strip()
+                and str(job_id) not in job_ids
+            ):
+                job_ids.insert(0, str(job_id))
+            task_record_path = (
+                submitted.get("task_record_path")
+                or result.get("task_record_path")
+                or submitted.get("submission_task_record_path")
+                or result.get("submission_task_record_path")
+            )
+            monitor_input = {
+                **arguments,
+                "backend": arguments.get("backend", "remote"),
+                "execute": True,
+                "scheduler": "slurm",
+                "target": arguments.get("target"),
+                "task_record_path": task_record_path,
+                "job_id": job_id,
+                "job_ids": job_ids,
+            }
+            response["background_monitor"] = register_submission_monitor(
+                monitor_input,
+                {
+                    "scheduler": "slurm",
+                    "submission_performed": True,
+                    "job_id": job_id,
+                    "job_ids": job_ids,
+                    "task_record_path": task_record_path,
+                },
+            )
+    return response
 
 
 def lifecycle_status_call_requires_remote_authorization(
@@ -21890,7 +22354,7 @@ def resolve_remote_transfer_source(
 ) -> JsonDict:
     # Prefer the caller's project root; fall back to the global configuration.
     effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
-    result = run_remote_process(
+    command_args = dict(
         target=target,
         remote_command=build_guarded_remote_transfer_source_command(
             path,
@@ -21903,6 +22367,10 @@ def resolve_remote_transfer_source(
         tool_id="remote-transfer-source-guard",
         side_effect_level="P0_readonly",
     )
+    result = run_remote_process(**command_args)
+    # SSH can disconnect before the read-only guard returns a path.
+    if is_transient_ssh_disconnect(result):
+        result = run_remote_process(**command_args)
     lines = [line.strip() for line in str(result.get("stdout") or "").splitlines() if line.strip()]
     return {**result, "path": lines[-1] if lines else None}
 
@@ -22021,7 +22489,10 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
     local_path = str(staged_path)
     stdin_text: str | None = None
     if method == "scp":
-        command = [local_command_path("scp"), "-r", f"{target}:{remote_path}", local_path]
+        command = [local_command_path("scp"), "-r"]
+        if arguments.get("_scp_compress") is True:
+            command.append("-C")
+        command.extend([f"{target}:{remote_path}", local_path])
     elif method == "sftp":
         command = [local_command_path("sftp"), "-b", "-", target]
         stdin_text = f"get -r {sftp_batch_path(remote_path)} {sftp_batch_path(local_path)}\n"
@@ -22037,20 +22508,29 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
         command = [local_command_path("rclone"), "copy", f"{target}:{remote_path}", local_path]
     else:
         raise ValueError(f"unsupported transfer get method: {method}")
-    result = run_process(
-        command=command,
-        workdir=str(PROJECT_ROOT),
-        timeout_seconds=timeout_seconds,
-        expected_outputs=[
-            local_path,
-            *[str(path) for path in arguments.get("expected_outputs") or []],
-        ],
-        tool_id=method,
-        env_id="remote-transfer",
-        side_effect_level="P3_transfer_or_remote",
-        stdin_text=stdin_text,
-        qualification_boundary="remote transfer result only; not artifact promotion or final scientific success",
-    )
+    try:
+        result = run_process(
+            command=command,
+            workdir=str(PROJECT_ROOT),
+            timeout_seconds=timeout_seconds,
+            expected_outputs=[
+                local_path,
+                *[str(path) for path in arguments.get("expected_outputs") or []],
+            ],
+            tool_id=method,
+            env_id="remote-transfer",
+            side_effect_level="P3_transfer_or_remote",
+            stdin_text=stdin_text,
+            qualification_boundary="remote transfer result only; not artifact promotion or final scientific success",
+        )
+    except subprocess.TimeoutExpired:
+        result = {
+            "status": "timeout",
+            "blockers": ["download_timeout"],
+            "timeout_seconds": timeout_seconds,
+            "artifacts": [],
+            "can_promote_to_success": False,
+        }
     if result.get("status") == "completed":
         try:
             if staged_path.is_symlink() or (

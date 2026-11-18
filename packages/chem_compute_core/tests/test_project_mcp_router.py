@@ -4387,6 +4387,7 @@ def test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket(
                 "deffnm": "short-md",
                 "resources": {"nodes": 1, "cpus_per_task": 4, "walltime": "00:10:00"},
                 "execute": True,
+                "background_monitor": False,
             }
         )
 
@@ -5685,6 +5686,12 @@ def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_fe
     assert delegated_calls[0]["tool"] == "vasp_diagnose_convergence"
     assert delegated_calls[0]["arguments"]["workdir"] != str(output_dir.resolve())
     assert set(result["output_identity"]) == {"OUTCAR", "OSZICAR", "CONTCAR"}
+    stage = mcp_server.stage_response_projection(result)
+    assert stage["source_mode"] == "real.local"
+    assert stage["stage"] == "output_parsed"
+    assert stage["output_parsed"] is True
+    assert stage["scientific_qualification_passed"] is False
+    assert stage["claim_release_allowed"] is False
 
 
 @pytest.mark.parametrize("failure", [False, True])
@@ -5963,7 +5970,8 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    remote_workdir = "/home/gengzi/yzw/vasp/assist-collect"
+    remote_root = "/remote/project"
+    remote_workdir = f"{remote_root}/assist-collect"
     output_bytes = b"OUTCAR collect fixture"
     output_sha256 = hashlib.sha256(output_bytes).hexdigest()
 
@@ -5972,42 +5980,46 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: pytest.fail("assist collection must not require a lease"),
     )
-    monkeypatch.setattr(
-        mcp_server,
-        "resolve_remote_transfer_source",
-        lambda target, path, **kwargs: {"status": "completed", "path": path},
-    )
+
+    def fake_resolve(target, path, **kwargs):
+        assert kwargs["remote_root"] == remote_root
+        return {"status": "completed", "path": path}
+
+    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
 
     def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
+        assert arguments["remote_root"] == remote_root
         destination = Path(str(arguments["local_path"]))
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(output_bytes)
         return {"status": "completed", "local_path": str(destination)}
 
     monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
-    monkeypatch.setattr(
-        mcp_server,
-        "remote_checksum",
-        lambda arguments: {
+
+    def fake_checksum(arguments):
+        assert arguments["remote_root"] == remote_root
+        return {
             "status": "completed",
             "stdout": f"{output_sha256}  {arguments['path']}\n",
-        },
-    )
-
-    result = mcp_server.chem_compute_project_collect(
-        {
-            "project_root": str(project_root),
-            "task_id": "vasp-assist-collect",
-            "engine": "vasp",
-            "backend": "remote",
-            "execution_mode": "assist",
-            "target": "fixture-cluster",
-            "remote_workdir": remote_workdir,
-            "artifact_names": ["OUTCAR"],
-            "local_dir": "results/vasp-assist-collect",
-            "execute": True,
         }
-    )
+
+    monkeypatch.setattr(mcp_server, "remote_checksum", fake_checksum)
+    arguments = {
+        "project_root": str(project_root),
+        "task_id": "vasp-assist-collect",
+        "engine": "vasp",
+        "backend": "remote",
+        "execution_mode": "assist",
+        "target": "fixture-cluster",
+        "remote_root": remote_root,
+        "remote_workdir": remote_workdir,
+        "artifact_names": ["OUTCAR"],
+        "local_dir": "results/vasp-assist-collect",
+        "execute": True,
+    }
+    collect = mcp_server.build_tools("compute")["chem_compute_project_collect"]
+    assert mcp_server.validate_mcp_arguments(collect.input_schema, arguments) == []
+    result = collect.handler(arguments)
 
     observation = result["vasp_collection"]["collection_observation"]
     assert result["status"] == "collected"
@@ -6015,6 +6027,10 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
     assert observation["source_issuance_authenticated"] is False
     assert observation["artifacts"][0]["local_sha256"] == output_sha256
     assert observation["artifacts"][0]["remote_sha256"] == output_sha256
+
+    escaped = collect.handler({**arguments, "remote_workdir": "/remote/project-other/task"})
+    assert escaped["status"] == "blocked"
+    assert "remote_path_outside_configured_root" in escaped["blockers"]
 
 
 def test_compute_router_project_vasp_read_only_collect_blocks_transfer_size_drift(
@@ -8594,6 +8610,66 @@ def test_compute_router_vasp_submit_exposes_and_delegates_locator_ref_only(
     assert result["can_promote_to_success"] is False
 
 
+def test_compute_router_real_run_submit_registers_exact_job_and_task_record(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    task_record = project_root / "task-record.json"
+    monitor_calls: list[tuple[dict[str, object], dict[str, object]]] = []
+
+    def fake_submit(arguments):
+        return router_stub_result(
+            mcp_server,
+            arguments,
+            {
+                "status": "evidence_recorded",
+                "submission_attempted": True,
+                "submission_performed": True,
+                "job_id": "7312",
+                "job_ids": ["7312"],
+                "task_record_path": str(task_record),
+                "resubmission_permitted": False,
+            },
+        )
+
+    def fake_register(arguments, result):
+        monitor_calls.append((dict(arguments), dict(result)))
+        return {"status": "registered", "monitor_id": "monitor.real-submit"}
+
+    import project_background
+
+    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_submit)
+    monkeypatch.setattr(project_background, "register_submission_monitor", fake_register)
+    result = mcp_server.chem_compute_real_run_submit(
+        {
+            "engine": "vasp",
+            "request_id": "submit-request-router-monitor",
+            "submission_locator": str(project_root),
+            "submission_ref": {
+                "ref_id": "sha256:" + "b" * 64,
+                "ref_type": "vasp_submission_request",
+            },
+            "project_root": str(project_root),
+            "target": "yzw-cluster",
+            "background_monitor": True,
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "submitted"
+    assert result["background_monitor"]["monitor_id"] == "monitor.real-submit"
+    assert len(monitor_calls) == 1
+    monitor_arguments, monitor_result = monitor_calls[0]
+    assert monitor_arguments["target"] == "yzw-cluster"
+    assert monitor_arguments["job_ids"] == ["7312"]
+    assert monitor_arguments["task_record_path"] == str(task_record)
+    assert monitor_result["job_ids"] == ["7312"]
+    assert monitor_result["task_record_path"] == str(task_record)
+
+
 def test_compute_router_real_run_preflight_and_submit_block_failed_target_results(
     monkeypatch,
     tmp_path: Path,
@@ -10453,6 +10529,7 @@ def test_project_vasp_submission_event_binds_original_signed_collection_source(
                 "remote_workdir": "/scratch/fixture/run",
                 "workdir": str(workdir),
                 "execute": True,
+                "background_monitor": False,
             }
         )
     assert submitted["job_id"] == "job-123"

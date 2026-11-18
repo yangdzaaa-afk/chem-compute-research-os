@@ -20,6 +20,7 @@ from chem_mcp_shared import (
     REMOTE_DEFAULT_TARGET,
     REMOTE_PROJECT_ROOT,
     JsonDict,
+    is_transient_ssh_disconnect,
     known_remote_targets,
     normalize_remote_target,
     optional_string,
@@ -602,14 +603,21 @@ def remote_text_or_fixture(
             "command_preview": remote_command,
         }
     runner = run_remote_snapshot_process if preserve_stdout else run_remote_process
-    result = runner(
+    call = dict(
         target=normalize_remote_target(optional_string(arguments.get("target"))),
         remote_command=remote_command,
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),
         tool_id=tool_id,
         side_effect_level=side_effect_level,
     )
-    return str(result.get("stdout") or ""), compact_process_result(result)
+    result = runner(**call)
+    retry = tool_id in {"sinfo", "squeue"} and is_transient_ssh_disconnect(result)
+    if retry:
+        result = runner(**call)
+    receipt = compact_process_result(result)
+    if retry:
+        receipt["retried_after_ssh_disconnect"] = True
+    return str(result.get("stdout") or ""), receipt
 
 
 def resolve_remote_observation_target(
@@ -1253,6 +1261,7 @@ def build_remote_vasp_progress_script(
     lines: int,
     *,
     remote_root: str = REMOTE_PROJECT_ROOT,
+    include_loop_timing: bool = False,
 ) -> str:
     script_lines = [
         "set -u",
@@ -1347,7 +1356,16 @@ def build_remote_vasp_progress_script(
                 "    esac",
                 "    printf '__CHEM_TAIL__|%s\\n' \"$f\"",
                 f'    tail -n {lines} -- "$resolved_file" | tail -c {VASP_PROGRESS_TAIL_MAX_BYTES}',
-                "    echo '__CHEM_ENDTAIL__'",
+                "    printf '\\n__CHEM_ENDTAIL__\\n'",
+                *(
+                    [
+                        '    if [ "$f" = OUTCAR ]; then',
+                        '      tail -c 1048576 -- "$resolved_file" | grep -E "^[[:space:]]*LOOP:[[:space:]]+cpu time" | tail -n 1 | cut -c 1-256 | sed "s/^/__CHEM_LATEST_LOOP__|/"',
+                        "    fi",
+                    ]
+                    if include_loop_timing
+                    else []
+                ),
                 "  fi",
                 "done",
                 'fi',
@@ -1365,15 +1383,18 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
         if current is not None and current_tail:
             if line == "__CHEM_ENDTAIL__":
                 if current_tail == "OUTCAR":
-                    current["outcar_tail"] = "\n".join(tail_lines)
+                    current["outcar_tail"] = "\n".join(tail_lines).removesuffix("\n")
                 elif current_tail == "OSZICAR":
-                    current["oszicar_tail"] = "\n".join(tail_lines)
+                    current["oszicar_tail"] = "\n".join(tail_lines).removesuffix("\n")
                 elif current_tail == "vasp.err":
-                    current["vasp_err_tail"] = "\n".join(tail_lines)
+                    current["vasp_err_tail"] = "\n".join(tail_lines).removesuffix("\n")
                 current_tail = None
                 tail_lines = []
             else:
                 tail_lines.append(line)
+            continue
+        if current is not None and line.startswith("__CHEM_LATEST_LOOP__|"):
+            current["latest_outcar_loop"] = line.split("|", 1)[1]
             continue
         if line.startswith("__CHEM_TASK_META__|"):
             if current is not None:

@@ -1620,6 +1620,39 @@ def test_remote_node_status_classifies_empty_malformed_filtered_warning_and_erro
     assert transport_error["stage"] == "execution"
 
 
+@pytest.mark.parametrize("tool_id", ["sinfo", "squeue"])
+@pytest.mark.parametrize("second_status", ["completed", "failed"])
+def test_scheduler_read_retries_one_transient_ssh_close(monkeypatch, tool_id, second_status):
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    closed = {
+        "status": "failed",
+        "exit_code": 255,
+        "stdout": "",
+        "stderr": "Connection closed by 192.0.2.1 port 22",
+    }
+    next_receipt = {"status": "completed", "stdout": "scheduler rows"} if (
+        second_status == "completed"
+    ) else closed
+    calls = []
+
+    def run(**kwargs):
+        calls.append(kwargs)
+        return closed if len(calls) == 1 else next_receipt
+
+    monkeypatch.setattr(remote_cluster, "run_remote_process", run)
+    stdout, receipt = remote_cluster.remote_text_or_fixture(
+        {"target": "yzw-cluster"},
+        tool_id,
+        tool_id=tool_id,
+        side_effect_level="P3_remote_probe",
+    )
+    assert calls == [calls[0], calls[0]]
+    assert receipt["status"] == second_status
+    assert receipt["retried_after_ssh_disconnect"] is True
+    assert stdout == next_receipt["stdout"]
+
+
 def test_remote_node_status_marks_slurm_idle_all_cpus_free_as_full_node_eligible() -> None:
     process = start_mcp_server("remote-cluster")
     try:
@@ -2125,6 +2158,7 @@ def monitor_snapshot_fixture(
     progress_path_status: str = "observed",
     include_missing_optional_log: bool = False,
     progress_tail: str | None = None,
+    latest_outcar_loop: str | None = None,
     log_tail: str | None = None,
     scontrol_time_limit: str | None = None,
     scontrol_run_time: str | None = None,
@@ -2168,6 +2202,8 @@ def monitor_snapshot_fixture(
                 "__CHEM_ENDTAIL__",
             ]
         )
+    if latest_outcar_loop:
+        progress_rows.append(f"__CHEM_LATEST_LOOP__|{latest_outcar_loop}")
     progress = "\n".join(progress_rows)
     scontrol_timing = " ".join(
         f"{name}={value}"
@@ -2312,7 +2348,8 @@ def test_remote_vasp_monitor_snapshot_reports_walltime_budget_risk() -> None:
             "workdirs": [workdir],
             "fixture_stdout": monitor_snapshot_fixture(
                 workdir=workdir,
-                progress_tail="LOOP:  cpu time 8.0: real time 8.0",
+                progress_tail="DAV: 2",
+                latest_outcar_loop="LOOP:  cpu time 8.0: real time 8.0",
                 scontrol_time_limit="00:10:00",
                 scontrol_run_time="00:09:00",
             ),
@@ -2329,8 +2366,9 @@ def test_remote_vasp_monitor_snapshot_reports_walltime_budget_risk() -> None:
     assert "60s remain" in warning["samples"][0]
     assert warning["source_refs"] == [
         "scontrol:41544",
-        f"progress:{workdir}:outcar_tail",
+        f"progress:{workdir}:latest_outcar_loop",
     ]
+    assert payload["progress"][0]["outcar_tail"] == "DAV: 2"
 
 
 def test_remote_vasp_monitor_snapshot_does_not_infer_risk_without_finite_time() -> None:
@@ -2786,9 +2824,16 @@ def test_remote_vasp_monitor_snapshot_splits_long_command_batches(
 
     def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
         calls.append(kwargs)
+        index = len(calls)
+        frame = monitor_snapshot_frame(
+            source="queue",
+            payload=f"{index}|52cores|test|yzw|RUNNING|00:01|1|cn5|{workdirs[0]}",
+        )
+        if index == 1:
+            frame += "__CHEM_MONITOR_FRAME__|v1|nodes||observed||||20\nshort\n"
         return {
             "status": "completed",
-            "stdout": "",
+            "_stdout_bytes": frame.encode(),
             "stderr": "",
             "client_workdir": str(ROOT),
             "stdout_truncated": False,
@@ -2806,7 +2851,15 @@ def test_remote_vasp_monitor_snapshot_splits_long_command_batches(
     )
 
     assert len(calls) > 1
-    assert payload["status"] == "failed"
+    assert payload["status"] == "partial"
+    assert [job["job_id"] for job in payload["queue"]["jobs"]] == [
+        str(index) for index in range(1, len(calls) + 1)
+    ]
+    assert [
+        source["source_id"]
+        for source in payload["sources"]
+        if (source.get("error") or {}).get("failure_class") == "monitor_frame_protocol_error"
+    ] == ["monitor_frame_decoder:1"]
     assert payload["transport_receipt"]["status"] == "completed"
 
 

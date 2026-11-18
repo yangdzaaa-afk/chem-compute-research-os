@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -253,10 +254,6 @@ def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
     ("tool_name", "required_fields"),
     [
         (
-            "remote_run_command",
-            {"authorization_ticket", "authorization_ticket_path", "resources", "workdir"},
-        ),
-        (
             "remote_submit_short_smoke_job",
             {"authorization_ticket", "authorization_ticket_path", "resources", "workdir"},
         ),
@@ -354,15 +351,6 @@ def test_public_remote_mutation_schemas_expose_exact_ticket_scope(
 @pytest.mark.parametrize(
     ("handler_name", "base_arguments"),
     [
-        (
-            "remote_run_command",
-            {
-                "target": "default",
-                "executable": "hostname",
-                "args": [],
-                "workdir": "/home/gengzi/yzw/security/run-command",
-            },
-        ),
         (
             "remote_submit_short_smoke_job",
             {
@@ -807,6 +795,60 @@ def test_transfer_get_confines_remote_content_and_local_destination(
     assert allowed["local_path"] == str(destination.resolve())
     assert allowed["allowed_local_root"] == str(allowed_root.resolve())
     assert len(transport_calls) == 1
+
+
+@pytest.mark.parametrize("xml_times_out", [False, True])
+def test_vasp_source_collection_compresses_xml_and_preserves_partial_receipt(
+    monkeypatch: Any, tmp_path: Path, xml_times_out: bool
+) -> None:
+    server = import_mcp_server()
+    remote_workdir = "/home/gengzi/yzw/security/vasp-results"
+    hashes = {name: hashlib.sha256(name.encode()).hexdigest() for name in ("OUTCAR", "vasprun.xml")}
+    monkeypatch.setattr(
+        server,
+        "resolve_remote_transfer_source",
+        lambda _target, path, **_kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        server,
+        "remote_checksum",
+        lambda args: {"status": "completed", "stdout": hashes[Path(args["path"]).name]},
+    )
+
+    def fetch(**kwargs: Any) -> dict[str, Any]:
+        command = kwargs["command"]
+        staged_path = Path(command[-1])
+        assert ("-C" in command) == (staged_path.name == "vasprun.xml")
+        assert kwargs["timeout_seconds"] == 35
+        if xml_times_out and staged_path.name == "vasprun.xml":
+            staged_path.write_bytes(b"incomplete")
+            raise subprocess.TimeoutExpired(command, 35)
+        staged_path.write_bytes(staged_path.name.encode())
+        return {"status": "completed"}
+
+    monkeypatch.setattr(server, "run_process", fetch)
+    local_dir = tmp_path / "collected"
+    result = server._project_facade_collect_vasp_read_only_outputs(
+        arguments={"target": "default", "timeout_seconds": 35},
+        project_root=tmp_path,
+        local_dir=local_dir,
+        remote_workdir=remote_workdir,
+        expected_artifacts=list(hashes),
+    )["result"]
+
+    verified = {entry["name"]: entry["local_sha256"] for entry in result["artifacts"]}
+    if xml_times_out:
+        assert result["status"] == "blocked"
+        assert result["blockers"] == ["vasp_artifact_transfer_timeout:vasprun.xml"]
+        assert verified == {"OUTCAR": hashes["OUTCAR"]}
+        xml_transfer = result["transfers"][1]
+        assert xml_transfer["status"] == "timeout"
+        assert xml_transfer["timeout_seconds"] == 35
+        assert xml_transfer["artifacts"] == []
+        assert not (local_dir / "vasprun.xml").exists()
+    else:
+        assert result["status"] == "collected"
+        assert verified == hashes
 
 
 def test_remote_rsync_requires_exact_file_ticket_before_transport(
@@ -2177,6 +2219,42 @@ def test_remote_transfer_source_guard_scans_sensitive_descendants_and_symlinks()
 
     assert 'resolved_source=$(readlink -f -- "$2")' in container_only
     assert 'find "$resolved_source"' not in container_only
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "stderr", "recover", "expected_calls"),
+    [
+        (255, "Connection closed by 192.0.2.10 port 22\n", True, 2),
+        (255, "Connection closed by 192.0.2.10 port 22\n", False, 2),
+        (255, "Permission denied (publickey).\n", False, 1),
+        (65, "remote_transfer_read_block|remote_source_symlink_forbidden\n", False, 1),
+    ],
+)
+def test_remote_transfer_source_guard_retries_ssh_disconnect_only(
+    monkeypatch: Any, exit_code: int, stderr: str, recover: bool, expected_calls: int
+) -> None:
+    server = import_mcp_server()
+    source = "/home/gengzi/yzw/security/OUTCAR"
+    calls: list[dict[str, Any]] = []
+    failure = {"status": "failed", "exit_code": exit_code, "stdout": "", "stderr": stderr}
+
+    def remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        if recover and len(calls) == 2:
+            return {"status": "completed", "exit_code": 0, "stdout": f"{source}\n"}
+        return failure
+
+    monkeypatch.setattr(server, "run_remote_process", remote_process)
+    result = server.resolve_remote_transfer_source("default", source)
+
+    assert len(calls) == expected_calls
+    if recover:
+        assert result["status"] == "completed"
+        assert result["path"] == source
+        assert calls[0]["remote_command"] == calls[1]["remote_command"]
+        assert calls[1]["side_effect_level"] == "P0_readonly"
+    else:
+        assert result == {**failure, "path": None}
 
 
 def test_posix_process_tree_termination_targets_process_group(monkeypatch: Any) -> None:

@@ -117,7 +117,7 @@ Codex 可启动随程序提供的只读科研工作台，结果到达即更新�
 |---|---|---|
 | 准备和检查 | `chem_compute_project_prepare` | 生成或检查输入；远端准备可传 `execute=true`，不提交作业 |
 | 提交前检查 | `chem_compute_project_submit` + `execute=false` | 检查已上传输入并返回脚本、资源和阻塞原因，可能进行只读远端查询 |
-| 提交 | `chem_compute_project_submit` + `execute=true` | 使用项目范围派生内部票据，先记录再提交，返回作业编号 |
+| 提交 | `chem_compute_project_submit` + `execute=true` | 使用项目范围派生内部票据，先记录再提交，返回作业编号；当前会话可绑定时自动注册 Slurm 后台终态跟进 |
 | 查看进度 | `chem_compute_project_status` + `execute=true` | 查询真实调度和引擎进度，原始观察放在返回的 `details` 中 |
 | 收回结果 | `chem_compute_project_collect` + `execute=true` | 收回声明的产物，检查路径、覆盖和哈希 |
 | 解释结果 | `chem_compute_project_analyze` | 解析结果并返回观察、科学警告和下一步 |
@@ -141,6 +141,12 @@ VASP 常规新任务提交示例，所有路径和软件名均由实际环境确
 ```
 
 先准备并上传完整的 `INCAR`、`POSCAR`、`KPOINTS`、`POTCAR`。POTCAR 必须来自用户合法可用的软件环境，不分发或输出其全文。预检通过后再将 `execute` 改为 `true`。程序自动保存内部授权和执行记录，不需要输入研究计划、任务中心、状态中心或签名审查证明。
+
+单个日常 VASP 作业已有核验过的 Slurm 脚本时，可传 `reviewed_slurm_script` 的完整 UTF-8 文本及其 `reviewed_slurm_script_sha256`。入口核对脚本哈希、资源、分区和明确节点后，将原文提交给 Slurm，保留脚本内的物理核、输入哈希和 MPI 启动检查。脚本需使用 `#SBATCH --name=value` 格式显式声明作业名、分区、节点数、任务数、时限和节点名，与调用参数一致；需要内存时同时声明 `--mem`。此路径仍执行输入完整性、目录和防重复提交检查，启动时的输入检查由已核验脚本提供。
+
+回收和远端 VASP 分析可显式传入 `remote_root`。同一根目录用于解析远端路径、读取文件和核对下载哈希；文件必须位于该根目录内。解析后的收敛结论与 Slurm 的终态分别返回。
+
+通过 `chem_compute_project_submit` 提交单个远端 Slurm 任务时，若返回了已确认的 job ID 并保存了任务记录，项目入口会在当前 Codex 会话可绑定时自动启动只读后台监视器。可用 `background_monitor=false` 关闭，或用 `background_monitor=true` 明确开启；SDK 调用从每次请求的宿主元数据读取会话 ID，`codex_thread_id` 参数不能替代缺失的宿主绑定，`monitor_max_seconds` 和 `monitor_poll_seconds` 可调整监视时限与查询间隔。预览、本机任务、非 Slurm 后端、提交状态不确定或没有可靠 job ID 时不会建立 Slurm 监视。返回的 `background_monitor` 状态与 `monitor_id` 用于查看和管理监视器。监视注册失败不会重提作业，应保留 job ID 并单独修复监视；Slurm 终态不等于结果解析、科学收敛或科学资格通过。原生数组按精确子任务 ID 登记，`chem_compute_real_run_submit` 可复用相同登记函数；直接 domain 或 SSH 提交后，调用方必须取得精确 job ID 并显式注册。后台监视只查询 Slurm 并向注册会话排入事件消息，不提交、取消或重启作业。MCP 启动时扫描外部证据目录中的活动注册，恢复已死亡的 worker；可用 `recover`/`recover_all` 显式触发恢复。到期表示监控结束且任务未确认完成，不表示作业完成。
 
 Gaussian 使用同一提交入口，改 `engine=gaussian`，提供任务内输入名 `input_file`、明确 `resources.mem`（例如 `2G`）以及与资源一致的 `%nprocshared` 和 `%mem`。当前支持新目录中的单段笛卡尔坐标输入。输入由已有渲染工具生成或用户提供；此入口只检查、提交已上传文件，不自动替用户决定方法和基组。
 

@@ -161,6 +161,7 @@ def _submit_project_array(arguments, executor, facade):
             "batch_is_native_slurm_array": True,
             "submission_performed": False,
         }
+    task_record_paths = []
     for index, (values, preview) in enumerate(entries):
         values["scheduler_workdir"] = control
         values["array_task_index"] = index
@@ -215,7 +216,7 @@ def _submit_project_array(arguments, executor, facade):
             "input_identity": preview["input_identity"],
             "submission_uncertain": not bool(child),
         }
-        save_task_event(values, action="submit", result=event)
+        task_record_paths.append(save_task_event(values, action="submit", result=event))
         authorization_record_execution({**record, "status": result["status"], "job_id": child})
         children.append(
             {
@@ -224,9 +225,59 @@ def _submit_project_array(arguments, executor, facade):
                 "job_id": child,
             }
         )
+    monitor_result = {
+        **result,
+        "scheduler": "slurm",
+        "job_ids": [child["job_id"] for child in children if child.get("job_id")],
+        "submission_performed": bool(job and children),
+        "task_record_path": task_record_paths[0] if task_record_paths else None,
+        "task_record_paths": task_record_paths,
+    }
+    background_monitor = None
+    if execute and monitor_result["job_ids"]:
+        from project_background import register_submission_monitor
+
+        try:
+            background_monitor = register_submission_monitor(
+                {
+                    **arguments,
+                    "execute": True,
+                    "backend": "remote",
+                    "target": prepared[0]["target"],
+                    "project_root": prepared[0]["project_root"],
+                    "task_record_path": task_record_paths[0] if task_record_paths else None,
+                    "task_refs": task_record_paths,
+                },
+                monitor_result,
+            )
+        except Exception as exc:
+            # The array submission is already durable at this point. A monitor
+            # registration failure must remain an explicit follow-up failure,
+            # never turn into a resubmission or erase the exact child IDs.
+            background_monitor = {
+                "status": "failed",
+                "reason": f"registration_error:{type(exc).__name__}",
+                "submission_preserved": True,
+                "job_ids": monitor_result["job_ids"],
+            }
+        for values, child in zip(prepared, children, strict=True):
+            save_task_event(
+                values,
+                action="monitor_registered" if background_monitor.get("status") in {
+                    "registered", "started", "already_registered"
+                } else "monitor_registration_failed",
+                result={
+                    **monitor_result,
+                    "job_ids": [child["job_id"]],
+                    "job_id": child["job_id"],
+                    "background_monitor": background_monitor,
+                },
+            )
     return {
         **result,
         "tasks": children,
         "batch_is_native_slurm_array": True,
         "retry_permitted": False,
+        "background_monitor": background_monitor,
+        "task_record_paths": task_record_paths,
     }

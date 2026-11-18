@@ -39,6 +39,7 @@ from chem_compute_vasp.walltime_monitor import (
     WALLTIME_RULE_ID,
     WALLTIME_RULE_VERSION,
     assess_walltime_budget,
+    last_electronic_loop_seconds,
 )
 from chem_mcp_shared import (
     PROJECT_ROOT,
@@ -487,12 +488,8 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             )
             executions.append(batch_execution)
         execution = _merge_monitor_executions(executions)
-        stdout: str | bytes = b"\n".join(
-            output if isinstance(output, bytes) else output.encode("utf-8")
-            for output in batch_outputs
-        )
     else:
-        stdout = str(arguments.get("fixture_stdout") or "")
+        batch_outputs = [str(arguments.get("fixture_stdout") or "")]
         execution = {
             "status": "fixture",
             "tool_id": "remote-vasp-monitor-snapshot",
@@ -501,22 +498,28 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             "stderr_truncated": False,
         }
         executions = [execution]
-    try:
-        frames = parse_remote_vasp_monitor_frames(stdout)
-    except MonitorFrameDecodeError as exc:
-        frames = [*exc.frames]
-        frames.append(
-            {
-                "source": "protocol",
-                "key": "",
-                "source_id": "monitor_frame_decoder",
-                "status": "failed",
-                "raw_started_at": None,
-                "raw_completed_at": None,
-                "failure_class": "monitor_frame_protocol_error",
-                "payload": "",
-            }
-        )
+    frames: list[JsonDict] = []
+    for batch_number, stdout in enumerate(batch_outputs, 1):
+        try:
+            frames.extend(parse_remote_vasp_monitor_frames(stdout))
+        except MonitorFrameDecodeError as exc:
+            frames.extend(exc.frames)
+            frames.append(
+                {
+                    "source": "protocol",
+                    "key": str(batch_number),
+                    "source_id": (
+                        "monitor_frame_decoder"
+                        if len(batch_outputs) == 1
+                        else f"monitor_frame_decoder:{batch_number}"
+                    ),
+                    "status": "failed",
+                    "raw_started_at": None,
+                    "raw_completed_at": None,
+                    "failure_class": "monitor_frame_protocol_error",
+                    "payload": "",
+                }
+            )
     if parser_scope_failure is not None:
         frames.append(
             {
@@ -544,6 +547,14 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             }
         )
     frames = _ensure_frame_coverage(frames, job_ids=job_ids, workdirs=workdirs)
+    for frame in frames:
+        if (
+            frame["source"] == "scontrol"
+            and frame["status"] == "failed"
+            and str(frame["payload"]).strip() == "slurm_load_jobs error: Invalid job id specified"
+        ):
+            # Slurm may purge the live record while sacct retains the allocation.
+            frame.update(status="missing", failure_class=None)
     is_fixture = execution.get("status") == "fixture"
     receipt_status = _transport_status(execution.get("status"))
     if (
@@ -652,7 +663,14 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             failure_class="monitor_images_projection_failed",
         )
         images = ()
-    sources = tuple(_source_observation(frame) for frame in frames)
+    # Queue, node and partition queries repeat in every batch. Project all
+    # their rows above, and report a single source receipt per shared query.
+    source_frames: dict[str, JsonDict] = {}
+    for frame in frames:
+        source_id = str(frame["source_id"])
+        if source_id not in source_frames or frame["status"] == "observed":
+            source_frames[source_id] = frame
+    sources = tuple(_source_observation(frame) for frame in source_frames.values())
     all_logs = tuple([*logs, *(log for image in images for log in image.logs)])
     warnings, fatals = _classify_markers(all_logs, progress)
     warnings = (
@@ -780,6 +798,7 @@ def build_remote_vasp_monitor_snapshot_script(
                     [workdir],
                     lines,
                     remote_root=_MONITOR_ROOT.get(),
+                    include_loop_timing=True,
                 ),
             )
         )
@@ -1300,6 +1319,9 @@ def _json_size_bytes(value: object) -> int:
 
 def _bounded_progress_task(task: JsonDict, *, transport_capped: bool) -> JsonDict:
     bounded = dict(task)
+    timing = bounded.pop("latest_outcar_loop", None)
+    if timing and last_electronic_loop_seconds(timing[:256]) is not None:
+        bounded["latest_outcar_loop"] = timing[:256]
     tails: dict[str, str] = {}
     for field in MONITOR_PROGRESS_TAIL_FIELDS:
         raw_tail = str(task.get(field) or "")
@@ -1609,14 +1631,14 @@ def _walltime_budget_warnings(
             if str(item.get("workdir") or "") == workdir
             and str(item.get("resolved_workdir") or "") == workdir
             and item.get("path_status") == "observed"
-            and item.get("outcar_tail")
+            and (item.get("latest_outcar_loop") or item.get("outcar_tail"))
         ]
         if len(observations) != 1:
             continue
         observation = observations[0]
         assessment = assess_walltime_budget(
             job,
-            str(observation["outcar_tail"]),
+            str(observation.get("latest_outcar_loop") or observation["outcar_tail"]),
             minimum_electronic_loops=minimum_electronic_loops,
         )
         if assessment.get("status") != "risk":
@@ -1633,7 +1655,11 @@ def _walltime_budget_warnings(
                 warning_class="WALLTIME_BUDGET_RISK",
                 count=1,
                 samples=(sample,),
-                source_refs=(f"scontrol:{job_id}", f"progress:{workdir}:outcar_tail"),
+                source_refs=(
+                    f"scontrol:{job_id}",
+                    f"progress:{workdir}:"
+                    + ("latest_outcar_loop" if observation.get("latest_outcar_loop") else "outcar_tail"),
+                ),
             )
         )
     return tuple(warnings)

@@ -201,7 +201,9 @@ def test_daily_submit_uses_real_scoped_ticket_and_automatic_records(
     monkeypatch.setattr(
         vasp_daily if engine == "vasp" else gaussian_daily, "daily_" + engine + "_submit", submit
     )
-    result = server.chem_compute_project_submit({**args, "execute": True})
+    result = server.chem_compute_project_submit(
+        {**args, "execute": True, "background_monitor": False}
+    )
     assert result["status"] == "submitted", result
     assert result["job_id"] == "123"
     assert result["execution_performed"] is True
@@ -420,7 +422,13 @@ def test_controlled_md_submission_reuses_project_lease_and_derives_ticket(projec
         return {"status": "submitted", "job_id": "123"}
 
     monkeypatch.setattr(server, "_project_facade_engine_call", submit)
-    result = server.chem_compute_project_submit({**args, "project_lease_path": lease["lease_path"]})
+    result = server.chem_compute_project_submit(
+        {
+            **args,
+            "project_lease_path": lease["lease_path"],
+            "background_monitor": False,
+        }
+    )
     assert result["status"] == "submitted", result
 
 

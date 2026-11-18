@@ -310,6 +310,7 @@ def test_daily_automation_never_downgrades_controlled_mode(project):
 
 
 def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, monkeypatch):
+    import project_background
     from project_array import submit_project_array
     from project_tasks import latest_task
     from servers import authorization, vasp_daily
@@ -326,10 +327,23 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, 
             "ttl_seconds": 600,
         }
     )
+    monitor_calls = []
+
+    def register_monitor(monitor_arguments, result):
+        monitor_calls.append((dict(monitor_arguments), dict(result)))
+        return {
+            "status": "registered",
+            "monitor_id": "monitor.array",
+            "thread_id": "thread.array",
+        }
+
+    monkeypatch.setattr(project_background, "register_submission_monitor", register_monitor)
     values = {
         **args,
         "project_lease_path": lease["lease_path"],
         "execute": True,
+        "background_monitor": True,
+        "codex_thread_id": "thread.array",
         "array_concurrency": 1,
         "array_workdir": args["remote_root"] + "/control",
         "tasks": [
@@ -365,7 +379,46 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, 
     result = submit_project_array(values, executor, {"prepare": lambda _: {"status": "prepared"}})
     assert result["submission_performed"], result
     assert [row["job_id"] for row in result["tasks"]] == ["999_0", "999_1"]
+    assert len(monitor_calls) == 1
+    monitor_arguments, monitor_result = monitor_calls[0]
+    assert monitor_arguments["codex_thread_id"] == "thread.array"
+    assert monitor_result["job_ids"] == ["999_0", "999_1"]
+    assert monitor_arguments["task_record_path"] == result["task_record_paths"][0]
+    assert monitor_arguments["task_refs"] == result["task_record_paths"]
+    assert monitor_result["task_record_paths"] == result["task_record_paths"]
+    assert result["background_monitor"]["monitor_id"] == "monitor.array"
     assert latest_task({**args, "task_id": "a"})["job_ids"] == ["999_0"]
+    assert (
+        latest_task({**args, "task_id": "a"})["background_monitor"]["monitor_id"]
+        == "monitor.array"
+    )
+    assert (
+        latest_task({**args, "task_id": "b"})["background_monitor"]["monitor_id"]
+        == "monitor.array"
+    )
+
+    def raise_register_monitor(_monitor_arguments, _result):
+        raise RuntimeError("monitor start failed")
+
+    monkeypatch.setattr(
+        project_background, "register_submission_monitor", raise_register_monitor
+    )
+    failed_registration = submit_project_array(
+        {
+            **values,
+            "array_workdir": args["remote_root"] + "/control-second",
+            "tasks": [
+                {"task_id": "c", "remote_workdir": args["remote_root"] + "/c"},
+                {"task_id": "d", "remote_workdir": args["remote_root"] + "/d"},
+            ],
+        },
+        executor,
+        {"prepare": lambda _: {"status": "prepared"}},
+    )
+    assert failed_registration["submission_performed"] is True
+    assert failed_registration["background_monitor"]["status"] == "failed"
+    assert failed_registration["background_monitor"]["submission_preserved"] is True
+    assert [row["job_id"] for row in failed_registration["tasks"]] == ["999_0", "999_1"]
 
 
 def test_array_reconcile_and_cancel_bind_only_recorded_child(project):

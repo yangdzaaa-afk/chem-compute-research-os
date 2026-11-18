@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from chem_compute_core.stage_response import build_stage_response
+from chem_compute_core.stage_response import build_stage_response, stage_response_from_payload
 
 
 @pytest.mark.parametrize("source_mode", ["preview", "dry_run"])
@@ -254,3 +254,58 @@ def test_local_fake_runner_and_json_serialization_keep_legacy_fields_compatible(
     assert decoded["output_parsed"] is True
     assert decoded["scientific_qualification_passed"] is False
     assert decoded["claim_release_allowed"] is False
+
+
+def test_payload_projection_keeps_nested_stage_receipt_authoritative() -> None:
+    response = stage_response_from_payload(
+        {
+            "stage_response": {
+                "source_mode": "real.local",
+                "backend": "local",
+                "output_collected": True,
+                "output_parsed": False,
+                "integrity_passed": False,
+                "stage": "output_collected",
+            },
+            # A stale or untrusted wrapper must not promote the receipt.
+            "source_mode": "real.local",
+            "output_collected": True,
+            "output_parsed": True,
+            "integrity_passed": True,
+            "scientific_qualification_passed": True,
+            "claim_release_allowed": True,
+        }
+    )
+
+    assert response["stage"] == "output_collected"
+    assert response["output_parsed"] is False
+    assert response["integrity_passed"] is False
+    assert response["scientific_qualification_passed"] is False
+    assert response["claim_release_allowed"] is False
+
+
+def test_payload_projection_accepts_verified_flat_parser_result_without_nested_receipt() -> None:
+    response = stage_response_from_payload(
+        {
+            "status": "ok",
+            "source_mode": "real.local",
+            "backend": "local",
+            "execution_completed": True,
+            "output_collected": True,
+            "output_parsed": True,
+            "integrity_passed": True,
+            "output_identity": {
+                "OUTCAR": {"sha256": "a" * 64, "bytes": 123},
+            },
+            "output_origin": "local_import",
+            "parser_contract": "chem.compute.vasp.output.v2",
+        }
+    )
+
+    # The generic projector preserves explicit parser facts for a flat result,
+    # while still leaving qualification and claim release independent.
+    assert response["stage"] == "integrity_passed"
+    assert response["output_parsed"] is True
+    assert response["integrity_passed"] is True
+    assert response["scientific_qualification_passed"] is False
+    assert response["claim_release_allowed"] is False

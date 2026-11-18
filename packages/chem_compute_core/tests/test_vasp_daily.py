@@ -105,6 +105,81 @@ def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> No
     assert not result["publication_ready"]
 
 
+def test_daily_vasp_submits_reviewed_script_without_rewriting(daily, monkeypatch, tmp_path):
+    import shlex
+
+    module, arguments, workdir, _ = daily
+    script = """#!/bin/bash -l
+#SBATCH --job-name=daily-relax
+#SBATCH --partition=short
+#SBATCH --nodelist=node-a
+#SBATCH --nodes=1
+#SBATCH --ntasks=2
+#SBATCH --cpus-per-task=1
+#SBATCH --exclusive
+#SBATCH --mem=1G
+#SBATCH --time=00:05:00
+#SBATCH --output=slurm-%j.out
+set -euo pipefail
+test "$(lscpu -p=CORE,SOCKET | wc -l)" -gt 1
+export I_MPI_FABRICS='shm'
+mpirun -np "${SLURM_NTASKS}" vasp_std
+
+"""
+    arguments["resources"]["mem"] = "1024M"
+    arguments.update(
+        dry_run=False,
+        reviewed_slurm_script=script,
+        reviewed_slurm_script_sha256=hashlib.sha256(script.encode()).hexdigest(),
+    )
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    sbatch = bindir / "sbatch"
+    sbatch.write_text(
+        '#!/bin/bash\ntest -z "${SBATCH_NTASKS:-}" || exit 1\n'
+        'test -z "${SLURM_CLUSTERS:-}" || exit 1\n'
+        'cat >received.sbatch\nprintf "12345;test-cluster\\n"\n'
+    )
+    sbatch.chmod(0o755)
+
+    def execute(**request):
+        completed = subprocess.run(
+            ["bash", "-c", shlex.split(request["remote_command"])[2]],
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                "PATH": str(bindir) + ":" + os.environ["PATH"],
+                "SBATCH_NTASKS": "99",
+                "SLURM_CLUSTERS": "other-cluster",
+            },
+        )
+        return {
+            "status": "completed" if completed.returncode == 0 else "failed",
+            "stdout": completed.stdout,
+            "stderr": completed.stderr,
+        }
+
+    monkeypatch.setattr(module, "run_remote_process", execute)
+    result = module.daily_vasp_submit({**arguments, "reviewed_slurm_script": script + "#"})
+    assert result["blockers"] == ["reviewed_slurm_script_sha256_mismatch"]
+    old_directive = script.replace("set -euo pipefail", "#SLURM --ntasks=99\nset -euo pipefail")
+    result = module.daily_vasp_submit({
+        **arguments,
+        "reviewed_slurm_script": old_directive,
+        "reviewed_slurm_script_sha256": hashlib.sha256(old_directive.encode()).hexdigest(),
+    })
+    assert result["blockers"] == ["reviewed_slurm_script_directive_invalid"]
+    result = module.daily_vasp_submit({**arguments, "authorized_nodes": ["node-b"]})
+    assert "reviewed_slurm_script_nodes_outside_eligible_scope" in result["blockers"]
+    assert not (workdir / "received.sbatch").exists()
+    result = module.daily_vasp_submit(arguments)
+    assert result["job_id"] == "12345", result
+    assert (workdir / "received.sbatch").read_bytes() == script.encode()
+    assert result["reviewed_slurm_script_sha256"] == arguments["reviewed_slurm_script_sha256"]
+    assert not module.daily_vasp_submit(arguments)["submission_performed"]
+
+
 @pytest.mark.parametrize("changed_name", ["INCAR", "POSCAR", "candidate-source.json"])
 def test_daily_vasp_rejects_prepared_input_identity_drift_before_scheduler(
     daily, monkeypatch, changed_name

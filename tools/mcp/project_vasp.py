@@ -595,6 +595,10 @@ def project_vasp_tools(executor, *, facade=None):
                 "lease_id",
                 "scientific_spec",
                 "authorized_nodes",
+                "background_monitor",
+                "codex_thread_id",
+                "monitor_max_seconds",
+                "monitor_poll_seconds",
             )
             if key in values
         }
@@ -769,6 +773,10 @@ def project_vasp_tools(executor, *, facade=None):
             "remote_input_sources": {"type": "object"},
             "scientific_spec": {"type": "object"},
             "resources": {"type": "object"},
+            "background_monitor": {"type": "boolean"},
+            "codex_thread_id": {"type": "string"},
+            "monitor_max_seconds": {"type": "integer", "minimum": 60, "maximum": 604800},
+            "monitor_poll_seconds": {"type": "integer", "minimum": 15, "maximum": 3600},
         }
     )
     return [

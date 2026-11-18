@@ -108,11 +108,14 @@ def test_start_binds_calling_thread_for_event_driven_wakeup(
     project_root, evidence_root = monitor_context
     child = SimpleNamespace(pid=4242)
     monkeypatch.setattr(background.subprocess, "Popen", lambda *args, **kwargs: child)
-    monkeypatch.setenv("CODEX_THREAD_ID", "thread.test")
     monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
 
     result = background.background_monitor_control(
-        start_arguments(project_root, walltime_minimum_loops=4)
+        start_arguments(
+            project_root,
+            walltime_minimum_loops=4,
+            codex_thread_id="thread.test",
+        )
     )
 
     assert result["status"] == "started"
@@ -223,6 +226,61 @@ def test_failed_queue_delivery_retries_but_uncertain_delivery_does_not(
         "failed",
         "queued",
     ]
+
+
+def test_terminal_delivery_counts_three_failures_and_stops_remote_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    directory = tmp_path / "monitor"
+    directory.mkdir()
+    state = monitor_state()
+    state.update(status="delivery_pending", delivery_deadline=time.time() + 60)
+    state["settings"].update(monitor_kind="slurm", wake_on=["terminal"])
+    state["codex_wakeup"] = {
+        "enabled": True,
+        "thread_id": "thread.test",
+        "cli_path": "/usr/bin/codex",
+    }
+    state["project_root"] = "/tmp/project"
+    event = {
+        "event_id": "event.terminal",
+        "monitor_id": state["monitor_id"],
+        "event_type": "terminal",
+        "severity": "info",
+        "observed_at": datetime.now(UTC).isoformat(),
+        "dedupe_key": hashlib.sha256(b"terminal").hexdigest(),
+        "snapshot_sha256": None,
+        "snapshot_path": "latest_snapshot.json",
+        "details": {"job_id": "41544", "scheduler_state": "COMPLETED"},
+        "handled": False,
+    }
+    assert background._append_event(directory, event)
+    calls = []
+
+    def queue(command, **_kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=1, stdout="", stderr="queue failed")
+
+    monkeypatch.setattr(background.subprocess, "run", queue)
+
+    for attempt in (1, 2, 3):
+        state = background.monitor_tick(
+            directory,
+            state,
+            lambda _arguments: pytest.fail("terminal delivery must not query Slurm"),
+        )
+        assert state["status"] == (
+            "delivery_failed" if attempt == 3 else "delivery_pending"
+        )
+
+    receipts = [
+        row
+        for row in background._load_wakeup_receipts(directory)
+        if row.get("finished_at")
+    ]
+    assert len(calls) == 3
+    assert [row["status"] for row in receipts] == ["failed", "failed", "failed"]
+    assert [row["attempt_numbers"]["event.terminal"] for row in receipts] == [1, 2, 3]
 
 
 def test_wake_on_filters_events_without_disabling_event_recording(
@@ -409,6 +467,207 @@ def test_background_monitor_publishes_resolvable_science_profile_schema():
     Draft202012Validator.check_schema(schema)
     Draft202012Validator(schema).validate(arguments)
     assert "scientific_identity_violation_persistent" in schema["properties"]["wake_on"]["items"]["enum"]
+    assert "default" not in schema["properties"]["wake_on"]
+
+
+def test_slurm_monitor_schema_and_runtime_select_slurm_defaults(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, _evidence_root = monitor_context
+    schema = background.background_monitor_tools()[0].input_schema
+    arguments = {
+        "action": "start",
+        "monitor_kind": "slurm",
+        "project_root": str(project_root),
+        "target": "yzw-cluster",
+        "job_ids": ["41544"],
+    }
+    Draft202012Validator(schema).validate(arguments)
+    assert "default" not in schema["properties"]["stall_after"]
+    assert "default" not in schema["properties"]["walltime_minimum_loops"]
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    arguments["codex_thread_id"] = "thread.test"
+
+    settings = background._validated_start(arguments)
+
+    assert settings["wake_on"] == sorted(background.DEFAULT_SLURM_WAKEUP_EVENT_TYPES)
+
+
+def test_slurm_monitor_does_not_treat_unverified_session_id_as_thread(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, _evidence_root = monitor_context
+    arguments = {
+        "action": "start",
+        "monitor_kind": "slurm",
+        "project_root": str(project_root),
+        "target": "yzw-cluster",
+        "job_ids": ["41544"],
+    }
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.setenv("CODEX_SESSION_ID", "session.unverified")
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+
+    with pytest.raises(ValueError, match="monitor_current_codex_thread_required"):
+        background._validated_start(arguments)
+
+
+def test_slurm_monitor_ignores_shared_process_thread_environment(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, _evidence_root = monitor_context
+    arguments = {
+        "action": "start",
+        "monitor_kind": "slurm",
+        "project_root": str(project_root),
+        "target": "yzw-cluster",
+        "job_ids": ["41544"],
+    }
+    monkeypatch.setenv("CODEX_THREAD_ID", "current-chat-from-parent-process")
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+
+    with pytest.raises(ValueError, match="monitor_current_codex_thread_required"):
+        background._validated_start(arguments)
+
+
+def test_unbound_slurm_submission_never_starts_worker_from_process_environment(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, evidence_root = monitor_context
+    monkeypatch.setenv("CODEX_THREAD_ID", "thread.shared-process")
+    monkeypatch.setattr(background, "_spawn_worker", lambda *_: pytest.fail("unbound monitor spawned"))
+
+    result = background.register_submission_monitor(
+        {
+            "project_root": str(project_root),
+            "target": "yzw-cluster",
+            "execute": True,
+            "background_monitor": True,
+        },
+        {
+            "status": "submitted",
+            "scheduler": "slurm",
+            "job_id": "123",
+            "submission_performed": True,
+        },
+    )
+
+    assert result["status"] == "failed"
+    assert result["reason"] == "monitor_current_codex_thread_required"
+    assert result["submission_preserved"] is True
+    assert not list((evidence_root / "background-monitors").glob("*/state.json"))
+
+
+def test_slurm_monitor_preserves_all_task_refs_for_array_wakeup(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, _evidence_root = monitor_context
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    arguments = {
+        "action": "start",
+        "monitor_kind": "slurm",
+        "project_root": str(project_root),
+        "target": "yzw-cluster",
+        "job_ids": ["41544", "41545"],
+        "codex_thread_id": "thread.array",
+        "task_refs": ["/project/tasks/array-0.json", "/project/tasks/array-1.json"],
+    }
+
+    with background.sdk_monitor_thread_binding("thread.array"):
+        settings = background._validated_start(arguments)
+
+    assert settings["task_ref"] == "/project/tasks/array-0.json"
+    assert settings["task_refs"] == [
+        "/project/tasks/array-0.json",
+        "/project/tasks/array-1.json",
+    ]
+    message = background._codex_wakeup_message(
+        "slurm.array",
+        str(project_root),
+        "/evidence/monitor",
+        ["event.array"],
+        ["terminal"],
+        state={"settings": settings},
+    )
+    assert "任务记录: /project/tasks/array-0.json, /project/tasks/array-1.json" in message
+
+
+def test_array_submission_registration_passes_all_task_record_paths(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, _evidence_root = monitor_context
+    starts = []
+
+    def fake_start(arguments):
+        starts.append(dict(arguments))
+        return {"status": "started", "monitor_id": "slurm.array"}
+
+    monkeypatch.setattr(background, "_start", fake_start)
+    task_refs = ["/project/tasks/array-0.json", "/project/tasks/array-1.json"]
+    result = background.register_submission_monitor(
+        {
+            "project_root": str(project_root),
+            "target": "yzw-cluster",
+            "execute": True,
+            "codex_thread_id": "thread.array",
+        },
+        {
+            "status": "submitted",
+            "scheduler": "slurm",
+            "job_ids": ["41544_0", "41544_1"],
+            "task_record_path": task_refs[0],
+            "task_record_paths": task_refs,
+            "submission_performed": True,
+        },
+    )
+
+    assert result["status"] == "registered"
+    assert starts[0]["job_ids"] == ["41544_0", "41544_1"]
+    assert starts[0]["task_refs"] == task_refs
+
+
+def test_slurm_monitor_rejects_duplicate_or_oversized_task_refs(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, _evidence_root = monitor_context
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    base = {
+        "action": "start",
+        "monitor_kind": "slurm",
+        "project_root": str(project_root),
+        "target": "yzw-cluster",
+        "job_ids": ["41544", "41545"],
+        "codex_thread_id": "thread.array",
+    }
+
+    with background.sdk_monitor_thread_binding("thread.array"):
+        with pytest.raises(ValueError, match="monitor_task_refs_invalid"):
+            background._validated_start(
+                {**base, "task_refs": ["/project/tasks/a.json", "/project/tasks/a.json"]}
+            )
+        with pytest.raises(ValueError, match="monitor_task_ref_invalid"):
+            background._validated_start(
+                {**base, "task_refs": ["x" * 4097]}
+            )
+
+
+def test_slurm_monitor_accepts_full_native_array_child_id_bound(
+    monitor_context, monkeypatch: pytest.MonkeyPatch
+):
+    project_root, _evidence_root = monitor_context
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    settings = background._validated_start(
+        {
+            "action": "start",
+            "monitor_kind": "slurm",
+            "project_root": str(project_root),
+            "target": "yzw-cluster",
+            "job_ids": [str(index) for index in range(100)],
+            "codex_thread_id": "thread.array",
+        }
+    )
+
+    assert len(settings["job_ids"]) == 100
 
 
 def test_intact_adsorbate_monitor_preserves_evidence_and_wakes_after_confirmation(
@@ -606,6 +865,277 @@ def test_status_marks_exited_worker_failed_and_emits_event(monitor_context, monk
     assert result["recent_events"][0]["event_type"] == "worker_failed"
 
 
+def test_status_marks_exited_running_worker_failed(monitor_context, monkeypatch):
+    project_root, evidence_root = monitor_context
+    directory = evidence_root / "background-monitors" / "monitor.running-exited"
+    directory.mkdir(parents=True)
+    background._atomic_json(
+        directory / "state.json",
+        {**monitor_state(), "monitor_id": "monitor.running-exited", "status": "running"},
+    )
+    background._atomic_json(directory / "process.json", {"pid": 4242})
+    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
+
+    result = background.background_monitor_control(
+        {
+            "action": "status",
+            "project_root": str(project_root),
+            "monitor_id": "monitor.running-exited",
+        }
+    )
+
+    assert result["monitor"]["status"] == "failed"
+    assert result["monitor"]["error"] == "worker_exited_without_terminal_receipt"
+    assert result["recent_events"][0]["event_type"] == "worker_failed"
+
+
+def test_startup_recovery_restarts_dead_active_worker(monitor_context, monkeypatch):
+    _project_root, evidence_root = monitor_context
+    directory = evidence_root / "background-monitors" / "monitor.recover"
+    directory.mkdir(parents=True)
+    state = {
+        **monitor_state(),
+        "monitor_id": "monitor.recover",
+        "status": "monitoring",
+        "settings": {**monitor_state()["settings"], "monitor_kind": "slurm"},
+    }
+    background._atomic_json(directory / "state.json", state)
+    background._atomic_json(directory / "process.json", {"pid": 4242})
+    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+
+    result = background.recover_background_monitors(evidence_root)
+
+    assert result["status"] == "ok"
+    assert result["scanned"] == 1
+    assert result["restarted"] == 1
+    recovered = json.loads((directory / "state.json").read_text())
+    assert recovered["status"] == "starting"
+    assert recovered["recovery_count"] == 1
+    registry = (evidence_root / "background-monitors" / "registry.jsonl").read_text()
+    assert '"action":"recovered"' in registry
+
+
+def test_startup_recovery_restarts_active_state_without_process_receipt(
+    monitor_context, monkeypatch
+):
+    _project_root, evidence_root = monitor_context
+    directory = evidence_root / "background-monitors" / "monitor.missing-process"
+    directory.mkdir(parents=True)
+    state = {
+        **monitor_state(),
+        "monitor_id": "monitor.missing-process",
+        "status": "starting",
+        "settings": {**monitor_state()["settings"], "monitor_kind": "slurm"},
+    }
+    background._atomic_json(directory / "state.json", state)
+    spawned = []
+    monkeypatch.setattr(background, "_spawn_worker", lambda path: spawned.append(path) or 5151)
+
+    result = background.recover_background_monitors(evidence_root)
+
+    assert result["status"] == "ok"
+    assert result["restarted"] == 1
+    assert spawned == [directory]
+    recovered = background._read_state(directory)
+    assert recovered["status"] == "starting"
+    assert recovered["recovery_count"] == 1
+
+
+@pytest.mark.parametrize("monitor_kind", ["vasp", "slurm"])
+def test_host_bound_monitor_resumes_with_compatible_updated_source(
+    monitor_context, monkeypatch, monitor_kind,
+):
+    project_root, _ = monitor_context
+    thread_id = "01234567-89ab-cdef-abcd-0123456789ab"
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/test/codex")
+    monkeypatch.setattr(background, "_source_fingerprint", lambda: "old-source")
+    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+    arguments = start_arguments(project_root)
+    if monitor_kind == "slurm":
+        arguments.pop("workdirs")
+        arguments.pop("stall_after")
+    with background.sdk_monitor_thread_binding(thread_id):
+        receipt = background.background_monitor_control({
+            **arguments,
+            "monitor_kind": monitor_kind,
+            "codex_thread_id": thread_id,
+        })
+    directory = Path(receipt["monitor_dir"])
+    previous = background._read_state(directory)
+    previous.update(status="delivery_pending", poll_count=4, last_event_id="old-event")
+    background._atomic_json(directory / "state.json", previous)
+    monkeypatch.setattr(background, "_source_fingerprint", lambda: "new-source")
+    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
+
+    def finish(_directory, state, _provider):
+        assert state["status"] == "delivery_pending"
+        assert state["poll_count"] == 4
+        assert state["deadline"] == previous["deadline"]
+        assert state["last_event_id"] == "old-event"
+        assert state["codex_wakeup"]["thread_id"] == thread_id
+        return {**state, "status": "completed"}
+
+    monkeypatch.setattr(background, "monitor_tick", finish)
+    result = background.background_monitor_control({
+        "action": "recover",
+        "project_root": str(project_root),
+        "monitor_id": receipt["monitor_id"],
+    })
+    assert result["status"] == "recovered"
+    background.run_worker(directory)
+    current = background._read_state(directory)
+    assert current["source_sha256"] == "new-source"
+    assert current["status"] == "completed"
+    assert background._load_events(directory) == []
+
+
+def test_startup_recovery_preserves_terminal_state_written_during_pid_probe(
+    monitor_context, monkeypatch,
+):
+    _, evidence_root = monitor_context
+    directory = evidence_root / "background-monitors" / "monitor.terminal-race"
+    directory.mkdir(parents=True)
+    state = monitor_state()
+    background._atomic_json(directory / "state.json", state)
+
+    def worker_just_finished(path):
+        background._atomic_json(path / "state.json", {**state, "status": "completed"})
+        return False
+
+    monkeypatch.setattr(background, "_worker_is_alive", worker_just_finished)
+    monkeypatch.setattr(background, "_spawn_worker", lambda _: pytest.fail("restarted completed worker"))
+
+    assert background.recover_background_monitors(evidence_root)["restarted"] == 0
+    assert background._read_state(directory)["status"] == "completed"
+
+
+@pytest.mark.parametrize("binding_kind", ["legacy", "wrong_thread", "incompatible_version"])
+def test_changed_worker_blocks_incompatible_or_untrusted_records(tmp_path, monkeypatch, binding_kind):
+    thread_id = "01234567-89ab-cdef-abcd-0123456789ab"
+    state = monitor_state()
+    state.update(source_sha256="old-source", codex_wakeup={"enabled": True, "thread_id": thread_id})
+    state["settings"].update(monitor_kind="vasp", codex_thread_id=thread_id)
+    if binding_kind != "legacy":
+        state["sdk_resume_binding"] = {
+            "version": "incompatible" if binding_kind == "incompatible_version" else background.MONITOR_RESUME_VERSION,
+            "thread_id": "not-the-same-thread" if binding_kind == "wrong_thread" else thread_id,
+        }
+    background._atomic_json(tmp_path / "state.json", state)
+    monkeypatch.setattr(background, "_source_fingerprint", lambda: "new-source")
+    deliveries = []
+    monkeypatch.setattr(background, "_dispatch_pending_wakeups", lambda *_args: deliveries.append(True))
+    monkeypatch.setattr(background, "monitor_tick", lambda *_args: pytest.fail("monitor resumed"))
+
+    background.run_worker(tmp_path)
+
+    assert background._read_state(tmp_path)["status"] == "blocked"
+    assert background._load_events(tmp_path)[0]["details"]["failure_class"] == "worker_source_changed"
+    assert deliveries == []
+
+
+def test_startup_recovery_scans_project_scoped_monitor_roots(monitor_context, monkeypatch):
+    _project_root, evidence_root = monitor_context
+    directory = evidence_root / "projects" / "project-hash" / "background-monitors" / "monitor.nested"
+    directory.mkdir(parents=True)
+    state = {
+        **monitor_state(),
+        "monitor_id": "monitor.nested",
+        "status": "monitoring",
+        "settings": {**monitor_state()["settings"], "monitor_kind": "slurm"},
+    }
+    background._atomic_json(directory / "state.json", state)
+    background._atomic_json(directory / "process.json", {"pid": 4242})
+    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+
+    result = background.recover_background_monitors(evidence_root)
+
+    assert result["scanned"] == 1
+    assert result["restarted"] == 1
+    recovered = json.loads((directory / "state.json").read_text())
+    assert recovered["status"] == "starting"
+
+
+def test_worker_probe_rejects_reused_pid_with_wrong_command(tmp_path, monkeypatch):
+    directory = tmp_path / "monitor"
+    directory.mkdir()
+    background._atomic_json(
+        directory / "process.json",
+        {
+            "pid": 4242,
+            "command": "/expected/project_background.py",
+            "directory": str(directory),
+        },
+    )
+    monkeypatch.setattr(background.os, "kill", lambda _pid, _signal: None)
+    monkeypatch.setattr(
+        background.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="/usr/bin/python /other/project_background.py /other/monitor\n",
+            stderr="",
+        ),
+    )
+
+    assert background._worker_is_alive(directory) is False
+
+
+def test_recover_action_restarts_before_marking_dead_worker_failed(monitor_context, monkeypatch):
+    project_root, evidence_root = monitor_context
+    directory = evidence_root / "background-monitors" / "monitor.recover-action"
+    directory.mkdir(parents=True)
+    background._atomic_json(
+        directory / "state.json",
+        {**monitor_state(), "monitor_id": "monitor.recover-action"},
+    )
+    background._atomic_json(directory / "process.json", {"pid": 4242})
+    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+
+    result = background.background_monitor_control({
+        "action": "recover",
+        "project_root": str(project_root),
+        "monitor_id": "monitor.recover-action",
+    })
+
+    assert result["status"] == "recovered"
+    assert result["pid"] == 5151
+    assert background._load_events(directory) == []
+
+
+def test_slurm_deadline_delivery_preserves_expired_status(tmp_path: Path, monkeypatch):
+    directory = tmp_path / "monitor"
+    directory.mkdir()
+    state = monitor_state()
+    now = time.time()
+    state["deadline"] = now - 1
+    state["settings"].update(monitor_kind="slurm", wake_on=["monitor_completed"])
+    state["project_root"] = "/tmp/project"
+    state["codex_wakeup"] = {
+        "enabled": True,
+        "thread_id": "thread.test",
+        "cli_path": "/usr/bin/codex",
+    }
+    monkeypatch.setattr(
+        background.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="queued", stderr=""),
+    )
+
+    result = background.monitor_tick(
+        directory, state, lambda _arguments: pytest.fail("expired monitor must not query Slurm"), now=now
+    )
+
+    assert result["status"] == "expired"
+    assert result["completion_reason"] == "deadline_reached"
+    assert result["task_complete"] is False
+    event = background._load_events(directory)[0]
+    assert event["details"]["remaining_job_ids"] == ["41544"]
+    assert event["details"]["task_complete"] is False
+
+
 def test_windows_worker_probe_uses_read_only_tasklist(monkeypatch):
     calls = []
 
@@ -656,6 +1186,71 @@ def test_terminal_event_keeps_immutable_snapshot_and_deduplicates(
     assert len(background._load_events(directory)) == 1
 
 
+def test_incomplete_vasp_observation_does_not_report_scheduler_mismatch():
+    state = monitor_state()
+    observed = snapshot(status="partial")
+    observed["jobs"]["lookup_by_job"]["41544"] = None
+    observed["jobs"]["errors_by_job"]["41544"] = {"failure_class": "monitor_source_missing"}
+
+    assert background._candidate_events(state, observed, "1" * 64) == []
+
+    observed["jobs"]["errors_by_job"]["41544"] = {"failure_class": "scheduler_job_lookup_failed"}
+    observed["queue"]["jobs"] = [{"job_id": "41544", "state": "RUNNING"}]
+    assert background._candidate_events(state, observed, "2" * 64) == []
+
+
+def test_ended_vasp_workdir_ignores_old_fatal_and_stall_signals():
+    state = monitor_state(stall_after=2)
+    workdir = state["settings"]["workdirs"][0]
+    running = snapshot()
+    background._candidate_events(state, running, "1" * 64)
+    assert workdir in state["trend_history"]
+    ended = snapshot(
+        job_state="FAILED",
+        fatal_markers=[{"marker": "zbrent_fatal_error", "source_refs": [f"log:{workdir}/OUTCAR"]}],
+    )
+    job = ended["jobs"]["lookup_by_job"]["41544"]
+    job.update(WorkDir=workdir)
+    events = background._candidate_events(state, ended, "2" * 64)
+    assert [event["event_type"] for event in events] == ["terminal"]
+    assert workdir not in state["trend_history"]
+
+    state["terminal_jobs"] = {"41544": "FAILED"}
+    job["detail_source"] = "sacct"
+    assert background._candidate_events(state, ended, "3" * 64) == []
+
+
+def test_slurm_terminal_cache_clears_on_missing_lookup_and_requeue_epoch(
+    tmp_path: Path,
+):
+    directory = tmp_path / "monitor"
+    directory.mkdir()
+    state = monitor_state()
+    state["settings"] = {**state["settings"], "monitor_kind": "slurm"}
+    state["codex_wakeup"] = {"enabled": False}
+
+    def observed(job_state, epoch=None):
+        value = snapshot(job_state=job_state)
+        value["jobs"]["lookup_by_job"]["41544"]["allocation_epoch"] = epoch
+        return value
+
+    state = background.monitor_tick(directory, state, lambda _arguments: observed("COMPLETED", "epoch-1"))
+    assert state["terminal_jobs"] == {"41544": "COMPLETED"}
+    assert len(background._load_events(directory)) == 1
+
+    state = background.monitor_tick(directory, state, lambda _arguments: {
+        **observed("RUNNING"),
+        "jobs": {"lookup_by_job": {}, "errors_by_job": {}, "accounting_by_job": {}},
+    })
+    assert state["terminal_jobs"] == {}
+
+    state = background.monitor_tick(directory, state, lambda _arguments: observed("COMPLETED", "epoch-2"))
+    events = background._load_events(directory)
+    assert len([item for item in events if item["event_type"] == "terminal"]) == 2
+    terminal_events = [item for item in events if item["event_type"] == "terminal"]
+    assert terminal_events[-1]["details"]["scheduler_state"] == "COMPLETED"
+
+
 def test_multiple_jobs_must_all_be_terminal_before_monitor_completes(tmp_path: Path):
     directory = tmp_path / "monitor"
     directory.mkdir()
@@ -684,6 +1279,31 @@ def test_multiple_jobs_must_all_be_terminal_before_monitor_completes(tmp_path: P
         "41544": "COMPLETED",
         "41545": "FAILED",
     }
+
+
+def test_unknown_scheduler_observation_clears_cached_terminal_and_emits_event(
+    tmp_path: Path,
+):
+    directory = tmp_path / "monitor"
+    directory.mkdir()
+    state = monitor_state()
+    state["settings"].update(monitor_kind="slurm", job_ids=["41544", "41545"])
+    state["terminal_jobs"] = {"41544": "COMPLETED"}
+    observed = snapshot(job_state="UNKNOWN")
+    observed["jobs"]["lookup_by_job"]["41545"] = {
+        "JobId": "41545",
+        "JobState": "COMPLETED",
+    }
+    observed["jobs"]["errors_by_job"]["41544"] = {
+        "failure_class": "scheduler_state_unknown"
+    }
+
+    result = background.monitor_tick(directory, state, lambda _arguments: observed)
+
+    assert result["status"] == "event_ready"
+    assert result["terminal_jobs"] == {"41545": "COMPLETED"}
+    events = background._load_events(directory)
+    assert {event["event_type"] for event in events} == {"scheduler_mismatch", "terminal"}
 
 
 def test_fatal_and_stall_events_are_visible_without_stopping_worker(tmp_path: Path):

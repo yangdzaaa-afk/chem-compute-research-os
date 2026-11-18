@@ -288,6 +288,7 @@ def submit_daily_script(
     requested_nodes: int = 1,
     scheduler_dependency: str = "",
     pre_submit_guard: tuple[str, ...] = (),
+    reviewed_script_sha256: str | None = None,
 ) -> JsonDict:
     """Atomically reserve a fresh workdir and submit without replacing any output."""
     input_guard = [
@@ -310,10 +311,22 @@ def submit_daily_script(
         ],
     ]
     # Queue waiting must not turn a previously checked input into an unchecked run.
-    startup = "set -euo pipefail\n" + "\n".join(input_guard) + "\n"
-    if "set -euo pipefail\n" not in script:
-        raise ValueError("daily submission script lacks the startup guard marker")
-    script = script.replace("set -euo pipefail\n", startup, 1)
+    transport_guard = []
+    if reviewed_script_sha256 is None:
+        startup = "set -euo pipefail\n" + "\n".join(input_guard) + "\n"
+        if "set -euo pipefail\n" not in script:
+            raise ValueError("daily submission script lacks the startup guard marker")
+        script = script.replace("set -euo pipefail\n", startup, 1)
+    else:
+        if hashlib.sha256(script.encode("utf-8")).hexdigest() != reviewed_script_sha256:
+            raise ValueError("reviewed_slurm_script_sha256_mismatch")
+        transport_guard = [
+            f"reviewed_payload={quote_linux(script)}",
+            'digest=$(printf %s "$reviewed_payload" | sha256sum)',
+            f'test "${{digest%% *}}" = {quote_linux(reviewed_script_sha256)}',
+            # Slurm environment variables can override the validated script directives.
+            'for name in "${!SBATCH_@}" SLURM_CLUSTERS; do unset "$name"; done',
+        ]
     from chem_compute_core.slurm_queue import project_queue_guard, validate_dependency
 
     validate_dependency(scheduler_dependency)
@@ -331,8 +344,11 @@ def submit_daily_script(
         f"dependency={quote_linux(scheduler_dependency)}",
         'if test -n "$project_dependency"; then dependency="${dependency:+$dependency,}$project_dependency"; fi',
         'sbatch_args=(--parsable --chdir="$path"); if test -n "$dependency"; then sbatch_args+=("--dependency=$dependency" "--kill-on-invalid-dep=yes"); fi',
+        *transport_guard,
         "mkdir -- .chem-compute-daily-submit.lock || { echo SUBMISSION_ALREADY_ATTEMPTED >&2; exit 65; }",
-        f'job=$(printf %s {quote_linux(script)} | sbatch "${{sbatch_args[@]}}")',
+        'job=$(printf %s "$reviewed_payload" | sbatch "${sbatch_args[@]}")'
+        if reviewed_script_sha256 is not None
+        else f'job=$(printf %s {quote_linux(script)} | sbatch "${{sbatch_args[@]}}")',
         'printf "%s\\n" "$job" > .chem-compute-daily-submit.lock/job-id',
         'printf "%s\\n" "$job"',
     ]

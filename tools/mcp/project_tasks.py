@@ -90,6 +90,25 @@ def _safe_authority_messages(value: object) -> list[str]:
     return list(dict.fromkeys(item for item in messages if item))[:_AUTHORITY_MAX_LIST_ITEMS]
 
 
+def _safe_background_monitor(value: object) -> JsonDict | None:
+    if not isinstance(value, dict):
+        return None
+    status = value.get("status")
+    monitor_id = value.get("monitor_id")
+    if status not in {"registered", "started", "already_registered", "failed", "skipped"}:
+        return None
+    result: JsonDict = {"status": status}
+    if isinstance(monitor_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", monitor_id):
+        result["monitor_id"] = monitor_id
+    thread_id = value.get("thread_id")
+    if isinstance(thread_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", thread_id):
+        result["thread_id"] = thread_id
+    reason = value.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        result["reason"] = _safe_authority_text(reason)
+    return result
+
+
 def _safe_failure_diagnosis(value: object, *, job_ids: list[object]) -> JsonDict:
     from chem_compute_ops.workbench_result_notes import safe_failure_diagnosis
 
@@ -222,7 +241,7 @@ def _authority_payload(record: JsonDict) -> JsonDict:
     if not isinstance(job_ids, list):
         job_ids = []
     safe_job_ids = [str(value)[:256] for value in job_ids if isinstance(value, (str, int))]
-    return {
+    payload = {
         "version": TASK_AUTHORITY_SCHEMA,
         "project_root_sha256": str(record.get("project_root_sha256") or ""),
         "task_id": str(record.get("task_id") or ""),
@@ -261,6 +280,10 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         else None,
         "calculation_id": record.get("calculation_id"),
     }
+    background_monitor = _safe_background_monitor(record.get("background_monitor"))
+    if background_monitor is not None:
+        payload["background_monitor"] = background_monitor
+    return payload
 
 
 def _authority_recorded_at(record: JsonDict) -> datetime:
@@ -420,7 +443,12 @@ def _read_task_record(
 
 
 def save_task_event(
-    arguments: JsonDict, *, action: str, result: JsonDict, expected_record: JsonDict | None = None
+    arguments: JsonDict,
+    *,
+    action: str,
+    result: JsonDict,
+    expected_record: JsonDict | None = None,
+    expected_event_id: str | None = None,
 ) -> str:
     from chem_compute_ops._file_lock import project_file_lock
 
@@ -433,6 +461,10 @@ def save_task_event(
             assert_retained_vasp_collection_unchanged(
                 arguments, result["_retained_vasp_collection_pin"]
             )
+        if expected_event_id is not None:
+            latest = latest_task(arguments) or {}
+            if latest.get("event_id") != expected_event_id:
+                raise ValueError("task_context_changed_during_operation")
         if expected_record is not None:
             latest = latest_task(arguments) or {}
             if _calculation_id(latest) != _calculation_id(expected_record):
@@ -562,6 +594,11 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     if retained is not None:
         record["retained_vasp_collection"] = retained
     same_calculation = record["calculation_id"] == _calculation_id(previous)
+    background_monitor = _safe_background_monitor(result.get("background_monitor"))
+    if background_monitor is None and same_calculation:
+        background_monitor = _safe_background_monitor(previous.get("background_monitor"))
+    if background_monitor is not None:
+        record["background_monitor"] = background_monitor
     record["output_identity"] = safe_file_identity(
         result.get("output_identity")
         if "output_identity" in result
@@ -663,6 +700,20 @@ def project_task_call(handler):
     @wraps(handler)
     def tracked(arguments):
         action = handler.__name__.rsplit("_", 1)[-1]
+        background_monitor_fields = (
+            "background_monitor",
+            "codex_thread_id",
+            "monitor_max_seconds",
+            "monitor_poll_seconds",
+        )
+        background_monitor_options = {
+            key: arguments[key] for key in background_monitor_fields if key in arguments
+        }
+        arguments = {
+            key: value
+            for key, value in arguments.items()
+            if key not in background_monitor_fields
+        }
         execute = arguments.get("execute") is True and arguments.get("dry_run") is not True
 
         def early_failure(error: Exception) -> JsonDict:
@@ -890,6 +941,97 @@ def project_task_call(handler):
                         analysis_id=None,
                     )
                     result["blockers"] = [*(result.get("blockers") or []), str(exc)]
+            if action == "submit" and result.get("task_record_path") and not result.get(
+                "recording_error"
+            ):
+                monitor_arguments = {
+                    **hydrated,
+                    **background_monitor_options,
+                    "task_record_path": result["task_record_path"],
+                }
+                try:
+                    from project_background import register_submission_monitor
+
+                    monitored = register_submission_monitor(monitor_arguments, result)
+                    if isinstance(monitored, dict):
+                        if "background_monitor" in monitored:
+                            result = monitored
+                        else:
+                            result["background_monitor"] = monitored
+                    monitor_state = result.get("background_monitor")
+                    monitor_status = (
+                        monitor_state.get("status") if isinstance(monitor_state, dict) else None
+                    )
+                    monitor_started = result.get("submit_executed") is True or result.get(
+                        "submission_performed"
+                    ) is True
+                    if (
+                        monitor_started
+                        and monitor_status
+                        in {
+                            "registered",
+                            "started",
+                            "already_registered",
+                            "failed",
+                            "skipped",
+                        }
+                        and (
+                            monitor_status in {"failed", "skipped"}
+                            or monitor_state.get("monitor_id")
+                        )
+                    ):
+                        submission_record_path = str(result["task_record_path"])
+                        current = latest_task(hydrated)
+                        submitted_jobs = result.get("job_ids") or (
+                            [str(result["job_id"])] if result.get("job_id") else []
+                        )
+                        if (
+                            current is None
+                            or current.get("calculation_id") != result.get("calculation_id")
+                            or {str(value) for value in current.get("job_ids") or []}
+                            != {str(value) for value in submitted_jobs}
+                        ):
+                            result["background_monitor_recording"] = {
+                                "status": "skipped",
+                                "reason": "task_context_changed_after_submit",
+                            }
+                        else:
+                            monitor_event_result = {
+                                "status": current.get("status", result.get("status")),
+                                "job_ids": current.get("job_ids") or submitted_jobs,
+                                "scheduler_terminal_confirmed": current.get(
+                                    "scheduler_terminal_confirmed", False
+                                ),
+                                "submission_uncertain": current.get("submission_uncertain", False),
+                                "input_identity": current.get("input_identity") or {},
+                                "background_monitor": monitor_state,
+                            }
+                            try:
+                                result["submission_task_record_path"] = submission_record_path
+                                result["task_record_path"] = save_task_event(
+                                    hydrated,
+                                    action=(
+                                        "monitor_registered"
+                                        if monitor_status
+                                        in {"registered", "started", "already_registered"}
+                                        else "monitor_registration_" + str(monitor_status)
+                                    ),
+                                    result=monitor_event_result,
+                                    expected_record=current,
+                                    expected_event_id=current.get("event_id"),
+                                )
+                                result["background_monitor_recording"] = {"status": "saved"}
+                            except (ValueError, OSError) as exc:
+                                result["task_record_path"] = submission_record_path
+                                result["background_monitor_recording"] = {
+                                    "status": "failed",
+                                    "reason": str(exc),
+                                }
+                except Exception as exc:
+                    result["background_monitor"] = {
+                        "status": "failed",
+                        "reason": f"registration_error:{type(exc).__name__}",
+                    }
         if record:
             result["context_restored"] = True
         return finish(hydrated, result)

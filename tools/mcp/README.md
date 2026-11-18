@@ -877,27 +877,31 @@ This is a coherent observation, not a transactional Slurm database snapshot. It 
 
 ## Detached VASP Monitor and Codex Follow-up
 
-`chem_compute_background_monitor` starts a bounded local worker for read-only VASP/Slurm observation. It requires one or more explicit Slurm job IDs, a project root, and remote paths under the supplied `remote_root`; it saves state and evidence under the configured external `CHEM_COMPUTE_EVIDENCE_ROOT`. `poll_seconds` controls silent sampling and defaults to 60 (bounded to 15..3600); `max_seconds` defaults to 86400 and is bounded to seven days. A person can set `wake_on` to choose which events resume the bound Codex thread: omit it to wake on terminal, transport/scheduler failures, stalls, and configured scientific anomalies, use `['terminal', 'abnormal']` for task completion or calculation anomalies, or use `[]` to record events without automatic wakeup.
+`chem_compute_background_monitor` starts a bounded local worker. The default `monitor_kind="vasp"` retains the existing read-only VASP/Slurm behavior and requires remote paths under `remote_root`. `monitor_kind="slurm"` observes exact Slurm allocation IDs for any calculation engine, uses `scontrol`/`sacct`, and does not read remote calculation files. It requires a project root, configured target, explicit ordinary job IDs or array-child IDs, and a bound Codex thread; array parent IDs and heterogeneous job IDs are not supported. State and immutable evidence are written under the configured external `CHEM_COMPUTE_EVIDENCE_ROOT`.
+
+`poll_seconds` controls silent sampling and defaults to 60 (bounded to 15..3600); `max_seconds` defaults to 86400 and is bounded to seven days. For the `slurm` mode, the default `wake_on` includes job terminal states, monitoring failures, and budget expiry. VASP mode keeps its existing event defaults. Use `wake_on: []` only when event recording without automatic wakeup is intended. After a successful `chem_compute_project_submit`, the daily workflow registers an eligible confirmed Slurm job against the task record and returns its `monitor_id`; registration failures do not undo or repeat submission. Native arrays register exact child IDs through the same function, and direct `chem_compute_real_run_submit` calls can use that registration function. For direct domain or shell submission paths, the caller must explicitly start the monitor after capturing the exact job ID.
 
 ```json
 {
   "action": "start",
+  "monitor_kind": "slurm",
   "project_root": "/path/to/local/project",
   "target": "yzw-cluster",
-  "remote_root": "/home/gengzi/yzw/zzh",
-  "queue_workdir_prefix": "/home/gengzi/yzw/zzh",
   "job_ids": ["41544"],
-  "workdirs": ["/home/gengzi/yzw/zzh/relax"],
   "poll_seconds": 60,
   "max_seconds": 86400,
-  "wake_on": ["terminal", "abnormal", "stalled"],
-  "codex_thread_id": "<optional; defaults to CODEX_THREAD_ID>"
+  "task_ref": "/path/to/project/task-record.json",
+  "codex_thread_id": "<current thread; SDK calls derive this from request metadata>"
 }
 ```
 
-When called from Codex, the worker binds the current `CODEX_THREAD_ID` automatically. Sampling remains silent: it does not create or run a heartbeat automation and it does not send periodic status messages. Only event types selected by `wake_on` are queued to the thread with `codex queue --thread <thread> --resume`; all other events remain available in the evidence ledger. The queue batch, event IDs, return code, and any resume warning are recorded in `wakeup_receipts.jsonl`; repeated samples do not wake the thread repeatedly. Definite queue failures are retried up to three times; a timeout is marked uncertain and is not retried to avoid duplicate work. Without a thread binding, or with `wake_on: []`, the worker still records immutable evidence and events, but no agent runs automatically.
+The caller should retain the returned `monitor_id`; repeat start for the same project, target, job ID set, and thread reuses that registration. A `queued` receipt means the queue command succeeded, while a `resume_warning` means automatic resume was not confirmed by that command. Definite delivery failures receive up to three counted attempts during a short terminal-delivery window; an uncertain timeout is not retried automatically to avoid duplicate messages. Budget expiry means monitoring ended while some jobs may still be active, not that those jobs finished.
 
-Scheduler terminal states, fatal VASP markers, stalled file progress, ambiguous nested-candidate scope, scheduler mismatches, repeated transport failures, permission failures, and monitor deadline/crashes have distinct events. A workdir that contains multiple nested VASP candidates emits `progress_scope_ambiguous`; pass the actual candidate workdirs explicitly before treating progress as stalled. A VASP output with its normal timing/accounting marker is excluded from stall detection. `COMPLETED` is scheduler evidence only; terminal events never claim scientific success. Fatal, stall, and scope events wake the agent when selected by `wake_on`, while the monitor continues running. The worker never submits, cancels, restarts, collects, or writes to remote calculation directories. It observes VASP monitor snapshots only; arbitrary shell commands and non-VASP parser monitoring are not part of this tool.
+SDK calls resolve the thread from the current MCP `RequestContext`/`_meta` host metadata on every request. A missing host identifier prevents automatic wakeup; a conflicting explicit `codex_thread_id` is rejected. Process environment IDs are not used as the identity of a shared SDK request. Durable `state.json`, `registry.jsonl`, and `heartbeat.json` files support restart recovery: MCP startup scans active registrations under the configured evidence root and restarts dead workers, while `action="recover"` or `action="recover_all"` can request the same scan explicitly. Recovery retains the original deadline and source fingerprint; a code change may therefore report a blocked monitor instead of silently continuing under new code.
+
+In `slurm` mode, one event is emitted per confirmed exact allocation terminal state. Multiple jobs can be watched together; Codex is woken as terminal events are observed, and the remaining IDs continue to be monitored. Current active controller state takes precedence over stale accounting terminal rows. Accounting delay or a missing job is not treated as completion. `COMPLETED` is scheduler evidence only; terminal events never claim scientific success. The wake message includes the target, job IDs, task-record reference, and evidence path so the same conversation can verify state and continue the original task. The monitor never submits, cancels, restarts, collects, or writes to remote calculation directories.
+
+VASP mode retains fatal-marker, stalled-progress, ambiguous nested-candidate, walltime-risk, and optional scientific profile events. It observes VASP snapshots only; Gaussian, MD, ML, and other parser-specific progress checks are not part of the generic Slurm mode.
 
 ### Intact adsorbate identity profile
 
