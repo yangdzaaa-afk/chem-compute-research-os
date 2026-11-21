@@ -45,10 +45,17 @@ def neb_candidate_inputs(arguments, bundle_arguments, *, project_root: Path, dir
     # IMAGES follows the explicitly chosen path length; every other method
     # setting retains the existing compiler's versioned behavior.
     overrides["IMAGES"] = path.intermediate_image_count
+    reasons = dict(bundle_arguments.get("parameter_reasons") or {})
+    if not any(name.upper() == "IMAGES" for name in reasons):
+        reasons["IMAGES"] = (
+            f"经核对的 NEB 路径在两个端点之间有 {path.intermediate_image_count} 张中间图像。"
+            "此值用于匹配实际输入图像目录。"
+        )
     bundle = {
         **bundle_arguments,
         "poscar_content": review["images"][0]["poscar_content"],
         "incar_overrides": overrides,
+        "parameter_reasons": reasons,
     }
     contents = {
         "neb-path.json": json.dumps(

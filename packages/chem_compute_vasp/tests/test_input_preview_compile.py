@@ -146,6 +146,11 @@ def _input_rendering_request() -> VaspInputRenderingRequest:
         selective_dynamics_flags=[(True, True, True), (True, True, True), (False, False, True)],
         method_profile=method_profile,
         incar_tags={"ENCUT": 400, "EDIFF": 0.00001, "ISMEAR": 0},
+        parameter_reasons={
+            "ENCUT": "这个工程样例沿用固定截断能 400 eV 以比较两次输入生成的字节。",
+            "EDIFF": "选用 1e-5 eV 作为样例的电子阈值以验证科学计数法保真。",
+            "ISMEAR": "三个原子的工程样例用 0 设定高斯展宽以检查决策参数是否保留。",
+        },
         kpoints={"mode": "gamma", "mesh": (3, 3, 1), "shift": (0.0, 0.0, 0.0)},
         potcar_policy={
             "policy_ref": "potcar-policy.fixture",
@@ -662,11 +667,14 @@ def test_render_vasp_input_bundle_is_deterministic_and_profile_traceable() -> No
         "0.5 0.5 0.4 T T T",
         "0.5 0.5 0.6 F F T",
     ]
-    assert rendered["INCAR"].content.splitlines() == [
+    incar_lines = rendered["INCAR"].content.splitlines()
+    active_lines = [line for line in incar_lines if line and not line.startswith("#")]
+    assert sorted(line.partition("#")[0].strip() for line in active_lines) == [
         "EDIFF = 1e-05",
         "ENCUT = 400",
         "ISMEAR = 0",
     ]
+    assert all(line.partition("#")[2].strip() for line in active_lines)
     assert rendered["KPOINTS"].content.splitlines() == [
         "Chem Compute VASP KPOINTS: vasp-render.fixture",
         "0",
@@ -1049,6 +1057,7 @@ def _materialization_request(
     authorization: ComputeAuthorization | None = None,
     authorized_workdir: Path | None = None,
     runner_dispatch_requested: bool = False,
+    missing_incar_reason: bool = False,
 ) -> VaspFinalInputMaterializationRequest:
     potcar_source_dir = tmp_path / "potcar-sources"
     potcar_source_dir.mkdir(exist_ok=True)
@@ -1057,9 +1066,12 @@ def _materialization_request(
         source_file = potcar_source_dir / f"potential-{index}.bin"
         source_file.write_bytes(content)
         potcar_source_files.append(source_file)
-    rendered = render_vasp_input_bundle(
-        _input_rendering_request().model_copy(update={"decision_context": _decision_context()})
+    rendering = _input_rendering_request().model_copy(
+        update={"decision_context": _decision_context()}
     )
+    if missing_incar_reason:
+        rendering.parameter_reasons.pop("ENCUT")
+    rendered = render_vasp_input_bundle(rendering)
     return VaspFinalInputMaterializationRequest(
         materialization_id="vasp-materialization.fixture",
         rendered_input=rendered,
@@ -1082,6 +1094,18 @@ def _materialization_request(
         authorized_workdir=authorized_workdir or tmp_path / "authorized-vasp-input",
         runner_dispatch_requested=runner_dispatch_requested,
     )
+
+
+def test_controlled_materialization_rejects_active_value_without_task_reason(
+    tmp_path: Path,
+) -> None:
+    request = _materialization_request(tmp_path, missing_incar_reason=True)
+    admission = build_vasp_final_input_materialization_admission(request)
+    assert not admission.materialization_permitted
+    assert "missing_incar_parameter_reasons" in admission.blockers
+    with pytest.raises(QualificationBoundaryError, match="missing_incar_parameter_reasons"):
+        materialize_vasp_final_inputs(request)
+    assert not request.workdir.exists()
 
 
 def test_vasp_final_input_materialization_rejects_missing_approval_before_write(

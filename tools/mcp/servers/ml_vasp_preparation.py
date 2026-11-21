@@ -10,6 +10,7 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     configured_execution_mode,
 )
+from chem_compute_vasp.input_compile import replay_legacy_daily_vasp_input_bundle
 from chem_mcp_shared import JsonDict, ToolSpec
 from jsonschema import Draft202012Validator
 
@@ -358,6 +359,7 @@ def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
                 "explicit inputs must cover exactly every candidate structure identity"
             )
         prepared = {}
+        render_requests = {}
         render_ids = set()
         sources = [
             task.spec.task_id,
@@ -379,6 +381,7 @@ def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
             if request.render_id in render_ids:
                 raise ValueError("candidate structures require distinct render identities")
             render_ids.add(request.render_id)
+            render_requests[identity] = request
             rendered = render_daily_vasp_input_bundle(request)
             prepared[identity] = {
                 "render_receipt": rendered.model_dump(mode="json"),
@@ -402,8 +405,21 @@ def ml_train_prepare_vasp_candidate(arguments: JsonDict) -> JsonDict:
             "qualification_ceiling": "engineering_validation",
         }
         digest = sha(preparation)
-        if payload.get("expected_preparation_sha256", digest) != digest:
-            raise ValueError("candidate preparation digest differs from pinned preparation")
+        expected_digest = payload.get("expected_preparation_sha256", digest)
+        if expected_digest != digest:
+            # Saved v1 replay requests predate the annotation catalogue. Reuse
+            # those exact bytes only when the whole preparation hash matches.
+            legacy_prepared = {}
+            for identity, request in render_requests.items():
+                legacy = replay_legacy_daily_vasp_input_bundle(request)
+                legacy_prepared[identity] = {
+                    "render_receipt": legacy.model_dump(mode="json"),
+                    "receipt_sha256": vasp_daily_input_receipt_sha256(legacy),
+                }
+            legacy_preparation = {**preparation, "structure_inputs": legacy_prepared}
+            if sha(legacy_preparation) != expected_digest:
+                raise ValueError("candidate preparation digest differs from pinned preparation")
+            preparation, digest = legacy_preparation, expected_digest
         return result(
             **scope_result,
             preparation=preparation,

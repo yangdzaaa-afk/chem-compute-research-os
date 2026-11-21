@@ -50,7 +50,8 @@ def tools() -> list[ToolSpec]:
             name="vasp_input_publish_daily",
             description=(
                 "Publish a hash-pinned daily rendering receipt into an explicit project child "
-                "workdir, preserving exact rendered bytes and all caller parameters. Require "
+                "workdir, preserving exact rendered bytes and all caller parameters. New receipts "
+                "require task-specific Chinese reasons for all active INCAR values. Require "
                 "ordered project-local POTCAR component paths matching every policy hash, "
                 "combined hash and byte length (maximum 128 MiB). Persist a deterministic "
                 "receipt/source/file manifest before input publication. Existing identical files "
@@ -163,6 +164,11 @@ def vasp_input_publish_daily(arguments: JsonDict) -> JsonDict:
         )
         if receipt.request.execution_mode != mode.value:
             raise ValueError("daily input receipt mode differs from current route")
+        if missing := receipt.missing_incar_parameter_reasons:
+            return result(
+                blockers=["missing_incar_parameter_reasons"],
+                missing_incar_parameter_reasons=list(missing),
+            )
         lexical_project = Path(payload["project_root"])
         if lexical_project.is_absolute():
             assert_no_reparse_path(Path(lexical_project.anchor), lexical_project)

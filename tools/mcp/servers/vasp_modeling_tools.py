@@ -19,6 +19,7 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     configured_execution_mode,
 )
+from chem_compute_vasp.incar_annotations import missing_task_parameter_reasons
 from chem_compute_vasp.input_compile import (
     VaspDailyInputRenderingReceipt,
     VaspDailyInputRenderingRequest,
@@ -518,12 +519,18 @@ def vasp_modeling_reevaluation_render(arguments: JsonDict) -> JsonDict:
         incar_tags=dict(arguments.get("incar_tags") or {}),
         kpoints=kpoints,
         canonical_object_id=arguments.get("canonical_object_id"),
+        parameter_reasons=arguments.get("parameter_reasons"),
+        task_family=arguments.get("task_family"),
+        vasp_version=arguments.get("vasp_version"),
     )
     receipt = render_vasp_input_bundle(request)
     return {
         "status": "ok",
         "operation": "vasp_reevaluation_render",
         "render_receipt": _dump(receipt),
+        "missing_incar_parameter_reasons": list(
+            missing_task_parameter_reasons(request.incar_tags, request.parameter_reasons)
+        ),
         "qualification_ceiling": "engineering_validation",
         "warnings": [
             "rendering creates an in-memory input receipt only",
@@ -595,6 +602,7 @@ def _daily_render(arguments: JsonDict, *, restore: bool) -> JsonDict:
         "execution_mode": mode.value,
         "render_receipt": receipt.model_dump(mode="json"),
         "receipt_sha256": vasp_daily_input_receipt_sha256(receipt),
+        "missing_incar_parameter_reasons": list(receipt.missing_incar_parameter_reasons),
         "side_effects_executed": False,
         "qualification_ceiling": "engineering_validation",
         "warnings": [
@@ -841,6 +849,12 @@ def vasp_modeling_tools() -> list[ToolSpec]:
                     "potcar_content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                     "potcar_byte_length": {"type": "integer", "minimum": 1},
                     "incar_tags": {"type": "object"},
+                    "parameter_reasons": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
+                    "task_family": {"type": "string", "minLength": 1},
+                    "vasp_version": {"type": "string", "minLength": 1},
                     "kpoints": {"type": ["object", "null"]},
                     "canonical_object_id": {"type": ["string", "null"]},
                 },

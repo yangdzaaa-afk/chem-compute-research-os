@@ -276,6 +276,11 @@ def tick(directory, state, facade, task_tools):
                     "new_task_id": following["task_id"],
                     "new_remote_workdir": following["remote_workdir"],
                     "stage_incar_overrides": following["stage_incar_overrides"],
+                    **{
+                        key: following[key]
+                        for key in ("parameter_reasons", "vasp_version")
+                        if key in following
+                    },
                     "submit_next": True,
                 }
             )

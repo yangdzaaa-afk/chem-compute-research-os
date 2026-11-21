@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from chem_compute_vasp.input_compile import replay_legacy_daily_vasp_input_bundle
 from test_ml_vasp_preparation_mcp import preparation_case as preparation_case
 from test_project_mcp_router import load_chem_mcp_server
 
@@ -92,6 +93,39 @@ def test_daily_receipt_publishes_exact_inputs_and_replays(publication_case):
     assert before == {
         p.name: (p.read_bytes(), p.stat().st_ino, p.stat().st_mtime_ns) for p in workdir.iterdir()
     }
+
+
+def test_publication_requires_task_reason_for_every_new_active_assignment(publication_case):
+    raw = publication_case["receipt"]["request"]
+    raw["parameter_reasons"].pop("ENCUT")
+    incomplete = render_daily_vasp_input_bundle(
+        VaspDailyInputRenderingRequest.model_validate_json(json.dumps(raw))
+    )
+    publication_case.update(
+        receipt=incomplete.model_dump(mode="json"),
+        receipt_sha256=vasp_daily_input_receipt_sha256(incomplete),
+    )
+    blocked = call(publication_case)
+    assert blocked["result_status"] == "blocked", blocked
+    assert blocked["result"]["blockers"] == ["missing_incar_parameter_reasons"]
+    assert blocked["result"]["missing_incar_parameter_reasons"] == ["ENCUT"]
+    assert not blocked["result"]["write_attempted"]
+    assert not Path(publication_case["workdir"]).exists()
+
+    # A saved v1 receipt still publishes its original, independently pinned bytes.
+    for key in ("parameter_reasons", "vasp_version"):
+        raw.pop(key)
+    legacy = replay_legacy_daily_vasp_input_bundle(
+        VaspDailyInputRenderingRequest.model_validate_json(json.dumps(raw))
+    )
+    publication_case.update(
+        receipt=legacy.model_dump(mode="json"),
+        receipt_sha256=vasp_daily_input_receipt_sha256(legacy),
+    )
+    restored = call(publication_case)
+    assert restored["result_status"] == "ok", restored
+    incar = next(item for item in legacy.rendered_files if item.relative_path == "INCAR")
+    assert (Path(publication_case["workdir"]) / "INCAR").read_bytes() == incar.content.encode()
 
 
 NAMES = [

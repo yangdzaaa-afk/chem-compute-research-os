@@ -36,6 +36,7 @@ from chem_compute_core.submission_gate import (
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from chem_compute_vasp.final_input_approval import validate_vasp_final_input_approval
+from chem_compute_vasp.incar_annotations import annotation_is_incomplete
 from chem_compute_vasp.input_compile import (
     VaspInputRenderingReceipt,
     VaspPotcarPolicyManifest,
@@ -548,6 +549,18 @@ def build_vasp_final_input_materialization_admission(
         rendered,
         checked_request.final_input_approval,
     ).model_copy(update={"gate_id": "vasp.input_materialization.final_input_approval"})
+    incar_text = next(
+        item.content for item in rendered.rendered_files if item.relative_path == "INCAR"
+    )
+    if annotation_is_incomplete(incar_text):
+        final_input_gate = final_input_gate.model_copy(
+            update={
+                "status": GateStatus.BLOCKED,
+                "severity": Severity.HIGH,
+                "message": "Every active INCAR value requires a task-specific Chinese reason.",
+                "blockers": [*final_input_gate.blockers, "missing_incar_parameter_reasons"],
+            }
+        )
     authorization_gate = _authorization_gate(
         checked_request.authorization,
         rendered,

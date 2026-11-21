@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -170,6 +171,70 @@ def test_local_vaspkit_mesh_uses_observed_bytes_and_requires_an_output(
     assert failure["blockers"] == ["vaspkit_input_generation_failed"]
     assert failure["vaspkit_executions"]["KPOINTS"]["exit_code"] == 0
     assert not failed_dir.exists()
+
+
+def test_compiled_incar_preserves_active_template_and_overrides(tmp_path: Path) -> None:
+    vasp = import_vasp_server()
+    result = vasp.vasp_input_bundle_compile(
+        {
+            "workdir": str(tmp_path),
+            "task_family": "relax",
+            "incar_overrides": {"encut": 520},
+            "parameter_reasons": {"ENCUT": "沿用项目的截断能收敛测试结果。"},
+            "vasp_version": "6.6.1",
+        }
+    )
+    text = result["files"]["INCAR"]["content"]
+    assert vasp.parse_incar_text(text) == {
+        **vasp.INCAR_PROFILE_DEFAULTS["relax"],
+        "ENCUT": "520",
+    }
+    assert any(
+        line.startswith("ENCUT = 520") and "沿用项目的截断能收敛测试结果。" in line
+        for line in text.splitlines()
+    )
+    assert not (tmp_path / "INCAR").exists()
+
+    (tmp_path / "INCAR").write_text("# ENCUT = 520\nEDIFFG = -0.02\n", encoding="utf-8")
+    warnings = vasp.vasp_validate_input_set({"workdir": str(tmp_path)})["warnings"]
+    assert "INCAR missing explicit ENCUT" in warnings
+    assert "INCAR missing explicit EDIFF" in warnings
+
+
+@pytest.mark.parametrize(
+    ("native", "annotation_status"),
+    (
+        (b"# VASPKIT template\nencut = 400 ! original comment\nNSW = 0\n", "rendered"),
+        (b"# VASPKIT template\nENCUT = 400; NSW = 0\n", "native_syntax_preserved"),
+    ),
+)
+def test_native_incar_annotations_preserve_assignment_syntax(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native: bytes, annotation_status: str
+) -> None:
+    vasp = import_vasp_server()
+    poscar, potcar = _write_two_species_inputs(tmp_path / "source")
+    monkeypatch.setattr(vasp, "local_command_path", lambda _: sys.executable)
+    monkeypatch.setattr(
+        vasp, "_run_vaspkit_input_tasks", lambda *_: ({"INCAR": native}, {})
+    )
+    workdir = tmp_path / "compiled"
+    result = vasp.vasp_input_bundle_compile(
+        {
+            "workdir": str(workdir),
+            "task_family": "static",
+            "poscar_path": str(poscar),
+            "potcar_path": str(potcar),
+            "vaspkit_incar_template": "ST",
+            "write": True,
+        }
+    )
+    assert result["incar_annotations"] == annotation_status
+    raw = (workdir / "INCAR").read_bytes()
+    if annotation_status == "native_syntax_preserved":
+        assert raw == native
+    else:
+        assert b"encut = 400 ! original comment | " in raw
+        assert vasp.parse_incar_text(raw.decode()) == {"ENCUT": "400", "NSW": "0"}
 
 
 def test_generate_potcar_default_preserves_component_bytes_and_rejects_conflict(

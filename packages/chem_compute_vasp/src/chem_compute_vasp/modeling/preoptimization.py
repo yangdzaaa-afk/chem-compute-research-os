@@ -380,6 +380,9 @@ def build_vasp_reevaluation_rendering_request(
     incar_tags: dict[str, str | int | float | bool],
     kpoints: VaspKpointsSpec,
     canonical_object_id: str | None = None,
+    parameter_reasons: dict[str, str] | None = None,
+    task_family: str | None = None,
+    vasp_version: str | None = None,
 ) -> VaspInputRenderingRequest:
     """Create a decision-bound VASP rendering request from a preopt record."""
 
@@ -406,6 +409,9 @@ def build_vasp_reevaluation_rendering_request(
         selective_dynamics_flags=list(structure.selective_dynamics_flags),
         method_profile=method_profile,
         incar_tags=dict(incar_tags),
+        parameter_reasons=parameter_reasons,
+        task_family=task_family,
+        vasp_version=vasp_version,
         kpoints=kpoints,
         potcar_policy=potcar_policy,
         potcar_content_sha256=potcar_content_sha256,

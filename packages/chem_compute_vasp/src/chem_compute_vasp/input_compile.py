@@ -41,6 +41,11 @@ from pydantic import (
     model_validator,
 )
 
+from chem_compute_vasp.incar_annotations import (
+    DEFAULT_VASP_VERSION,
+    missing_task_parameter_reasons,
+    render_annotated_incar,
+)
 from chem_compute_vasp.task_families import (
     ForbiddenSideEffectError,
     QualificationBoundaryError,
@@ -56,6 +61,9 @@ _FORBIDDEN_OUTPUTS = {
     "capability_promoted",
     "final_success",
 }
+_DAILY_RENDERING_V1 = "chem.compute.vasp.daily-input-rendering.v1"
+_DAILY_RENDERING_V2 = "chem.compute.vasp.daily-input-rendering.v2"
+_INCAR_CONTEXT_FIELDS = {"parameter_reasons", "task_family", "vasp_version"}
 _FORBIDDEN_SIDE_EFFECTS = {
     "network_call",
     "remote_scheduler_submit",
@@ -166,6 +174,11 @@ class VaspInputRenderingRequest(BaseModel):
     selective_dynamics_flags: list[tuple[bool, bool, bool]] = Field(min_length=1)
     method_profile: MethodProfile
     incar_tags: dict[str, str | int | float | bool] = Field(default_factory=dict)
+    parameter_reasons: dict[StrictStr, StrictStr] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    task_family: StrictStr | None = Field(default=None, exclude_if=lambda value: value is None)
+    vasp_version: StrictStr | None = Field(default=None, exclude_if=lambda value: value is None)
     kpoints: VaspKpointsSpec | None = None
     potcar_policy: VaspPotcarPolicyManifest
     potcar_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -270,6 +283,11 @@ class VaspDailyInputRenderingRequest(BaseModel):
     selective_dynamics_flags: list[tuple[StrictBool, StrictBool, StrictBool]] = Field(min_length=1)
     method_profile: MethodProfile
     incar_tags: dict[str, StrictStr | StrictInt | StrictFloat | StrictBool] = Field(min_length=1)
+    parameter_reasons: dict[StrictStr, StrictStr] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    task_family: StrictStr | None = Field(default=None, exclude_if=lambda value: value is None)
+    vasp_version: StrictStr | None = Field(default=None, exclude_if=lambda value: value is None)
     kpoints: VaspKpointsSpec
     potcar_policy: VaspPotcarPolicyManifest
     potcar_content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -342,9 +360,10 @@ class VaspDailyInputRenderingReceipt(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal["chem.compute.vasp.daily-input-rendering.v1"] = (
-        "chem.compute.vasp.daily-input-rendering.v1"
-    )
+    schema_version: Literal[
+        "chem.compute.vasp.daily-input-rendering.v1",
+        "chem.compute.vasp.daily-input-rendering.v2",
+    ] = _DAILY_RENDERING_V1
     request: VaspDailyInputRenderingRequest
     request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     rendered_files: list[VaspRenderedInputFile]
@@ -354,14 +373,30 @@ class VaspDailyInputRenderingReceipt(BaseModel):
     potcar_content_rendered: Literal[False] = False
     qualification_ceiling: Literal["engineering_validation"] = "engineering_validation"
 
+    @property
+    def missing_incar_parameter_reasons(self) -> tuple[str, ...]:
+        if self.schema_version == _DAILY_RENDERING_V1:
+            return ()
+        return missing_task_parameter_reasons(
+            self.request.incar_tags, self.request.parameter_reasons
+        )
+
     @model_validator(mode="after")
     def validate_derivation(self) -> VaspDailyInputRenderingReceipt:
+        legacy = self.schema_version == _DAILY_RENDERING_V1
+        if legacy and self.request.model_fields_set & _INCAR_CONTEXT_FIELDS:
+            raise ValueError("legacy daily VASP receipt cannot contain INCAR annotation context")
+        if not legacy and not self.request.vasp_version:
+            raise ValueError("annotated daily VASP receipt requires a reference VASP version")
         request = VaspDailyInputRenderingRequest.model_validate_json(
             json.dumps(self.request.model_dump(mode="json"), allow_nan=False)
         )
         if self.request_sha256 != _daily_payload_sha256(request.model_dump(mode="json")):
             raise ValueError("daily rendering request digest drift")
-        expected = [item.model_dump(mode="json") for item in _render_vasp_input_files(request)]
+        expected = [
+            item.model_dump(mode="json")
+            for item in _render_vasp_input_files(request, legacy_incar=legacy)
+        ]
         if [item.model_dump(mode="json") for item in self.rendered_files] != expected:
             raise ValueError("daily rendered files differ from explicit request")
         return self
@@ -370,14 +405,35 @@ class VaspDailyInputRenderingReceipt(BaseModel):
 def render_daily_vasp_input_bundle(
     request: VaspDailyInputRenderingRequest,
 ) -> VaspDailyInputRenderingReceipt:
+    return _render_daily_vasp_input_bundle(request, legacy=False)
+
+
+def replay_legacy_daily_vasp_input_bundle(
+    request: VaspDailyInputRenderingRequest,
+) -> VaspDailyInputRenderingReceipt:
+    """Reproduce v1 bytes for comparison with an existing historical commitment."""
+    return _render_daily_vasp_input_bundle(request, legacy=True)
+
+
+def _render_daily_vasp_input_bundle(
+    request: VaspDailyInputRenderingRequest,
+    *,
+    legacy: bool,
+) -> VaspDailyInputRenderingReceipt:
     # Reparse nested models too: model_copy and later list mutation bypass validation.
+    if legacy and request.model_fields_set & _INCAR_CONTEXT_FIELDS:
+        raise ValueError("legacy daily VASP receipt cannot contain INCAR annotation context")
+    payload = request.model_dump(mode="json")
+    if not legacy and request.vasp_version is None:
+        payload["vasp_version"] = DEFAULT_VASP_VERSION
     request = VaspDailyInputRenderingRequest.model_validate_json(
-        json.dumps(request.model_dump(mode="json"), allow_nan=False)
+        json.dumps(payload, allow_nan=False)
     )
     return VaspDailyInputRenderingReceipt(
+        schema_version=_DAILY_RENDERING_V1 if legacy else _DAILY_RENDERING_V2,
         request=request,
         request_sha256=_daily_payload_sha256(request.model_dump(mode="json")),
-        rendered_files=_render_vasp_input_files(request),
+        rendered_files=_render_vasp_input_files(request, legacy_incar=legacy),
     )
 
 
@@ -1665,6 +1721,8 @@ def _ordered_element_labels(atom_labels: list[str]) -> list[str]:
 
 def _render_vasp_input_files(
     request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
+    *,
+    legacy_incar: bool = False,
 ) -> list[VaspRenderedInputFile]:
     element_order = _ordered_element_labels(request.coordinate_set.atom_labels)
     element_counts = [
@@ -1679,7 +1737,16 @@ def _render_vasp_input_files(
         _rendered_input_file(
             relative_path="INCAR",
             role="parameter_input",
-            content=_render_incar(request.incar_tags),
+            content=(
+                _render_legacy_incar(request.incar_tags)
+                if legacy_incar
+                else render_annotated_incar(
+                    {tag: _format_incar_value(value) for tag, value in request.incar_tags.items()},
+                    task_family=request.task_family or "unspecified",
+                    parameter_reasons=request.parameter_reasons,
+                    vasp_version=request.vasp_version,
+                )
+            ),
         ),
         _rendered_input_file(
             relative_path="KPOINTS",
@@ -1725,7 +1792,7 @@ def _render_poscar(
     return "\n".join(lines)
 
 
-def _render_incar(tags: Mapping[str, str | int | float | bool]) -> str:
+def _render_legacy_incar(tags: Mapping[str, str | int | float | bool]) -> str:
     return "\n".join(f"{name} = {_format_incar_value(tags[name])}" for name in sorted(tags))
 
 

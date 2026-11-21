@@ -68,7 +68,7 @@ MONITOR_PARSER_TEXT_MAX_BYTES = 256 * 1024
 MONITOR_FILE_SENTINEL = "__CHEM_MONITOR_FILE_END__"
 MONITOR_PARSER_SCOPE_FAILURE_CLASS = "monitor_parser_files_require_one_workdir"
 MONITOR_ROOT_PARSER_FILES = (
-    ("INCAR", 64 * 1024),
+    ("INCAR", MONITOR_PARSER_TEXT_MAX_BYTES),
     ("runbook.md", 64 * 1024),
     ("neb.dat", 64 * 1024),
 )

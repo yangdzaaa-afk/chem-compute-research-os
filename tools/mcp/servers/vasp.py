@@ -39,8 +39,13 @@ from chem_compute_vasp.analyze import (
     VaspRealAdsorptionAnalysisRequest,
     analyze_vasp_real_adsorption_outputs,
 )
+from chem_compute_vasp.daily_science import incar_values
 from chem_compute_vasp.dos import parse_vasp_dos
 from chem_compute_vasp.force_metrics import parse_force_metrics
+from chem_compute_vasp.incar_annotations import (
+    missing_task_parameter_reasons,
+    render_annotated_incar,
+)
 from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebBarrierQualificationRequest,
     qualify_vasp_neb_barrier,
@@ -876,6 +881,15 @@ def tools() -> list[ToolSpec]:
                         "additionalProperties": {"type": "string"},
                     },
                     "incar_overrides": {"type": "object"},
+                    "parameter_reasons": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                        "description": "Chinese reason for every active INCAR value, required when writing. Key by tag.",
+                    },
+                    "vasp_version": {
+                        "type": "string",
+                        "description": "Known version of the target VASP executable, if observed.",
+                    },
                     "defer_potcar": {
                         "type": "boolean",
                         "description": "Leave licensed POTCAR unmaterialized locally; the resulting bundle is partial and cannot be submitted until a remote POTCAR has been generated and verified.",
@@ -884,7 +898,9 @@ def tools() -> list[ToolSpec]:
                 },
                 required=["workdir", "task_family"],
             ),
-            handler=vasp_input_bundle_compile,
+            handler=lambda values: vasp_input_bundle_compile(
+                {**values, "require_task_reasons": True}
+            ),
         ),
         ToolSpec(
             name="vasp_materialize_input_bundle",
@@ -1504,10 +1520,10 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
             problems.append("empty_potcar")
         warnings.append("POTCAR is licensed material; verify provenance and do not commit it")
     if files["INCAR"].exists():
-        incar = files["INCAR"].read_text(encoding="utf-8", errors="replace")
-        if "ENCUT" not in incar.upper():
+        incar = incar_values(files["INCAR"].read_text(encoding="utf-8", errors="replace"))
+        if "ENCUT" not in incar:
             warnings.append("INCAR missing explicit ENCUT")
-        if "EDIFF" not in incar.upper():
+        if "EDIFF" not in incar:
             warnings.append("INCAR missing explicit EDIFF")
     if files["KPOINTS"].exists():
         kpoints = files["KPOINTS"].read_text(encoding="utf-8", errors="replace").strip()
@@ -2031,6 +2047,79 @@ def _vaspkit_grid_mesh(raw: bytes, scheme: str) -> list[int]:
     return mesh if len(mesh) == 3 and all(n > 0 for n in mesh) else []
 
 
+def _annotate_vaspkit_incar(
+    raw: bytes,
+    *,
+    task_family: str,
+    parameter_reasons: JsonDict | None,
+    vasp_version: str | None,
+) -> str | None:
+    """Add comments to simple native assignments while retaining their spelling."""
+    try:
+        original_lines = raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        return None
+    settings = {}
+    assignment_lines = {}
+    assignment = re.compile(
+        r"""\s*([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^;#!"'\\=()]+?)"""
+        r"(?:[ \t]+\([^;=()\n]*\))?\s*"
+    )
+    for index, line in enumerate(original_lines):
+        setting = re.split(r"[#!]", line, maxsplit=1)[0]
+        if not setting.strip() or re.fullmatch(r"[A-Za-z][A-Za-z0-9 _/-]*", setting.strip()):
+            continue
+        match = assignment.fullmatch(setting)
+        if match is None or not match[2].strip():
+            return None
+        tag = match[1].upper()
+        if tag in settings:
+            return None
+        settings[tag] = match[2].strip()
+        assignment_lines[tag] = index
+    if not settings:
+        return None
+
+    rendered = render_annotated_incar(
+        settings,
+        task_family=task_family,
+        parameter_reasons=parameter_reasons,
+        source="vaspkit",
+        vasp_version=vasp_version,
+    )
+    annotations = {}
+    inactive = {}
+    footer = []
+    for line in rendered.splitlines():
+        setting, marker, annotation = line.partition("#")
+        if not setting.strip():
+            footer.append(line)
+            if match := re.fullmatch(r"# (\S+)  # (.+)", line):
+                inactive[match[1].upper()] = match[2]
+            continue
+        tag = setting.partition("=")[0].strip()
+        if marker and tag in assignment_lines:
+            annotations[tag] = annotation.strip()
+    if annotations.keys() != settings.keys():
+        return None
+    for tag, index in assignment_lines.items():
+        original = original_lines[index].rstrip()
+        separator = " | " if "#" in original or "!" in original else "  # "
+        original_lines[index] = original + separator + annotations[tag]
+    for index, original in enumerate(original_lines):
+        if match := re.match(r"\s*[#!]\s*([A-Za-z][A-Za-z0-9_]*)\s*=", original):
+            tag = match[1].upper()
+            if tag in settings:
+                reason = "同一参数已有活跃赋值。此处只保留原模板的备用写法。"
+            else:
+                reason = inactive.get(
+                    tag,
+                    "保留原模板未启用的设置。启用前应核对当前任务的方法和选值依据。",
+                )
+            original_lines[index] = original.rstrip() + " | " + reason
+    return "\n".join([*original_lines, "", *footer]).rstrip() + "\n"
+
+
 def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     # Keep the lexical path until link checks; resolve() would hide aliases.
     workdir_path = Path(str(arguments["workdir"])).absolute()
@@ -2041,12 +2130,13 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     profile = normalize_profile(family)
     matrix = VASP_TASK_FAMILY_MATRIX[family]
     defaults = dict(INCAR_PROFILE_DEFAULTS.get(profile, {}))
-    defaults.update(
-        {
-            str(key).upper(): str(value)
-            for key, value in (arguments.get("incar_overrides") or {}).items()
-        }
-    )
+    overrides = {
+        str(key).upper(): str(value)
+        for key, value in (arguments.get("incar_overrides") or {}).items()
+    }
+    defaults.update(overrides)
+    parameter_reasons = arguments.get("parameter_reasons")
+    vasp_version = optional_string(arguments.get("vasp_version"))
     kpoints_strategy = optional_string(arguments.get("kpoints_strategy")) or str(
         matrix["kpoints_strategy"]
     )
@@ -2161,10 +2251,22 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         + "\n"
     )
     files = {
-        "INCAR": None if incar_template else render_incar(defaults),
+        "INCAR": (
+            None
+            if incar_template
+            else render_annotated_incar(
+                defaults,
+                task_family=family,
+                parameter_reasons=parameter_reasons,
+                source="template",
+                parameter_sources={key: "explicit" for key in overrides},
+                vasp_version=vasp_version,
+            )
+        ),
         "KPOINTS": kpoints_plan["content"],
         "runbook.md": runbook_text,
     }
+    incar_annotations = "planned" if incar_template else "rendered"
     copied_files = []
     planned = {}
     for name, content in files.items():
@@ -2329,8 +2431,57 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 files["KPOINTS"] = generated["KPOINTS"].decode("utf-8")
                 kpoints_plan.update(status="ok", mesh=mesh, content=files["KPOINTS"])
             if "INCAR" in generated:
+                annotated = _annotate_vaspkit_incar(
+                    generated["INCAR"],
+                    task_family=family,
+                    parameter_reasons=parameter_reasons,
+                    vasp_version=vasp_version,
+                )
+                if annotated is not None:
+                    generated["INCAR"] = annotated.encode("utf-8")
+                    incar_annotations = "rendered"
+                else:
+                    incar_annotations = "native_syntax_preserved"
                 files["INCAR"] = generated["INCAR"].decode("utf-8", "replace")
             planned.update(generated)
+    incar_annotation_warnings = []
+    missing_incar_parameter_reasons: list[str] = []
+    if incar_annotations == "native_syntax_preserved":
+        incar_annotation_warnings.append(
+            "原 VASPKIT INCAR 使用无法安全追加说明的语法。已保留原字节。"
+        )
+    elif files["INCAR"] is not None:
+        missing_incar_parameter_reasons = list(
+            missing_task_parameter_reasons(incar_values(files["INCAR"]), parameter_reasons)
+        )
+    if missing_incar_parameter_reasons:
+        incar_annotation_warnings.append(
+            "有活跃 INCAR 设置缺少本任务的选值依据。可通过 parameter_reasons 补充。"
+        )
+    if write and arguments.get("require_task_reasons") is True and (
+        missing_incar_parameter_reasons or incar_annotations == "native_syntax_preserved"
+    ):
+        return {
+            "status": "BLOCK",
+            "blockers": [
+                "incar_annotation_syntax_unsupported"
+                if incar_annotations == "native_syntax_preserved"
+                else "missing_incar_parameter_reasons",
+            ],
+            "workdir": str(workdir),
+            "task_family": family,
+            "files": {
+                "INCAR": {
+                    "path": str(workdir / "INCAR"),
+                    "content": files["INCAR"],
+                    "written": False,
+                }
+            },
+            "files_written": False,
+            "incar_annotations": incar_annotations,
+            "incar_annotation_warnings": incar_annotation_warnings,
+            "missing_incar_parameter_reasons": missing_incar_parameter_reasons,
+        }
     publication = None
     if write:
         try:
@@ -2409,6 +2560,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "deferred_inputs": ["POTCAR"] if defer_potcar else [],
         "local_potcar_read": False if defer_potcar else None,
         "kpoints_plan": kpoints_plan,
+        "incar_annotations": incar_annotations,
+        "incar_annotation_warnings": incar_annotation_warnings,
+        "missing_incar_parameter_reasons": missing_incar_parameter_reasons,
         "input_providers": {
             "POSCAR": "provided" if "POSCAR" in planned else "missing",
             "INCAR": "vaspkit" if incar_template else "builtin",
@@ -6499,7 +6653,8 @@ def completed_vasp_task_is_finished(
 
 
 def read_campaign_input_text(path: Path) -> str | None:
-    """Read one complete regular input, bounded to 64 KiB and stable throughout."""
+    """Read one bounded, complete regular input that is stable throughout."""
+    limit = (256 if path.name == "INCAR" else 64) * 1024
     try:
         initial = path.stat()
     except FileNotFoundError:
@@ -6507,14 +6662,14 @@ def read_campaign_input_text(path: Path) -> str | None:
     except OSError as error:
         raise ValueError(f"campaign_family_input_unreadable:{path.name}") from error
     try:
-        if not stat.S_ISREG(initial.st_mode) or initial.st_size > 65_536:
+        if not stat.S_ISREG(initial.st_mode) or initial.st_size > limit:
             raise ValueError(f"campaign_family_input_invalid:{path.name}")
         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
         with os.fdopen(descriptor, "rb") as handle:
             before = os.fstat(handle.fileno())
-            if not stat.S_ISREG(before.st_mode) or before.st_size > 65_536:
+            if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
                 raise ValueError(f"campaign_family_input_invalid:{path.name}")
-            raw = handle.read(65_536)
+            raw = handle.read(limit)
             after = os.fstat(handle.fileno())
         current = path.stat()
     except OSError as error:

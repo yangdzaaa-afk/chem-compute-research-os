@@ -18,6 +18,7 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     configured_execution_mode,
 )
+from chem_compute_vasp.input_compile import replay_legacy_daily_vasp_input_bundle
 from chem_compute_vasp.modeling import (
     VaspCollectedEnergySource,
     VaspCollectedInputBinding,
@@ -215,15 +216,22 @@ def _revalidate_inputs(project, request, plan, mode, *, artifact_scope=False):
         *proposal["evidence_refs"],
     ]
     inputs = {}
+    committed_inputs = {
+        spec["task_payload"]["structure_identity_ref"]: spec["task_payload"]["prepared_input"]
+        for spec in plan["task_specs"]
+    }
     for identity in sorted(structures):
         raw = dict(request["structure_requests"][identity])
         if raw["canonical_structure"]["canonical_object_id"] != identity:
             raise ValueError("explicit structure identity mismatch")
         raw["execution_mode"] = mode.value
         raw["source_refs"] = list(dict.fromkeys([*raw["source_refs"], *sources]))
-        receipt = render_daily_vasp_input_bundle(
-            VaspDailyInputRenderingRequest.model_validate_json(json.dumps(raw))
-        )
+        request_model = VaspDailyInputRenderingRequest.model_validate_json(json.dumps(raw))
+        committed_version = committed_inputs[identity]["render_receipt"]["schema_version"]
+        if committed_version == "chem.compute.vasp.daily-input-rendering.v1":
+            receipt = replay_legacy_daily_vasp_input_bundle(request_model)
+        else:
+            receipt = render_daily_vasp_input_bundle(request_model)
         rendered = receipt.model_dump(mode="json")
         inputs[identity] = {"render_receipt": rendered, "receipt_sha256": sha(rendered)}
     preparation = {

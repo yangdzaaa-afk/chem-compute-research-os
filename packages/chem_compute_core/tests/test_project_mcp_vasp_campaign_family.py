@@ -207,7 +207,7 @@ def test_oversized_family_input_blocks_instead_of_borrowing_lower_priority(
     entry, filename, tmp_path
 ):
     workdir = _write_task(tmp_path, name="static")
-    text = "NSW=0\n#" + "x" * 70_000
+    text = "NSW=0\n#" + "x" * (256 * 1024)
     if filename != "INCAR":
         text = json.dumps({"task_family": "relax", "notes": "x" * 70_000})
     (workdir / filename).write_text(text)
@@ -280,10 +280,10 @@ def test_local_family_input_changed_during_read_blocks(tmp_path, monkeypatch, fi
 
 
 @pytest.mark.parametrize("entry", ["local", "remote-script"])
-def test_complete_incar_at_exact_64kib_boundary_is_usable(entry, tmp_path):
+def test_complete_incar_at_exact_256kib_boundary_is_usable(entry, tmp_path):
     suffix = "\nNSW=0\n"
-    incar = "#" + "x" * (65_536 - len(suffix) - 1) + suffix
-    assert len(incar.encode()) == 65_536
+    incar = "#" + "x" * (256 * 1024 - len(suffix) - 1) + suffix
+    assert len(incar.encode()) == 256 * 1024
     workdir = _write_task(tmp_path, incar=incar)
     if entry == "local":
         task = vasp.classify_vasp_task_dir(workdir, {})

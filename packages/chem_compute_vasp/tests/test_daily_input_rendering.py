@@ -57,6 +57,13 @@ def daily_payload() -> dict:
             "known_limitations": ["synthetic engineering fixture"],
         },
         "incar_tags": {"ENCUT": 400, "EDIFF": 1e-5, "ISMEAR": 0, "ISPIN": 2, "MAGMOM": "1 2 0 0"},
+        "parameter_reasons": {
+            "ENCUT": "合成样例固定为 400 eV 以验证发布时原样保留截断能。",
+            "EDIFF": "合成样例沿用 1e-5 eV 来验证科学计数法的取值保真。",
+            "ISMEAR": "候选统一用 0 对应的高斯展宽以保持占据设置一致。",
+            "ISPIN": "样例在两个金属位点指定非零磁矩。2 启用共线自旋极化。",
+            "MAGMOM": "按样例 Pt Ni C O 的原子顺序指定 1 2 0 0 以检查磁矩数组顺序。",
+        },
         "kpoints": {"mode": "gamma", "mesh": [3, 3, 1], "shift": [0, 0, 0]},
         "potcar_policy": {
             "policy_ref": "policy.1",
@@ -129,6 +136,51 @@ def test_daily_receipt_recovers_and_rejects_content_drift():
     ).hexdigest()
     with pytest.raises(ValueError):
         renderer.restore_daily_vasp_input_bundle(changed, expected_sha256=digest)
+
+
+def test_annotated_receipt_binds_caller_reasons_and_reference_version():
+    payload = daily_payload()
+    payload["task_family"] = "relax"
+    payload["parameter_reasons"] = {
+        "ENCUT": "示例沿用前序相同赝势与截断能以便比较能量变化。",
+        "LHFCALC": "本示例只做半局域优化。该阶段不计算精确交换。",
+    }
+    receipt = render(payload)
+    incar = next(item.content for item in receipt.rendered_files if item.relative_path == "INCAR")
+    lines = incar.splitlines()
+    assert receipt.schema_version == "chem.compute.vasp.daily-input-rendering.v2"
+    assert receipt.request.vasp_version == "6.6.1"
+    assert any(
+        line.startswith("ENCUT = 400 ") and payload["parameter_reasons"]["ENCUT"] in line
+        for line in lines
+    )
+    assert any(
+        line.startswith("# LHFCALC") and payload["parameter_reasons"]["LHFCALC"] in line
+        for line in lines
+    )
+    assert (
+        renderer.restore_daily_vasp_input_bundle(
+            receipt, expected_sha256=renderer.vasp_daily_input_receipt_sha256(receipt)
+        )
+        == receipt
+    )
+
+
+def test_legacy_receipt_restores_original_bytes_and_historical_digest():
+    receipt = render().model_dump(mode="json")
+    receipt["schema_version"] = "chem.compute.vasp.daily-input-rendering.v1"
+    receipt["request"].pop("vasp_version")
+    receipt["request"].pop("parameter_reasons")
+    # Both hashes were captured from v1 before this change.
+    receipt["request_sha256"] = "a8ee7286b99f0b71f96b8890d7f869245d63b16df95d97d9d1613299611ff771"
+    legacy_incar = "EDIFF = 1e-05\nENCUT = 400\nISMEAR = 0\nISPIN = 2\nMAGMOM = 1 2 0 0"
+    incar = next(item for item in receipt["rendered_files"] if item["relative_path"] == "INCAR")
+    incar.update(content=legacy_incar, content_sha256=sha256(legacy_incar.encode()).hexdigest())
+    digest = "4a9e9f9e2f7df0acbc1b3c88a78e4ef04fbbed5a1fe01ef72d1c78038cc660c1"
+    restored = renderer.restore_daily_vasp_input_bundle(receipt, expected_sha256=digest)
+    assert restored.model_dump(mode="json") == receipt
+    assert renderer.vasp_daily_input_receipt_sha256(restored) == digest
+    assert renderer.replay_legacy_daily_vasp_input_bundle(restored.request) == restored
 
 
 def test_external_digest_rejects_coherent_rewrite():

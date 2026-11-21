@@ -7,6 +7,10 @@ import hashlib
 import re
 from pathlib import Path
 
+from chem_compute_vasp.incar_annotations import (
+    missing_task_parameter_reasons,
+    render_annotated_incar,
+)
 from chem_mcp_shared import ToolSpec, object_schema, quote_linux
 from project_remote_inputs import mutation, scoped_paths
 from servers.authorization import (
@@ -295,19 +299,54 @@ def recover_remote_geometry(arguments, source, record, executor):
         snapshot_dir = Path(snapshot["snapshot_workdir"])
         incar_text = (snapshot_dir / "INCAR").read_text()
         updates = validate_restart(incar_text, data.decode(), metadata, mode)
+        incar = incar_values(render_incar_stage(incar_text, updates))
+        reasons = {
+            "ISTART": (
+                "读取已校验的 WAVECAR 作为波函数起点。"
+                if mode != "charge"
+                else "仅复用电荷密度。波函数从头初始化。"
+            ),
+            "ICHARG": (
+                "由已校验的 WAVECAR 中读取的波函数构建初始电荷密度。"
+                if mode == "wavefunction"
+                else "从已校验的 CHGCAR 读取初始电荷密度。"
+            ),
+            **(
+                {"NBANDS": "为保持波函数格式一致而沿用已校验的 WAVECAR 中记录的能带数。"}
+                if "NBANDS" in updates
+                else {}
+            ),
+            **(arguments.get("parameter_reasons") or {}),
+        }
+        annotated_incar = render_annotated_incar(
+            incar,
+            task_family="restart",
+            source="inherited",
+            parameter_reasons=reasons,
+            parameter_sources={name: "explicit" for name in updates},
+            vasp_version=arguments.get("vasp_version"),
+        )
+        missing = list(missing_task_parameter_reasons(incar, reasons))
         local = Path(next_args["local_bundle_dir"])
-        if arguments.get("execute") is not True:
+        if arguments.get("execute") is not True or missing:
             return {
-                "status": "planned",
+                "status": "blocked" if missing and arguments.get("execute") is True else "planned",
+                **(
+                    {"blockers": ["missing_incar_parameter_reasons"]}
+                    if missing and arguments.get("execute") is True
+                    else {}
+                ),
                 "restart_identity": metadata,
                 "incar_overrides": updates,
+                "incar_preview": annotated_incar,
+                "missing_incar_parameter_reasons": missing,
                 "remote_workdir": new,
                 "submission_performed": False,
             }
         local.mkdir(parents=True, exist_ok=False)
         from chem_compute_core.file_output import write_new_bytes
 
-        write_new_bytes(local / "INCAR", render_incar_stage(incar_text, updates).encode())
+        write_new_bytes(local / "INCAR", annotated_incar.encode("utf-8"))
         for name in ("POSCAR", "KPOINTS"):
             write_new_bytes(
                 local / name, data if name == "POSCAR" else (snapshot_dir / name).read_bytes()
@@ -537,8 +576,7 @@ def project_vasp_tools(executor, *, facade=None):
             != assessment["input_sha256"][str(input_directory / "INCAR")]
         ):
             raise ValueError("assessed_stage_parameters_changed")
-        text = render_incar_stage(incar_bytes.decode("utf-8"), updates)
-        incar = incar_values(text)
+        incar = incar_values(render_incar_stage(incar_bytes.decode("utf-8"), updates))
         required = (
             {"IBRION": "-1", "NSW": "0", "ISTART": "0", "ICHARG": "2"}
             if next_stage == "static"
@@ -549,10 +587,28 @@ def project_vasp_tools(executor, *, facade=None):
             and (float(incar.get("POTIM", "0")) <= 0 or int(incar.get("NSW", "0")) < 1)
         ):
             raise ValueError("explicit_stage_incar_parameters_required")
+        annotated_incar = render_annotated_incar(
+            incar,
+            task_family=next_stage,
+            parameter_reasons=values.get("parameter_reasons"),
+            source="inherited",
+            parameter_sources={name.upper(): "explicit" for name in updates},
+            vasp_version=values.get("vasp_version"),
+        )
+        missing = list(missing_task_parameter_reasons(incar, values.get("parameter_reasons")))
+        if missing and values.get("execute") is True:
+            return {
+                "status": "blocked",
+                "blockers": ["missing_incar_parameter_reasons"],
+                "assessment": assessment,
+                "incar_preview": annotated_incar,
+                "missing_incar_parameter_reasons": missing,
+                "submission_performed": False,
+            }
         geometry = source / "CONTCAR" if previous_stage == "relax" else input_directory / "POSCAR"
         data = {
             "POSCAR": geometry.read_bytes(),
-            "INCAR": text.encode(),
+            "INCAR": annotated_incar.encode("utf-8"),
             "KPOINTS": (input_directory / "KPOINTS").read_bytes(),
         }
         if hashlib.sha256(data["POSCAR"]).hexdigest() != assessment["input_sha256"][str(geometry)]:
@@ -637,6 +693,8 @@ def project_vasp_tools(executor, *, facade=None):
                 "status": "planned",
                 "assessment": assessment,
                 "next_task": next_values,
+                "incar_preview": annotated_incar,
+                "missing_incar_parameter_reasons": missing,
                 "submission_performed": False,
             }
         destination.mkdir(exist_ok=False)
@@ -834,6 +892,12 @@ def project_vasp_tools(executor, *, facade=None):
                     "source_dir": {"type": "string"},
                     "stage": {"type": "string", "enum": ["relax", "static"]},
                     "stage_incar_overrides": {"type": "object"},
+                    "parameter_reasons": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                        "description": "Explicit reasons for the selected INCAR settings in the next stage.",
+                    },
+                    "vasp_version": {"type": "string"},
                     "submit_next": {"type": "boolean"},
                 },
                 required=["task_id", "new_task_id", "new_remote_workdir"],

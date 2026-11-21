@@ -59,6 +59,16 @@ def test_daily_render_and_restore_through_source_router(case, mode):
     assert "decision_bound_input_manifest" not in content["render_receipt"]
 
 
+def test_preview_lists_enabled_values_without_task_reasons(case):
+    _, request = case
+    request["parameter_reasons"].pop("ENCUT")
+    preview = call("vasp_input_render_daily", {"request": request}, "assist")
+    assert preview["result_status"] == "ok", preview
+    result = preview["result"]
+    assert result["missing_incar_parameter_reasons"] == ["ENCUT"]
+    assert "missing_incar_parameter_reasons" not in result["render_receipt"]
+
+
 @pytest.mark.parametrize("mode", ["assist", "reproducible", "controlled"])
 def test_daily_tools_publish_strict_readonly_schema(case, mode):
     import chem_mcp_server

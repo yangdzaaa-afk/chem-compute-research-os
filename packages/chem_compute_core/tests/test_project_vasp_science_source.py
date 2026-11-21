@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 import test_daily_project_flow as project_cases
-from test_daily_usability import scientific_source
+from test_daily_usability import STATIC_PARAMETER_REASONS, scientific_source
 
 project = project_cases.project
 
@@ -169,11 +169,19 @@ def test_public_collected_source_reaches_actual_assessment_and_continuation(
         "new_task_id": "retained-static-next",
         "new_remote_workdir": "/scratch/project/retained-static-next",
         "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+        "parameter_reasons": STATIC_PARAMETER_REASONS,
+        "vasp_version": "6.6.1",
     }
     preview = _public(case, "advance", continuation)
     assert preview["status"] == "planned", preview
     assert "chem.compute.retained-vasp-collection.v1" not in json.dumps(preview)
     destination = Path(case.arguments["project_root"]) / continuation["new_task_id"]
+    assert not destination.exists()
+    missing = _public(
+        case, "advance", continuation | {"execute": True, "parameter_reasons": {}}
+    )
+    assert missing["blockers"] == ["missing_incar_parameter_reasons"]
+    assert set(missing["missing_incar_parameter_reasons"]) == set(STATIC_PARAMETER_REASONS)
     assert not destination.exists()
     prepared = _public(case, "advance", continuation | {"execute": True, "submit_next": False})
     assert prepared["status"] == "stage_inputs_prepared", prepared
@@ -181,7 +189,12 @@ def test_public_collected_source_reaches_actual_assessment_and_continuation(
     assert (destination / "POSCAR").read_bytes() == case.final_geometry
     assert (case.original / "POSCAR").read_bytes() == case.original_geometry
     assert (destination / "KPOINTS").read_bytes() == (case.original / "KPOINTS").read_bytes()
-    assert "IBRION = -1" in (destination / "INCAR").read_text()
+    incar = (destination / "INCAR").read_text(encoding="utf-8")
+    assert incar == preview["incar_preview"]
+    assert any(
+        line.startswith("IBRION = -1") and "在已优化结构上只计算静态电子能量。" in line
+        for line in incar.splitlines()
+    )
     if case.layout == "full":
         assert prepared["next_task"]["remote_input_sources"] == {
             "POTCAR": case.arguments["remote_workdir"] + "/POTCAR"
@@ -347,6 +360,7 @@ def test_retained_science_ignores_caller_substituted_input_workdir(
             "new_task_id": "trusted-input-next",
             "new_remote_workdir": "/scratch/project/trusted-input-next",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+            "parameter_reasons": STATIC_PARAMETER_REASONS,
             "execute": True,
         },
     )
@@ -384,6 +398,7 @@ def test_advance_revalidates_collected_source_after_assessment_before_creating_d
             "new_task_id": "changed-source-next",
             "new_remote_workdir": "/scratch/project/changed-source-next",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+            "parameter_reasons": STATIC_PARAMETER_REASONS,
             "execute": True,
         },
     )
@@ -424,6 +439,14 @@ def test_static_to_frequency_uses_original_static_poscar_and_retains_remote_potc
                 "POTIM": 0.015,
                 "ISTART": 0,
                 "ICHARG": 2,
+            },
+            "parameter_reasons": {
+                "IBRION": "用该已收集静态结构的有限差分计算振动频率。",
+                "NFREE": "使用正负两个位移计算中心差分。",
+                "NSW": "按当前活动自由度设置足够的离子步上限。",
+                "POTIM": "采用该频率测试指定的位移步长。",
+                "ISTART": "父静态输入对应的波函数文件未被保留。本阶段重新初始化。",
+                "ICHARG": "父静态计算未提供核对过的 CHGCAR。本阶段从原子电荷叠加开始。",
             },
             "execute": True,
         },

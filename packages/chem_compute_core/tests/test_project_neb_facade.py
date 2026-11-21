@@ -89,6 +89,8 @@ def test_neb_prepare_preview_runs_real_compiler_and_review_without_input_writes(
     assert stages["local_generation"]["profile"] == "neb"
     assert stages["local_generation"]["files"]["INCAR"]["written"] is False
     assert "IMAGES = 1" in stages["local_generation"]["files"]["INCAR"]["content"]
+    assert "IMAGES" not in stages["local_generation"]["missing_incar_parameter_reasons"]
+    assert "ENCUT" in stages["local_generation"]["missing_incar_parameter_reasons"]
 
 
 def test_neb_prepare_public_schema_accepts_project_lease_fields(neb_facade):
@@ -121,11 +123,35 @@ def test_neb_prepare_execute_writes_exact_images_when_hardlinks_are_unsupported(
         raise OSError(errno.ENOTSUP, "hard links are unsupported by this filesystem")
 
     monkeypatch.setattr(chem_compute_core.file_output.os, "link", unsupported_hardlink)
-    result = case.server.chem_compute_project_prepare(
+    rejected = case.server.chem_compute_project_prepare(
         {
             **case.arguments,
             "execute": True,
             "input_bundle_arguments": {"potcar_path": str(source)},
+        }
+    )
+    assert rejected["status"] == "blocked", rejected
+    generation = rejected["prepare_stages"]["local_generation"]
+    assert generation["blockers"] == ["missing_incar_parameter_reasons"]
+    assert set(generation["missing_incar_parameter_reasons"]) == {
+        "ENCUT", "EDIFF", "IBRION", "POTIM", "LCLIMB", "SPRING",
+    }
+    assert not case.bundle.exists()
+    result = case.server.chem_compute_project_prepare(
+        {
+            **case.arguments,
+            "execute": True,
+            "input_bundle_arguments": {
+                "potcar_path": str(source),
+                "parameter_reasons": {
+                    "ENCUT": "每张图像沿用氢原子的相同截断能以固定比较路径能量时的基组。",
+                    "EDIFF": "各图像采用同一电子收敛阈值以统一电子误差控制标准。",
+                    "IBRION": "用该路径测试指定的简化动力学积分器处理图像坐标。",
+                    "POTIM": "用该路径测试指定的短积分步长限制每一步位移。",
+                    "LCLIMB": "使路径上能量最高的中间图像向鞍点爬升。",
+                    "SPRING": "通过同一弹簧参数维持两端点之间图像的间隔。",
+                },
+            },
         }
     )
     assert result["status"] == "planned", result

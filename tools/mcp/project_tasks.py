@@ -1513,6 +1513,12 @@ def project_task_tools(executor, *, facade=None):
                         "type": "string",
                         "enum": ["wavefunction", "charge", "wavefunction_and_charge"],
                     },
+                    "parameter_reasons": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                        "description": "Explicit reasons for selected INCAR settings in electronic recovery.",
+                    },
+                    "vasp_version": {"type": "string"},
                 },
                 required=["task_id", "new_task_id"],
             ),

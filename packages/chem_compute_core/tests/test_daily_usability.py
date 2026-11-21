@@ -542,6 +542,14 @@ def test_public_tools_are_discoverable_in_assist_mode(project):
     assert result["call_status"] == "ok", result
 
 
+STATIC_PARAMETER_REASONS = {
+    "IBRION": "在已优化结构上只计算静态电子能量。",
+    "NSW": "保留已通过受力检查的坐标以避免再移动原子。",
+    "ISTART": "本阶段没有校验过的波函数文件。波函数从头初始化。",
+    "ICHARG": "本阶段没有传入电荷密度文件。电荷密度从原子电荷叠加起算。",
+}
+
+
 def scientific_source(args):
     from project_tasks import save_task_event
 
@@ -586,6 +594,7 @@ def test_advance_prepares_and_submits_only_after_independent_science_gate(projec
         "execute": True,
         "submit_next": True,
         "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
+        "parameter_reasons": STATIC_PARAMETER_REASONS,
     }
     result = tool("advance", None, facade)(values)
     assert result["submission_performed"], result
@@ -670,6 +679,83 @@ def test_geometry_recovery_uses_contcar_and_preserves_source(project, monkeypatc
     assert result["status"] == "planned", result
     assert staged[0]["remote_input_sources"]["POSCAR"] == args["remote_workdir"] + "/CONTCAR"
     assert staged[0]["expected_remote_hashes"]["POSCAR"]
+
+
+def test_electronic_recovery_requires_reasons_for_inherited_incar_tags(project, monkeypatch):
+    import base64
+    import json
+
+    import project_vasp
+    from servers import vasp
+
+    _, args, _ = project
+    args, source = scientific_source(args)
+    monkeypatch.setattr(
+        vasp,
+        "vasp_validate_input_set",
+        lambda _: {
+            "status": "ok",
+            "snapshot_workdir": str(source),
+            "remote": {"files": [{"name": "POTCAR", "sha256": "a" * 64}]},
+        },
+    )
+    staged = []
+    monkeypatch.setattr(
+        project_vasp,
+        "stage_remote_inputs",
+        lambda values, executor: staged.append(values) or {"status": "staged"},
+    )
+
+    def executor(**kwargs):
+        if kwargs["tool_id"] == "read_contcar":
+            stdout = base64.b64encode((source / "CONTCAR").read_bytes()).decode()
+        else:
+            assert kwargs["tool_id"] == "checkpoint_integrity"
+            stdout = json.dumps(
+                {
+                    "CHGCAR": {
+                        "sha256": "b" * 64,
+                        "cell": [10, 0, 0, 0, 10, 0, 0, 0, 10],
+                        "atom_counts": [1],
+                        "symbols": ["H"],
+                        "density_grids": 1,
+                    }
+                }
+            )
+        return {"status": "completed", "stdout": stdout}
+
+    record = {"task_id": args["task_id"], "scheduler_terminal_confirmed": True}
+    request = {
+        **args,
+        "recovery_mode": "electronic",
+        "electronic_restart_mode": "charge",
+        "new_task_id": "restart-checked-charge",
+        "new_remote_workdir": "/scratch/project/restart-checked-charge",
+        "execute": True,
+    }
+    missing = project_vasp.recover_remote_geometry(request, args, record, executor)
+    destination = Path(args["project_root"]) / request["new_task_id"]
+    assert missing["blockers"] == ["missing_incar_parameter_reasons"]
+    assert missing["missing_incar_parameter_reasons"] == ["IBRION", "NSW"]
+    assert not destination.exists()
+    assert staged == []
+
+    result = project_vasp.recover_remote_geometry(
+        request
+        | {
+            "parameter_reasons": {
+                "IBRION": "保留父任务的结构优化算法以继续该氢原子弛豫。",
+                "NSW": "延用父任务的上限以允许继续优化已核验的结构。",
+            }
+        },
+        args,
+        record,
+        executor,
+    )
+    assert result["status"] == "staged", result
+    incar = (destination / "INCAR").read_text(encoding="utf-8")
+    assert "ICHARG = 1  # 从已校验的 CHGCAR 读取初始电荷密度。" in incar
+    assert "NSW = 800  # 延用父任务的上限" in incar
 
 
 def test_project_concurrency_limit_comes_from_lease_not_call(project):
