@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -153,18 +155,32 @@ def test_vaspkit_vtst_mcp_returns_profile_without_running_tools() -> None:
         process.kill()
 
 
-def test_vaspkit_vtst_profile_remote_probe_reports_executable(monkeypatch: Any) -> None:
+@pytest.mark.skipif(os.name == "nt", reason="Remote probe requires Bash")
+def test_vaspkit_vtst_profile_remote_probe_reports_executable(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     from chem_mcp_server import vaspkit_vtst_profile
 
+    executable = tmp_path / "vaspkit"
+    executable.write_text(
+        "#!/bin/sh\nprintf '%s\\n' '+---+' '| VASPKIT Version 1.3.0 (01 Aug. 2021) |'\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
     calls = {}
 
     def fake_run_remote_process(**kwargs: Any) -> dict[str, object]:
         calls.update(kwargs)
-        return {
-            "status": "completed",
-            "stdout": "__CHEM_VASPKIT_PROBE__|module_status=0|path=/opt/vaspkit/vaspkit|version=VASPKIT 1.4.0\n",
-        }
+        remote_script = shlex.split(kwargs["remote_command"])[-1]
+        completed = subprocess.run(
+            ["bash", "-c", remote_script],
+            env={**os.environ, "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return {"status": "completed", "stdout": completed.stdout}
 
     monkeypatch.setattr("chem_mcp_server.run_remote_process", fake_run_remote_process)
 
@@ -173,8 +189,55 @@ def test_vaspkit_vtst_profile_remote_probe_reports_executable(monkeypatch: Any) 
     assert payload["remote"]["vaspkit_seen"] is True
     assert payload["remote"]["vaspkit_availability"] == "available"
     assert payload["remote"]["vaspkit_availability_source"] == "remote_probe"
-    assert payload["remote"]["vaspkit_probe"]["path"] == "/opt/vaspkit/vaspkit"
+    assert payload["remote"]["vaspkit_probe"]["path"] == str(executable)
+    assert payload["remote"]["vaspkit_probe"]["version"] == "1.3.0"
+    assert "module load" not in calls["remote_command"]
     assert payload["remote"]["target"] == calls["target"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Remote command requires Bash")
+def test_vaspkit_remote_expected_outputs_are_observed_in_execution_directory(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server as server
+
+    client = tmp_path / "client"
+    remote = tmp_path / "remote case"
+    client.mkdir()
+    remote.mkdir()
+    (client / "missing.dat").write_text("unrelated local file", encoding="utf-8")
+
+    def fake_ssh(**kwargs: Any) -> dict[str, object]:
+        return server.run_process(
+            command=shlex.split(kwargs["remote_command"]),
+            workdir=str(client),
+            timeout_seconds=5,
+            expected_outputs=kwargs["expected_outputs"],
+            tool_id="vaspkit",
+            env_id="remote:test",
+            side_effect_level="P2_local_science_tool",
+            stdin_text=kwargs["stdin_text"],
+        )
+
+    monkeypatch.setattr(server, "run_remote_process", fake_ssh)
+    result = server.vaspkit_run_command(
+        {
+            "backend": "remote",
+            "workdir": str(remote),
+            "executable": "bash",
+            "args": ["-c", "cat > 'result file.dat'; echo diagnostic >&2; exit 24"],
+            "stdin_lines": ["111"],
+            "expected_outputs": ["result file.dat", "missing.dat"],
+        }
+    )
+
+    assert result["exit_code"] == 24
+    assert result["stderr"] == "diagnostic\n"
+    assert result["artifacts"] == [
+        {"path": str(remote / "result file.dat"), "exists": True, "size": 4},
+        {"path": str(remote / "missing.dat"), "exists": False, "size": None},
+    ]
 
 
 def test_vaspkit_vtst_required_postprocess_tools_parse_fixtures(tmp_path: Path) -> None:

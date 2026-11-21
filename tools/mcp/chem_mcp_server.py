@@ -16942,6 +16942,11 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                    "tty": {
+                        "type": "boolean",
+                        "description": "Use a remote terminal for VASPKIT prompts that read from the terminal device. Terminal output combines stdout and stderr.",
+                        "default": False,
+                    },
                 },
                 required=["backend", "task_lines"],
             ),
@@ -16960,6 +16965,11 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "expected_outputs": {"type": "array", "items": {"type": "string"}},
+                    "tty": {
+                        "type": "boolean",
+                        "description": "Use a remote terminal for interactive prompts. Terminal output combines stdout and stderr.",
+                        "default": False,
+                    },
                 },
                 required=["backend"],
             ),
@@ -25097,12 +25107,13 @@ def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
         probe_script = "\n".join(
             [
                 "set +e",
-                "module_status=not_available",
-                "if command -v module >/dev/null 2>&1; then module load VASPKIT/1.4.0 >/dev/null 2>&1; module_status=$?; fi",
                 "vaspkit_path=$(command -v vaspkit 2>/dev/null || true)",
                 "vaspkit_version=",
-                'if [ -n "$vaspkit_path" ]; then vaspkit_version=$(vaspkit -version 2>&1 | head -n 1); fi',
-                'printf \'__CHEM_VASPKIT_PROBE__|module_status=%s|path=%s|version=%s\\n\' "$module_status" "$vaspkit_path" "$vaspkit_version"',
+                'if [ -n "$vaspkit_path" ]; then',
+                '  vaspkit_version=$("$vaspkit_path" -help 2>&1 | '
+                r"sed -nE 's/.*VASPKIT[[:space:]]+Version:?[[:space:]]+([0-9][0-9.]+).*/\1/p' | head -n 1)",
+                "fi",
+                'printf \'__CHEM_VASPKIT_PROBE__|path=%s|version=%s\\n\' "$vaspkit_path" "$vaspkit_version"',
             ]
         )
         execution = run_remote_process(
@@ -25135,7 +25146,7 @@ def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
             "available": available,
             "path": path,
             "version": optional_string(fields.get("version")),
-            "module_status": fields.get("module_status"),
+            "module_status": "default_path",
             "execution": execution,
         }
         if execution.get("status") != "completed":
@@ -25160,7 +25171,7 @@ def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
             else "static_audit_or_unverified",
             "vaspkit_probe": probe,
             "vtst_tools_seen": [tool for tool in vtst_tools if tool in audit_text],
-            "module_hints": ["VASPKIT/1.4.0", "vtstscripts/1029"],
+            "module_hints": ["vtstscripts/1029"],
         },
         "legacy_refs": [
             r"vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py",
@@ -25185,6 +25196,7 @@ def vaspkit_run_task(arguments: JsonDict) -> JsonDict:
         timeout_seconds=int(arguments.get("timeout_seconds") or 600),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
         tool_id="vaspkit",
+        tty=bool(arguments.get("tty")),
     )
 
 
@@ -25201,6 +25213,7 @@ def vaspkit_run_command(arguments: JsonDict) -> JsonDict:
         timeout_seconds=int(arguments.get("timeout_seconds") or 600),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
         tool_id=Path(executable).name,
+        tty=bool(arguments.get("tty")),
     )
 
 
@@ -25760,8 +25773,11 @@ def run_backend_command_with_input(
     timeout_seconds: int,
     expected_outputs: list[str],
     tool_id: str,
+    tty: bool = False,
 ) -> JsonDict:
     normalized = backend.lower()
+    if tty and normalized != "remote":
+        raise ValueError("tty requires backend=remote")
     if normalized == "wsl":
         command = wsl_command_line(executable=executable, args=args, workdir=workdir)
         return run_process(
@@ -25779,17 +25795,73 @@ def run_backend_command_with_input(
         lines = ["set -e"]
         if workdir:
             lines.append(f"cd {quote_linux(workdir)}")
-        lines.append(quote_linux_args([executable, *args]))
+        command = quote_linux_args([executable, *args])
+        if tty:
+            command = quote_linux_args(
+                ["script", "-qefc", f"stty -echo && exec {command}", "/dev/null"]
+            )
+        output_marker = "__CHEM_REMOTE_EXPECTED_OUTPUTS__"
+        if expected_outputs:
+            # The SSH client runs in PROJECT_ROOT. Observe files before leaving the remote shell.
+            lines.extend(
+                [
+                    "run_status=0",
+                    f"{command} || run_status=$?",
+                    f'printf "\\n{output_marker}\\n%s\\n" "$PWD" >&2',
+                    f"for output in {quote_linux_args(expected_outputs)}; do",
+                    '  if [ -f "$output" ]; then',
+                    '    size=$(stat -Lc %s -- "$output" 2>/dev/null || '
+                    'stat -Lf %z -- "$output" 2>/dev/null) || size=present',
+                    '    printf "%s\\n" "$size" >&2',
+                    '  elif [ -e "$output" ]; then',
+                    '    printf "present\\n" >&2',
+                    "  else",
+                    '    printf "missing\\n" >&2',
+                    "  fi",
+                    "done",
+                    'exit "$run_status"',
+                ]
+            )
+        else:
+            lines.append(command)
         remote_command = "bash -lc " + quote_linux("\n".join(lines))
-        return run_remote_process(
+        result = run_remote_process(
             target=target,
             remote_command=remote_command,
             timeout_seconds=timeout_seconds,
-            expected_outputs=expected_outputs,
+            expected_outputs=[],
             tool_id=tool_id,
             side_effect_level=classify_tool_side_effect(tool_id),
             stdin_text=stdin_text,
         )
+        if expected_outputs:
+            stderr, separator, receipt = result["stderr"].rpartition(f"\n{output_marker}\n")
+            rows = receipt.splitlines()
+            if (
+                separator
+                and len(rows) == 1 + len(expected_outputs)
+                and posixpath.isabs(rows[0])
+                and all(
+                    value in {"missing", "present"} or (value.isascii() and value.isdigit())
+                    for value in rows[1:]
+                )
+            ):
+                remote_workdir, *observed = rows
+                result["stderr"] = stderr
+                result["artifacts"] = [
+                    {
+                        "path": posixpath.normpath(posixpath.join(remote_workdir, output)),
+                        "exists": value != "missing",
+                        "size": int(value) if value.isascii() and value.isdigit() else None,
+                    }
+                    for output, value in zip(expected_outputs, observed, strict=True)
+                ]
+                result["artifact_check_status"] = (
+                    "missing" if "missing" in observed else "observed"
+                )
+            else:
+                result["artifact_check_status"] = "unavailable"
+        return result
     if normalized == "local-wrapper":
         registry = local_tool_registry()
         wrapper_id = Path(executable).stem.lower()
