@@ -1,6 +1,6 @@
 # Chem Compute
 
-这是给 Codex 调用的计算化学工具开发仓库。当前优先完善实际使用中的输入准备、检查、提交、进度查询、结果回收和解释。使用说明见 [日常计算流程](docs/MCP_DAILY_USE.md)，安装说明见 [跨电脑独立安装](docs/MCP_PORTABLE_INSTALL.md)。真实项目和运行记录保存在开发仓库之外。
+这是给 Codex 调用的计算化学工具开发仓库。当前优先完善实际使用中的输入准备、检查、提交、进度查询、结果回收和解释。使用说明见 [日常计算流程](docs/MCP_DAILY_USE.md)，安装说明见 [跨电脑独立安装](docs/MCP_PORTABLE_INSTALL.md)。真实项目和运行记录保存在开发仓库之外。VASP 标签可按名称或功能查阅。 [INCAR 标签参考](docs/usage/VASP_INCAR_TAG_REFERENCE.md)
 
 面向 Codex 的安装入口是 `python tools/codex_install.py`，支持 `check`、`install` 和 `verify` 三个动作。`verify` 核对安装清单、文件哈希和运行依赖导入，不表示 MCP `initialize`/`list_tools` 握手已完成；便携安装 smoke 单独执行该握手。它只安装当前项目程序，缺失 Python 库只提示用户处理，不安装集群软件、不修改 Codex 全局配置。
 

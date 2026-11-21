@@ -63,6 +63,8 @@ _FORBIDDEN_OUTPUTS = {
 }
 _DAILY_RENDERING_V1 = "chem.compute.vasp.daily-input-rendering.v1"
 _DAILY_RENDERING_V2 = "chem.compute.vasp.daily-input-rendering.v2"
+_DAILY_RENDERING_V3 = "chem.compute.vasp.daily-input-rendering.v3"
+HISTORICAL_DAILY_VASP_RENDERING_VERSIONS = (_DAILY_RENDERING_V2, _DAILY_RENDERING_V1)
 _INCAR_CONTEXT_FIELDS = {"parameter_reasons", "task_family", "vasp_version"}
 _FORBIDDEN_SIDE_EFFECTS = {
     "network_call",
@@ -363,6 +365,7 @@ class VaspDailyInputRenderingReceipt(BaseModel):
     schema_version: Literal[
         "chem.compute.vasp.daily-input-rendering.v1",
         "chem.compute.vasp.daily-input-rendering.v2",
+        "chem.compute.vasp.daily-input-rendering.v3",
     ] = _DAILY_RENDERING_V1
     request: VaspDailyInputRenderingRequest
     request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -395,7 +398,7 @@ class VaspDailyInputRenderingReceipt(BaseModel):
             raise ValueError("daily rendering request digest drift")
         expected = [
             item.model_dump(mode="json")
-            for item in _render_vasp_input_files(request, legacy_incar=legacy)
+            for item in _render_vasp_input_files(request, incar_receipt_version=self.schema_version)
         ]
         if [item.model_dump(mode="json") for item in self.rendered_files] != expected:
             raise ValueError("daily rendered files differ from explicit request")
@@ -405,22 +408,26 @@ class VaspDailyInputRenderingReceipt(BaseModel):
 def render_daily_vasp_input_bundle(
     request: VaspDailyInputRenderingRequest,
 ) -> VaspDailyInputRenderingReceipt:
-    return _render_daily_vasp_input_bundle(request, legacy=False)
+    return replay_daily_vasp_input_bundle(request, schema_version=_DAILY_RENDERING_V3)
 
 
 def replay_legacy_daily_vasp_input_bundle(
     request: VaspDailyInputRenderingRequest,
 ) -> VaspDailyInputRenderingReceipt:
     """Reproduce v1 bytes for comparison with an existing historical commitment."""
-    return _render_daily_vasp_input_bundle(request, legacy=True)
+    return replay_daily_vasp_input_bundle(request, schema_version=_DAILY_RENDERING_V1)
 
 
-def _render_daily_vasp_input_bundle(
+def replay_daily_vasp_input_bundle(
     request: VaspDailyInputRenderingRequest,
     *,
-    legacy: bool,
+    schema_version: str,
 ) -> VaspDailyInputRenderingReceipt:
+    """Recompute the representation of a known receipt version."""
+    if schema_version not in {_DAILY_RENDERING_V1, _DAILY_RENDERING_V2, _DAILY_RENDERING_V3}:
+        raise ValueError("unsupported daily VASP rendering version")
     # Reparse nested models too: model_copy and later list mutation bypass validation.
+    legacy = schema_version == _DAILY_RENDERING_V1
     if legacy and request.model_fields_set & _INCAR_CONTEXT_FIELDS:
         raise ValueError("legacy daily VASP receipt cannot contain INCAR annotation context")
     payload = request.model_dump(mode="json")
@@ -430,10 +437,10 @@ def _render_daily_vasp_input_bundle(
         json.dumps(payload, allow_nan=False)
     )
     return VaspDailyInputRenderingReceipt(
-        schema_version=_DAILY_RENDERING_V1 if legacy else _DAILY_RENDERING_V2,
+        schema_version=schema_version,
         request=request,
         request_sha256=_daily_payload_sha256(request.model_dump(mode="json")),
-        rendered_files=_render_vasp_input_files(request, legacy_incar=legacy),
+        rendered_files=_render_vasp_input_files(request, incar_receipt_version=schema_version),
     )
 
 
@@ -1722,7 +1729,7 @@ def _ordered_element_labels(atom_labels: list[str]) -> list[str]:
 def _render_vasp_input_files(
     request: VaspInputRenderingRequest | VaspDailyInputRenderingRequest,
     *,
-    legacy_incar: bool = False,
+    incar_receipt_version: str = _DAILY_RENDERING_V3,
 ) -> list[VaspRenderedInputFile]:
     element_order = _ordered_element_labels(request.coordinate_set.atom_labels)
     element_counts = [
@@ -1739,12 +1746,13 @@ def _render_vasp_input_files(
             role="parameter_input",
             content=(
                 _render_legacy_incar(request.incar_tags)
-                if legacy_incar
+                if incar_receipt_version == _DAILY_RENDERING_V1
                 else render_annotated_incar(
                     {tag: _format_incar_value(value) for tag, value in request.incar_tags.items()},
                     task_family=request.task_family or "unspecified",
                     parameter_reasons=request.parameter_reasons,
                     vasp_version=request.vasp_version,
+                    display_full_catalog=incar_receipt_version == _DAILY_RENDERING_V2,
                 )
             ),
         ),

@@ -18,7 +18,7 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     configured_execution_mode,
 )
-from chem_compute_vasp.input_compile import replay_legacy_daily_vasp_input_bundle
+from chem_compute_vasp.input_compile import replay_daily_vasp_input_bundle
 from chem_compute_vasp.modeling import (
     VaspCollectedEnergySource,
     VaspCollectedInputBinding,
@@ -31,7 +31,6 @@ from chem_compute_campaign import MlCandidateStatePlan
 from chem_compute_core import QueueTaskSpec, QueueTaskState, read_sqlite_queue_tasks
 from chem_compute_vasp import (
     VaspDailyInputRenderingRequest,
-    render_daily_vasp_input_bundle,
     restore_daily_vasp_input_bundle,
 )
 from servers.authorization import (
@@ -228,10 +227,7 @@ def _revalidate_inputs(project, request, plan, mode, *, artifact_scope=False):
         raw["source_refs"] = list(dict.fromkeys([*raw["source_refs"], *sources]))
         request_model = VaspDailyInputRenderingRequest.model_validate_json(json.dumps(raw))
         committed_version = committed_inputs[identity]["render_receipt"]["schema_version"]
-        if committed_version == "chem.compute.vasp.daily-input-rendering.v1":
-            receipt = replay_legacy_daily_vasp_input_bundle(request_model)
-        else:
-            receipt = render_daily_vasp_input_bundle(request_model)
+        receipt = replay_daily_vasp_input_bundle(request_model, schema_version=committed_version)
         rendered = receipt.model_dump(mode="json")
         inputs[identity] = {"render_receipt": rendered, "receipt_sha256": sha(rendered)}
     preparation = {

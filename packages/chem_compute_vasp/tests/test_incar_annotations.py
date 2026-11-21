@@ -22,6 +22,7 @@ def test_complete_chinese_catalog_preserves_only_active_assignments():
             "XC1_P1": "复现参考方法对第一种泛函分量的定义，保留参考值 0.18。",
         },
         source="template",
+        display_full_catalog=True,
     )
     assert incar_values(text) == incar_values(original)
     assert text.splitlines()[0].startswith("# VASP 6.6.1")
@@ -36,6 +37,27 @@ def test_complete_chinese_catalog_preserves_only_active_assignments():
     disabled = re.findall(r"^# (\S+)  # 此项会[^\n]+", text, re.MULTILINE)
     assert set(disabled) == set(catalog) - {"ENCUT", "ISIF", "LCHARG"}
     assert len(disabled) == len(set(disabled))
+
+
+def test_compact_incar_shows_relevant_omissions_without_adding_settings():
+    original = "ENCUT = 520\nISIF = 2\nLCHARG = .FALSE.\n"
+    text = render_annotated_incar(
+        incar_values(original),
+        task_family="relax",
+        parameter_reasons={
+            "ENCUT": "沿用表面和吸附态可比的平面波截断能。",
+            "LSORBIT": "先优化几何，自旋轨道耦合留到下一阶段计算磁各向异性时加入。",
+        },
+    )
+
+    assert incar_values(text) == incar_values(original)
+    assert "ENCUT = 520  # 沿用表面和吸附态可比的平面波截断能。" in text
+    assert "# LSORBIT  # 本次省略：先优化几何" in text
+    assert re.search(r"^# ISTART +# 默认行为：.*WAVECAR", text, re.MULTILINE)
+    assert "# HFSCREEN " not in text
+    assert "# ── 机器学习力场与训练采样 ──" not in text
+    assert "docs/usage/VASP_INCAR_TAG_REFERENCE.md" in text
+    assert len(text.splitlines()) < 65
 
 
 def test_missing_override_reason_is_visible_without_inventing_evidence():

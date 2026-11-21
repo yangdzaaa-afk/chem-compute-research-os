@@ -651,7 +651,7 @@ def vasp_modeling_tools() -> list[ToolSpec]:
             for name, description, restore, handler in (
                 (
                     "vasp_input_render_daily",
-                    "Render explicit canonical structure, constraints, method and VASP parameters in memory in assist/reproducible mode; no research package or writes.",
+                    "Preview explicit canonical structure, constraints, method and VASP parameters in memory in assist/reproducible mode. INCAR includes active assignments, relevant omitted tags, and significant VASP defaults.",
                     False,
                     vasp_input_render_daily,
                 ),

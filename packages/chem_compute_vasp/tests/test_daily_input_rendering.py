@@ -148,7 +148,7 @@ def test_annotated_receipt_binds_caller_reasons_and_reference_version():
     receipt = render(payload)
     incar = next(item.content for item in receipt.rendered_files if item.relative_path == "INCAR")
     lines = incar.splitlines()
-    assert receipt.schema_version == "chem.compute.vasp.daily-input-rendering.v2"
+    assert receipt.schema_version == "chem.compute.vasp.daily-input-rendering.v3"
     assert receipt.request.vasp_version == "6.6.1"
     assert any(
         line.startswith("ENCUT = 400 ") and payload["parameter_reasons"]["ENCUT"] in line
@@ -158,9 +158,31 @@ def test_annotated_receipt_binds_caller_reasons_and_reference_version():
         line.startswith("# LHFCALC") and payload["parameter_reasons"]["LHFCALC"] in line
         for line in lines
     )
+    assert not any(line.startswith("# ML_CX ") for line in lines)
     assert (
         renderer.restore_daily_vasp_input_bundle(
             receipt, expected_sha256=renderer.vasp_daily_input_receipt_sha256(receipt)
+        )
+        == receipt
+    )
+
+
+def test_v2_daily_input_replay_matches_historical_digest():
+    request = renderer.VaspDailyInputRenderingRequest.model_validate_json(
+        json.dumps(daily_payload())
+    )
+    receipt = renderer.replay_daily_vasp_input_bundle(
+        request, schema_version="chem.compute.vasp.daily-input-rendering.v2"
+    )
+    incar = next(item for item in receipt.rendered_files if item.relative_path == "INCAR")
+    assert (
+        incar.content_sha256 == "f6553cebc3841c7eb451259c6d7f08794e2d899feef811ffc9b860b477329b07"
+    )
+    digest = "38352bdbed47ba5d99f591b2544e2c0e6312fe9c0652d25e2c67ccc31895ecb1"
+    assert renderer.vasp_daily_input_receipt_sha256(receipt) == digest
+    assert (
+        renderer.restore_daily_vasp_input_bundle(
+            receipt.model_dump(mode="json"), expected_sha256=digest
         )
         == receipt
     )

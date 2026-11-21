@@ -1,11 +1,12 @@
 # ruff: noqa: RUF001
-"""Render VASP's active assignments with a Chinese review of the full catalog."""
+"""Render VASP assignments and relevant Chinese notes."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
 
+from chem_compute_vasp.incar_behavior import implicit_parameter_notes
 from chem_compute_vasp.incar_catalog import (
     DEFAULT_VASP_VERSION,
     INCAR_TAG_GROUPS,
@@ -87,8 +88,9 @@ def render_annotated_incar(
     source: str = "explicit",
     vasp_version: str | None = None,
     parameter_sources: Mapping[str, str] | None = None,
+    display_full_catalog: bool = False,
 ) -> str:
-    """Emit one assignment or disabled catalog entry per line."""
+    """Write active assignments and pertinent omissions, or replay the historical layout."""
     version = vasp_version or DEFAULT_VASP_VERSION
     if version != DEFAULT_VASP_VERSION:
         raise ValueError(
@@ -111,34 +113,78 @@ def render_annotated_incar(
         reasons[key.strip().upper()] = " ".join(value.split())
     sources = {tag.upper(): value for tag, value in (parameter_sources or {}).items()}
     family = _TASK_NAMES.get(task_family.lower(), task_family)
-    lines = [
-        f"# VASP {version} 公开 INCAR 标签目录 · {TAG_CATALOG_DATE} · 任务：{family}",
-        f"# 标签参考：{TAG_CATALOG_SOURCE}",
-        "# 行首有井号的条目未显式赋值。VASP 可根据其他标签、输入文件或默认值决定行为。",
-        "# 当前启用的赋值列在所在分组前面。带编号的标签族保留官方写法。",
-    ]
+    if display_full_catalog:
+        lines = [
+            f"# VASP {version} 公开 INCAR 标签目录 · {TAG_CATALOG_DATE} · 任务：{family}",
+            f"# 标签参考：{TAG_CATALOG_SOURCE}",
+            "# 行首有井号的条目未显式赋值。VASP 可根据其他标签、输入文件或默认值决定行为。",
+            "# 当前启用的赋值列在所在分组前面。带编号的标签族保留官方写法。",
+        ]
+        notes = {}
+    else:
+        lines = [
+            f"# VASP {version} 参考版本 · 任务：{family}",
+            "# 行首有井号的参数只作说明。默认行为以 VASP 实际读取的输入为准。",
+            "# 完整中文目录见 Chem Compute 安装目录或仓库内的 docs/usage/VASP_INCAR_TAG_REFERENCE.md。",
+            f"# 官方标签索引：{TAG_CATALOG_SOURCE}",
+        ]
+        notes = _compact_omissions(active, reasons, task_family=task_family)
     emitted: set[str] = set()
+    noted: set[str] = set()
     for heading, omitted, tag_text in INCAR_TAG_GROUPS:
         catalog_tags = tag_text.split()
         catalog_lookup = {tag.upper() for tag in catalog_tags}
         group_active = [tag for tag in active if _lookup_group_tag(tag).upper() in catalog_lookup]
-        lines.extend(("", _RULE, "# " + heading, _RULE))
+        group_notes = [tag for tag in notes if _lookup_group_tag(tag).upper() in catalog_lookup]
+        if display_full_catalog:
+            lines.extend(("", _RULE, "# " + heading, _RULE))
+        elif group_active or group_notes:
+            lines.extend(("", f"# ── {heading} ──"))
         for tag in group_active:
             lines.append(
                 _active_line(tag, active[tag], task_family, reasons, sources.get(tag, source))
             )
         emitted.update(group_active)
-        for tag in catalog_tags:
-            if tag.upper() not in active:
-                review = reasons.get(tag.upper()) or _inactive_reason(tag, family, omitted)
-                lines.append(f"# {tag}  # {review}")
-    if remaining := active.keys() - emitted:
-        lines.extend(("", _RULE, "# 本任务显式使用的扩展标签", _RULE))
+        if display_full_catalog:
+            for tag in catalog_tags:
+                if tag.upper() not in active:
+                    review = reasons.get(tag.upper()) or _inactive_reason(tag, family, omitted)
+                    lines.append(f"# {tag}  # {review}")
+        else:
+            lines.extend(f"# {tag}  # {notes[tag]}" for tag in group_notes)
+            noted.update(group_notes)
+    remaining = active.keys() - emitted
+    remaining_notes = notes.keys() - noted
+    if remaining or remaining_notes:
+        if display_full_catalog:
+            lines.extend(("", _RULE, "# 本任务显式使用的扩展标签", _RULE))
+        else:
+            lines.extend(("", "# ── 扩展标签 ──"))
         for tag in sorted(remaining):
             lines.append(
                 _active_line(tag, active[tag], task_family, reasons, sources.get(tag, source))
             )
+        lines.extend(f"# {tag}  # {notes[tag]}" for tag in sorted(remaining_notes))
     return "\n".join(lines) + "\n"
+
+
+def _compact_omissions(
+    active: Mapping[str, str],
+    reasons: Mapping[str, str],
+    *,
+    task_family: str,
+) -> dict[str, str]:
+    notes = {
+        tag: f"默认行为：{note}"
+        for tag, note in implicit_parameter_notes(active, task_family=task_family).items()
+        if tag not in active
+    }
+    for tag, reason in reasons.items():
+        if tag in active or not _TAG.fullmatch(tag):
+            continue
+        note = f"本次省略：{reason}"
+        notes[tag] = f"{notes[tag]} {note}" if tag in notes else note
+    return dict(sorted(notes.items()))
 
 
 def _inactive_reason(tag: str, family: str, condition: str) -> str:

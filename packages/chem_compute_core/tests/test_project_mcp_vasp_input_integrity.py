@@ -204,7 +204,10 @@ def test_compiled_incar_preserves_active_template_and_overrides(tmp_path: Path) 
 @pytest.mark.parametrize(
     ("native", "annotation_status"),
     (
-        (b"# VASPKIT template\nencut = 400 ! original comment\nNSW = 0\n", "rendered"),
+        (
+            b"# VASPKIT template\nencut = 400 ! original comment\nNSW = 0\n# HFSCREEN = 0.2\n",
+            "rendered",
+        ),
         (b"# VASPKIT template\nENCUT = 400; NSW = 0\n", "native_syntax_preserved"),
     ),
 )
@@ -234,6 +237,8 @@ def test_native_incar_annotations_preserve_assignment_syntax(
         assert raw == native
     else:
         assert b"encut = 400 ! original comment | " in raw
+        assert b"HFSCREEN" not in raw
+        assert b"# ISTART " in raw
         assert vasp.parse_incar_text(raw.decode()) == {"ENCUT": "400", "NSW": "0"}
 
 

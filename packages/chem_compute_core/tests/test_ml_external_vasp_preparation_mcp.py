@@ -124,18 +124,24 @@ def _plan(case, arguments):
     return _call(case.worker.project_root, "ml_train_plan_vasp_states", arguments, case.mode)
 
 
+@pytest.mark.parametrize("version", ["v1", "v2"])
 def test_candidate_preparation_replays_a_pinned_legacy_input(
-    external_preparation_case, monkeypatch
+    external_preparation_case, monkeypatch, version
 ):
-    from chem_compute_vasp.input_compile import replay_legacy_daily_vasp_input_bundle
+    from chem_compute_vasp.input_compile import replay_daily_vasp_input_bundle
     from servers import ml_vasp_preparation as module
 
     case = external_preparation_case
-    for request in case.preparation["structure_requests"].values():
-        request.pop("parameter_reasons")
+    if version == "v1":
+        for request in case.preparation["structure_requests"].values():
+            request.pop("parameter_reasons")
     with monkeypatch.context() as legacy:
         legacy.setattr(
-            module, "render_daily_vasp_input_bundle", replay_legacy_daily_vasp_input_bundle
+            module,
+            "render_daily_vasp_input_bundle",
+            lambda request: replay_daily_vasp_input_bundle(
+                request, schema_version=f"chem.compute.vasp.daily-input-rendering.{version}"
+            ),
         )
         original = _prepare(case)
     assert original["result_status"] == "ok", original

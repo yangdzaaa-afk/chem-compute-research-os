@@ -2087,37 +2087,23 @@ def _annotate_vaspkit_incar(
         source="vaspkit",
         vasp_version=vasp_version,
     )
-    annotations = {}
-    inactive = {}
-    footer = []
+    kept_assignments: set[str] = set()
+    lines = []
     for line in rendered.splitlines():
         setting, marker, annotation = line.partition("#")
         if not setting.strip():
-            footer.append(line)
-            if match := re.fullmatch(r"# (\S+)  # (.+)", line):
-                inactive[match[1].upper()] = match[2]
+            lines.append(line)
             continue
         tag = setting.partition("=")[0].strip()
-        if marker and tag in assignment_lines:
-            annotations[tag] = annotation.strip()
-    if annotations.keys() != settings.keys():
-        return None
-    for tag, index in assignment_lines.items():
-        original = original_lines[index].rstrip()
+        if not marker or tag not in assignment_lines:
+            return None
+        kept_assignments.add(tag)
+        original = original_lines[assignment_lines[tag]].rstrip()
         separator = " | " if "#" in original or "!" in original else "  # "
-        original_lines[index] = original + separator + annotations[tag]
-    for index, original in enumerate(original_lines):
-        if match := re.match(r"\s*[#!]\s*([A-Za-z][A-Za-z0-9_]*)\s*=", original):
-            tag = match[1].upper()
-            if tag in settings:
-                reason = "同一参数已有活跃赋值。此处只保留原模板的备用写法。"
-            else:
-                reason = inactive.get(
-                    tag,
-                    "保留原模板未启用的设置。启用前应核对当前任务的方法和选值依据。",
-                )
-            original_lines[index] = original.rstrip() + " | " + reason
-    return "\n".join([*original_lines, "", *footer]).rstrip() + "\n"
+        lines.append(original + separator + annotation.strip())
+    if kept_assignments != settings.keys():
+        return None
+    return "\n".join(lines) + "\n"
 
 
 def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
