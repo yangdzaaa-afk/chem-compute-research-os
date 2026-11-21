@@ -402,6 +402,14 @@ def test_generate_remote_potcar_preview_is_explicit_and_write_receipt_is_fixture
     assert preview["potcar_written"] is False
     assert preview["target"] == preview["profile_target"]
     assert "vaspkit -task 103" in preview["command"]
+    assert "module load VASPKIT/1.4.0" not in preview["command"]
+    assert preview["profile_receipt"] == {
+        "name": "vaspkit_default",
+        "target": "review-cluster",
+        "module": None,
+        "executable": "vaspkit",
+        "resolution": "remote_login_path",
+    }
 
     content_hash = hashlib.sha256(b"verified fixture POTCAR").hexdigest()
     calls: dict[str, Any] = {}
@@ -414,7 +422,7 @@ def test_generate_remote_potcar_preview_is_explicit_and_write_receipt_is_fixture
             "target": kwargs["target"],
             "stdout": (
                 "__CHEM_POTCAR_RESULT__|exists=1|non_empty=1|size=23|"
-                f"sha256={content_hash}|module_status=0|task_exit=0\n"
+                f"sha256={content_hash}|task_exit=0\n"
             ),
             "stderr": "fixture diagnostic",
         }
@@ -450,6 +458,9 @@ def test_generate_remote_potcar_preview_is_explicit_and_write_receipt_is_fixture
     assert receipt["status"] == "written"
     assert receipt["target"] == calls["target"] == receipt["profile_target"]
     assert receipt["command"] == calls["remote_command"]
+    assert "module load VASPKIT/1.4.0" not in calls["remote_command"]
+    assert receipt["profile_receipt"]["resolution"] == "remote_login_path"
+    assert receipt["profile_receipt"]["module"] is None
     assert receipt["exit_code"] == 0
     assert receipt["stdout_summary"]["non_empty"] is True
     assert receipt["stderr_summary"]["non_empty"] is True
@@ -481,7 +492,7 @@ def test_generate_remote_potcar_blocks_failed_empty_and_truncated_receipts(
             "status": "completed",
             "exit_code": 0,
             "target": kwargs["target"],
-            "stdout": "__CHEM_POTCAR_RESULT__|exists=0|non_empty=0|size=0|sha256=|module_status=0|task_exit=0\n",
+            "stdout": "__CHEM_POTCAR_RESULT__|exists=0|non_empty=0|size=0|sha256=|task_exit=0\n",
             "stderr": "no POTCAR output",
         },
     )
@@ -508,7 +519,7 @@ def test_generate_remote_potcar_blocks_failed_empty_and_truncated_receipts(
             "target": kwargs["target"],
             "stdout": (
                 "__CHEM_POTCAR_RESULT__|exists=1|non_empty=1|size=7|"
-                f"sha256={content_hash}|module_status=0|task_exit=0\n"
+                f"sha256={content_hash}|task_exit=0\n"
             ),
             "stderr": "",
         },
@@ -553,7 +564,7 @@ def test_generate_remote_potcar_blocks_execution_target_mismatch(
             "target": "other-cluster",
             "stdout": "__CHEM_POTCAR_RESULT__|exists=1|non_empty=1|size=1|sha256="
             + hashlib.sha256(b"x").hexdigest()
-            + "|module_status=0|task_exit=0\n",
+            + "|task_exit=0\n",
             "stderr": "",
         },
     )

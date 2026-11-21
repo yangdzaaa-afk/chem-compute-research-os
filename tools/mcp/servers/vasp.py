@@ -6872,14 +6872,11 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
     remote_script = "\n".join(
         [
             "set +e",
-            "module_status=not_available",
-            "if command -v module >/dev/null 2>&1; then module load VASPKIT/1.4.0 >/dev/null 2>&1; module_status=$?; fi",
             f"cd {quote_linux(workdir)}",
             "cd_status=$?",
             "task_exit=$cd_status",
             'if [ "$cd_status" -eq 0 ]; then',
             "  if [ ! -s POSCAR ]; then task_exit=66",
-            '  elif [ "$module_status" != not_available ] && [ "$module_status" -ne 0 ]; then task_exit=$module_status',
             "  else vaspkit -task 103; task_exit=$?; fi",
             "fi",
             "potcar_exists=0; potcar_non_empty=0; size=0; sha256=",
@@ -6889,7 +6886,7 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "  sha256=$(sha256sum POTCAR | awk '{print $1}') || sha256=",
             '  if [ "$size" -gt 0 ] 2>/dev/null; then potcar_non_empty=1; fi',
             "fi",
-            'printf \'__CHEM_POTCAR_RESULT__|exists=%s|non_empty=%s|size=%s|sha256=%s|module_status=%s|task_exit=%s\\n\' "$potcar_exists" "$potcar_non_empty" "$size" "$sha256" "$module_status" "$task_exit"',
+            'printf \'__CHEM_POTCAR_RESULT__|exists=%s|non_empty=%s|size=%s|sha256=%s|task_exit=%s\\n\' "$potcar_exists" "$potcar_non_empty" "$size" "$sha256" "$task_exit"',
             'exit "$task_exit"',
         ]
     )
@@ -6904,8 +6901,9 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "profile_receipt": {
                 "name": profile,
                 "target": target,
-                "module": "VASPKIT/1.4.0",
+                "module": None,
                 "executable": "vaspkit",
+                "resolution": "remote_login_path",
             },
             "workdir": workdir,
             "command": command,
@@ -7119,8 +7117,9 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
         "profile_receipt": {
             "name": profile,
             "target": target,
-            "module": "VASPKIT/1.4.0",
+            "module": None,
             "executable": "vaspkit",
+            "resolution": "remote_login_path",
         },
         "workdir": workdir,
         "authorization": authorization,
