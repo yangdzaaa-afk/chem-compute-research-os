@@ -10,11 +10,13 @@ import json
 import math
 import os
 import re
+import shutil
 import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 from types import ModuleType
 from typing import Literal, Protocol
 
@@ -84,6 +86,8 @@ from chem_mcp_shared import (
     REMOTE_PROJECT_ROOT,
     JsonDict,
     ToolSpec,
+    local_command_path,
+    local_vaspkit_pbe_library,
     normalize_remote_target,
     object_schema,
     optional_string,
@@ -91,6 +95,7 @@ from chem_mcp_shared import (
     quote_linux,
     quote_linux_args,
     read_audit_text,
+    run_local_vaspkit,
     run_remote_process,
 )
 from pydantic import ValidationError
@@ -843,8 +848,26 @@ def tools() -> list[ToolSpec]:
                     "poscar_path": {"type": "string"},
                     "poscar_content": {"type": "string"},
                     "potcar_path": {"type": "string"},
+                    "potcar_root": {
+                        "type": "string",
+                        "description": "Local library of <potential>/POTCAR files. Assemble in POSCAR order using the declared potential_family and optional potential_mapping.",
+                    },
                     "kpoints_strategy": {"type": "string"},
                     "kpoints": {"type": "array", "items": {"type": "integer"}},
+                    "prefer_vaspkit": {
+                        "type": "boolean",
+                        "description": "Prefer local VASPKIT for Gamma-only meshes and the configured PBE library. Project prepare enables this for backend=local.",
+                    },
+                    "vaspkit_kspacing": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "Generate KPOINTS with local VASPKIT task 102. Units: 2*pi/Angstrom; 0 is a single point. Set kpoints_strategy to gamma or monkhorst-pack and omit kpoints.",
+                    },
+                    "vaspkit_incar_template": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{2,24}$",
+                        "description": "Use the named local VASPKIT task 101 template, for example ST. Omit incar_overrides to use the native template as written.",
+                    },
                     "line_path": {"type": "array", "items": {"type": "string"}},
                     "points_per_segment": {"type": "integer"},
                     "potential_family": {"type": "string"},
@@ -1953,6 +1976,61 @@ def vasp_recommendation_evidence_refs(family: str, system_type: str) -> list[Jso
     return refs
 
 
+def _run_vaspkit_input_tasks(
+    tasks: dict[str, tuple[list[str], list[str]]], inputs: dict[str, bytes]
+) -> tuple[dict[str, bytes], JsonDict]:
+    """Run only the selected input tasks in scratch and take their exact output bytes."""
+    generated: dict[str, bytes] = {}
+    executions: JsonDict = {}
+    with TemporaryDirectory(prefix="chem-vaspkit-inputs-") as temporary:
+        root = Path(temporary).resolve()
+        for name, (cli, menu) in tasks.items():
+            scratch = root / name
+            scratch.mkdir()
+            (scratch / "POSCAR").write_bytes(inputs["POSCAR"])
+            if name != "POTCAR":
+                potcar = generated.get("POTCAR", inputs.get("POTCAR"))
+                if potcar is not None:
+                    (scratch / "POTCAR").write_bytes(potcar)
+            path = scratch / name
+            execution = run_local_vaspkit(
+                args=cli,
+                workdir=str(scratch),
+                stdin_text="\n".join(menu) + "\n" if menu else None,
+                timeout_seconds=60,
+                expected_outputs=[name],
+            )
+            execution["stdin_lines"] = menu
+            executions[name] = execution
+            if (
+                execution["status"] != "completed"
+                or not path.is_file()
+                or path.is_symlink()
+                or not path.stat().st_size
+            ):
+                break
+            raw = path.read_bytes()
+            generated[name] = raw
+            execution["output_sha256"] = hashlib.sha256(raw).hexdigest()
+    return generated, executions
+
+
+def _vaspkit_grid_mesh(raw: bytes, scheme: str) -> list[int]:
+    try:
+        _, count, centering, divisions, shift, *_ = raw.decode("utf-8").splitlines()
+        mesh = [int(value) for value in divisions.split()]
+        offsets = [float(value) for value in shift.split()]
+    except ValueError:
+        return []
+    if (
+        count.strip() != "0"
+        or not centering.strip().lower().startswith(scheme[0].lower())
+        or offsets != [0.0, 0.0, 0.0]
+    ):
+        return []
+    return mesh if len(mesh) == 3 and all(n > 0 for n in mesh) else []
+
+
 def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     # Keep the lexical path until link checks; resolve() would hide aliases.
     workdir_path = Path(str(arguments["workdir"])).absolute()
@@ -1972,32 +2050,104 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     kpoints_strategy = optional_string(arguments.get("kpoints_strategy")) or str(
         matrix["kpoints_strategy"]
     )
-    kpoints_plan = vasp_kpoints_plan(
-        {
-            "strategy": kpoints_strategy,
-            "mesh": (
-                arguments["kpoints"]
-                if "kpoints" in arguments
-                else matrix.get("default_kpoints") or [1, 1, 1]
-            ),
-            "line_path": arguments.get("line_path", DEFAULT_BAND_LINE_PATH),
-            "points_per_segment": arguments.get("points_per_segment", 20),
+    strategy_id = kpoints_strategy.strip().lower().replace("_", "-")
+    gamma_strategies = {"gamma", "gamma-only"}
+    mp_strategies = {"monkhorst", "monkhorst-pack", "mp"}
+    kspacing = arguments.get("vaspkit_kspacing")
+    incar_template = optional_string(arguments.get("vaspkit_incar_template"))
+    prefer_vaspkit = arguments.get("prefer_vaspkit") is True
+    vaspkit_found = False
+    if prefer_vaspkit or kspacing is not None or incar_template:
+        try:
+            vaspkit_found = shutil.which(local_command_path("vaspkit")) is not None
+        except ValueError:
+            return {"status": "BLOCK", "blockers": ["configured_vaspkit_not_found"]}
+    if (
+        kspacing is None
+        and prefer_vaspkit
+        and vaspkit_found
+        and strategy_id in gamma_strategies
+        and "kpoints" not in arguments
+    ):
+        # Preserve the default Gamma-only mesh. VASPKIT documents 0 as one point.
+        kspacing = 0
+    native_tasks: dict[str, tuple[list[str], list[str]]] = {}
+    if kspacing is not None:
+        if (
+            isinstance(kspacing, bool)
+            or not isinstance(kspacing, (float, int))
+            or not math.isfinite(kspacing)
+            or kspacing < 0
+            or strategy_id not in gamma_strategies | mp_strategies
+            or (strategy_id == "gamma-only" and kspacing != 0)
+            or "kpoints" in arguments
+        ):
+            return {"status": "BLOCK", "blockers": ["vaspkit_kspacing_or_strategy_invalid"]}
+        scheme = "Gamma" if strategy_id in gamma_strategies else "Monkhorst-Pack"
+        native_tasks["KPOINTS"] = ([], ["102", "2" if scheme == "Gamma" else "1", str(kspacing)])
+        kpoints_plan = {
+            "status": "planned",
+            "provider": "vaspkit",
+            "strategy": strategy_id,
+            "mode": scheme,
+            "kspacing": kspacing,
+            "kspacing_unit": "2pi/angstrom",
+            "mesh": None,
+            "content": None,
         }
-    )
-    if kpoints_plan["status"] != "ok":
-        return {
-            "status": "BLOCK",
-            "workdir": str(workdir),
-            "task_family": family,
-            "blockers": list(kpoints_plan.get("blockers") or ["invalid_kpoints"]),
-            "kpoints_plan": kpoints_plan,
-            "files": {},
-            "files_written": False,
-            "can_promote_to_success": False,
-        }
+    else:
+        kpoints_plan = vasp_kpoints_plan(
+            {
+                "strategy": kpoints_strategy,
+                "mesh": arguments.get("kpoints", matrix.get("default_kpoints") or [1, 1, 1]),
+                "line_path": arguments.get("line_path", DEFAULT_BAND_LINE_PATH),
+                "points_per_segment": arguments.get("points_per_segment", 20),
+            }
+        )
+        if kpoints_plan["status"] != "ok":
+            return {
+                "status": "BLOCK",
+                "workdir": str(workdir),
+                "task_family": family,
+                "blockers": list(kpoints_plan.get("blockers") or ["invalid_kpoints"]),
+                "kpoints_plan": kpoints_plan,
+                "files": {},
+                "files_written": False,
+                "can_promote_to_success": False,
+            }
+        kpoints_plan["provider"] = "builtin"
+    if incar_template:
+        if not re.fullmatch(r"[A-Z]{2,24}", incar_template) or arguments.get("incar_overrides"):
+            return {"status": "BLOCK", "blockers": ["vaspkit_incar_template_or_overrides_invalid"]}
+        native_tasks["INCAR"] = (["-task", "101", "-inp", incar_template], [])
+    if native_tasks and not vaspkit_found:
+        return {"status": "BLOCK", "blockers": ["local_vaspkit_not_found"]}
     poscar_path = Path(str(arguments.get("poscar_path") or workdir / "POSCAR")).resolve()
     potcar_path = Path(str(arguments.get("potcar_path") or workdir / "POTCAR")).resolve()
+    potcar_root_value = optional_string(arguments.get("potcar_root"))
+    potential_family = optional_string(arguments.get("potential_family"))
     defer_potcar = arguments.get("defer_potcar") is True
+    if potcar_root_value and (defer_potcar or arguments.get("potcar_path")):
+        return {
+            "status": "BLOCK",
+            "blockers": ["potcar_source_conflict"],
+            "files_written": False,
+        }
+    native_potcar = False
+    if (
+        prefer_vaspkit
+        and not defer_potcar
+        and not potcar_root_value
+        and not arguments.get("potcar_path")
+        and not potcar_path.exists()
+    ):
+        library = local_vaspkit_pbe_library()
+        family_name = normalize_potential_family(potential_family)
+        if library["available"] and (family_name == "PBE" or (family_name is None and library["selected"])):
+            potential_family = potential_family or "PBE"
+            native_potcar = vaspkit_found and library["selected"]
+            if not native_potcar:
+                potcar_root_value = library["path"]
     inline_poscar = arguments.get("poscar_content")
     runbook_text = (
         "\n".join(
@@ -2011,13 +2161,15 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         + "\n"
     )
     files = {
-        "INCAR": render_incar(defaults),
+        "INCAR": None if incar_template else render_incar(defaults),
         "KPOINTS": kpoints_plan["content"],
         "runbook.md": runbook_text,
     }
     copied_files = []
     planned = {}
     for name, content in files.items():
+        if content is None:
+            continue
         normalized = content.replace("\r\n", "\n").replace("\r", "\n")
         if not normalized.endswith("\n"):
             normalized += "\n"
@@ -2043,7 +2195,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 "files_written": False,
                 "can_promote_to_success": False,
             }
-        if not defer_potcar and not arguments.get("write"):
+        if not (defer_potcar or potcar_root_value or native_potcar or native_tasks or arguments.get("write")):
             return {
                 "status": "BLOCK",
                 "workdir": str(workdir),
@@ -2077,7 +2229,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
         if name == "POSCAR" and inline_poscar is not None:
             continue
-        if name == "POTCAR" and defer_potcar:
+        if name == "POTCAR" and (defer_potcar or potcar_root_value or native_potcar):
             continue
         source_path = Path(str(arguments.get(field) or workdir / name)).absolute()
         assert_no_reparse_path(Path(source_path.anchor), source_path)
@@ -2104,7 +2256,81 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 }
             planned[name] = source_path.read_bytes()
             copied_files.append(name)
+    potcar_assembly = None
+    if potcar_root_value:
+        structure = parse_poscar_summary_text(planned.get("POSCAR", b"").decode("utf-8", "replace"))
+        combined, potcar_assembly = _assemble_local_potcar(
+            symbols=(structure or {}).get("symbols") or [],
+            potcar_root=Path(potcar_root_value).expanduser().resolve(),
+            potential_family=potential_family,
+            potential_mapping=arguments.get("potential_mapping"),
+        )
+        if combined is None:
+            return {
+                "status": "BLOCK",
+                "blockers": potcar_assembly["blockers"],
+                "potcar_assembly": potcar_assembly,
+                "files_written": False,
+            }
+        planned["POTCAR"] = combined
     write = bool(arguments.get("write"))
+    vaspkit_executions: JsonDict = {}
+    if native_tasks or native_potcar:
+        structure = parse_poscar_summary_text(planned.get("POSCAR", b"").decode("utf-8", "replace"))
+        if not structure:
+            return {"status": "BLOCK", "blockers": ["vaspkit_poscar_required"]}
+        if native_potcar:
+            symbols = structure["symbols"]
+            declared = arguments.get("potential_mapping")
+            mapping = normalize_potential_mapping(declared) if declared is not None else {
+                symbol: symbol for symbol in symbols
+            }
+            if not mapping or set(mapping) != set(symbols) or any(
+                not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) for name in mapping.values()
+            ):
+                return {"status": "BLOCK", "blockers": ["vaspkit_potential_mapping_invalid"]}
+            native_tasks = {
+                "POTCAR": ([], ["104", *(mapping[symbol] for symbol in symbols)]),
+                **native_tasks,
+            }
+        if write:
+            generated, vaspkit_executions = _run_vaspkit_input_tasks(native_tasks, planned)
+            if generated.keys() != native_tasks.keys():
+                return {
+                    "status": "BLOCK",
+                    "blockers": ["vaspkit_input_generation_failed"],
+                    "vaspkit_executions": vaspkit_executions,
+                    "files_written": False,
+                }
+            if native_potcar:
+                metadata = parse_potcar_metadata_bytes(generated["POTCAR"])
+                expected = [{"element": symbol, "potential": mapping[symbol]} for symbol in symbols]
+                if (
+                    metadata["symbols"] != symbols
+                    or metadata["dataset_end_count"] != len(symbols)
+                    or normalize_potential_family(metadata["potential_family"]) != "PBE"
+                    or metadata["potential_mapping"] != expected
+                ):
+                    return {
+                        "status": "BLOCK",
+                        "blockers": ["vaspkit_potcar_verification_failed"],
+                        "vaspkit_executions": vaspkit_executions,
+                        "files_written": False,
+                    }
+            if "KPOINTS" in generated:
+                mesh = _vaspkit_grid_mesh(generated["KPOINTS"], kpoints_plan["mode"])
+                if not mesh or (kspacing == 0 and mesh != [1, 1, 1]):
+                    return {
+                        "status": "BLOCK",
+                        "blockers": ["vaspkit_kpoints_verification_failed"],
+                        "vaspkit_executions": vaspkit_executions,
+                        "files_written": False,
+                    }
+                files["KPOINTS"] = generated["KPOINTS"].decode("utf-8")
+                kpoints_plan.update(status="ok", mesh=mesh, content=files["KPOINTS"])
+            if "INCAR" in generated:
+                files["INCAR"] = generated["INCAR"].decode("utf-8", "replace")
+            planned.update(generated)
     publication = None
     if write:
         try:
@@ -2131,8 +2357,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             {
                 "poscar_path": str(checked_poscar),
                 "potcar_path": str(checked_potcar),
-                "potential_family": arguments.get("potential_family"),
+                "potential_family": potential_family,
                 "potential_mapping": arguments.get("potential_mapping"),
+                "require_complete": native_potcar or potcar_assembly is not None,
             }
         )
         if checked_poscar.exists()
@@ -2143,7 +2370,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     )
     planned_input_bytes = {name: raw for name, raw in planned.items() if name != "runbook.md"}
     submit_handoff = None
-    if not defer_potcar:
+    if not defer_potcar and (write or (not native_tasks and potcar_assembly is None)):
         submit_handoff = build_vasp_input_bundle_submit_handoff(
             workdir=workdir,
             family=family,
@@ -2152,7 +2379,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             planned_input_bytes=planned_input_bytes,
             poscar_path=checked_poscar,
             potcar_path=checked_potcar,
-            potential_family=optional_string(arguments.get("potential_family")),
+            potential_family=potential_family,
             potential_mapping=arguments.get("potential_mapping"),
         )
     return {
@@ -2177,12 +2404,29 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "copied_files": copied_files,
         "source_files": {
             "POSCAR": None if inline_poscar is not None else str(poscar_path),
-            "POTCAR": None if defer_potcar else str(potcar_path),
+            "POTCAR": None if defer_potcar or potcar_root_value or native_potcar else str(potcar_path),
         },
         "deferred_inputs": ["POTCAR"] if defer_potcar else [],
         "local_potcar_read": False if defer_potcar else None,
         "kpoints_plan": kpoints_plan,
+        "input_providers": {
+            "POSCAR": "provided" if "POSCAR" in planned else "missing",
+            "INCAR": "vaspkit" if incar_template else "builtin",
+            "KPOINTS": kpoints_plan["provider"],
+            "POTCAR": (
+                "deferred" if defer_potcar
+                else "vaspkit" if native_potcar
+                else "builtin" if potcar_assembly
+                else "provided" if "POTCAR" in planned
+                else "missing"
+            ),
+        },
+        "vaspkit_tasks": {
+            name: {"args": cli, "stdin_lines": menu} for name, (cli, menu) in native_tasks.items()
+        },
+        "vaspkit_executions": vaspkit_executions,
         "potcar_order": potcar_summary,
+        **({"potcar_assembly": potcar_assembly} if potcar_assembly is not None else {}),
         "input_summary": input_summary,
         "submit_handoff": submit_handoff,
         **({"publication": publication} if write else {}),
@@ -2992,12 +3236,16 @@ def vasp_kpoints_plan(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     if strategy in {"gamma", "gamma-only"}:
+        mesh = [1, 1, 1]
+        shift = [0.0, 0.0, 0.0]
         content = "Gamma\n0\nGamma\n1 1 1\n0 0 0\n"
         mode = "Gamma"
     elif strategy in {"monkhorst", "monkhorst-pack", "mp"}:
         content = f"Monkhorst-Pack\n0\nMonkhorst-Pack\n{mesh[0]} {mesh[1]} {mesh[2]}\n{shift[0]:g} {shift[1]:g} {shift[2]:g}\n"
         mode = "Monkhorst-Pack"
     elif strategy in {"slab-2d", "slab", "2d"}:
+        mesh[2] = 1
+        shift = [0.0, 0.0, 0.0]
         content = f"Slab 2D Gamma centered\n0\nGamma\n{mesh[0]} {mesh[1]} 1\n0 0 0\n"
         mode = "Slab-2D"
     else:
@@ -6600,79 +6848,31 @@ def update_incar_settings(path: Path, updates: dict[str, str]) -> None:
     write_text_lf(path, render_incar(existing))
 
 
-def generate_potcar_default(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "local").lower()
-    if is_remote_backend(backend):
-        return generate_remote_potcar_default(arguments)
-    workdir = Path(str(arguments["workdir"])).resolve()
-    potcar_root_value = optional_string(arguments.get("potcar_root"))
-    if not potcar_root_value:
-        return {
-            "status": "blocked",
-            "backend": "local",
-            "workdir": str(workdir),
-            "blockers": ["potcar_root_required"],
-            "files_written": False,
-            "can_promote_to_success": False,
-        }
-    potcar_root = Path(potcar_root_value).resolve()
-    symbols = poscar_symbols(workdir / "POSCAR")
+def _assemble_local_potcar(
+    *,
+    symbols: list[str],
+    potcar_root: Path,
+    potential_family: str | None,
+    potential_mapping: object,
+) -> tuple[bytes | None, JsonDict]:
     if not symbols:
-        return {
-            "status": "blocked",
-            "backend": "local",
-            "workdir": str(workdir),
-            "blockers": ["poscar_species_order_unavailable"],
-            "files_written": False,
-            "can_promote_to_success": False,
-        }
-    declared_mapping = normalize_potential_mapping(arguments.get("potential_mapping"))
-    if arguments.get("potential_mapping") is not None and declared_mapping is None:
-        return {
-            "status": "blocked",
-            "backend": "local",
-            "workdir": str(workdir),
-            "symbols": symbols,
-            "blockers": ["potential_mapping_invalid"],
-            "files_written": False,
-            "can_promote_to_success": False,
-        }
+        return None, {"blockers": ["poscar_species_order_unavailable"]}
+    declared_mapping = normalize_potential_mapping(potential_mapping)
+    if potential_mapping is not None and declared_mapping is None:
+        return None, {"blockers": ["potential_mapping_invalid"]}
     if declared_mapping is not None and set(declared_mapping) != set(symbols):
-        return {
-            "status": "blocked",
-            "backend": "local",
-            "workdir": str(workdir),
-            "symbols": symbols,
-            "blockers": ["potential_mapping_species_mismatch"],
-            "files_written": False,
-            "can_promote_to_success": False,
-        }
+        return None, {"blockers": ["potential_mapping_species_mismatch"]}
     mapping = declared_mapping or {symbol: symbol for symbol in symbols}
     if any(value in {".", ".."} or "/" in value or "\\" in value for value in mapping.values()):
-        return {
-            "status": "blocked",
-            "backend": "local",
-            "workdir": str(workdir),
-            "symbols": symbols,
-            "blockers": ["potential_mapping_path_invalid"],
-            "files_written": False,
-            "can_promote_to_success": False,
-        }
-    potential_family = optional_string(arguments.get("potential_family"))
+        return None, {"blockers": ["potential_mapping_path_invalid"]}
     entries = [
         (symbol, mapping[symbol], potcar_root / mapping[symbol] / "POTCAR") for symbol in symbols
     ]
-    missing = [potential for _, _, potential in entries if not potential.is_file()]
+    missing = [name for _, name, path in entries if not path.is_file()]
     if missing:
-        return {
-            "status": "blocked",
-            "backend": "local",
-            "workdir": str(workdir),
-            "symbols": symbols,
-            "missing_entries": [path.name for path in missing],
+        return None, {
+            "missing_entries": missing,
             "blockers": ["potential_component_missing"],
-            "files_written": False,
-            "can_promote_to_success": False,
         }
     components = []
     component_bytes = []
@@ -6710,22 +6910,72 @@ def generate_potcar_default(arguments: JsonDict) -> JsonDict:
             }
         )
         component_bytes.append(raw)
+    summary = {
+        "potential_family": potential_family,
+        "species_order": symbols,
+        "potential_mapping": [
+            {"element": symbol, "potential": mapping[symbol]} for symbol in symbols
+        ],
+        "components": components,
+        "content_redacted": True,
+        "content_preview": None,
+    }
     if blockers:
+        return None, {**summary, "blockers": sorted(set(blockers))}
+    combined = b"".join(component_bytes)
+    return combined, {
+        "schema": "chem.vasp.potcar-assembly.v1",
+        **summary,
+        "combined": {
+            "byte_size": len(combined),
+            "sha256": "sha256:" + hashlib.sha256(combined).hexdigest(),
+            "content_redacted": True,
+        },
+    }
+
+
+def generate_potcar_default(arguments: JsonDict) -> JsonDict:
+    backend = str(arguments.get("backend") or "local").lower()
+    if is_remote_backend(backend):
+        return generate_remote_potcar_default(arguments)
+    workdir = Path(str(arguments["workdir"])).resolve()
+    potcar_root_value = optional_string(arguments.get("potcar_root"))
+    potential_family = optional_string(arguments.get("potential_family"))
+    if not potcar_root_value:
+        library = local_vaspkit_pbe_library()
+        normalized_family = normalize_potential_family(potential_family)
+        if library["available"] and (
+            normalized_family == "PBE" or (normalized_family is None and library["selected"])
+        ):
+            potcar_root_value = library["path"]
+            potential_family = potential_family or "PBE"
+    if not potcar_root_value:
         return {
             "status": "blocked",
             "backend": "local",
             "workdir": str(workdir),
-            "symbols": symbols,
-            "potential_family": potential_family,
-            "potential_mapping": [
-                {"element": symbol, "potential": mapping[symbol]} for symbol in symbols
-            ],
-            "components": components,
-            "blockers": sorted(set(blockers)),
+            "blockers": ["potcar_root_required"],
             "files_written": False,
             "can_promote_to_success": False,
         }
-    combined = b"".join(component_bytes)
+    symbols = poscar_symbols(workdir / "POSCAR")
+    combined, manifest = _assemble_local_potcar(
+        symbols=symbols,
+        potcar_root=Path(potcar_root_value).expanduser().resolve(),
+        potential_family=potential_family,
+        potential_mapping=arguments.get("potential_mapping"),
+    )
+    if combined is None:
+        return {
+            **manifest,
+            "status": "blocked",
+            "backend": "local",
+            "workdir": str(workdir),
+            "symbols": symbols,
+            "files_written": False,
+            "can_promote_to_success": False,
+        }
+    mapping = {item["element"]: item["potential"] for item in manifest["potential_mapping"]}
     output_path = workdir / "POTCAR"
     authorization = (
         validate_vasp_mutation_authorization(
@@ -6772,7 +7022,7 @@ def generate_potcar_default(arguments: JsonDict) -> JsonDict:
         vasp_potcar_verify_order(
             {
                 "poscar_path": str(workdir / "POSCAR"),
-                "potcar_path": str(output_path) if arguments.get("write") else str(entries[0][2]),
+                "potcar_path": str(output_path),
                 "potential_family": potential_family,
                 "potential_mapping": mapping,
                 "require_complete": True,
@@ -6811,22 +7061,6 @@ def generate_potcar_default(arguments: JsonDict) -> JsonDict:
             "side_effect_level": "P2_local_file_write",
             "can_promote_to_success": False,
         }
-    manifest = {
-        "schema": "chem.vasp.potcar-assembly.v1",
-        "potential_family": potential_family,
-        "species_order": symbols,
-        "potential_mapping": [
-            {"element": symbol, "potential": mapping[symbol]} for symbol in symbols
-        ],
-        "components": components,
-        "combined": {
-            "byte_size": len(combined),
-            "sha256": "sha256:" + hashlib.sha256(combined).hexdigest(),
-            "content_redacted": True,
-        },
-        "content_redacted": True,
-        "content_preview": None,
-    }
     return {
         "status": status,
         "backend": "local",

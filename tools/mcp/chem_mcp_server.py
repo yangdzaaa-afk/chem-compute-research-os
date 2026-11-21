@@ -103,9 +103,12 @@ from chem_mcp_shared import (
     gaussian_module_probe_command,
     is_remote_sensitive_content_name,
     is_transient_ssh_disconnect,
+    local_vaspkit_pbe_library,
     parse_gaussian_module_probe,
     project_transport_receipt,
     remote_read_path_blocker,
+    run_local_vaspkit,
+    vaspkit_version_from_output,
 )
 from chem_mcp_shared import local_command_path as resolve_local_command
 from chem_mcp_shared import normalize_remote_target as resolve_remote_target
@@ -2829,7 +2832,8 @@ def compute_router_tools() -> list[ToolSpec]:
             description=(
                 "Prepare one task inside an explicitly named project. This is a compact "
                 "user-facing facade over the existing engine preflight handlers; it does not "
-                "submit jobs and does not accept internal execution-binding fields. For daily "
+                "submit jobs and does not accept internal execution-binding fields. Local VASP "
+                "preparation prefers installed VASPKIT for compatible meshes and the configured PBE library. For daily "
                 "remote VASP preparation without a local POTCAR, it can stage the other inputs "
                 "and generate and verify POTCAR remotely with the configured VASPKIT profile; "
                 "only redacted integrity metadata is returned. Controlled execution remains "
@@ -2873,7 +2877,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "lease_id": {"type": "string"},
                     "input_bundle_arguments": {
                         "type": "object",
-                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options; read-only POSCAR sources may be outside project_root, while generated inputs stay in the project. Remote daily preparation may defer licensed POTCAR to configured remote VASPKIT, returning only its hash, size, and safe order verification.",
+                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options. For native KPOINTS set vaspkit_kspacing (2*pi/Angstrom) and kpoints_strategy, omitting a fixed kpoints mesh. A named vaspkit_incar_template selects native INCAR. Local preparation can use PBE_PATH in ~/.vaspkit to generate missing POTCAR with VASPKIT. Remote preparation can defer POTCAR to cluster VASPKIT. POTCAR receipts contain redacted metadata.",
                     },
                     "candidate_source": {
                         "type": "object",
@@ -3186,7 +3190,10 @@ def compute_router_tools() -> list[ToolSpec]:
                     "vasp_output_dir": {"type": "string"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
                     "task_family": {"type": "string"},
-                    "parser": {"type": "string"},
+                    "parser": {
+                        "type": "string",
+                        "description": "For local VASP total DOS from DOSCAR, set parser=vaspkit and analysis_kind=dos. execute=true writes TDOS.dat and ITDOS.dat under local_dir or workdir/vaspkit-dos.",
+                    },
                     "local_dir": {"type": "string"},
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
@@ -4726,6 +4733,7 @@ _PROJECT_FACADE_READ_ONLY_SOURCE_FIELDS = frozenset(
         "analysis_source_path",
         "log_path",
         "poscar_path",
+        "potcar_root",
         "structure_path",
         "vasp_output_dir",
     }
@@ -4993,11 +5001,11 @@ def _project_facade_normalize_local_arguments(
         normalized = top_level
 
     nested_path_fields = {
-        "preflight_arguments": (*path_fields, "potcar_path"),
+        "preflight_arguments": (*path_fields, "potcar_path", "potcar_root"),
         "submit_arguments": path_fields,
         "collect_arguments": path_fields,
         "analyze_arguments": path_fields,
-        "input_bundle_arguments": ("poscar_path", "potcar_path", "structure_path"),
+        "input_bundle_arguments": ("poscar_path", "potcar_path", "potcar_root", "structure_path"),
         "materialize_arguments": ("manifest_path", "local_bundle_dir"),
     }
     for nested_key, fields in nested_path_fields.items():
@@ -5694,10 +5702,16 @@ def _project_facade_vasp_prepare(
         "poscar_path",
         "poscar_content",
         "potcar_path",
+        "potcar_root",
         "kpoints_strategy",
         "kpoints",
         "line_path",
         "incar_overrides",
+        "potential_family",
+        "potential_mapping",
+        "prefer_vaspkit",
+        "vaspkit_kspacing",
+        "vaspkit_incar_template",
     }
     if not input_bundle_arguments:
         input_bundle_arguments = {
@@ -5935,6 +5949,8 @@ def _project_facade_vasp_prepare(
         )
         if remote_potcar_generation:
             compile_arguments["defer_potcar"] = True
+        if backend == "local":
+            compile_arguments.setdefault("prefer_vaspkit", True)
         compile_arguments["write"] = execute
         compile_result = lifecycle_delegate_tool(
             server="vasp",
@@ -8729,6 +8745,15 @@ def _project_facade_vasp_analyze(
         )
 
     normalized_backend = str(backend or "local").strip().lower()
+    if optional_string(arguments.get("parser")) == "vaspkit":
+        return _project_facade_vaspkit_dos(
+            arguments,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            backend=normalized_backend,
+            execute_requested=execute_requested,
+        )
     if (
         execute_requested
         and read_only_remote_collection
@@ -9076,6 +9101,108 @@ def _project_facade_vasp_analyze(
         execute_requested=execute_requested,
         collection=collection,
         internal_authorization=internal_authorization,
+    )
+
+
+def _project_facade_vaspkit_dos(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    backend: str,
+    execute_requested: bool,
+) -> JsonDict:
+    from output_identity import verified_output_snapshot
+    from servers.vasp import _publish_vasp_compiled_inputs
+
+    source = Path(str(arguments.get("vasp_output_dir") or workdir))
+    output = Path(str(arguments.get("local_dir") or workdir / "vaspkit-dos"))
+    input_names = ("DOSCAR", "INCAR")
+    output_names = ["TDOS.dat", "ITDOS.dat"]
+    generated: dict[str, bytes] = {}
+    artifacts: JsonDict = {}
+    execution: JsonDict | None = None
+    input_identity: JsonDict = {}
+    files_written = False
+    blockers: list[str] = []
+    if backend != "local" or arguments.get("analysis_kind") != "dos":
+        blockers.append("vaspkit_requires_local_dos_analysis")
+    elif arguments.get("dos_projection", "total") != "total" or arguments.get("dos_elements"):
+        blockers.append("vaspkit_project_analysis_requires_total_dos")
+    else:
+        try:
+            assert_no_reparse_path(project_root, output)
+            if execute_requested:
+                with verified_output_snapshot([source / name for name in input_names]) as snapshot:
+                    input_identity = snapshot.identity
+                    if not all(input_identity.get(name, {}).get("bytes") for name in input_names):
+                        blockers.append("vaspkit_requires_doscar_and_incar")
+                    else:
+                        execution = vaspkit_run_command(
+                            {
+                                "backend": "local-wrapper",
+                                "args": ["-task", "111"],
+                                "workdir": str(snapshot.directory.resolve()),
+                                "expected_outputs": output_names,
+                                "timeout_seconds": arguments.get("timeout_seconds"),
+                            }
+                        )
+                        if execution["status"] != "completed":
+                            blockers.extend(execution.get("blockers") or ["vaspkit_dos_failed"])
+                        else:
+                            generated = {
+                                name: (snapshot.directory / name).read_bytes()
+                                for name in output_names
+                            }
+                if generated:
+                    publication = _publish_vasp_compiled_inputs(output, generated)
+                    files_written = bool(publication["written_files"])
+                    for name, data in generated.items():
+                        artifacts[name] = {
+                            "path": str(output / name),
+                            "bytes": len(data),
+                            "sha256": hashlib.sha256(data).hexdigest(),
+                            "reused": name in publication["reused_files"],
+                        }
+        except FileExistsError:
+            blockers.append("vaspkit_analysis_output_exists")
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            blockers.append(
+                str(exc)
+                if isinstance(exc, ValueError) and str(exc).startswith("output_")
+                else f"vaspkit_dos_{type(exc).__name__}"
+            )
+    return _project_facade_projection(
+        action="analyze",
+        project_root=project_root,
+        task_id=task_id,
+        engine="vasp",
+        workdir=workdir,
+        backend=backend,
+        delegated={
+            "status": "blocked" if blockers else "ok" if execute_requested else "planned",
+            "blockers": blockers,
+            "execution_performed": execution is not None,
+        },
+        execution_allowed=not blockers,
+        execute_requested=execute_requested,
+        extra={
+            "source_mode": (
+                "real.local" if execution is not None else "mcp.handler" if execute_requested else "preview"
+            ),
+            "files_written": files_written,
+            "output_identity": input_identity,
+            "analysis_result": {
+                "analysis_kind": "dos",
+                "parser": "vaspkit",
+                "source_dir": str(source),
+                "required_inputs": list(input_names),
+                "planned_outputs": [str(output / name) for name in output_names],
+                "artifacts": artifacts,
+                "execution": execution,
+            },
+        },
     )
 
 
@@ -16921,9 +17048,10 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
             name="vaspkit_vtst_profile",
-            description="Return audited VASPKIT/VTST availability and optionally probe the remote executable.",
+            description="Discover local VASPKIT and its configured PBE library. Use probe_local or probe_remote to read the actual executable version.",
             input_schema=object_schema(
                 {
+                    "probe_local": {"type": "boolean"},
                     "probe_remote": {"type": "boolean"},
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
@@ -16933,7 +17061,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vaspkit_run_task",
-            description="Run VASPKIT interactively by feeding task/menu lines on WSL or the remote cluster.",
+            description="Run VASPKIT menu tasks for input preparation or analysis. Use backend=local-wrapper for the installed local executable, or wsl/remote. Use an isolated workdir for file-producing tasks and specify their expected outputs.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
@@ -16954,7 +17082,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vaspkit_run_command",
-            description="Run a VASPKIT-family executable with optional stdin lines on WSL or remote.",
+            description="Run VASPKIT CLI options (for example -task 111) with optional stdin on local-wrapper, wsl, or remote. Provide an existing workdir and expected output filenames for file-producing tasks.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
@@ -16994,7 +17122,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vaspkit_generate_kpoints",
-            description="Generate a KPOINTS file for Gamma, Monkhorst, slab-2d, or line-mode routes.",
+            description="Render a KPOINTS file with the built-in templates. For a mesh computed by the installed VASPKIT, use vaspkit_run_task with task 102 or project prepare with vaspkit_kspacing.",
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
@@ -25078,6 +25206,47 @@ def collect_named_or_glob_artifacts(
     )
 
 
+def _local_vaspkit_profile(arguments: JsonDict) -> JsonDict:
+    probe: JsonDict = {
+        "backend": "local-wrapper",
+        "path": None,
+        "available": False,
+        "version": None,
+        "pbe_library": local_vaspkit_pbe_library(),
+    }
+    try:
+        path = shutil.which(local_command_path("vaspkit"))
+    except ValueError as exc:
+        return {**probe, "probe_status": str(exc)}
+    if not path:
+        return {**probe, "probe_status": "executable_not_found"}
+    probe.update(path=path, available=True, probe_status="not_requested")
+    if arguments.get("probe_local") is not True:
+        return probe
+    try:
+        completed = subprocess.run(
+            [path, "-help"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=int(arguments.get("timeout_seconds") or 10),
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {**probe, "available": False, "probe_status": type(exc).__name__}
+    version = vaspkit_version_from_output(completed.stdout + completed.stderr)
+    return {
+        **probe,
+        "available": completed.returncode == 0,
+        "version": version,
+        "exit_code": completed.returncode,
+        "probe_status": (
+            "failed" if completed.returncode else "observed" if version else "version_unrecognized"
+        ),
+    }
+
+
 def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
     arguments = arguments or {}
     requested_target = optional_string(arguments.get("target"))
@@ -25156,6 +25325,7 @@ def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
     seen = probe["available"] if probe["requested"] else (True if audit_seen else None)
     return {
         "status": "ok",
+        "local": _local_vaspkit_profile(arguments),
         "wsl": {
             "vaspkit": wsl_registry.get("vaspkit"),
             "ifermi": wsl_registry.get("ifermi"),
@@ -25253,10 +25423,12 @@ def vaspkit_generate_kpoints(arguments: JsonDict) -> JsonDict:
         or ["G 0 0 0", "X 0.5 0 0", "M 0.5 0.5 0", "G 0 0 0"]
     ]
     if mode in {"gamma", "gamma-only"}:
+        mesh = [1, 1, 1]
         content = "Gamma\n0\nGamma\n1 1 1\n0 0 0\n"
     elif mode in {"monkhorst", "monkhorst-pack", "mp"}:
         content = f"Monkhorst-Pack\n0\nMonkhorst-Pack\n{mesh[0]} {mesh[1]} {mesh[2]}\n0 0 0\n"
     elif mode in {"slab", "slab-2d", "2d"}:
+        mesh[2] = 1
         content = f"Slab 2D\n0\nGamma\n{mesh[0]} {mesh[1]} 1\n0 0 0\n"
     elif mode in {"line", "line-mode", "band"}:
         content = (
@@ -25272,6 +25444,7 @@ def vaspkit_generate_kpoints(arguments: JsonDict) -> JsonDict:
         "status": "ok",
         "workdir": str(workdir),
         "mode": mode,
+        "provider": "builtin",
         "mesh": mesh,
         "path": str(path),
         "written": bool(arguments.get("write")),
@@ -25863,10 +26036,21 @@ def run_backend_command_with_input(
                 result["artifact_check_status"] = "unavailable"
         return result
     if normalized == "local-wrapper":
-        registry = local_tool_registry()
-        wrapper_id = Path(executable).stem.lower()
-        command_path = str(registry.get(wrapper_id, {}).get("command") or executable)
-        return run_process(
+        if executable == "vaspkit":
+            return run_local_vaspkit(
+                args=args,
+                workdir=workdir,
+                timeout_seconds=timeout_seconds,
+                expected_outputs=expected_outputs,
+                stdin_text=stdin_text,
+            )
+        candidate = Path(executable).expanduser()
+        if candidate.name != executable:
+            command_path = str(candidate)
+        else:
+            wrapper_id = candidate.stem.lower()
+            command_path = str(local_tool_registry().get(wrapper_id, {}).get("command") or executable)
+        result = run_process(
             command=[command_path, *args],
             workdir=workdir,
             timeout_seconds=timeout_seconds,
@@ -25877,6 +26061,16 @@ def run_backend_command_with_input(
             stdin_text=stdin_text,
             qualification_boundary="local wrapper VASPKIT/VTST result only; not final scientific success",
         )
+        if expected_outputs:
+            missing = [
+                artifact["path"]
+                for artifact in result["artifacts"]
+                if not artifact["exists"] or artifact["size"] == 0
+            ]
+            result["artifact_check_status"] = "missing" if missing else "observed"
+            if missing:
+                result.update(status="failed", blockers=["expected_outputs_missing_or_empty"])
+        return result
     raise ValueError("backend must be one of: wsl, remote, local-wrapper")
 
 

@@ -252,7 +252,80 @@ def local_command_path(tool_id: str) -> str:
         if not resolved:
             raise ValueError(f"configured_command_not_found: CHEM_COMPUTE_COMMAND_{key}")
         return resolved
-    return shutil.which(tool_id) or tool_id
+    resolved = shutil.which(tool_id)
+    if resolved is None and tool_id == "vaspkit" and os.name != "nt":
+        # Desktop launches can omit the user's bin directory from PATH.
+        resolved = shutil.which(str(Path.home() / ".local" / "bin" / "vaspkit"))
+    return resolved or tool_id
+
+
+def local_vaspkit_pbe_library() -> JsonDict:
+    """Read the configured PBE path without exposing potential contents."""
+    config = Path.home() / ".vaspkit"
+    settings = {}
+    try:
+        for line in config.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, sep, value = line.partition("#")[0].partition("=")
+            if sep and key.strip().upper() in {"PBE_PATH", "POTCAR_TYPE"}:
+                settings[key.strip().upper()] = value.strip().strip("\"'")
+    except OSError:
+        pass
+    root = None
+    available = False
+    if value := settings.get("PBE_PATH"):
+        try:
+            candidate = Path(value).expanduser()
+            if candidate.is_absolute():
+                root = candidate
+                available = any(
+                    entry.is_file() and entry.stat().st_size > 0
+                    for entry in root.glob("*/POTCAR")
+                )
+        except (OSError, RuntimeError):
+            pass
+    return {
+        "config_path": str(config),
+        "path": str(root) if root is not None else None,
+        "available": available,
+        "selected": settings.get("POTCAR_TYPE", "").upper() == "PBE",
+    }
+
+
+def vaspkit_version_from_output(output: str) -> str | None:
+    version = re.search(
+        r"\bVASPKIT\s+(?:(?:Standard Edition|Version:?)\s+)?(\d+(?:\.\d+)+)", output
+    )
+    return version.group(1) if version else None
+
+
+def run_local_vaspkit(
+    *,
+    args: list[str],
+    workdir: str | None,
+    timeout_seconds: int,
+    expected_outputs: list[str],
+    stdin_text: str | None = None,
+) -> JsonDict:
+    result = run_process(
+        command=[local_command_path("vaspkit"), *args],
+        workdir=workdir,
+        timeout_seconds=timeout_seconds,
+        expected_outputs=expected_outputs,
+        tool_id="vaspkit",
+        env_id="local-wrapper",
+        side_effect_level="P2_local_science_tool",
+        stdin_text=stdin_text,
+        qualification_boundary="VASPKIT local preparation or postprocessing only",
+    )
+    result["version"] = vaspkit_version_from_output(result["stdout"] + result["stderr"])
+    if expected_outputs:
+        missing = len(result["artifacts"]) != len(expected_outputs) or any(
+            not entry["exists"] or entry["size"] == 0 for entry in result["artifacts"]
+        )
+        result["artifact_check_status"] = "missing" if missing else "observed"
+        if result["status"] == "completed" and missing:
+            result.update(status="failed", blockers=["expected_outputs_missing_or_empty"])
+    return result
 
 
 def environment_command(scripts: Path, tool_id: str) -> str:
