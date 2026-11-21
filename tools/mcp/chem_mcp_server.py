@@ -91,6 +91,9 @@ from chem_mcp_shared import (
     B_DRIVE_MAIN_PYTHON,
     B_DRIVE_MD_POST_PYTHON,
     B_DRIVE_PYPROCAR_PYTHON,
+    LOCAL_VASPKIT_ANALYSIS_INPUTS,
+    LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
+    LOCAL_VASPKIT_PREPARE_TASKS,
     REMOTE_DEFAULT_TARGET,
     REMOTE_PROFILE_ID,
     REMOTE_PROJECT_ROOT,
@@ -104,6 +107,7 @@ from chem_mcp_shared import (
     is_remote_sensitive_content_name,
     is_transient_ssh_disconnect,
     local_vaspkit_pbe_library,
+    local_vaspkit_task_id,
     parse_gaussian_module_probe,
     project_transport_receipt,
     remote_read_path_blocker,
@@ -9104,6 +9108,93 @@ def _project_facade_vasp_analyze(
     )
 
 
+def _run_small_local_vaspkit_analysis(
+    *,
+    task_id: str,
+    source: Path,
+    destination: Path,
+    args: list[str],
+    timeout_seconds: int,
+    expected_outputs: list[str],
+    stdin_text: str | None = None,
+    executable: str = "vaspkit",
+) -> JsonDict:
+    from output_identity import verified_output_snapshot
+    from servers.vasp import _publish_vasp_compiled_inputs
+
+    names = LOCAL_VASPKIT_ANALYSIS_INPUTS[task_id]
+    details: JsonDict = {
+        "task_id": task_id,
+        "workdir": str(source),
+        "output_dir": str(destination),
+        "required_inputs": list(names),
+        "max_total_input_bytes": LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
+        "input_identity": {},
+        "artifacts": [],
+        "files_written": False,
+        "exit_code": None,
+    }
+    if not source.is_absolute() or not source.is_dir():
+        return {**details, "status": "blocked", "blockers": ["vaspkit_local_source_dir_required"]}
+    if any(arg.lower() == "-file" for arg in args) or any(
+        Path(name).name != name or name in {*names, "", ".", ".."}
+        for name in expected_outputs
+    ):
+        return {**details, "status": "blocked", "blockers": ["vaspkit_local_analysis_uses_named_files"]}
+    try:
+        with verified_output_snapshot(
+            [source / name for name in names], max_total_bytes=LOCAL_VASPKIT_ANALYSIS_MAX_BYTES
+        ) as snapshot:
+            details["input_identity"] = snapshot.identity
+            missing = [name for name in names if not snapshot.identity.get(name, {}).get("bytes")]
+            if missing:
+                return {
+                    **details,
+                    "status": "blocked",
+                    "blockers": ["vaspkit_analysis_inputs_missing"],
+                    "missing_inputs": missing,
+                }
+            execution = run_local_vaspkit(
+                args=args,
+                workdir=str(snapshot.directory.resolve()),
+                expected_outputs=expected_outputs,
+                timeout_seconds=timeout_seconds,
+                stdin_text=stdin_text,
+                executable=executable,
+            )
+            details.update(execution, workdir=str(source), scratch_dir=execution["workdir"])
+            if execution["status"] != "completed":
+                return details
+            generated = {name: (snapshot.directory / name).read_bytes() for name in expected_outputs}
+        if generated:
+            publication = _publish_vasp_compiled_inputs(destination, generated)
+            details["files_written"] = bool(publication["written_files"])
+            details["artifacts"] = [
+                {
+                    "name": name,
+                    "path": str(destination / name),
+                    "exists": True,
+                    "size": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "reused": name in publication["reused_files"],
+                }
+                for name, data in generated.items()
+            ]
+        return details
+    except FileExistsError:
+        blocker = "vaspkit_analysis_output_exists"
+    except ValueError as exc:
+        blocker = str(exc) if str(exc).startswith("output_") else "vaspkit_analysis_failed"
+    except OSError:
+        blocker = "vaspkit_analysis_io_failed"
+    return {
+        **details,
+        "status": "blocked",
+        "blockers": [blocker],
+        **({"recommended_backend": "remote"} if blocker == "output_bytes_budget_exceeded" else {}),
+    }
+
+
 def _project_facade_vaspkit_dos(
     arguments: JsonDict,
     *,
@@ -9113,18 +9204,12 @@ def _project_facade_vaspkit_dos(
     backend: str,
     execute_requested: bool,
 ) -> JsonDict:
-    from output_identity import verified_output_snapshot
-    from servers.vasp import _publish_vasp_compiled_inputs
-
     source = Path(str(arguments.get("vasp_output_dir") or workdir))
     output = Path(str(arguments.get("local_dir") or workdir / "vaspkit-dos"))
-    input_names = ("DOSCAR", "INCAR")
+    input_names = LOCAL_VASPKIT_ANALYSIS_INPUTS["111"]
     output_names = ["TDOS.dat", "ITDOS.dat"]
-    generated: dict[str, bytes] = {}
     artifacts: JsonDict = {}
     execution: JsonDict | None = None
-    input_identity: JsonDict = {}
-    files_written = False
     blockers: list[str] = []
     if backend != "local" or arguments.get("analysis_kind") != "dos":
         blockers.append("vaspkit_requires_local_dos_analysis")
@@ -9134,45 +9219,28 @@ def _project_facade_vaspkit_dos(
         try:
             assert_no_reparse_path(project_root, output)
             if execute_requested:
-                with verified_output_snapshot([source / name for name in input_names]) as snapshot:
-                    input_identity = snapshot.identity
-                    if not all(input_identity.get(name, {}).get("bytes") for name in input_names):
-                        blockers.append("vaspkit_requires_doscar_and_incar")
-                    else:
-                        execution = vaspkit_run_command(
-                            {
-                                "backend": "local-wrapper",
-                                "args": ["-task", "111"],
-                                "workdir": str(snapshot.directory.resolve()),
-                                "expected_outputs": output_names,
-                                "timeout_seconds": arguments.get("timeout_seconds"),
-                            }
-                        )
-                        if execution["status"] != "completed":
-                            blockers.extend(execution.get("blockers") or ["vaspkit_dos_failed"])
-                        else:
-                            generated = {
-                                name: (snapshot.directory / name).read_bytes()
-                                for name in output_names
-                            }
-                if generated:
-                    publication = _publish_vasp_compiled_inputs(output, generated)
-                    files_written = bool(publication["written_files"])
-                    for name, data in generated.items():
-                        artifacts[name] = {
-                            "path": str(output / name),
-                            "bytes": len(data),
-                            "sha256": hashlib.sha256(data).hexdigest(),
-                            "reused": name in publication["reused_files"],
-                        }
-        except FileExistsError:
-            blockers.append("vaspkit_analysis_output_exists")
-        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                execution = _run_small_local_vaspkit_analysis(
+                    task_id="111",
+                    source=source,
+                    destination=output,
+                    args=["-task", "111"],
+                    timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+                    expected_outputs=output_names,
+                )
+                if execution["status"] != "completed":
+                    blockers.extend(execution.get("blockers") or ["vaspkit_dos_failed"])
+                else:
+                    artifacts = {
+                        item["name"]: {**item, "bytes": item["size"]}
+                        for item in execution["artifacts"]
+                    }
+        except (OSError, ValueError) as exc:
             blockers.append(
-                str(exc)
-                if isinstance(exc, ValueError) and str(exc).startswith("output_")
-                else f"vaspkit_dos_{type(exc).__name__}"
+                getattr(exc, "code", f"vaspkit_dos_{type(exc).__name__}")
             )
+    performed = bool(
+        execution and (execution.get("exit_code") is not None or execution.get("failure_class") == "timeout")
+    )
     return _project_facade_projection(
         action="analyze",
         project_root=project_root,
@@ -9183,21 +9251,22 @@ def _project_facade_vaspkit_dos(
         delegated={
             "status": "blocked" if blockers else "ok" if execute_requested else "planned",
             "blockers": blockers,
-            "execution_performed": execution is not None,
+            "execution_performed": performed,
         },
         execution_allowed=not blockers,
         execute_requested=execute_requested,
         extra={
             "source_mode": (
-                "real.local" if execution is not None else "mcp.handler" if execute_requested else "preview"
+                "real.local" if performed else "mcp.handler" if execute_requested else "preview"
             ),
-            "files_written": files_written,
-            "output_identity": input_identity,
+            "files_written": bool((execution or {}).get("files_written")),
+            "output_identity": (execution or {}).get("input_identity", {}),
             "analysis_result": {
                 "analysis_kind": "dos",
                 "parser": "vaspkit",
                 "source_dir": str(source),
                 "required_inputs": list(input_names),
+                "max_total_input_bytes": LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
                 "planned_outputs": [str(output / name) for name in output_names],
                 "artifacts": artifacts,
                 "execution": execution,
@@ -17048,7 +17117,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
             name="vaspkit_vtst_profile",
-            description="Discover local VASPKIT and its configured PBE library. Use probe_local or probe_remote to read the actual executable version.",
+            description="Discover local VASPKIT, its configured PBE library and its lightweight tasks with required files and size limit. Use probe_local or probe_remote to read the executable version.",
             input_schema=object_schema(
                 {
                     "probe_local": {"type": "boolean"},
@@ -17061,7 +17130,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vaspkit_run_task",
-            description="Run VASPKIT menu tasks for input preparation or analysis. Use backend=local-wrapper for the installed local executable, or wsl/remote. Use an isolated workdir for file-producing tasks and specify their expected outputs.",
+            description="Run VASPKIT menu tasks. Use local-wrapper for the lightweight tasks listed by vaspkit_vtst_profile, and remote for wavefunctions, charge densities, or other large calculation files. Specify expected outputs for file-producing tasks.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
@@ -17082,7 +17151,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vaspkit_run_command",
-            description="Run VASPKIT CLI options (for example -task 111) with optional stdin on local-wrapper, wsl, or remote. Provide an existing workdir and expected output filenames for file-producing tasks.",
+            description="Run VASPKIT CLI with optional stdin. local-wrapper supports the lightweight tasks in vaspkit_vtst_profile and reads only their named local inputs. Use remote for large calculation files and report the derived outputs.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
@@ -25213,6 +25282,9 @@ def _local_vaspkit_profile(arguments: JsonDict) -> JsonDict:
         "available": False,
         "version": None,
         "pbe_library": local_vaspkit_pbe_library(),
+        "prepare_tasks": list(LOCAL_VASPKIT_PREPARE_TASKS),
+        "analysis_inputs": LOCAL_VASPKIT_ANALYSIS_INPUTS,
+        "analysis_max_total_input_bytes": LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
     }
     try:
         path = shutil.which(local_command_path("vaspkit"))
@@ -25382,7 +25454,7 @@ def vaspkit_run_command(arguments: JsonDict) -> JsonDict:
         target=optional_string(arguments.get("target")),
         timeout_seconds=int(arguments.get("timeout_seconds") or 600),
         expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
-        tool_id=Path(executable).name,
+        tool_id="vaspkit" if str(arguments["backend"]).lower() == "local-wrapper" else Path(executable).name,
         tty=bool(arguments.get("tty")),
     )
 
@@ -26036,13 +26108,29 @@ def run_backend_command_with_input(
                 result["artifact_check_status"] = "unavailable"
         return result
     if normalized == "local-wrapper":
-        if executable == "vaspkit":
+        if tool_id == "vaspkit":
+            task_id = local_vaspkit_task_id(args, stdin_text)
+            if task_id in LOCAL_VASPKIT_ANALYSIS_INPUTS:
+                source = Path(workdir or "").expanduser()
+                if source.is_absolute():
+                    source = source.resolve()
+                return _run_small_local_vaspkit_analysis(
+                    task_id=task_id,
+                    source=source,
+                    destination=source,
+                    args=args,
+                    timeout_seconds=timeout_seconds,
+                    expected_outputs=expected_outputs,
+                    stdin_text=stdin_text,
+                    executable=executable,
+                )
             return run_local_vaspkit(
                 args=args,
                 workdir=workdir,
                 timeout_seconds=timeout_seconds,
                 expected_outputs=expected_outputs,
                 stdin_text=stdin_text,
+                executable=executable,
             )
         candidate = Path(executable).expanduser()
         if candidate.name != executable:

@@ -298,6 +298,29 @@ def vaspkit_version_from_output(output: str) -> str | None:
     return version.group(1) if version else None
 
 
+LOCAL_VASPKIT_PREPARE_TASKS = ("101", "102", "103", "104")
+LOCAL_VASPKIT_ANALYSIS_INPUTS = {
+    "111": ("DOSCAR", "INCAR"),
+    "211": ("DOSCAR", "INCAR", "EIGENVAL", "POSCAR", "KPOINTS"),
+    "252": ("DOSCAR", "INCAR", "EIGENVAL", "POSCAR", "KPOINTS", "KPATH.in"),
+    "911": ("DOSCAR", "INCAR", "EIGENVAL"),
+}
+LOCAL_VASPKIT_ANALYSIS_MAX_BYTES = 32 * 1024 * 1024
+
+
+def local_vaspkit_task_id(args: list[str], stdin_text: str | None) -> str | None:
+    if args == ["-help"] and not stdin_text:
+        return "-help"
+    if args:
+        if args.count("-task") != 1:
+            return None
+        index = args.index("-task") + 1
+        return args[index] if index < len(args) else None
+    if stdin_text:
+        return stdin_text.lstrip().splitlines()[0].strip() if stdin_text.strip() else None
+    return None
+
+
 def run_local_vaspkit(
     *,
     args: list[str],
@@ -305,9 +328,28 @@ def run_local_vaspkit(
     timeout_seconds: int,
     expected_outputs: list[str],
     stdin_text: str | None = None,
+    executable: str = "vaspkit",
 ) -> JsonDict:
+    task_id = local_vaspkit_task_id(args, stdin_text)
+    if (
+        task_id != "-help"
+        and task_id not in LOCAL_VASPKIT_PREPARE_TASKS
+        and task_id not in LOCAL_VASPKIT_ANALYSIS_INPUTS
+    ):
+        return {
+            "status": "blocked",
+            "blockers": ["vaspkit_task_not_enabled_locally"],
+            "task_id": task_id,
+            "recommended_backend": "remote",
+            "exit_code": None,
+            "artifacts": [],
+        }
+    command_path = (
+        local_command_path("vaspkit") if executable == "vaspkit"
+        else str(Path(executable).expanduser())
+    )
     result = run_process(
-        command=[local_command_path("vaspkit"), *args],
+        command=[command_path, *args],
         workdir=workdir,
         timeout_seconds=timeout_seconds,
         expected_outputs=expected_outputs,

@@ -41,14 +41,20 @@ def safe_file_identity(value: object) -> dict[str, dict]:
     return safe
 
 
-def _read(path: Path) -> bytes:
+def _read(path: Path, *, max_bytes: int = _MAX_BYTES) -> bytes:
     if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
         raise ValueError("output_symlink_forbidden")
-    if not path.is_file() or path.stat().st_size > _MAX_BYTES:
+    if not path.is_file():
         raise ValueError("output_missing_or_too_large")
     before = path.stat()
+    if before.st_size > max_bytes:
+        code = (
+            "output_bytes_budget_exceeded" if max_bytes < _MAX_BYTES
+            else "output_missing_or_too_large"
+        )
+        raise ValueError(code)
     with path.open("rb") as handle:
-        data = handle.read(_MAX_BYTES + 1)
+        data = handle.read(max_bytes + 1)
     after = path.stat()
     if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
         after.st_dev,
@@ -185,8 +191,14 @@ def verified_output_bytes_snapshot(
 
 @contextmanager
 def verified_output_snapshot(
-    paths: Sequence[Path], *, collection: dict | None = None, relative_root: Path | None = None
+    paths: Sequence[Path],
+    *,
+    collection: dict | None = None,
+    relative_root: Path | None = None,
+    max_total_bytes: int | None = None,
 ) -> Iterator[OutputSnapshot]:
+    if max_total_bytes is not None and (type(max_total_bytes) is not int or max_total_bytes < 0):
+        raise ValueError("output_bytes_budget_invalid")
     candidates = {
         path.relative_to(relative_root).as_posix() if relative_root is not None else path.name: path
         for path in paths
@@ -222,12 +234,16 @@ def verified_output_snapshot(
             if path.exists() or path.is_symlink()
         }
     identity = {}
+    remaining = max_total_bytes
     with TemporaryDirectory(prefix="chem-output-parse-") as temporary:
         directory = Path(temporary)
         for name, (path, item) in selected.items():
             if not _NAME.fullmatch(name) or name in {".", ".."}:
                 raise ValueError("output_name_invalid")
-            data = _read(path)
+            max_bytes = _MAX_BYTES if remaining is None else min(remaining, _MAX_BYTES)
+            data = _read(path, max_bytes=max_bytes)
+            if remaining is not None:
+                remaining -= len(data)
             digest = hashlib.sha256(data).hexdigest()
             if item is not None:
                 declared = item.get("local_sha256") or item.get("sha256")
@@ -247,7 +263,8 @@ def verified_output_snapshot(
         )
         for name, (path, _item) in selected.items():
             try:
-                digest = hashlib.sha256(_read(path)).hexdigest()
+                recheck_limit = _MAX_BYTES if max_total_bytes is None else identity[name]["bytes"]
+                digest = hashlib.sha256(_read(path, max_bytes=recheck_limit)).hexdigest()
             except (ValueError, OSError) as exc:
                 raise ValueError("output_changed_during_parse") from exc
             if digest != identity[name]["sha256"]:

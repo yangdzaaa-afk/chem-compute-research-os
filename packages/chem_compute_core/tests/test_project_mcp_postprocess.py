@@ -240,6 +240,31 @@ def test_vaspkit_remote_expected_outputs_are_observed_in_execution_directory(
     ]
 
 
+def test_local_vaspkit_blocks_large_analysis_before_starting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server as server
+    import chem_mcp_shared as shared
+
+    def unexpected_process(**_kwargs: Any) -> None:
+        pytest.fail("The native process must not read oversized or unsupported inputs")
+
+    monkeypatch.setattr(shared, "run_process", unexpected_process)
+    options = {"backend": "local-wrapper", "workdir": str(tmp_path.resolve())}
+    wavefunctions = server.vaspkit_run_task({**options, "task_lines": ["511"]})
+    assert wavefunctions["blockers"] == ["vaspkit_task_not_enabled_locally"]
+    assert wavefunctions["recommended_backend"] == "remote"
+
+    (tmp_path / "INCAR").write_text("ISPIN = 1\n", encoding="utf-8")
+    with (tmp_path / "DOSCAR").open("wb") as handle:
+        handle.truncate(shared.LOCAL_VASPKIT_ANALYSIS_MAX_BYTES + 1)
+    oversized = server.vaspkit_run_command({**options, "args": ["-task", "111"]})
+    assert oversized["blockers"] == ["output_bytes_budget_exceeded"]
+    assert oversized["recommended_backend"] == "remote"
+    assert oversized["exit_code"] is None
+
+
 def test_vaspkit_vtst_required_postprocess_tools_parse_fixtures(tmp_path: Path) -> None:
     write_minimal_vasp_input_set(tmp_path)
     (tmp_path / "DOSCAR").write_text(
