@@ -350,6 +350,7 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
     payload = result["payload"]
     assert payload["status"] == "planned"
     assert payload["prepare_stages"]["readback_verified"] is True
+    assert payload["prepare_stages"]["submission_preflight"]["can_submit"] is True
     assert set(payload["input_identity"]) == {"INCAR", "POSCAR", "KPOINTS", "POTCAR"}
     assert payload["input_identity"]["POTCAR"] == {
         "sha256": potcar_hash,

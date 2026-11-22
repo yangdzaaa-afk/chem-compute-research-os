@@ -6388,6 +6388,7 @@ def _project_facade_vasp_prepare(
                 daily = {**daily, "status": "BLOCK", "blockers": [
                     *(daily.get("blockers") or []), "neb_prepared_input_readback_changed"
                 ]}
+        stage_info["submission_preflight"] = daily
         return {"result": daily, "status": daily["status"]}, stage_info, None
     nested_preflight.update(
         {
