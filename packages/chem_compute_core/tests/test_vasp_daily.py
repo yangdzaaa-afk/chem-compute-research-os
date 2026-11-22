@@ -44,11 +44,6 @@ def daily(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     execution = {"node_status": {"status": "completed"}, "queue": {"status": "completed"}}
     monkeypatch.setattr(
         vasp,
-        "vasp_active_submit_conflict",
-        lambda *a, **k: {"status": "PASS", "execution": execution},
-    )
-    monkeypatch.setattr(
-        vasp,
         "collect_vasp_scheduler_snapshot",
         lambda *a, **k: (
             [
@@ -105,7 +100,10 @@ def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> No
     assert not result["publication_ready"]
 
 
-def test_daily_vasp_submits_reviewed_script_without_rewriting(daily, monkeypatch, tmp_path):
+@pytest.mark.parametrize("job_name", [None, "ZRT_PHE_END_R1"])
+def test_daily_vasp_submits_reviewed_script_without_rewriting(
+    daily, monkeypatch, tmp_path, job_name
+):
     import shlex
 
     module, arguments, workdir, _ = daily
@@ -127,6 +125,17 @@ mpirun -np "${SLURM_NTASKS}" vasp_std
 
 """
     arguments["resources"]["mem"] = "1024M"
+    if job_name is not None:
+        arguments["job_name"] = job_name
+        mismatched = module.daily_vasp_submit(
+            {
+                **arguments,
+                "reviewed_slurm_script": script,
+                "reviewed_slurm_script_sha256": hashlib.sha256(script.encode()).hexdigest(),
+            }
+        )
+        assert mismatched["blockers"] == ["reviewed_slurm_script_resource_mismatch:job-name"]
+        script = script.replace("--job-name=daily-relax", f"--job-name={job_name}")
     arguments.update(
         dry_run=False,
         reviewed_slurm_script=script,
@@ -175,9 +184,38 @@ mpirun -np "${SLURM_NTASKS}" vasp_std
     assert not (workdir / "received.sbatch").exists()
     result = module.daily_vasp_submit(arguments)
     assert result["job_id"] == "12345", result
+    assert result["logical_task_id"] == "daily-relax"
+    assert result["job_name"] == (job_name or "daily-relax")
     assert (workdir / "received.sbatch").read_bytes() == script.encode()
     assert result["reviewed_slurm_script_sha256"] == arguments["reviewed_slurm_script_sha256"]
     assert not module.daily_vasp_submit(arguments)["submission_performed"]
+
+
+def test_daily_vasp_renders_explicit_job_name(daily) -> None:
+    module, arguments, _, _ = daily
+    result = module.daily_vasp_submit({**arguments, "job_name": "ZRT_PHE_END_R1"})
+    assert result["status"] == "planned", result
+    assert "#SBATCH --job-name=ZRT_PHE_END_R1" in result["slurm_script"].splitlines()
+
+
+def test_daily_vasp_checks_logical_task_conflicts_with_explicit_job_name(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    snapshot = module.vasp.collect_vasp_scheduler_snapshot
+
+    def with_active_attempt(*args):
+        nodes, _, execution = snapshot(*args)
+        active = {
+            "job_id": "123",
+            "name": arguments["logical_task_id"],
+            "state": "RUNNING",
+            "workdir": f"{arguments['remote_root']}/previous-attempt",
+        }
+        return nodes, [active], execution
+
+    monkeypatch.setattr(module.vasp, "collect_vasp_scheduler_snapshot", with_active_attempt)
+    result = module.daily_vasp_submit({**arguments, "job_name": "ZRT_PHE_END_R1"})
+    assert result["can_submit"] is False
+    assert "existing_active_job_same_logical_task_id" in result["blockers"]
 
 
 @pytest.mark.parametrize("changed_name", ["INCAR", "POSCAR", "candidate-source.json"])

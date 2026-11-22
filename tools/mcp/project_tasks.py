@@ -34,6 +34,7 @@ CONTEXT_FIELDS = (
     "input_file",
     "tpr_path",
     "deffnm",
+    "logical_task_id",
     "job_name",
     "module",
     "executable",

@@ -151,7 +151,7 @@ def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
 
 
 def validate_reviewed_slurm_script(
-    script: str, digest: str, resources: JsonDict, logical_id: str
+    script: str, digest: str, resources: JsonDict, job_name: str
 ) -> list[str]:
     """Check the scheduler header without disturbing the reviewed shell body."""
     if not isinstance(script, str) or not isinstance(digest, str):
@@ -183,7 +183,7 @@ def validate_reviewed_slurm_script(
         elif line.strip() and not line.lstrip().startswith("#"):
             body_started = True
     for name, expected in {
-        "job-name": logical_id,
+        "job-name": job_name,
         "partition": resources["partition"],
         "nodes": str(resources["nodes"]),
         "ntasks": str(resources["ntasks"]),
@@ -266,6 +266,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     )
     mpi_type = str(arguments.get("mpi_type") or os.environ.get("CHEM_COMPUTE_VASP_MPI_TYPE") or "")
     logical_id = str(arguments.get("logical_task_id") or PurePosixPath(workdir).name)
+    job_name = str(arguments.get("job_name") or logical_id)
     if not isinstance(dry_run, bool):
         blockers.append("dry_run_must_be_boolean")
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", target):
@@ -297,7 +298,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     ):
         blockers.append("explicit_walltime_required")
     partition = str(resources.get("partition") or "")
-    for label, value in (("partition", partition), ("job_name", logical_id)):
+    for label, value in (("partition", partition), ("job_name", job_name)):
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value):
             blockers.append(f"{label}_invalid")
     if module and not re.fullmatch(r"[A-Za-z0-9_./+-]+", module):
@@ -327,7 +328,9 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             blockers.append("reviewed_slurm_script_requires_individual_submission")
             return result
         try:
-            reviewed_nodes = validate_reviewed_slurm_script(reviewed, reviewed_sha256, resources, logical_id)
+            reviewed_nodes = validate_reviewed_slurm_script(
+                reviewed, reviewed_sha256, resources, job_name
+            )
         except ValueError as exc:
             blockers.append(str(exc))
             return result
@@ -584,7 +587,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
         script = vasp.render_vasp_slurm_script(
             workdir=workdir,
-            job_name=logical_id,
+            job_name=job_name,
             partition=partition,
             node=node_list,
             runtime=runtime,
@@ -631,6 +634,8 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     result.update(
         {
             "task_family": family,
+            "logical_task_id": logical_id,
+            "job_name": job_name,
             "workdir": workdir,
             "target": target,
             "selected_nodes": selected,

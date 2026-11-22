@@ -9259,6 +9259,52 @@ def test_compute_router_gaussian_collect_blocks_lease_outside_remote_root(
     assert delegated_arguments == []
 
 
+def test_compute_router_project_status_forwards_explicit_remote_root(
+    monkeypatch, tmp_path: Path
+) -> None:
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence))
+    monkeypatch.delenv("CHEM_COMPUTE_TASK_AUTHORITY_DSN", raising=False)
+    server = load_chem_mcp_server()
+    remote_root = "/scratch/project"
+    workdir = f"{remote_root}/run-1"
+    delegated = []
+
+    def snapshot_result(arguments):
+        delegated.append(arguments)
+        return router_stub_result(
+            server,
+            arguments,
+            {"status": "completed", "progress": [{"workdir": workdir, "status": "ok"}]},
+        )
+
+    monkeypatch.setattr(server, "chem_compute_call_tool", snapshot_result)
+    outcome = server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_status",
+        server.build_tools("compute"),
+        {
+            "project_root": str(tmp_path / "router-project"),
+            "task_id": "vasp-run-1",
+            "engine": "vasp",
+            "target": "test-cluster",
+            "remote_root": remote_root,
+            "remote_workdir": workdir,
+            "include_scheduler": False,
+            "include_intermediate": False,
+            "execute": True,
+        },
+        execution_mode="assist",
+    )
+
+    assert outcome["call_status"] == "ok", outcome.get("error")
+    (request,) = delegated
+    assert request["tool"] == "remote_vasp_monitor_snapshot"
+    assert request["arguments"]["remote_root"] == remote_root
+    assert request["arguments"]["workdirs"] == [workdir]
+
+
 def test_compute_router_vasp_status_delegates_once_to_atomic_snapshot(monkeypatch) -> None:
     mcp_server = load_chem_mcp_server()
     delegated_tools = []
