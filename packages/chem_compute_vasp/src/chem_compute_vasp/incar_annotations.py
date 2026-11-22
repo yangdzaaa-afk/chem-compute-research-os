@@ -92,10 +92,8 @@ def render_annotated_incar(
 ) -> str:
     """Write active assignments and pertinent omissions, or replay the historical layout."""
     version = vasp_version or DEFAULT_VASP_VERSION
-    if version != DEFAULT_VASP_VERSION:
-        raise ValueError(
-            f"INCAR 注释目录目前有 VASP {DEFAULT_VASP_VERSION} 参考版，未收录 {version}"
-        )
+    if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", version):
+        raise ValueError("vasp_version_invalid")
     active: dict[str, str] = {}
     for key, raw in settings.items():
         tag = key.strip().upper()
@@ -129,6 +127,10 @@ def render_annotated_incar(
             f"# 官方标签索引：{TAG_CATALOG_SOURCE}",
         ]
         notes = _compact_omissions(active, reasons, task_family=task_family)
+    if version != DEFAULT_VASP_VERSION:
+        lines.insert(1, f"# 注释目录参考 VASP {DEFAULT_VASP_VERSION}；未核验目标 {version} 的版本兼容性。")
+        # Version-specific implicit defaults are only established for the catalog version.
+        notes = {tag: f"本次省略：{reason}" for tag, reason in reasons.items() if tag not in active}
     emitted: set[str] = set()
     noted: set[str] = set()
     for heading, omitted, tag_text in INCAR_TAG_GROUPS:

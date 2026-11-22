@@ -113,6 +113,8 @@ class ForceMetrics:
             "latest_force_block_complete": self.latest_complete,
             "force_scope": "final_complete_block",
             "active_force_available": bool(active),
+            "active_atom_count": sum(any(row) for row in self.mask) if self.mask is not None else None,
+            "active_degrees_of_freedom": sum(sum(row) for row in self.mask) if self.mask is not None else None,
             "force_history_schema_version": "chem.compute.vasp.outcar-force-history.v1",
             "force_history": list(self.history),
         }

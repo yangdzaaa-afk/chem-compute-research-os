@@ -46,6 +46,7 @@ from chem_compute_vasp.incar_annotations import (
     missing_task_parameter_reasons,
     render_annotated_incar,
 )
+from chem_compute_vasp.incar_catalog import DEFAULT_VASP_VERSION, TAG_CATALOG_SOURCE
 from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebBarrierQualificationRequest,
     qualify_vasp_neb_barrier,
@@ -859,6 +860,7 @@ def tools() -> list[ToolSpec]:
                     },
                     "kpoints_strategy": {"type": "string"},
                     "kpoints": {"type": "array", "items": {"type": "integer"}},
+                    "expected_kpoints": {"type": "object", "description": "Expected generated mesh, centering and shift; for example mesh=[5,5,1], centering=Gamma, shift=[0,0,0]. A mismatch blocks publication even when VASPKIT exits zero."},
                     "prefer_vaspkit": {
                         "type": "boolean",
                         "description": "Prefer local VASPKIT for Gamma-only meshes and the configured PBE library. Project prepare enables this for backend=local.",
@@ -2047,6 +2049,37 @@ def _vaspkit_grid_mesh(raw: bytes, scheme: str) -> list[int]:
     return mesh if len(mesh) == 3 and all(n > 0 for n in mesh) else []
 
 
+def verify_kpoints_expectation(content: str, expected: JsonDict, *, provider: str) -> JsonDict:
+    """Compare generated mesh, centering and shift, independently of process exit status."""
+    from pymatgen.io.vasp.inputs import Kpoints
+
+    mesh = expected.get("mesh") if isinstance(expected, dict) else None
+    shift = expected.get("shift", [0, 0, 0]) if isinstance(expected, dict) else None
+    center = str(expected.get("centering", "Gamma")).lower() if isinstance(expected, dict) else ""
+    centers = {"gamma": "Gamma", "g": "Gamma", "monkhorst-pack": "Monkhorst",
+               "monkhorst": "Monkhorst", "mp": "Monkhorst"}
+    if (
+        not isinstance(mesh, list) or len(mesh) != 3
+        or any(type(value) is not int or value <= 0 for value in mesh)
+        or center not in centers or not isinstance(shift, list) or len(shift) != 3
+        or any(type(value) not in {int, float} or not math.isfinite(value) for value in shift)
+    ):
+        raise ValueError("expected_kpoints_invalid")
+    actual = None
+    try:
+        parsed = Kpoints.from_str(content)
+        actual = {"mesh": list(parsed.kpts[0]), "centering": parsed.style.name,
+                  "shift": list(parsed.kpts_shift)}
+        matches = parsed.num_kpts == 0 and actual == {
+            "mesh": mesh, "centering": centers[center], "shift": shift,
+        }
+    except (ValueError, IndexError, TypeError):
+        matches = False
+    return {"status": "ok" if matches else "failed", "provider": provider,
+            "expected": {"mesh": mesh, "centering": centers[center], "shift": shift},
+            "actual": actual, "blockers": [] if matches else ["kpoints_expectation_mismatch"]}
+
+
 def _annotate_vaspkit_incar(
     raw: bytes,
     *,
@@ -2192,6 +2225,14 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 "can_promote_to_success": False,
             }
         kpoints_plan["provider"] = "builtin"
+        if arguments.get("expected_kpoints") is not None:
+            verification = verify_kpoints_expectation(
+                kpoints_plan["content"], arguments["expected_kpoints"], provider="builtin"
+            )
+            kpoints_plan["verification"] = verification
+            if verification["status"] != "ok":
+                return {"status": "BLOCK", "blockers": verification["blockers"],
+                        "kpoints_plan": kpoints_plan, "files_written": False}
     if incar_template:
         if not re.fullmatch(r"[A-Z]{2,24}", incar_template) or arguments.get("incar_overrides"):
             return {"status": "BLOCK", "blockers": ["vaspkit_incar_template_or_overrides_invalid"]}
@@ -2416,6 +2457,14 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                     }
                 files["KPOINTS"] = generated["KPOINTS"].decode("utf-8")
                 kpoints_plan.update(status="ok", mesh=mesh, content=files["KPOINTS"])
+                if arguments.get("expected_kpoints") is not None:
+                    verification = verify_kpoints_expectation(
+                        files["KPOINTS"], arguments["expected_kpoints"], provider="vaspkit"
+                    )
+                    kpoints_plan["verification"] = verification
+                    if verification["status"] != "ok":
+                        return {"status": "BLOCK", "blockers": verification["blockers"],
+                                "kpoints_plan": kpoints_plan, "files_written": False}
             if "INCAR" in generated:
                 annotated = _annotate_vaspkit_incar(
                     generated["INCAR"],
@@ -2431,6 +2480,10 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 files["INCAR"] = generated["INCAR"].decode("utf-8", "replace")
             planned.update(generated)
     incar_annotation_warnings = []
+    if vasp_version and vasp_version != DEFAULT_VASP_VERSION:
+        incar_annotation_warnings.append(
+            f"目标 VASP {vasp_version}; 注释目录参考 {DEFAULT_VASP_VERSION}, 版本兼容性未核验。"
+        )
     missing_incar_parameter_reasons: list[str] = []
     if incar_annotations == "native_syntax_preserved":
         incar_annotation_warnings.append(
@@ -2548,6 +2601,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "kpoints_plan": kpoints_plan,
         "incar_annotations": incar_annotations,
         "incar_annotation_warnings": incar_annotation_warnings,
+        "target_vasp_version": vasp_version,
+        "annotation_catalog_version": DEFAULT_VASP_VERSION,
+        "annotation_catalog_source": TAG_CATALOG_SOURCE,
         "missing_incar_parameter_reasons": missing_incar_parameter_reasons,
         "input_providers": {
             "POSCAR": "provided" if "POSCAR" in planned else "missing",
@@ -7244,6 +7300,34 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "potcar_written": False,
             "can_promote_to_success": False,
         }
+    generation = "vaspkit -task 103"
+    declared_mapping = arguments.get("potential_mapping")
+    if declared_mapping is not None:
+        mapping = normalize_potential_mapping(declared_mapping)
+        if not mapping or any(
+            not re.fullmatch(r"[A-Z][a-z]?", symbol)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", potential)
+            for symbol, potential in mapping.items()
+        ):
+            return {"status": "blocked", "blockers": ["vaspkit_potential_mapping_invalid"],
+                    "execution_performed": False, "files_written": False}
+        # Task 104 accepts explicit PAW names. Order them from the actual remote
+        # POSCAR instead of relying on mapping insertion order or site defaults.
+        generation = "\n".join([
+            "(",
+            "set -euo pipefail",
+            "read -r -a species < <(sed -n '6p' POSCAR)",
+            f'test "${{#species[@]}}" -eq {len(mapping)}',
+            "selection=(104)",
+            'for symbol in "${species[@]}"; do',
+            '  case "$symbol" in',
+            *[f"    {symbol}) selection+=({quote_linux(potential)});;" for symbol, potential in mapping.items()],
+            "    *) exit 65;;",
+            "  esac",
+            "done",
+            "printf '%s\\n' \"${selection[@]}\" | vaspkit",
+            ")",
+        ])
     remote_script = "\n".join(
         [
             "set +e",
@@ -7252,7 +7336,9 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "task_exit=$cd_status",
             'if [ "$cd_status" -eq 0 ]; then',
             "  if [ ! -s POSCAR ]; then task_exit=66",
-            "  else vaspkit -task 103; task_exit=$?; fi",
+            "  else",
+            generation,
+            "    task_exit=$?; fi",
             "fi",
             "potcar_exists=0; potcar_non_empty=0; size=0; sha256=",
             "if [ -f POTCAR ]; then",

@@ -186,11 +186,18 @@ def validate_reviewed_slurm_script(
         "job-name": job_name,
         "partition": resources["partition"],
         "nodes": str(resources["nodes"]),
-        "ntasks": str(resources["ntasks"]),
         "cpus-per-task": "1",
     }.items():
         if options.pop(name, "1" if name == "cpus-per-task" else None) != expected:
             raise ValueError(f"reviewed_slurm_script_resource_mismatch:{name}")
+    whole_node = resources.get("whole_node") is True
+    if whole_node:
+        if options.pop("ntasks", None) is not None or options.pop("ntasks-per-node", "1") != "1":
+            raise ValueError("reviewed_slurm_script_resource_mismatch:ntasks-per-node")
+        if "exclusive" not in options:
+            raise ValueError("reviewed_slurm_script_exclusive_required")
+    elif options.pop("ntasks", None) != str(resources["ntasks"]):
+        raise ValueError("reviewed_slurm_script_resource_mismatch:ntasks")
     if parse_walltime_seconds(options.pop("time", None)) != parse_walltime_seconds(
         resources["walltime"]
     ):
@@ -200,11 +207,17 @@ def validate_reviewed_slurm_script(
         parse_resource_memory_mb(mem) != parse_resource_memory_mb(resources.get("mem"))
     ):
         raise ValueError("reviewed_slurm_script_resource_mismatch:mem")
-    hosts = (options.pop("nodelist", None) or "").split(",")
-    if len(hosts) != resources["nodes"] or len(hosts) != len(set(hosts)) or any(
+    host_text = options.pop("nodelist", None)
+    hosts = host_text.split(",") if host_text else []
+    if (not whole_node or hosts) and (len(hosts) != resources["nodes"] or len(hosts) != len(set(hosts)) or any(
         not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host) for host in hosts
-    ):
+    )):
         raise ValueError("reviewed_slurm_script_explicit_nodelist_required")
+    exclusions = (options.pop("exclude", None) or "").split(",")
+    if exclusions != [""] and any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host) for host in exclusions):
+        raise ValueError("reviewed_slurm_script_exclude_invalid")
+    if not set(resources.get("exclude_nodes") or []).issubset(exclusions):
+        raise ValueError("reviewed_slurm_script_resource_mismatch:exclude")
     if "exclusive" in options and options.pop("exclusive") is not None:
         raise ValueError("reviewed_slurm_script_directive_invalid:exclusive")
     for name in ("output", "error"):
@@ -252,6 +265,21 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     workdir = str(arguments.get("workdir") or "")
     root = str(arguments.get("remote_root") or os.environ.get("CHEM_REMOTE_PROJECT_ROOT") or "")
     resources = dict(arguments.get("resources") or {})
+    whole_node = resources.get("whole_node") is True
+    if "whole_node" in resources and type(resources["whole_node"]) is not bool:
+        blockers.append("whole_node_must_be_boolean")
+    if whole_node:
+        if "ntasks" in resources:
+            blockers.append("whole_node_uses_max_ntasks_instead_of_ntasks")
+        resources["ntasks"] = resources.get("max_ntasks")
+        if resources.get("nodes") != 1:
+            blockers.append("whole_node_requires_single_node")
+    excluded_nodes = resources.get("exclude_nodes", [])
+    if not isinstance(excluded_nodes, list) or any(
+        not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name)
+        for name in excluded_nodes
+    ):
+        blockers.append("exclude_nodes_invalid")
     if not arguments.get("task_family"):
         blockers.append("explicit_task_family_required")
     family = vasp.normalize_task_family(str(arguments.get("task_family") or ""))
@@ -283,7 +311,8 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     for key in ("nodes", "ntasks"):
         value = resources.get(key)
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            blockers.append(f"explicit_{key}_required")
+            field = "max_ntasks" if whole_node and key == "ntasks" else key
+            blockers.append(f"explicit_{field}_required")
     if "mem" in resources:
         memory_mb = parse_resource_memory_mb(resources["mem"])
         if memory_mb is None or not memory_mb.is_integer():
@@ -298,7 +327,9 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     ):
         blockers.append("explicit_walltime_required")
     partition = str(resources.get("partition") or "")
-    for label, value in (("partition", partition), ("job_name", job_name)):
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:,[A-Za-z0-9_][A-Za-z0-9_.-]*)*", partition):
+        blockers.append("partition_invalid")
+    for label, value in (("job_name", job_name),):
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value):
             blockers.append(f"{label}_invalid")
     if module and not re.fullmatch(r"[A-Za-z0-9_./+-]+", module):
@@ -526,6 +557,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         geometry.get("required_for_task_family") and geometry.get("status") != "PASS"
     ):
         blockers.append("structure_preflight_failed")
+        blockers.extend(geometry.get("problems") or [])
     if arguments.get("dependencies"):
         dependencies = vasp.vasp_task_dependency_dag_check(checked)
         result["dependency_dag"] = dependencies
@@ -555,27 +587,33 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         for node in nodes
         if (
             re.fullmatch(r"[A-Za-z0-9_.-]+", str(node.get("node") or ""))
+            and str(node.get("node")) not in excluded_nodes
             and (not whitelist or str(node["node"]) in whitelist)
             and not any(
                 state in str(node.get("state") or "").lower()
                 for state in ("down", "drain", "fail", "unknown", "maint")
             )
-            and int(node.get("cpus") or 0) * resources["nodes"] >= resources["ntasks"]
-            and partition in (node.get("eligible_partitions") or node.get("partitions") or [])
+            and (
+                0 < int(node.get("cpus") or 0) <= resources["ntasks"] if whole_node
+                else int(node.get("cpus") or 0) * resources["nodes"] >= resources["ntasks"]
+            )
+            and set(partition.split(",")) & set(node.get("eligible_partitions") or node.get("partitions") or [])
         )
     ]
     candidate_names = {str(node["node"]) for node in candidates}
     if reviewed_nodes is not None and not set(reviewed_nodes).issubset(candidate_names):
         blockers.append("reviewed_slurm_script_nodes_outside_eligible_scope")
-    selected = reviewed_nodes or sorted(candidate_names)[: resources["nodes"]]
-    if len(selected) != resources["nodes"]:
+    selected = reviewed_nodes or ([] if whole_node else sorted(candidate_names)[: resources["nodes"]])
+    if len(candidate_names) < resources["nodes"] or (not whole_node and len(selected) != resources["nodes"]):
         blockers.append("no_nodes_satisfy_explicit_resources")
     excluded = sorted(
         {
             str(node["node"])
             for node in nodes
-            if whitelist and str(node.get("node")) not in whitelist
+            if (whitelist and str(node.get("node")) not in whitelist)
+            or (whole_node and int(node.get("cpus") or 0) > resources["ntasks"])
         }
+        | set(excluded_nodes)
     )
     if whitelist and not whitelist.issubset({str(node.get("node")) for node in nodes}):
         blockers.append("authorized_nodes_missing_from_scheduler_snapshot")
@@ -603,6 +641,8 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             )
             + "\n"
         )
+        if whole_node:
+            script = script.replace(f"#SBATCH --ntasks={resources['ntasks']}\n", "#SBATCH --ntasks-per-node=1\n")
         if excluded:
             script = script.replace(
                 "set -euo pipefail\n", f"#SBATCH --exclude={','.join(excluded)}\nset -euo pipefail\n", 1
@@ -630,6 +670,19 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         )
         if launcher_name == "mpirun" and mpi_type:
             blockers.append("mpi_type_only_supported_with_srun")
+        if whole_node:
+            ranks = (
+                'ranks="${SLURM_CPUS_ON_NODE:?SLURM_CPUS_ON_NODE required}"\n'
+                '[[ "$ranks" =~ ^[1-9][0-9]*$ ]]\n'
+                f'test "$ranks" -le {resources["ntasks"]}\n'
+                'export SLURM_NTASKS="$ranks"\n'
+                'export SLURM_NTASKS_PER_NODE="$ranks"\n'
+            )
+            mpi_setup = ranks + mpi_setup
+            launcher = (
+                'mpirun -np "$ranks"' if launcher_name == "mpirun"
+                else 'srun --ntasks="$ranks"' + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
+            )
         script = script.replace(f"srun {executable}\n", f"{mpi_setup}{launcher} {executable}\n")
     result.update(
         {
@@ -639,8 +692,10 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             "workdir": workdir,
             "target": target,
             "selected_nodes": selected,
+            "eligible_nodes": sorted(candidate_names),
+            "mpi_ranks_source": "SLURM_CPUS_ON_NODE" if whole_node else "explicit_ntasks",
             "selected_partition": partition,
-            "resources": resources,
+            "resources": {key: value for key, value in resources.items() if not (whole_node and key == "ntasks")},
             "slurm_script": script,
         }
     )

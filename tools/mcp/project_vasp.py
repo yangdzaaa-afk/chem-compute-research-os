@@ -150,18 +150,29 @@ def stage_remote_inputs(arguments, executor):
             *writes,
             f"cd -- {quote_linux(workdir)}",
             "sha256sum -- " + " ".join(staged_names),
+            *[
+                f"printf '__CHEM_INPUT_SIZE__ %s %s\\n' \"$(wc -c < {quote_linux(name)} | tr -d '[:space:]')\" {quote_linux(name)}"
+                for name in staged_names
+            ],
         ]
     )
     if arguments.get("execute") is not True:
         return {"status": "planned", "remote_command": command, "readback_verified": False}
     execution = mutation(arguments, executor, command, paths=[workdir, *sources.values()])
     hashes = {}
+    sizes = {}
     expected_names = set(staged_names)
     for line in str(execution.get("stdout") or "").splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9_./-]+)", line)
         if match and match[2] in expected_names:
             hashes[match[2]] = {"sha256": match[1]}
-    verified = execution.get("status") == "completed" and set(hashes) == expected_names
+        size = re.fullmatch(r"__CHEM_INPUT_SIZE__ ([0-9]+) ([A-Za-z0-9_./-]+)", line)
+        if size and size[2] in expected_names and int(size[1]) > 0:
+            sizes[size[2]] = int(size[1])
+    for name, identity in hashes.items():
+        if name in sizes:
+            identity["bytes"] = sizes[name]
+    verified = execution.get("status") == "completed" and set(hashes) == set(sizes) == expected_names
     return {
         "status": "prepared" if verified else "blocked",
         "execution": execution,

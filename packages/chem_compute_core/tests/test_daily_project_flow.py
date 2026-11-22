@@ -208,6 +208,10 @@ def test_daily_submit_uses_real_scoped_ticket_and_automatic_records(
     assert result["job_id"] == "123"
     assert result["execution_performed"] is True
     assert result["mutating_side_effects_executed"] is True
+    assert result["source_mode"] == "real.remote"
+    stage = server.stage_response_projection(result)
+    assert stage["scheduler_accepted"] is True
+    assert "unknown_source_mode" not in stage["blockers"]
     assert len(calls) == 1
     records = [
         json.loads(line)

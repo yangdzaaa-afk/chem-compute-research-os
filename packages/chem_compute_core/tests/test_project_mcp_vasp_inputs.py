@@ -1466,6 +1466,10 @@ def test_vasp_input_bundle_compile_emits_submit_handoff_summary(tmp_path: Path) 
                 "task_family": "static",
                 "poscar_path": str(source / "POSCAR"),
                 "potcar_path": str(source / "POTCAR"),
+                "parameter_reasons": {
+                    name: f"输入编译烟测固定 {name} 为静态模板值, 检查交接摘要与输入绑定。"
+                    for name in import_vasp_server().INCAR_PROFILE_DEFAULTS["static"]
+                },
                 "write": True,
             },
         )
@@ -1528,6 +1532,10 @@ Direct
                 "workdir": str(workdir),
                 "task_family": "static",
                 "poscar_content": poscar,
+                "parameter_reasons": {
+                    name: f"输入编译烟测固定 {name} 为静态模板值, 检查原位结构与部分输入落盘。"
+                    for name in import_vasp_server().INCAR_PROFILE_DEFAULTS["static"]
+                },
                 "defer_potcar": True,
                 "write": True,
             },

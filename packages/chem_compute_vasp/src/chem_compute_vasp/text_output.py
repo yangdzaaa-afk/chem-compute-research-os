@@ -19,6 +19,15 @@ AIMD_TEMPERATURE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _OUTCAR_TOTAL_ENERGY_RECORD = re.compile(r"free[ \t]+energy[ \t]+TOTEN[ \t]*=[ \t]*(\S*)")
+_OUTCAR_OTHER_ENERGIES = {
+    "energy_without_entropy_ev": re.compile(r"energy\s+without\s+entropy\s*=\s*(\S*)"),
+    "energy_sigma0_ev": re.compile(r"energy\(sigma->0\)\s*=\s*(\S*)"),
+}
+_XML_ENERGIES = {
+    "e_fr_energy": "free_energy_ev",
+    "e_0_energy": "energy_sigma0_ev",
+    "e_wo_entrp": "energy_without_entropy_ev",
+}
 _OUTCAR_ENERGY_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 _OUTCAR_NIONS_RECORD = re.compile(r"\bNIONS\s*=\s*(\d+)", re.IGNORECASE)
 _VASP_FREQUENCY_MODE_RECORD = re.compile(
@@ -80,6 +89,15 @@ def stream_outcar_summary(
         "error_markers": [],
         "version_line": None,
         "total_energy_ev": None,
+        "free_energy_ev": None,
+        "energy_sigma0_ev": None,
+        "energy_without_entropy_ev": None,
+        "energy_sources": {
+            "total_energy_ev": "OUTCAR.free energy TOTEN",
+            "free_energy_ev": "OUTCAR.free energy TOTEN",
+            "energy_sigma0_ev": "OUTCAR.energy(sigma->0)",
+            "energy_without_entropy_ev": "OUTCAR.energy without entropy",
+        },
         "max_force_ev_per_ang": None,
         "aimd_temperature_history_schema_version": AIMD_TEMPERATURE_HISTORY_SCHEMA_VERSION,
         "aimd_temperature_history": [],
@@ -139,6 +157,12 @@ def stream_outcar_summary(
                 # The last record is authoritative even if it is empty or
                 # malformed: never retain an older energy or a numeric prefix.
                 summary["total_energy_ev"] = _finite_outcar_energy_number(energy[1])
+                summary["free_energy_ev"] = summary["total_energy_ev"]
+                summary["energy_sigma0_ev"] = None
+                summary["energy_without_entropy_ev"] = None
+            for key, pattern in _OUTCAR_OTHER_ENERGIES.items():
+                for energy in pattern.finditer(line):
+                    summary[key] = _finite_outcar_energy_number(energy[1])
             temperature = AIMD_TEMPERATURE_PATTERN.search(line)
             if temperature:
                 try:
@@ -172,16 +196,30 @@ def stream_vasprun_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDic
         "calculation_count": 0,
         "generator_version": None,
         "xml_well_formed": True,
+        **dict.fromkeys(_XML_ENERGIES.values()),
+        "energy_sources": {
+            key: "vasprun.xml.calculation.energy." + name
+            for name, key in _XML_ENERGIES.items()
+        },
     }
     stack: list[str] = []
     version_parts: list[str] = []
     reading_version = False
+    energy_key: str | None = None
+    energy_parts: list[str] = []
+    calculation_energies: JsonDict = {}
 
     def start(name: str, attributes: dict[str, str]) -> None:
-        nonlocal reading_version
+        nonlocal reading_version, energy_key
         if not stack:
             result["xml_root_seen"] = name == "modeling"
         stack.append(name)
+        if stack == ["modeling", "calculation"]:
+            calculation_energies.clear()
+            calculation_energies.update(dict.fromkeys(_XML_ENERGIES.values()))
+        if stack == ["modeling", "calculation", "energy", "i"]:
+            energy_key = _XML_ENERGIES.get(attributes.get("name", ""))
+            energy_parts.clear()
         if len(stack) > 256:
             raise ValueError("vasprun_xml_depth_exceeds_limit")
         if name == "i" and attributes.get("name") == "version" and "generator" in stack:
@@ -189,15 +227,25 @@ def stream_vasprun_summary(path: Path, buffer_bytes: int = 2_000_000) -> JsonDic
             reading_version = True
 
     def end(name: str) -> None:
-        nonlocal reading_version
+        nonlocal reading_version, energy_key
         if name == "calculation":
             result["calculation_count"] += 1
+            result.update(calculation_energies)
+        if name == "i" and energy_key is not None:
+            calculation_energies[energy_key] = _finite_outcar_energy_number(
+                "".join(energy_parts).strip()
+            )
+            energy_key = None
         if name == "i" and reading_version:
             result["generator_version"] = "".join(version_parts).strip()
             reading_version = False
         stack.pop()
 
     def characters(text: str) -> None:
+        if energy_key is not None:
+            if sum(map(len, energy_parts)) + len(text) > 1024:
+                raise ValueError("vasprun_energy_exceeds_limit")
+            energy_parts.append(text)
         if reading_version:
             if sum(map(len, version_parts)) + len(text) > 1024:
                 raise ValueError("vasprun_version_exceeds_limit")

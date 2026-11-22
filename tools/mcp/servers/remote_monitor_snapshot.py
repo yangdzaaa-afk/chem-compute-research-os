@@ -784,7 +784,7 @@ def build_remote_vasp_monitor_snapshot_script(
                     "scheduler_accounting_lookup_failed",
                     "sacct -j "
                     + quote_linux(job_id)
-                    + " --format=JobID,JobName,State,ExitCode,NodeList,WorkDir -P -n",
+                    + " --format=JobID,JobName,State,ExitCode,NodeList,WorkDir,AllocCPUS,AllocTRES,ElapsedRaw,NTasks,TotalCPU,MaxRSS --units=M -P",
                 ),
             ]
         )

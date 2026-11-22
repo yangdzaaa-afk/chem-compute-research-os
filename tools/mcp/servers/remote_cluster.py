@@ -334,16 +334,17 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
         parsed_jobs = parse_scontrol_jobs(stdout)
         if execution.get("status") in {"fixture", "completed"} and parsed_jobs:
             jobs.extend(enrich_job_detail_paths(parsed_jobs))
-            continue
+            if not arguments.get("include_sacct"):
+                continue
         if bool(arguments.get("include_sacct")):
             sacct_command = quote_linux_args(
                 [
                     "sacct",
                     "-j",
                     job_id,
-                    "--format=JobID,JobName,State,ExitCode,NodeList,WorkDir",
+                    "--format=JobID,JobName,State,ExitCode,NodeList,WorkDir,AllocCPUS,AllocTRES,ElapsedRaw,NTasks,TotalCPU,MaxRSS",
+                    "--units=M",
                     "-P",
-                    "-n",
                 ]
             )
             sacct_stdout, sacct_execution = remote_text_or_fixture(
@@ -356,8 +357,15 @@ def remote_job_detail(arguments: JsonDict) -> JsonDict:
             failed_by_job.setdefault(job_id, {})["fallback"] = sacct_execution
             sacct_jobs = parse_sacct_jobs(sacct_stdout)
             if sacct_jobs:
-                fallback_used = True
-                jobs.extend(enrich_job_detail_paths(sacct_jobs))
+                if execution.get("status") in {"fixture", "completed"} and parsed_jobs:
+                    for job in jobs:
+                        if job.get("JobId") == job_id:
+                            job["accounting"] = next(
+                                (row for row in sacct_jobs if row["JobId"] == job_id), None
+                            )
+                else:
+                    fallback_used = True
+                    jobs.extend(enrich_job_detail_paths(sacct_jobs))
     ok = all(execution.get("status") in {"fixture", "completed"} for execution in executions)
     found_job_ids = sorted({str(job.get("JobId") or job.get("JobID")) for job in jobs})
     missing_job_ids = [job_id for job_id in job_ids if job_id not in set(found_job_ids)]
@@ -916,6 +924,7 @@ def parse_sacct_jobs(stdout: str) -> list[JsonDict]:
     if not any(name.lower() == "jobid" for name in header):
         header = ["JobID", "JobName", "State", "ExitCode", "NodeList", "WorkDir"]
     jobs: list[JsonDict] = []
+    steps: dict[str, list[JsonDict]] = {}
     for line in data_lines:
         parts = line.split("|")
         if len(parts) < 2:
@@ -926,6 +935,11 @@ def parse_sacct_jobs(stdout: str) -> list[JsonDict]:
         }
         job_id = raw.get("JobID") or raw.get("JobId") or ""
         if "." in job_id:
+            allocation = job_id.split(".", 1)[0]
+            steps.setdefault(allocation, []).append({
+                **raw, "JobId": job_id, "allocation_job_id": allocation,
+                "record_scope": "step", "detail_source": "sacct",
+            })
             continue
         jobs.append(
             {
@@ -937,8 +951,16 @@ def parse_sacct_jobs(stdout: str) -> list[JsonDict]:
                 "WorkDir": raw.get("WorkDir", ""),
                 "SubmitLine": raw.get("SubmitLine", ""),
                 "detail_source": "sacct",
+                **{
+                    key: raw[key] for key in (
+                        "AllocCPUS", "AllocTRES", "ElapsedRaw", "NTasks", "TotalCPU", "MaxRSS"
+                    ) if key in raw
+                },
             }
         )
+    for job in jobs:
+        if job["JobId"] in steps:
+            job["steps"] = steps[job["JobId"]]
     return jobs
 
 

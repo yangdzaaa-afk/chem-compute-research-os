@@ -3048,7 +3048,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "manifest_path": {"type": "string"},
                     "logical_task_id": {"type": "string"},
                     "parameters": {"type": "object"},
-                    "resources": {"type": "object"},
+                    "resources": {"type": "object", "description": "Explicit Slurm resources. For one heterogeneous whole node use nodes=1, whole_node=true, max_ntasks=<CPU ceiling>, partition=<comma-separated allowed partitions>, and optional exclude_nodes=[...], omitting ntasks. MPI ranks come from SLURM_CPUS_ON_NODE at runtime."},
                     "submit_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
                     "background_monitor": {
@@ -5721,9 +5721,12 @@ def _project_facade_vasp_prepare(
         "potential_mapping",
         "prefer_vaspkit",
         "vaspkit_kspacing",
+        "expected_kpoints",
         "vaspkit_incar_template",
     }
-    if not input_bundle_arguments:
+    if not input_bundle_arguments and (set(nested_preflight) & compile_fields) - {
+        "potential_family", "potential_mapping"
+    }:
         input_bundle_arguments = {
             key: nested_preflight[key] for key in compile_fields if key in nested_preflight
         }
@@ -5839,11 +5842,12 @@ def _project_facade_vasp_prepare(
         info = {
             "remote_staging": staged,
             "readback_verified": staged.get("readback_verified", False),
+            "input_identity": staged.get("input_identity", {}),
         }
         if arguments.get("execute") is not True or not staged.get("readback_verified"):
             return staged, info, None
         checked = daily_vasp_submit(
-            {**arguments, "workdir": arguments["remote_workdir"], "dry_run": True}
+            {**nested_preflight, **arguments, "workdir": arguments["remote_workdir"], "dry_run": True}
         )
         info["submission_preflight"] = checked
         return checked, info, None
@@ -5910,10 +5914,11 @@ def _project_facade_vasp_prepare(
         info = {
             "remote_staging": staged,
             "readback_verified": staged.get("readback_verified", False),
+            "input_identity": staged.get("input_identity", {}),
         }
         if arguments.get("execute") is not True or not staged.get("readback_verified"):
             return staged, info, None
-        checked = daily_vasp_submit({**arguments, "workdir": remote_workdir, "dry_run": True})
+        checked = daily_vasp_submit({**nested_preflight, **arguments, "workdir": remote_workdir, "dry_run": True})
         info["submission_preflight"] = checked
         return checked, info, None
 
@@ -7428,6 +7433,11 @@ def _project_facade_daily_submit(
         execute_requested=arguments.get("execute") is True,
         extra={
             "submit_executed": result.get("submission_performed") is True,
+            "source_mode": (
+                "real.remote" if result.get("submission_attempted") or result.get("submission_performed")
+                else "preview" if arguments.get("execute") is not True else "unknown"
+            ),
+            "scheduler_accepted": result.get("submission_performed") is True and bool(result.get("job_id")),
             "scheduler": "slurm",
             "job_id": result.get("job_id"),
             "run_id": run_id,
@@ -8205,7 +8215,26 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
 
         names = [str(name) for name in arguments.get("artifact_names") or []]
         names_precheck_blocked = False
-        if arguments.get("execute") is not True or arguments.get("dry_run") is True:
+        requested_manifest = None
+        manifest_blocker = None
+        if engine == "vasp" and arguments.get("manifest_path"):
+            requested_manifest = Path(str(arguments["manifest_path"])).expanduser()
+            if not requested_manifest.is_absolute():
+                requested_manifest = project_root / requested_manifest
+            try:
+                assert_no_reparse_path(project_root, requested_manifest)
+                if not requested_manifest.resolve().is_relative_to(project_root):
+                    raise ValueError("manifest_path_outside_project")
+                _check_new_collection_manifest(requested_manifest, (local_dir / name for name in names))
+            except (ValueError, OSError) as exc:
+                manifest_blocker = (
+                    "collection_manifest_exists" if isinstance(exc, FileExistsError)
+                    else "collection_manifest_path_invalid"
+                )
+        if manifest_blocker:
+            delegated = {"status": "blocked", "blockers": [manifest_blocker]}
+            names_precheck_blocked = True
+        elif arguments.get("execute") is not True or arguments.get("dry_run") is True:
             delegated = {"status": "planned", "blockers": []}
         elif not names or any(
             invalid_remote_artifact_pattern(name)
@@ -8259,6 +8288,21 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                     "status": "blocked",
                     "result": payload,
                 }
+        if requested_manifest is not None and payload.get("status") == "collected":
+            payload = {**payload, "manifest_path": str(requested_manifest)}
+            try:
+                _check_new_collection_manifest(
+                    requested_manifest, (local_dir / name for name in names)
+                )
+                publish_new_bytes(
+                    requested_manifest, json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+                )
+            except (ValueError, OSError) as exc:
+                payload = {**payload, "status": "blocked", "blockers": [
+                    "collection_manifest_exists" if isinstance(exc, FileExistsError)
+                    else "collection_manifest_publish_failed"
+                ]}
+            delegated = {**delegated, "status": payload["status"], "result": payload}
         return _project_facade_projection(
             action="collect",
             project_root=project_root,
@@ -8881,7 +8925,7 @@ def _project_facade_vasp_analyze(
     artifact_names = [
         str(name)
         for name in requested_artifact_names
-        or ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR"]
+        or ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR", "POSCAR"]
     ]
     from project_neb import safe_neb_artifact_name
 
@@ -9307,7 +9351,7 @@ def _project_facade_vasp_parse_local_outputs(
             collection=collection,
         )
 
-    names = ("OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR", "runbook.md")
+    names = ("OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err", "INCAR", "POSCAR", "runbook.md")
     try:
         with verified_output_snapshot(
             [output_dir / name for name in names], collection=collection
@@ -17141,6 +17185,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
                 {
                     "backend": {"type": "string"},
                     "task_lines": {"type": "array", "items": {"type": "string"}},
+                    "expected_kpoints": {"type": "object", "description": "Validate generated KPOINTS against mesh, centering (Gamma or Monkhorst-Pack) and shift. Nonmatching output is failed even with exit_code=0."},
                     "workdir": {"type": "string"},
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
@@ -17164,6 +17209,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
                     "executable": {"type": "string"},
                     "args": {"type": "array", "items": {"type": "string"}},
                     "stdin_lines": {"type": "array", "items": {"type": "string"}},
+                    "expected_kpoints": {"type": "object", "description": "Validate generated KPOINTS against mesh, centering and shift, independently of process exit code."},
                     "workdir": {"type": "string"},
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
@@ -25434,7 +25480,7 @@ def vaspkit_run_task(arguments: JsonDict) -> JsonDict:
     task_lines = [str(line) for line in arguments["task_lines"]]
     if not task_lines:
         raise ValueError("task_lines must not be empty")
-    return run_backend_command_with_input(
+    result = run_backend_command_with_input(
         backend=str(arguments["backend"]),
         executable="vaspkit",
         args=[],
@@ -25446,12 +25492,13 @@ def vaspkit_run_task(arguments: JsonDict) -> JsonDict:
         tool_id="vaspkit",
         tty=bool(arguments.get("tty")),
     )
+    return _verify_vaspkit_generated_kpoints(arguments, result)
 
 
 def vaspkit_run_command(arguments: JsonDict) -> JsonDict:
     stdin_lines = [str(line) for line in arguments.get("stdin_lines") or []]
     executable = str(arguments.get("executable") or "vaspkit")
-    return run_backend_command_with_input(
+    result = run_backend_command_with_input(
         backend=str(arguments["backend"]),
         executable=executable,
         args=[str(arg) for arg in arguments.get("args") or []],
@@ -25463,6 +25510,38 @@ def vaspkit_run_command(arguments: JsonDict) -> JsonDict:
         tool_id="vaspkit" if str(arguments["backend"]).lower() == "local-wrapper" else Path(executable).name,
         tty=bool(arguments.get("tty")),
     )
+    return _verify_vaspkit_generated_kpoints(arguments, result)
+
+
+def _verify_vaspkit_generated_kpoints(arguments: JsonDict, result: JsonDict) -> JsonDict:
+    expected = arguments.get("expected_kpoints")
+    if expected is None or result.get("status") != "completed":
+        return result
+    try:
+        if str(arguments.get("backend")).lower() == "local-wrapper":
+            path = Path(str(arguments.get("workdir"))) / "KPOINTS"
+            if path.stat().st_size > 65536:
+                raise ValueError("kpoints_output_too_large")
+            content = path.read_text(encoding="utf-8")
+        elif str(arguments.get("backend")).lower() == "remote":
+            observation = remote_tail_file({
+                "target": arguments.get("target"),
+                "path": posixpath.join(str(arguments.get("workdir")), "KPOINTS"), "lines": 7,
+            })
+            if observation.get("status") != "completed" or observation.get("stdout_truncated"):
+                raise ValueError("kpoints_readback_unavailable")
+            content = str(observation.get("stdout") or "")
+        else:
+            raise ValueError("kpoints_readback_unavailable")
+        verification = load_server_module("vasp").verify_kpoints_expectation(
+            content, expected, provider="vaspkit"
+        )
+    except (OSError, ValueError) as exc:
+        verification = {"status": "failed", "provider": "vaspkit", "blockers": [str(exc)]}
+    result["kpoints_verification"] = verification
+    if verification["status"] != "ok":
+        result.update(status="failed", blockers=[*(result.get("blockers") or []), *verification["blockers"]])
+    return result
 
 
 def vtst_run_script(arguments: JsonDict) -> JsonDict:

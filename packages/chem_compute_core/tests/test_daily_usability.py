@@ -176,7 +176,8 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
         return {
             "status": "completed",
             "stdout": "".join(
-                f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in payloads.items()
+                f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+                f"__CHEM_INPUT_SIZE__ {len(data)} {name}\n" for name, data in payloads.items()
             ),
         }
 
@@ -213,23 +214,26 @@ def test_public_batch_requires_independent_task_directories(project):
     assert result["status"] == "blocked"
 
 
-def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, monkeypatch):
+@pytest.mark.parametrize("potential_metadata", [{}, {"potential_family": "PBE", "potential_mapping": {"Sn": "Sn_d"}}])
+def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, monkeypatch, potential_metadata):
     import project_vasp
     from servers import vasp_daily
 
     server, args, _ = project
     seen = []
+    preflight_seen = []
+    identity = {"POTCAR": {"sha256": "a" * 64, "bytes": 230210}}
     monkeypatch.setattr(
         project_vasp,
         "stage_remote_inputs",
         lambda values, executor: (
-            seen.append(values) or {"status": "prepared", "readback_verified": True}
+            seen.append(values) or {"status": "prepared", "readback_verified": True, "input_identity": identity}
         ),
     )
     monkeypatch.setattr(
         vasp_daily,
         "daily_vasp_submit",
-        lambda values: {"status": "planned", "can_submit": True, "blockers": []},
+        lambda values: (preflight_seen.append(values) or {"status": "planned", "can_submit": True, "blockers": []}),
     )
     result = server.invoke_mcp_tool(
         "compute",
@@ -238,6 +242,7 @@ def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, 
         {
             **args,
             "remote_input_sources": {"POTCAR": "/scratch/project/reference/POTCAR"},
+            "preflight_arguments": potential_metadata,
             "launcher": "mpirun",
             "execute": True,
         },
@@ -246,6 +251,9 @@ def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, 
     assert result["call_status"] == "ok", result
     assert seen[0]["launcher"] == "mpirun"
     assert not result["payload"].get("blockers"), result
+    assert result["payload"]["input_identity"] == identity
+    for key, value in potential_metadata.items():
+        assert preflight_seen[0][key] == value
 
 
 def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
