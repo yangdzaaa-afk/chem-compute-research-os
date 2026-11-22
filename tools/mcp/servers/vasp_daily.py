@@ -677,6 +677,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
                 f'test "$ranks" -le {resources["ntasks"]}\n'
                 'export SLURM_NTASKS="$ranks"\n'
                 'export SLURM_NTASKS_PER_NODE="$ranks"\n'
+                'export OMP_NUM_THREADS=1\n'
             )
             mpi_setup = ranks + mpi_setup
             launcher = (

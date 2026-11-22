@@ -6170,7 +6170,10 @@ def _project_facade_vasp_prepare(
                     verified_potcar_digest = verified_potcar_digest.removeprefix("sha256:")
                 potcar_size = output.get("byte_size")
                 safe_input_identity = {
-                    name: {"sha256": str(details.get("sha256") or ""), "source": "remote_stage"}
+                    name: {
+                        "sha256": str(details.get("sha256") or ""), "source": "remote_stage",
+                        **({"bytes": details["bytes"]} if type(details.get("bytes")) is int else {}),
+                    }
                     for name, details in staged_identity.items()
                     if (name in {"INCAR", "POSCAR", "KPOINTS", "candidate-source.json"} or name in neb_contents)
                     and isinstance(details, dict)

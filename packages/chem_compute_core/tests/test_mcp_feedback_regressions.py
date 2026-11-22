@@ -217,6 +217,7 @@ def test_mcp001_whole_node_queues_across_partitions_and_uses_allocated_cpus(dail
     assert "#SBATCH --nodelist" not in script
     assert "#SBATCH --partition=p52,p64,p104" in script
     assert "#SBATCH --ntasks=" not in script
+    assert "export OMP_NUM_THREADS=1" in script
     assert "#SBATCH --exclude=n128,unwanted" in script
     stub = tmp_path / launcher
     stub.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$RANKS_OUTPUT\"\n")
