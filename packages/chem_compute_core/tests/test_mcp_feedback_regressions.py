@@ -108,6 +108,89 @@ def test_mcp006_accounting_keeps_allocation_and_step_units():
     assert "44527.batch" in steps
 
 
+def test_mcp020_model_agreement_uses_group_relative_energies_and_tie_aware_ranks():
+    import_vasp_server()
+    from servers.mlip import mlip_compare_model_agreement
+
+    rows = [
+        {"comparison_group": "Cu|NO3|top", "structure": "top", "model": "model-a", "status": "ok", "energy_ev": -10.0},
+        {"comparison_group": "Cu|NO3|top", "structure": "fcc", "model": "model-a", "status": "ok", "energy_ev": -9.0},
+        {"comparison_group": "Cu|NO3|top", "structure": "top", "model": "model-b", "status": "ok", "energy_ev": 100.0},
+        {"comparison_group": "Cu|NO3|top", "structure": "fcc", "model": "model-b", "status": "ok", "energy_ev": 101.0},
+        {"comparison_group": "Cu|CO3|top", "structure": "top", "model": "model-a", "status": "ok", "energy_ev": 500.0},
+        {"comparison_group": "Cu|CO3|top", "structure": "fcc", "model": "model-a", "status": "ok", "energy_ev": 501.0},
+        {"structure": "unassigned", "model": "model-a", "status": "ok", "energy_ev": 0.0},
+    ]
+    result = mlip_compare_model_agreement({"result_rows": rows, "top_k": 1})
+    assert result["status"] == "partial"
+    assert [item["comparison_group"] for item in result["comparisons"]] == [
+        "Cu|CO3|top",
+        "Cu|NO3|top",
+    ]
+    first = result["comparisons"][1]
+    assert first["model_comparisons"]["model-a"]["ranking"]["top"]["relative_energy_ev"] == 0
+    assert first["model_comparisons"]["model-b"]["ranking"]["top"]["relative_energy_ev"] == 0
+    assert first["consensus_top_k_candidate_ids_including_boundary_ties"] == ["top"]
+    shifted = [
+        {**row, "energy_ev": row["energy_ev"] + (1_000_000 if row.get("model") == "model-b" else 0)}
+        for row in rows
+    ]
+    shifted_result = mlip_compare_model_agreement({"result_rows": shifted, "top_k": 1})
+    assert shifted_result["comparisons"][1]["consensus_top_k_candidate_ids_including_boundary_ties"] == ["top"]
+    original_ranks = {
+        candidate["candidate_id"]: candidate["consensus_rank"] for candidate in first["candidates"]
+    }
+    shifted_ranks = {
+        candidate["candidate_id"]: candidate["consensus_rank"]
+        for candidate in shifted_result["comparisons"][1]["candidates"]
+    }
+    assert shifted_ranks == original_ranks
+
+    tied = mlip_compare_model_agreement(
+        {
+            "result_rows": [
+                {"comparison_group": "Cu|NO3", "structure": candidate, "model": model, "status": "ok", "energy_ev": offset}
+                for candidate in ("a", "b")
+                for model, offset in (("model-a", 0.0), ("model-b", 100.0))
+            ],
+            "top_k": 1,
+        }
+    )
+    assert tied["comparisons"][0]["model_comparisons"]["model-a"]["ranking"]["a"]["rank"] == 1.5
+    assert tied["comparisons"][0]["model_comparisons"]["model-a"]["top_k_candidate_ids_including_boundary_ties"] == ["a", "b"]
+    assert tied["comparisons"][0]["consensus_top_k_candidate_ids_including_boundary_ties"] == ["a", "b"]
+
+
+def test_mcp020_conflicting_duplicate_result_stays_excluded_after_later_rows():
+    import_vasp_server()
+    from servers.mlip import mlip_compare_model_agreement
+
+    rows = [
+        {"comparison_group": "Cu|NO3", "structure": "a", "model": "model-a", "status": "ok", "energy_ev": 0.0},
+        {"comparison_group": "Cu|NO3", "structure": "a", "model": "model-a", "status": "ok", "energy_ev": 1.0},
+        {"comparison_group": "Cu|NO3", "structure": "a", "model": "model-a", "status": "ok", "energy_ev": 0.0},
+        {"comparison_group": "Cu|NO3", "structure": "b", "model": "model-a", "status": "ok", "energy_ev": 2.0},
+        {"comparison_group": "Cu|NO3", "structure": "a", "model": "model-b", "status": "ok", "energy_ev": 10.0},
+        {"comparison_group": "Cu|NO3", "structure": "b", "model": "model-b", "status": "ok", "energy_ev": 11.0},
+    ]
+
+    result = mlip_compare_model_agreement({"result_rows": rows})
+
+    comparison = result["comparisons"][0]
+    assert result["status"] == "partial"
+    assert comparison["model_comparisons"]["model-a"]["ranking"] == {"b": {
+        "energy_ev": 2.0,
+        "relative_energy_ev": 0.0,
+        "rank": 1.0,
+        "rank_min": 1.0,
+        "rank_max": 1.0,
+        "is_tied": False,
+        "normalized_rank": 0.0,
+        "weight_ref": None,
+    }}
+    assert any(issue["reason"] == "conflicting_duplicate_model_result" for issue in result["issues"])
+
+
 def test_mcp008_remote_staging_returns_submit_ready_byte_identity(project, monkeypatch):
     import project_vasp
 

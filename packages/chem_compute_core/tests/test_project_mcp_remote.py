@@ -188,6 +188,7 @@ def test_remote_cluster_mcp_returns_audited_profile_without_ssh(tmp_path: Path) 
         assert set(runner_profile["allowed_commands"]) == {
             "sbatch",
             "squeue",
+                "sstat",
             "sacct",
             "tail",
             "sha256sum",
@@ -990,6 +991,117 @@ def test_remote_scheduler_requires_engine_specific_submit_for_new_jobs(
     assert payload["failure_class"] == "engine_specific_submit_required"
     assert payload["blockers"] == ["engine_specific_submit_required"]
     assert payload["scheduler_command"] == scheduler_command
+    assert calls == []
+
+
+def test_remote_scheduler_returns_structured_sstat_step_resource_metrics(
+    monkeypatch: Any,
+) -> None:
+    import shlex
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_run_remote_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        assert shlex.split(kwargs["remote_command"]) == [
+            "sstat",
+            "--noheader",
+            "--parsable2",
+            "--jobs=44681.0",
+            "--format=JobID,AllocCPUS,MaxRSS,AveRSS,AveCPU",
+        ]
+        return {
+            "status": "completed",
+            "stdout": "44681.0|52|29568336K|29243984K|12-01:24:51\n",
+            "stderr": "",
+            "exit_code": 0,
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    result = chem_mcp_server.remote_scheduler(
+        {
+            "target": "yzw-cluster",
+            "scheduler_command": "sstat",
+            "args": ["-j", "44681.0", "-n", "-P", "--format=JobID,MaxRSS,AveRSS,AveCPU"],
+        }
+    )
+
+    assert len(calls) == 1
+    assert result["requested_job_id"] == "44681.0"
+    assert result["statistics_source"] == "Slurm sstat"
+    assert result["usage_status"] == "available"
+    step = result["job_steps"][0]
+    assert step["job_step_id"] == "44681.0"
+    assert step["metrics"]["alloc_cpus"]["value"] == 52
+    assert step["metrics"]["max_rss"] == {
+        "raw_value": "29568336K",
+        "value": 29568336.0,
+        "unit": "K",
+        "status": "available",
+    }
+    assert step["metrics"]["ave_cpu"]["raw_value"] == "12-01:24:51"
+    assert result["observed_at"].endswith("Z")
+
+
+def test_remote_scheduler_sstat_preserves_missing_and_empty_metrics(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    outputs = iter(("44681.0||29568336K||\n", ""))
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: {"status": "completed", "stdout": next(outputs), "exit_code": 0},
+    )
+    partial = chem_mcp_server.remote_scheduler(
+        {"scheduler_command": "sstat", "args": ["44681.0"]}
+    )
+    empty = chem_mcp_server.remote_scheduler(
+        {"scheduler_command": "sstat", "args": ["44682.0"]}
+    )
+
+    assert partial["usage_status"] == "partial"
+    metrics = partial["job_steps"][0]["metrics"]
+    assert metrics["alloc_cpus"]["value"] is None
+    assert metrics["max_rss"]["value"] == 29568336.0
+    assert metrics["ave_rss"]["status"] == "missing"
+    assert metrics["ave_cpu"]["value"] is None
+    assert partial["missing_metrics"] == [
+        "44681.0:alloc_cpus",
+        "44681.0:ave_rss",
+        "44681.0:ave_cpu",
+    ]
+    assert empty["usage_status"] == "no_statistics"
+    assert empty["job_steps"] == []
+
+
+def test_remote_scheduler_sstat_and_unknown_command_return_structured_blocks(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "run_remote_process",
+        lambda **kwargs: calls.append(kwargs) or {"status": "completed", "stdout": ""},
+    )
+    invalid = chem_mcp_server.remote_scheduler(
+        {"scheduler_command": "sstat", "args": ["44681; touch /tmp/pwn"]}
+    )
+    unsupported = chem_mcp_server.remote_scheduler(
+        {"scheduler_command": "squeue; touch /tmp/pwn"}
+    )
+    assert invalid["failure_class"] == "invalid_sstat_request"
+    assert unsupported["failure_class"] == "unsupported_scheduler_command"
+    assert invalid["remote_scheduler_mutation_executed"] is False
+    assert unsupported["remote_scheduler_mutation_executed"] is False
     assert calls == []
 
 

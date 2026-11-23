@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -365,6 +367,155 @@ def test_local_mlip_weight_directory_hash_is_deterministic_and_checked(tmp_path:
     assert actual == expected
     with pytest.raises(ValueError, match="local_mlip_weights_sha256_mismatch"):
         _verified_local_mlip_path(spec.model_copy(update={"weights_sha256": "0" * 64}))
+
+
+def test_local_mlip_runtime_registry_selects_model_compatible_python(tmp_path: Path, monkeypatch) -> None:
+    _vasp_module()
+    from chem_compute_vasp.modeling import LocalMLIPScreeningSpec
+    from servers.vasp_modeling_tools import (
+        _local_mlip_runtime_profile,
+        _resolve_local_mlip_runtime,
+    )
+
+    base_python = tmp_path / "python-base"
+    base_python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    base_python.chmod(0o755)
+    mace_python = tmp_path / "mace-py312" / "bin" / "python"
+    mace_python.parent.mkdir(parents=True)
+    mace_python.symlink_to(base_python)
+    compat_python = tmp_path / "python-compat"
+    compat_python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    compat_python.chmod(0o755)
+    monkeypatch.setenv(
+        "CHEM_LOCAL_MLIP_PYTHONS",
+        json.dumps(
+            {
+                "mace-py312": {"python": str(mace_python), "models": ["mace"]},
+                "compat-py312": {"python": str(compat_python), "models": ["matgl"]},
+            }
+        ),
+    )
+    mace = LocalMLIPScreeningSpec(
+        model_id="mace",
+        weights_path="/tmp/mace.model",
+        weights_sha256="a" * 64,
+        device="cpu",
+    )
+    runtime_id, executable, error = _resolve_local_mlip_runtime(mace)
+    assert (runtime_id, executable, error) == ("mace-py312", str(mace_python), None)
+    profile = _local_mlip_runtime_profile()
+    assert profile["status"] == "ok"
+    assert profile["runtimes"]["mace-py312"]["models"] == ["mace"]
+
+    incompatible = mace.model_copy(update={"python_environment": "compat-py312"})
+    assert _resolve_local_mlip_runtime(incompatible)[2] == (
+        "local_mlip_model_not_registered_in_python_environment"
+    )
+    missing = mace.model_copy(update={"python_environment": "not-registered"})
+    assert _resolve_local_mlip_runtime(missing)[2] == "local_mlip_python_environment_not_registered"
+
+
+def test_local_mlip_registered_worker_binds_scores_forces_and_relaxed_structure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _vasp_module()
+    from chem_compute_vasp.modeling import (
+        CandidateManifestEntry,
+        CandidateStructureManifest,
+        LocalMLIPScreeningSpec,
+        LocalStructureSnapshot,
+        StructureScreeningRequest,
+    )
+    from servers.vasp_modeling_tools import _screen_with_registered_local_mlip_runtime
+
+    weights = tmp_path / "mace.model"
+    weights.write_bytes(b"checked-local-model")
+    weights_sha256 = hashlib.sha256(weights.read_bytes()).hexdigest()
+    snapshot = LocalStructureSnapshot.from_payload(
+        structure_id="copper",
+        species=["Cu"],
+        lattice_angstrom=[[3.61, 0, 0], [0, 3.61, 0], [0, 0, 3.61]],
+        fractional_coordinates=[[0, 0, 0]],
+    )
+    manifest = CandidateStructureManifest.issue(
+        manifest_id="mace-worker-fixture",
+        source_kind="fixture",
+        source_ref="fixture:mace-worker",
+        candidates=(
+            CandidateManifestEntry(
+                candidate_id="cu-one",
+                source_ref="fixture:mace-worker/candidate:cu-one",
+                structure_sha256=snapshot.content_sha256,
+                structure=snapshot,
+            ),
+        ),
+    )
+    request = StructureScreeningRequest(
+        manifest=manifest,
+        mode="execute_local",
+        backend="local_mlip",
+        local_mlip=LocalMLIPScreeningSpec(
+            model_id="mace",
+            weights_path=str(weights),
+            weights_sha256=weights_sha256,
+            device="cpu",
+            optimizer_id="FIRE",
+            fmax_ev_per_angstrom=0.02,
+            max_steps=3,
+            python_environment="mace-py312",
+        ),
+        metric="potential_energy",
+        unit="eV",
+        top_k=1,
+        tie_break="score_ascending_candidate_id",
+        failure_policy="fail_all",
+        receipt_ttl_seconds=600,
+    )
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=json.dumps(
+                {
+                    "status": "ok",
+                    "package_version": "0.3.16",
+                    "records": [
+                        {
+                            "candidate_id": "cu-one",
+                            "energy_ev": -1.25,
+                            "forces_ev_per_angstrom": [[0.1, 0.2, 0.3]],
+                            "fractional_coordinates": [[0.01, 0, 0]],
+                            "optimizer_converged": False,
+                            "optimizer_steps": 3,
+                        }
+                    ],
+                }
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    receipt, package_version, actual_weights = _screen_with_registered_local_mlip_runtime(
+        request,
+        runtime_id="mace-py312",
+        python_executable="/registered/python-mace",
+    )
+    assert len(calls) == 1
+    assert calls[0][0][1] == "-I"
+    assert calls[0][0][2].endswith("tools/mcp/local_mlip_worker.py")
+    assert calls[0][1]["timeout"] == 600
+    score = receipt.candidate_scores[0]
+    assert score.score == -1.25
+    assert score.forces_ev_per_angstrom == ((0.1, 0.2, 0.3),)
+    assert score.optimized_structure is not None
+    assert score.optimized_structure.fractional_coordinates == ((0.01, 0.0, 0.0),)
+    assert score.optimizer_converged is False
+    assert package_version == "0.3.16"
+    assert actual_weights == weights_sha256
+    assert receipt.backend_version == "mace==0.3.16;runtime=mace-py312"
 
 
 def test_project_structure_screen_wrapper_strips_router_metadata(monkeypatch) -> None:

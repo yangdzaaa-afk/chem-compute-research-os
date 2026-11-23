@@ -72,12 +72,17 @@ def _snapshot(*, structure_id: str = "ag-no2", shift: float = 0.0) -> LocalStruc
     )
 
 
-def _manifest(*, snapshots: tuple[LocalStructureSnapshot, ...] | None = None) -> CandidateStructureManifest:
+def _manifest(
+    *,
+    snapshots: tuple[LocalStructureSnapshot, ...] | None = None,
+    geometry_groups: tuple[str | None, ...] | None = None,
+) -> CandidateStructureManifest:
     snapshots = snapshots or (_snapshot(structure_id="candidate-a"), _snapshot(structure_id="candidate-b", shift=0.01))
     entries = tuple(
         CandidateManifestEntry(
             candidate_id=f"candidate-{index}",
             source_ref=f"fixture:screening/candidate:candidate-{index}",
+            geometry_group=geometry_groups[index] if geometry_groups else None,
             structure_sha256=snapshot.content_sha256,
             structure=snapshot,
         )
@@ -184,6 +189,56 @@ def test_ase_prescreen_ranks_manifest_and_builds_ag_no2_preview_with_identity_ma
     inputs = snapshot_to_vasp_structure_inputs(manifest.candidates[0].structure)
     assert inputs.source_index_by_row == (10, 12, 3, 11)
     assert inputs.coordinate_set.coordinates[0] == pytest.approx((0.2, 0.3, 0.4))
+
+
+def test_geometry_dedup_clusters_reordered_relaxed_candidates_and_hands_off_best() -> None:
+    source = _snapshot(structure_id="candidate-a")
+    order = (2, 1, 3, 0)
+    reordered = LocalStructureSnapshot.from_payload(
+        structure_id="candidate-b-reordered",
+        species=[source.species[index] for index in order],
+        lattice_angstrom=source.lattice_angstrom,
+        fractional_coordinates=[source.fractional_coordinates[index] for index in order],
+        pbc=source.pbc,
+        constraints=((order.index(1),),),
+        atom_identity=[source.atom_identity[index] for index in order],
+    )
+    manifest = _manifest(snapshots=(source, reordered))
+    request = _request(manifest, top_k=2).model_copy(
+        update={"deduplicate_geometry": True, "geometry_match_ltol": 0.1, "geometry_match_stol": 0.2}
+    )
+    receipt = prescreen_candidate_manifest(request)
+
+    assert receipt.deduplicate_geometry is True
+    assert receipt.geometry_match_ltol == 0.1
+    assert len(receipt.geometry_clusters) == 1
+    cluster = receipt.geometry_clusters[0]
+    assert cluster.member_candidate_ids == ("candidate-0", "candidate-1")
+    assert cluster.representative_candidate_id == "candidate-0"
+    assert cluster.selection_reason == "lowest_screening_energy_then_candidate_id"
+    assert receipt.selected_candidate_ids == ("candidate-0",)
+    preview = build_vasp_candidate_prepare_preview(
+        manifest=manifest,
+        receipt=receipt,
+        output_ref=screening_output_ref(receipt),
+    )
+    assert len(preview.selected_candidates) == 1
+    assert preview.selected_candidates[0].candidate_id == "candidate-0"
+
+
+def test_geometry_dedup_keeps_explicit_substrate_groups_separate() -> None:
+    manifest = _manifest(
+        snapshots=(_snapshot(structure_id="same-a"), _snapshot(structure_id="same-b")),
+        geometry_groups=("substrate:cu111", "substrate:ag111"),
+    )
+    request = _request(manifest, top_k=2).model_copy(update={"deduplicate_geometry": True})
+    receipt = prescreen_candidate_manifest(request)
+    assert len(receipt.geometry_clusters) == 2
+    assert {cluster.geometry_group for cluster in receipt.geometry_clusters} == {
+        "substrate:cu111",
+        "substrate:ag111",
+    }
+    assert len(receipt.selected_candidate_ids) == 2
 
 
 class _FixedForceCalculator(Calculator):

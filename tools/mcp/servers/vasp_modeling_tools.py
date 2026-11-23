@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
+import re
+import subprocess
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -55,6 +60,7 @@ from chem_compute_vasp.modeling import (
     SupercellModelingRequest,
     analyze_elastic_stress_strain,
     analyze_phonon_force_set,
+    build_candidate_screening_receipt,
     build_elastic_strain_candidates,
     build_neb_candidate_path,
     build_phonon_displacements,
@@ -214,6 +220,93 @@ def _verified_local_mlip_path(spec: LocalMLIPScreeningSpec) -> tuple[Path, str]:
     return path, actual_sha256
 
 
+def _local_mlip_runtime_registry() -> tuple[dict[str, dict[str, Any]], str | None]:
+    raw = os.environ.get("CHEM_LOCAL_MLIP_PYTHONS", "").strip()
+    if not raw:
+        return {}, None
+    try:
+        configured = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}, "local_mlip_python_registry_invalid_json"
+    if not isinstance(configured, dict) or len(configured) > 12:
+        return {}, "local_mlip_python_registry_invalid_shape"
+    supported_models = {"chgnet", "sevennet", "mattersim", "mace", "matgl"}
+    registry: dict[str, dict[str, Any]] = {}
+    for runtime_id, value in configured.items():
+        if not isinstance(runtime_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", runtime_id
+        ):
+            return {}, "local_mlip_python_registry_invalid_runtime_id"
+        if isinstance(value, str):
+            python_path, models = value, []
+        elif isinstance(value, dict):
+            python_path, models = value.get("python"), value.get("models", [])
+        else:
+            return {}, "local_mlip_python_registry_invalid_entry"
+        if (
+            not isinstance(python_path, str)
+            or not Path(python_path).is_absolute()
+            or not isinstance(models, list)
+            or any(model not in supported_models for model in models)
+        ):
+            return {}, "local_mlip_python_registry_invalid_entry"
+        # Keep virtual-environment entrypoints as configured.  On macOS and
+        # many Unix installs, ``bin/python`` is a symlink to the base
+        # interpreter; resolving it bypasses ``pyvenv.cfg`` and loses that
+        # environment's site-packages.
+        resolved = Path(os.path.abspath(python_path))
+        registry[runtime_id] = {
+            "python": str(resolved),
+            "models": tuple(sorted(set(models))),
+            "available": resolved.is_file() and os.access(resolved, os.X_OK),
+        }
+    return registry, None
+
+
+def _resolve_local_mlip_runtime(
+    spec: LocalMLIPScreeningSpec,
+) -> tuple[str | None, str | None, str | None]:
+    registry, error = _local_mlip_runtime_registry()
+    if error:
+        return None, None, error
+    if spec.python_environment:
+        entry = registry.get(spec.python_environment)
+        if entry is None:
+            return None, None, "local_mlip_python_environment_not_registered"
+        if not entry["available"]:
+            return None, None, "local_mlip_python_environment_unavailable"
+        if entry["models"] and spec.model_id not in entry["models"]:
+            return None, None, "local_mlip_model_not_registered_in_python_environment"
+        return spec.python_environment, entry["python"], None
+    compatible = [
+        (runtime_id, entry)
+        for runtime_id, entry in registry.items()
+        if entry["available"] and (not entry["models"] or spec.model_id in entry["models"])
+    ]
+    if len(compatible) > 1:
+        return None, None, "local_mlip_python_environment_ambiguous_for_model"
+    if compatible:
+        runtime_id, entry = compatible[0]
+        return runtime_id, entry["python"], None
+    return None, None, None
+
+
+def _local_mlip_runtime_profile() -> JsonDict:
+    registry, error = _local_mlip_runtime_registry()
+    return {
+        "status": "invalid_configuration" if error else "ok",
+        "error": error,
+        "runtimes": {
+            runtime_id: {
+                "models": list(entry["models"]),
+                "available": entry["available"],
+            }
+            for runtime_id, entry in sorted(registry.items())
+        },
+        "configuration_env": "CHEM_LOCAL_MLIP_PYTHONS",
+    }
+
+
 def _local_mlip_calculator(spec: LocalMLIPScreeningSpec) -> tuple[Any, str, str]:
     """Load an explicitly selected local MLIP without downloading or writing model data."""
     from importlib.metadata import version
@@ -288,6 +381,135 @@ def _local_mlip_calculator(spec: LocalMLIPScreeningSpec) -> tuple[Any, str, str]
     return calculator, version(distribution), weights_sha256
 
 
+def _screen_with_registered_local_mlip_runtime(
+    request: Any,
+    *,
+    runtime_id: str,
+    python_executable: str,
+) -> tuple[Any, str, str]:
+    spec = request.local_mlip
+    if spec is None:
+        raise ValueError("local_mlip_spec_required")
+    weights_path, weights_sha256 = _verified_local_mlip_path(spec)
+    payload = {
+        "model_id": spec.model_id,
+        "weights_path": str(weights_path),
+        "device": spec.device,
+        "model_modal": spec.model_modal,
+        "optimizer_id": spec.optimizer_id,
+        "fmax_ev_per_angstrom": spec.fmax_ev_per_angstrom,
+        "max_steps": spec.max_steps,
+        "candidates": [
+            {
+                "candidate_id": entry.candidate_id,
+                "structure": entry.structure.model_dump(mode="json"),
+            }
+            for entry in request.manifest.candidates
+        ],
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    if len(encoded) > 64 * 1024 * 1024:
+        raise ValueError("local_mlip_worker_input_exceeds_64_mib")
+    worker_path = Path(__file__).resolve().parents[1] / "local_mlip_worker.py"
+    try:
+        completed = subprocess.run(
+            [python_executable, "-I", str(worker_path)],
+            input=encoded,
+            capture_output=True,
+            text=True,
+            timeout=spec.runtime_timeout_seconds,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("local_mlip_runtime_timeout") from exc
+    except OSError as exc:
+        raise ValueError("local_mlip_runtime_launch_failed") from exc
+    try:
+        result = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise ValueError("local_mlip_runtime_returned_invalid_json") from exc
+    if completed.returncode != 0 or not isinstance(result, dict) or result.get("status") != "ok":
+        error_type = result.get("error_type") if isinstance(result, dict) else None
+        error = result.get("error") if isinstance(result, dict) else None
+        summary = ":".join(part for part in (error_type, error) if isinstance(part, str))
+        raise ValueError(f"local_mlip_runtime_failed:{summary[:240] or 'unknown_error'}")
+    records = result.get("records")
+    expected_ids = {entry.candidate_id for entry in request.manifest.candidates}
+    if not isinstance(records, list) or {item.get("candidate_id") for item in records} != expected_ids:
+        raise ValueError("local_mlip_runtime_candidate_set_mismatch")
+    if len(records) != len(expected_ids):
+        raise ValueError("local_mlip_runtime_returned_duplicate_candidates")
+    score_values: dict[str, float] = {}
+    score_metadata: dict[str, dict[str, Any]] = {}
+    entries = {entry.candidate_id: entry for entry in request.manifest.candidates}
+    for item in records:
+        candidate_id = item["candidate_id"]
+        energy = item.get("energy_ev")
+        if isinstance(energy, bool) or not isinstance(energy, int | float) or not math.isfinite(energy):
+            raise ValueError(f"local_mlip_runtime_invalid_energy:{candidate_id}")
+        raw_forces = item.get("forces_ev_per_angstrom")
+        source = entries[candidate_id].structure
+        if (
+            not isinstance(raw_forces, list)
+            or len(raw_forces) != len(source.species)
+            or any(not isinstance(row, list) or len(row) != 3 for row in raw_forces)
+        ):
+            raise ValueError(f"local_mlip_runtime_invalid_force_shape:{candidate_id}")
+        force_rows = tuple(tuple(float(component) for component in row) for row in raw_forces)
+        if not all(math.isfinite(component) for row in force_rows for component in row):
+            raise ValueError(f"local_mlip_runtime_nonfinite_forces:{candidate_id}")
+        metadata: dict[str, Any] = {
+            "forces_ev_per_angstrom": force_rows,
+            "force_max_ev_per_angstrom": max(
+                (math.sqrt(sum(component**2 for component in row)) for row in force_rows),
+                default=0.0,
+            ),
+            "forces_sha256": _hash(force_rows),
+        }
+        if spec.optimizer_id != "none":
+            fractional = item.get("fractional_coordinates")
+            if (
+                not isinstance(fractional, list)
+                or len(fractional) != len(source.species)
+                or any(not isinstance(row, list) or len(row) != 3 for row in fractional)
+            ):
+                raise ValueError(f"local_mlip_runtime_invalid_relaxed_structure:{candidate_id}")
+            coordinates = tuple(tuple(float(value) for value in row) for row in fractional)
+            if not all(math.isfinite(value) for row in coordinates for value in row):
+                raise ValueError(f"local_mlip_runtime_nonfinite_relaxed_structure:{candidate_id}")
+            optimized = LocalStructureSnapshot.from_payload(
+                structure_id=f"{source.structure_id}.local-mlip",
+                species=source.species,
+                lattice_angstrom=source.lattice_angstrom,
+                fractional_coordinates=coordinates,
+                pbc=source.pbc,
+                constraints=source.constraints,
+                atom_identity=source.atom_identity,
+            )
+            metadata.update(
+                {
+                    "optimized_structure": optimized,
+                    "optimizer_id": spec.optimizer_id,
+                    "optimizer_converged": bool(item.get("optimizer_converged")),
+                    "optimizer_steps": int(item.get("optimizer_steps") or 0),
+                }
+            )
+        score_values[candidate_id] = float(energy)
+        score_metadata[candidate_id] = metadata
+    _checked_path, final_digest = _verified_local_mlip_path(spec)
+    if final_digest != weights_sha256:
+        raise ValueError("local_mlip_weights_changed_during_inference")
+
+    receipt = build_candidate_screening_receipt(
+        request,
+        score_values=score_values,
+        score_metadata=score_metadata,
+        backend_version=f"{spec.model_id}=={result['package_version']};runtime={runtime_id}",
+        now=datetime.now(UTC),
+    )
+    return receipt, str(result["package_version"]), weights_sha256
+
+
 def vasp_modeling_profile(arguments: JsonDict) -> JsonDict:
     del arguments
     distributions = {
@@ -314,6 +536,7 @@ def vasp_modeling_profile(arguments: JsonDict) -> JsonDict:
         "capability": "local_vasp_modeling",
         "qualification_ceiling": "engineering_validation",
         "dependencies": availability,
+        "local_mlip_runtime_registry": _local_mlip_runtime_profile(),
         "delegated_capabilities": {
             "chgnet": "chem-mlip",
             "mace": "chem-mlip",
@@ -322,6 +545,7 @@ def vasp_modeling_profile(arguments: JsonDict) -> JsonDict:
         },
         "limitations": [
             "no handler in this adapter submits a job or writes a remote workdir",
+            "local MLIP may use the current MCP Python or a model-compatible interpreter registered through CHEM_LOCAL_MLIP_PYTHONS",
             "USPEX/CALYPSO/AIRSS are not registered because they are not implemented",
         ],
     }
@@ -473,11 +697,18 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
             "candidate_count": len(request.manifest.candidates),
             "backend": request.backend,
             "model_id": request.local_mlip.model_id if request.local_mlip else None,
+            "python_environment": request.local_mlip.python_environment if request.local_mlip else None,
             "weights_sha256": request.local_mlip.weights_sha256 if request.local_mlip else None,
             "device": request.local_mlip.device if request.local_mlip else None,
             "metric": request.metric,
             "unit": request.unit,
             "top_k": request.top_k,
+            "deduplicate_geometry": request.deduplicate_geometry,
+            "geometry_match_tolerances": {
+                "ltol": request.geometry_match_ltol,
+                "stol": request.geometry_match_stol,
+                "angle_tol_deg": request.geometry_match_angle_tol_deg,
+            },
             "tie_break": request.tie_break,
             "failure_policy": request.failure_policy,
             "qualification_ceiling": "dry_run",
@@ -488,11 +719,39 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
     model_provenance: JsonDict | None = None
     calculator_factory = None
     backend_version = None
+    receipt = None
+    runtime_id = None
     if request.local_mlip is not None:
+        runtime_id, python_executable, runtime_error = _resolve_local_mlip_runtime(
+            request.local_mlip
+        )
+        if runtime_error:
+            return {
+                "status": "blocked",
+                "operation": "structure_screening_and_vasp_prepare_preview",
+                "blockers": [runtime_error],
+                "model_id": request.local_mlip.model_id,
+                "python_environment": request.local_mlip.python_environment,
+                "side_effects_executed": False,
+                "remote_upload_performed": False,
+                "scheduler_submit_performed": False,
+                "qualification_ceiling": "engineering_validation",
+            }
         try:
-            calculator, backend_version, weights_sha256 = _local_mlip_calculator(
-                request.local_mlip
-            )
+            if runtime_id and python_executable:
+                receipt, _package_version, weights_sha256 = _screen_with_registered_local_mlip_runtime(
+                    request,
+                    runtime_id=runtime_id,
+                    python_executable=python_executable,
+                )
+                backend_version = receipt.backend_version
+            else:
+                calculator, backend_version, weights_sha256 = _local_mlip_calculator(
+                    request.local_mlip
+                )
+
+                def calculator_factory() -> Any:
+                    return calculator
         except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
             code = str(exc) or "local_mlip_load_failed"
             return {
@@ -501,14 +760,12 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
                 "blockers": [code],
                 "model_id": request.local_mlip.model_id,
                 "device": request.local_mlip.device,
+                "python_environment": runtime_id or "mcp-process",
                 "side_effects_executed": False,
                 "remote_upload_performed": False,
                 "scheduler_submit_performed": False,
                 "qualification_ceiling": "engineering_validation",
             }
-        def calculator_factory() -> Any:
-            return calculator
-
         model_provenance = {
             "model_id": request.local_mlip.model_id,
             "model_modal": request.local_mlip.model_modal,
@@ -516,16 +773,18 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
             "weights_filename": Path(request.local_mlip.weights_path).name,
             "weights_sha256": weights_sha256,
             "device": request.local_mlip.device,
+            "python_environment": runtime_id or "mcp-process",
             "optimizer_id": request.local_mlip.optimizer_id,
             "fmax_ev_per_angstrom": request.local_mlip.fmax_ev_per_angstrom,
             "max_steps": request.local_mlip.max_steps,
         }
     try:
-        receipt = prescreen_candidate_manifest(
-            request,
-            calculator_factory=calculator_factory,
-            backend_version=backend_version,
-        )
+        if receipt is None:
+            receipt = prescreen_candidate_manifest(
+                request,
+                calculator_factory=calculator_factory,
+                backend_version=backend_version,
+            )
     except (ArithmeticError, OSError, RuntimeError, TypeError, ValueError) as exc:
         if request.backend != "local_mlip":
             raise
@@ -558,6 +817,11 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
         "failure_policy": receipt.failure_policy,
         "tie_break": receipt.tie_break,
         "top_k": receipt.top_k,
+        "deduplicate_geometry": receipt.deduplicate_geometry,
+        "geometry_cluster_count": len(receipt.geometry_clusters),
+        "geometry_duplicate_count": sum(
+            len(cluster.member_candidate_ids) - 1 for cluster in receipt.geometry_clusters
+        ),
         "manifest_id": receipt.manifest_id,
         "manifest_sha256": receipt.manifest_sha256,
         "input_sha256": receipt.manifest_sha256,
@@ -862,13 +1126,13 @@ def vasp_modeling_tools() -> list[ToolSpec]:
         ),
         _spec(
             "vasp_modeling_adsorption_sites",
-            "Enumerate adsorption sites on a slab.",
+            "Enumerate validated ontop/bridge/hollow sites; fcc/hcp hollow labels use next-layer registry geometry on supported close-packed slabs.",
             AdsorbateModelingRequest,
             vasp_modeling_adsorption_sites,
         ),
         _spec(
             "vasp_modeling_adsorbate_candidates",
-            "Enumerate bounded adsorbate coverage candidates.",
+            "Enumerate bounded adsorbate coverage candidates and requested azimuth angles about the surface normal; output records each angle and optional adsorbate anchor atom.",
             AdsorbateModelingRequest,
             vasp_modeling_adsorbate_candidates,
         ),

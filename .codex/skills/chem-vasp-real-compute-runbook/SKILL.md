@@ -52,7 +52,7 @@ Use the router field `decision_context` with `research_decision_package_ref`, `m
 
 ## Candidate Prescreen and VASP Handoff
 
-Use `chem_compute_project_structure_screen` when a checked candidate manifest or an adsorption request should be prescreened before VASP. The adsorption route calls the registered VASP candidate generator, then ranks candidates with either `ase_emt` or an explicitly selected local MLIP and returns a stable Top-K plus an in-memory VASP preparation preview. Discover the current schema before calling it; the registered mode is `preview` or `execute_local`. The `local_mlip` option binds a supported model ID, local absolute weight path and SHA-256, and explicit `cpu`, `mps`, or `cuda` device. Its Python model package must be installed in the process running MCP; MCP does not change Python environments or download packages/weights. MatGL directory weights use a sorted relative-path/content digest, while other supported models use a single checkpoint file; SevenNet also requires an explicit `model_modal`. The receipt includes model/version/weight/device provenance, eV energy, per-atom eV/Å forces, and force summaries. Optional FIRE or BFGS relaxation requires explicit `fmax_ev_per_angstrom` (0 < value ≤ 0.5) and `max_steps` (1–50), and binds the optimized structure hash into the VASP preview.
+Use `chem_compute_project_structure_screen` when a checked candidate manifest or an adsorption request should be prescreened before VASP. The adsorption route calls the registered VASP candidate generator, then ranks candidates with either `ase_emt` or an explicitly selected local MLIP and returns a stable Top-K plus an in-memory VASP preparation preview. Discover the current schema before calling it; the registered mode is `preview` or `execute_local`. The `local_mlip` option binds a supported model ID, local absolute weight path and SHA-256, and explicit `cpu`, `mps`, or `cuda` device. `CHEM_LOCAL_MLIP_PYTHONS` can register named absolute Python interpreters and compatible model IDs; select `python_environment` when needed, while a single compatible entry can be resolved automatically. Keep a virtual environment's configured `bin/python` path as-is, including its symlink, because resolving it can bypass that environment's `site-packages`. Missing or ambiguous registry matches are reported, and an unregistered setup uses the MCP process interpreter. MCP does not download weights or install packages. MatGL directory weights use a sorted relative-path/content digest, while other supported models use a single checkpoint file; SevenNet also requires an explicit `model_modal`. The receipt includes model/version/weight/device/runtime provenance, eV energy, per-atom eV/Å forces, and force summaries. Optional FIRE or BFGS relaxation requires explicit `fmax_ev_per_angstrom` (0 < value ≤ 0.5) and `max_steps` (1–50), and binds the optimized structure hash into the VASP preview. Set `deduplicate_geometry=true` to cluster equivalent scored or relaxed geometries within their substrate/composition/constraint group before Top-K selection; the receipt records member IDs, representatives, selection reasons, hashes, and the `geometry_match_ltol`, `geometry_match_stol`, and `geometry_match_angle_tol_deg` tolerances.
 
 This is an engineering prescreen only: the manifest issuer is not authenticated, EMT and MLIP scores are not DFT energies, and the operation does not write files, materialize POTCAR, upload inputs, submit jobs, or establish scientific qualification. It does not automatically dispatch the selected candidates or return a ready-to-run prepare request. After reviewing a candidate, create a separate task and explicitly provide its selected `poscar_preview` as `input_bundle_arguments.poscar_content` to `chem_compute_project_prepare`; inspect input/readback verification, then explicitly submit with `chem_compute_project_submit` if appropriate. Attach the candidate identity only when the current prepare schema accepts the complete hash-bound `candidate_source`; do not claim the lineage is bound when it is only present in the screen response.
 
@@ -66,7 +66,11 @@ Available operations include:
 
 - `vasp_modeling_slab_candidates` for slab, termination, and vacuum candidates;
 - `vasp_modeling_adsorption_sites` and `vasp_modeling_adsorbate_candidates` for
-  adsorption sites, placement, and bounded coverage enumeration;
+  adsorption sites, placement, and bounded coverage enumeration. Candidate requests
+  can enumerate `azimuth_angles_deg` around an `orientation_anchor_index`; outputs
+  retain each angle and site source. On compatible fcc(111) slabs, `fcc` and `hcp`
+  hollows are classified from subsurface registry. Unknown site kinds are rejected
+  with a diagnostic rather than treated as an empty result;
 - `vasp_modeling_supercell` and `vasp_modeling_defect_candidates` for supercell,
   vacancy, and substitution candidates;
 - `vasp_modeling_neb_interpolate` and `vasp_modeling_neb_optimize` for initial
@@ -152,7 +156,7 @@ The registered `vasp_neb_input_consistency_gate` checks endpoint parseability, a
 
 ## Monitoring Rule
 
-Never report VASP status from scheduler state alone. Pair scheduler state with bounded file evidence:
+Never report VASP status from scheduler state alone. For live Slurm step usage, `remote_scheduler` accepts `scheduler_command="sstat"` with one job or step ID and returns per-step AllocCPUS, MaxRSS, AveRSS and AveCPU. Check `usage_status` and `missing_metrics`; unavailable values are not zero and step metrics are not node capacity. Pair scheduler state with bounded file evidence:
 
 - `remote_job_detail` or `remote_slurm_queue`
 - `remote_vasp_progress`

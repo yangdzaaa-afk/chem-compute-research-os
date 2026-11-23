@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import math
 from itertools import combinations, islice
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -27,7 +28,9 @@ class AdsorbateModelingRequest(ModelingRequestBase):
     adsorbate: LocalStructureSnapshot
     distance_angstrom: float = Field(gt=0)
     symm_reduce: float = Field(default=0.01, ge=0)
-    site_kinds: tuple[str, ...] = ("all",)
+    site_kinds: tuple[Literal["all", "ontop", "bridge", "hollow", "fcc", "hcp", "subsurface"], ...] = ("all",)
+    azimuth_angles_deg: tuple[float, ...] = (0.0,)
+    orientation_anchor_index: int | None = Field(default=None, ge=0)
     surface_supercell: tuple[int, int, int] = (1, 1, 1)
     coverage_fractions: tuple[float, ...] = (1.0,)
     max_configurations: int = Field(default=128, ge=1, le=10000)
@@ -45,6 +48,24 @@ class AdsorbateModelingRequest(ModelingRequestBase):
     def validate_surface_supercell(cls, value: tuple[int, int, int]) -> tuple[int, int, int]:
         if any(item < 1 for item in value):
             raise ValueError("surface_supercell entries must be positive")
+        return value
+
+    @field_validator("azimuth_angles_deg")
+    @classmethod
+    def validate_azimuth_angles(cls, value: tuple[float, ...]) -> tuple[float, ...]:
+        if not value or len(value) > 72 or any(not math.isfinite(angle) for angle in value):
+            raise ValueError("azimuth_angles_deg must contain 1 to 72 finite angles")
+        normalized = tuple(round(float(angle) % 360.0, 8) for angle in value)
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("azimuth_angles_deg must not contain duplicate orientations")
+        return normalized
+
+    @field_validator("orientation_anchor_index")
+    @classmethod
+    def validate_orientation_anchor(cls, value: int | None, info: Any) -> int | None:
+        adsorbate = info.data.get("adsorbate")
+        if value is not None and adsorbate is not None and value >= len(adsorbate.species):
+            raise ValueError("orientation_anchor_index is outside the adsorbate atom range")
         return value
 
 
@@ -73,10 +94,23 @@ def enumerate_adsorption_sites(request: AdsorbateModelingRequest) -> AdsorptionE
         symm_reduce=request.symm_reduce,
     )
     sites = []
-    kinds = ("all",) if "all" in request.site_kinds else request.site_kinds
+    kinds = ("ontop", "bridge", "hollow") if "all" in request.site_kinds else request.site_kinds
+    classify_hollows = any(kind in {"fcc", "hcp"} for kind in kinds)
+    hollow_types = (
+        _classify_hollow_sites(
+            finder,
+            raw.get("hollow", []),
+            distance_angstrom=request.distance_angstrom,
+        )
+        if classify_hollows
+        else {}
+    )
     seen: set[tuple[str, tuple[float, float, float]]] = set()
     for kind in kinds:
-        for index, coordinate in enumerate(raw.get(kind, [])):
+        kind_sites = (
+            hollow_types.get(kind, []) if kind in {"fcc", "hcp"} else raw.get(kind, [])
+        )
+        for index, coordinate in enumerate(kind_sites):
             coords = finder.slab.lattice.get_fractional_coords(coordinate)
             fractional = (
                 round(float(coords[0]), 8),
@@ -95,6 +129,72 @@ def enumerate_adsorption_sites(request: AdsorbateModelingRequest) -> AdsorptionE
                 )
             )
     return AdsorptionEnumeration(sites=tuple(sites), coverage_fraction=0.0)
+
+
+def _classify_hollow_sites(
+    finder: Any,
+    hollow_coordinates: list[Any],
+    *,
+    distance_angstrom: float,
+) -> dict[str, list[Any]]:
+    """Classify triangular hollows from the next substrate layer's registry."""
+    surface_sites = list(finder.surface_sites)
+    subsurface_sites = list(finder.subsurface_sites())
+    if not hollow_coordinates or not surface_sites or not subsurface_sites:
+        raise ValueError("fcc_hcp_classification_requires_hollow_and_subsurface_sites")
+    normal = np.asarray(finder.mvec, dtype=float)
+    normal /= np.linalg.norm(normal)
+    top_height = max(float(np.dot(site.coords, normal)) for site in surface_sites)
+    subsurface_heights = [float(np.dot(site.coords, normal)) for site in subsurface_sites]
+    nearest_subsurface_height = max(subsurface_heights)
+    layer_spacing = top_height - nearest_subsurface_height
+    if layer_spacing <= 0.25:
+        raise ValueError("fcc_hcp_classification_requires_distinct_surface_layers")
+    lattice = np.asarray(finder.slab.lattice.matrix, dtype=float)
+    groups: dict[str, list[Any]] = {"fcc": [], "hcp": []}
+    for coordinate in hollow_coordinates:
+        projected = np.asarray(coordinate, dtype=float) - distance_angstrom * normal
+        registered: list[tuple[float, float]] = []
+        for site in subsurface_sites:
+            atom = np.asarray(site.coords, dtype=float)
+            depth = top_height - float(np.dot(atom, normal))
+            delta = atom - projected
+            best_distance = float("inf")
+            for first_shift in (-1, 0, 1):
+                for second_shift in (-1, 0, 1):
+                    image_delta = delta + first_shift * lattice[0] + second_shift * lattice[1]
+                    in_plane_delta = image_delta - float(np.dot(image_delta, normal)) * normal
+                    best_distance = min(best_distance, float(np.linalg.norm(in_plane_delta)))
+            if depth > 0.25 and best_distance <= 0.45:
+                registered.append((depth, best_distance))
+        if not registered:
+            raise ValueError("fcc_hcp_classification_requires_registered_111_hollow_geometry")
+        depth, _distance = min(registered, key=lambda item: item[0])
+        kind = "hcp" if depth <= 1.5 * layer_spacing else "fcc"
+        groups[kind].append(coordinate)
+    return groups
+
+
+def _rotate_adsorbate(adsorbate: Any, *, angle_deg: float, anchor_index: int | None) -> Any:
+    from pymatgen.core.structure import Molecule
+
+    coordinates = np.asarray(adsorbate.cart_coords, dtype=float).copy()
+    if anchor_index is None:
+        minimum_z = float(coordinates[:, 2].min())
+        anchor = coordinates[np.abs(coordinates[:, 2] - minimum_z) <= 1e-8].mean(axis=0)
+    else:
+        anchor = coordinates[anchor_index].copy()
+    coordinates -= anchor
+    angle = math.radians(angle_deg)
+    rotation = np.asarray(
+        [
+            [math.cos(angle), -math.sin(angle), 0.0],
+            [math.sin(angle), math.cos(angle), 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    coordinates = coordinates @ rotation.T
+    return Molecule([str(site.specie) for site in adsorbate.sites], coordinates)
 
 
 def place_adsorbate_candidate(
@@ -182,81 +282,107 @@ def enumerate_adsorbate_candidates(
     candidates: list[LocalModelCandidate] = []
     for coverage_fraction in expanded.coverage_fractions:
         target = round(coverage_fraction * len(sites))
+        if target and len(expanded.azimuth_angles_deg) > expanded.max_configurations:
+            raise ValueError("max_configurations must allow at least one candidate per azimuth angle")
         configurations = (
             iter(((),))
             if target == 0
-            else islice(combinations(range(len(sites)), target), expanded.max_configurations)
+            else islice(
+                combinations(range(len(sites)), target),
+                expanded.max_configurations // len(expanded.azimuth_angles_deg),
+            )
         )
         for configuration_index, selected_indices in enumerate(configurations):
-            current = slab
-            current_snapshot = supercell_slab
+            angles = expanded.azimuth_angles_deg if target else expanded.azimuth_angles_deg[:1]
             selected_sites = [sites[index] for index in selected_indices]
-            for site in selected_sites:
-                finder = AdsorbateSiteFinder(current)
-                base_atom_count = len(current)
-                current = finder.add_adsorbate(
+            for angle in angles:
+                current = slab.copy()
+                current_snapshot = supercell_slab
+                rotated_adsorbate = _rotate_adsorbate(
                     adsorbate,
-                    current.lattice.get_cartesian_coords(site.fractional_coordinates),
+                    angle_deg=angle,
+                    anchor_index=expanded.orientation_anchor_index,
                 )
-                _validate_adsorbate_collisions(
-                    current,
-                    base_atom_count=base_atom_count,
-                    minimum_distance=request.min_interatomic_distance_angstrom,
-                )
-                current_snapshot = _snapshot_after_adsorbate_addition(
-                    current,
-                    base_snapshot=current_snapshot,
-                    adsorbate_snapshot=request.adsorbate,
+                for site in selected_sites:
+                    finder = AdsorbateSiteFinder(current)
+                    base_atom_count = len(current)
+                    current = finder.add_adsorbate(
+                        rotated_adsorbate,
+                        current.lattice.get_cartesian_coords(site.fractional_coordinates),
+                        translate=expanded.orientation_anchor_index is None,
+                    )
+                    _validate_adsorbate_collisions(
+                        current,
+                        base_atom_count=base_atom_count,
+                        minimum_distance=request.min_interatomic_distance_angstrom,
+                    )
+                    current_snapshot = _snapshot_after_adsorbate_addition(
+                        current,
+                        base_snapshot=current_snapshot,
+                        adsorbate_snapshot=request.adsorbate,
+                        structure_id=(
+                            f"{request.request_id}.coverage-{coverage_fraction:.6f}.config-"
+                            f"{configuration_index:04d}.site-{site.site_id}.az-{angle:08.3f}"
+                        ),
+                    )
+                snapshot = LocalStructureSnapshot.from_payload(
                     structure_id=(
                         f"{request.request_id}.coverage-{coverage_fraction:.6f}.config-"
-                        f"{configuration_index:04d}.site-{site.site_id}"
+                        f"{configuration_index:04d}.az-{angle:08.3f}"
                     ),
+                    species=current_snapshot.species,
+                    lattice_angstrom=current_snapshot.lattice_angstrom,
+                    fractional_coordinates=current_snapshot.fractional_coordinates,
+                    pbc=current_snapshot.pbc,
+                    constraints=current_snapshot.constraints,
+                    atom_identity=current_snapshot.atom_identity,
                 )
-            snapshot = LocalStructureSnapshot.from_payload(
-                structure_id=(
-                    f"{request.request_id}.coverage-{coverage_fraction:.6f}.config-"
-                    f"{configuration_index:04d}"
-                ),
-                species=current_snapshot.species,
-                lattice_angstrom=current_snapshot.lattice_angstrom,
-                fractional_coordinates=current_snapshot.fractional_coordinates,
-                pbc=current_snapshot.pbc,
-                constraints=current_snapshot.constraints,
-                atom_identity=current_snapshot.atom_identity,
-            )
-            candidates.append(
-                LocalModelCandidate.issue(
-                    candidate_id=f"{snapshot.structure_id}.candidate",
-                    operation="adsorbate_coverage_enumeration",
-                    source_structure_ref=request.slab.structure_id,
-                    structure=snapshot,
-                    decision_context=request.decision_context,
-                    algorithm_id="pymatgen.AdsorbateSiteFinder+StructureMatcher",
-                    algorithm_version=dependency_version("pymatgen"),
-                    input_payload={
-                        **request.model_dump(mode="json", exclude={"decision_context"}),
-                        "coverage_fraction": coverage_fraction,
-                        "site_ids": [site.site_id for site in selected_sites],
-                    },
-                    warnings=(
-                        "coverage_is_bounded_site_count_and_requires_surface_area_normalization",
-                        "adsorbate_orientation_and_relaxation_review_required",
-                    ),
-                    metadata={
-                        "coverage_fraction": coverage_fraction,
-                        "coverage_site_count": target,
-                        "surface_area_angstrom2": _surface_area_angstrom2(slab),
-                        "adsorbates_per_nm2": (target * 100.0 / _surface_area_angstrom2(slab)),
-                        "site_ids": [site.site_id for site in selected_sites],
-                        "surface_supercell": list(request.surface_supercell),
-                        "minimum_interatomic_distance_angstrom": (
-                            request.min_interatomic_distance_angstrom
+                candidates.append(
+                    LocalModelCandidate.issue(
+                        candidate_id=f"{snapshot.structure_id}.candidate",
+                        operation="adsorbate_coverage_enumeration",
+                        source_structure_ref=request.slab.structure_id,
+                        structure=snapshot,
+                        decision_context=request.decision_context,
+                        algorithm_id="pymatgen.AdsorbateSiteFinder+StructureMatcher",
+                        algorithm_version=dependency_version("pymatgen"),
+                        input_payload={
+                            **request.model_dump(mode="json", exclude={"decision_context"}),
+                            "coverage_fraction": coverage_fraction,
+                            "site_ids": [site.site_id for site in selected_sites],
+                            "azimuth_angle_deg": angle,
+                            "orientation_anchor_index": expanded.orientation_anchor_index,
+                        },
+                        warnings=(
+                            "coverage_is_bounded_site_count_and_requires_surface_area_normalization",
+                            "adsorbate_orientation_and_relaxation_review_required",
                         ),
-                    },
+                        metadata={
+                            "coverage_fraction": coverage_fraction,
+                            "coverage_site_count": target,
+                            "surface_area_angstrom2": _surface_area_angstrom2(slab),
+                            "adsorbates_per_nm2": (target * 100.0 / _surface_area_angstrom2(slab)),
+                            "site_ids": [site.site_id for site in selected_sites],
+                            "azimuth_angle_deg": angle,
+                            "orientation_anchor_index": expanded.orientation_anchor_index,
+                            "surface_supercell": list(request.surface_supercell),
+                            "minimum_interatomic_distance_angstrom": (
+                                request.min_interatomic_distance_angstrom
+                            ),
+                        },
+                    )
                 )
-            )
-    unique_snapshots = deduplicate_snapshots([candidate.structure for candidate in candidates])
-    unique_structure_ids = {snapshot.structure_id for snapshot in unique_snapshots}
+    unique_structure_ids: set[str] = set()
+    for angle in expanded.azimuth_angles_deg:
+        angle_candidates = [
+            candidate
+            for candidate in candidates
+            if candidate.metadata.get("azimuth_angle_deg") == angle
+        ]
+        unique_snapshots = deduplicate_snapshots(
+            [candidate.structure for candidate in angle_candidates]
+        )
+        unique_structure_ids.update(snapshot.structure_id for snapshot in unique_snapshots)
     return tuple(
         candidate
         for candidate in candidates

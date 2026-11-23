@@ -1,0 +1,162 @@
+"""Isolated worker for local MLIP inference in a registered Python environment."""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.metadata
+import json
+import sys
+import traceback
+
+
+def _calculator(payload):
+    import torch
+
+    model_id = payload["model_id"]
+    weights_path = payload["weights_path"]
+    device = payload["device"]
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("local_mlip_cuda_device_unavailable")
+    if device == "mps" and not torch.backends.mps.is_available():
+        raise RuntimeError("local_mlip_mps_device_unavailable")
+    if model_id == "sevennet":
+        from sevenn.calculator import SevenNetCalculator
+
+        calculator = SevenNetCalculator(
+            model=weights_path,
+            file_type="checkpoint",
+            device=device,
+            modal=payload["model_modal"],
+        )
+        distribution = "sevenn"
+    elif model_id == "chgnet":
+        from chgnet.model import CHGNet
+        from chgnet.model.dynamics import CHGNetCalculator
+
+        model = CHGNet.from_file(weights_path).to(device)
+        calculator = CHGNetCalculator(model=model, use_device=device)
+        distribution = "chgnet"
+    elif model_id == "mattersim":
+        from mattersim.forcefield import MatterSimCalculator
+        from mattersim.forcefield.potential import M3Gnet, Potential
+
+        checkpoint = torch.load(weights_path, map_location=device, weights_only=True)
+        if not isinstance(checkpoint, dict) or checkpoint.get("model_name") != "m3gnet":
+            raise ValueError("mattersim_checkpoint_model_name_must_be_m3gnet")
+        model = M3Gnet(device=device, **checkpoint["model_args"]).to(device)
+        model.load_state_dict(checkpoint["model"], strict=False)
+        model.eval()
+        potential = Potential(
+            model,
+            device=device,
+            model_name="m3gnet",
+            last_epoch=-1,
+            validation_metrics={"loss": 0.0},
+            description="local prescreen inference",
+        )
+        calculator = MatterSimCalculator(
+            potential=potential,
+            compute_stress=False,
+            device=device,
+        )
+        distribution = "mattersim"
+    elif model_id == "mace":
+        from mace.calculators import MACECalculator
+
+        calculator = MACECalculator(
+            model_paths=[weights_path],
+            device=device,
+            default_dtype="float32",
+        )
+        distribution = "mace-torch"
+    elif model_id == "matgl":
+        import matgl
+        from matgl.ext.ase import PESCalculator
+
+        potential = matgl.load_model(weights_path)
+        if hasattr(potential, "to"):
+            potential = potential.to(device)
+        calculator = PESCalculator(potential=potential, stress=False)
+        distribution = "matgl"
+    else:
+        raise ValueError("local_mlip_model_not_supported")
+    return calculator, importlib.metadata.version(distribution)
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+        with contextlib.redirect_stdout(sys.stderr):
+            result = _run_payload(payload)
+        json.dump(result, sys.stdout, allow_nan=False)
+        return 0
+    except Exception as exc:  # worker errors are normalized by the parent MCP process
+        json.dump(
+            {
+                "status": "failed",
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:500],
+                "traceback": traceback.format_exc(limit=4)[-2000:],
+            },
+            sys.stdout,
+        )
+        return 1
+
+
+def _run_payload(payload):
+    from ase import Atoms
+    from ase.constraints import FixAtoms
+    from ase.optimize import BFGS, FIRE
+
+    calculator, package_version = _calculator(payload)
+    records = []
+    for candidate in payload["candidates"]:
+        structure = candidate["structure"]
+        atoms = Atoms(
+            symbols=structure["species"],
+            scaled_positions=structure["fractional_coordinates"],
+            cell=structure["lattice_angstrom"],
+            pbc=structure["pbc"],
+        )
+        fixed = sorted({index for group in structure["constraints"] for index in group})
+        if fixed:
+            atoms.set_constraint(FixAtoms(indices=fixed))
+        atoms.calc = calculator
+        optimizer_id = payload["optimizer_id"]
+        optimizer_converged = None
+        optimizer_steps = None
+        if optimizer_id != "none":
+            optimizer_type = {"BFGS": BFGS, "FIRE": FIRE}[optimizer_id]
+            optimizer = optimizer_type(atoms, logfile=None)
+            optimizer_converged = bool(
+                optimizer.run(
+                    fmax=payload["fmax_ev_per_angstrom"],
+                    steps=payload["max_steps"],
+                )
+            )
+            optimizer_steps = int(getattr(optimizer, "nsteps", 0))
+        energy = float(atoms.get_potential_energy())
+        forces = atoms.get_forces(apply_constraint=False).tolist()
+        record = {
+            "candidate_id": candidate["candidate_id"],
+            "energy_ev": energy,
+            "forces_ev_per_angstrom": forces,
+        }
+        if optimizer_id != "none":
+            record.update(
+                {
+                    "fractional_coordinates": atoms.get_scaled_positions(wrap=False).tolist(),
+                    "optimizer_converged": optimizer_converged,
+                    "optimizer_steps": optimizer_steps,
+                }
+            )
+        records.append(record)
+    return {
+        "status": "ok",
+        "package_version": package_version,
+        "records": records,
+    }
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

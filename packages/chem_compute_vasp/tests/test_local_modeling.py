@@ -61,6 +61,7 @@ from chem_compute_vasp.modeling import (
     snapshot_to_vasp_structure_inputs,
 )
 from chem_compute_vasp.modeling.adapters import snapshot_to_ase
+from pydantic import ValidationError
 
 from chem_compute_vasp import VaspKpointsSpec, VaspPotcarPolicyManifest, render_vasp_input_bundle
 
@@ -313,6 +314,8 @@ def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> N
             item.source_index for item in constrained_coverage_slab.atom_identity
         }
         assert sum(item.role == "adsorbate" for item in candidate.structure.atom_identity) == 1
+
+
         assert sum(item.constraint_identity == "fixed:0" for item in substrate_identity) == 2
         assert len(candidate.structure.constraints[0]) == 2
 
@@ -349,6 +352,75 @@ def test_surface_terminations_coverage_and_defects_are_bounded_candidates() -> N
             defect_kind="vacancy",
             target_species="Cu",
             charge_states=(0, 0),
+        )
+
+
+def test_mcp021_classifies_fcc_hcp_hollows_and_enumerates_azimuths() -> None:
+    context = _context()
+    slab = build_slab_candidate(
+        SlabModelingRequest(
+            request_id="slab-fcc-hcp",
+            decision_context=context,
+            source_structure=_cu_bulk(),
+            miller_index=(1, 1, 1),
+            min_slab_size_angstrom=7,
+            min_vacuum_size_angstrom=12,
+        )
+    ).structure
+    adsorbate = LocalStructureSnapshot.from_payload(
+        structure_id="no2-angle-test",
+        species=["N", "O", "O"],
+        lattice_angstrom=[[10, 0, 0], [0, 10, 0], [0, 0, 10]],
+        fractional_coordinates=[[0.5, 0.5, 0.5], [0.62, 0.5, 0.5], [0.44, 0.6, 0.5]],
+        pbc=(False, False, False),
+    )
+    site_request = AdsorbateModelingRequest(
+        request_id="fcc-hcp-sites",
+        decision_context=context,
+        slab=slab,
+        adsorbate=adsorbate,
+        distance_angstrom=2.0,
+        symm_reduce=0.0,
+        site_kinds=("fcc", "hcp"),
+    )
+    classified = enumerate_adsorption_sites(site_request)
+    assert {site.kind for site in classified.sites} == {"fcc", "hcp"}
+    assert all(site.site_id.startswith(("fcc-", "hcp-")) for site in classified.sites)
+
+    angle_request = site_request.model_copy(
+        update={
+            "request_id": "azimuth-enum",
+            "site_kinds": ("ontop",),
+            "symm_reduce": 0.0,
+            "azimuth_angles_deg": (0.0, 90.0, 180.0, 270.0),
+            "orientation_anchor_index": 0,
+            "surface_supercell": (1, 1, 1),
+            "coverage_fractions": (1.0,),
+            "max_configurations": 4,
+        }
+    )
+    candidates = enumerate_adsorbate_candidates(angle_request)
+    assert len(candidates) == 4
+    assert {candidate.metadata["azimuth_angle_deg"] for candidate in candidates} == {
+        0.0,
+        90.0,
+        180.0,
+        270.0,
+    }
+    assert all(candidate.metadata["orientation_anchor_index"] == 0 for candidate in candidates)
+    assert all(candidate.metadata["site_ids"] for candidate in candidates)
+
+
+def test_mcp021_rejects_unknown_adsorption_site_kinds() -> None:
+    context = _context()
+    with pytest.raises(ValidationError, match="site_kinds"):
+        AdsorbateModelingRequest(
+            request_id="bad-site-kind",
+            decision_context=context,
+            slab=_cu_bulk(),
+            adsorbate=_cu_bulk(),
+            distance_angstrom=2.0,
+            site_kinds=("fcc_like",),
         )
 
 

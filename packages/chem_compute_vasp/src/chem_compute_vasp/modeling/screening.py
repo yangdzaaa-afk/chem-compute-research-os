@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from chem_compute_vasp.modeling.adapters import (
     VaspStructureInputs,
+    snapshot_to_pymatgen,
     snapshot_to_vasp_structure_inputs,
 )
 from chem_compute_vasp.modeling.adsorption import AdsorbateModelingRequest
@@ -31,6 +32,7 @@ class CandidateManifestEntry(BaseModel):
 
     candidate_id: str = Field(min_length=1, pattern=_ID_PATTERN)
     source_ref: str = Field(min_length=1)
+    geometry_group: str | None = Field(default=None, min_length=1, max_length=128)
     structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     structure: LocalStructureSnapshot
 
@@ -115,6 +117,8 @@ class LocalMLIPScreeningSpec(BaseModel):
     weights_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     device: Literal["cpu", "mps", "cuda"]
     model_modal: str | None = None
+    python_environment: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    runtime_timeout_seconds: int = Field(default=600, ge=1, le=900)
     optimizer_id: Literal["none", "BFGS", "FIRE"] = "none"
     fmax_ev_per_angstrom: float | None = Field(default=None, gt=0, le=0.5)
     max_steps: int | None = Field(default=None, ge=1, le=50)
@@ -143,6 +147,10 @@ class StructureScreeningRequest(BaseModel):
     metric: Literal["potential_energy"]
     unit: Literal["eV"]
     top_k: int = Field(ge=1, le=128)
+    deduplicate_geometry: bool = False
+    geometry_match_ltol: float = Field(default=0.2, ge=0, le=0.5)
+    geometry_match_stol: float = Field(default=0.3, ge=0, le=1)
+    geometry_match_angle_tol_deg: float = Field(default=5, ge=0, le=10)
     tie_break: Literal["score_ascending_candidate_id"]
     failure_policy: Literal["fail_all"]
     receipt_ttl_seconds: int = Field(ge=1, le=3600)
@@ -170,6 +178,10 @@ class StructureScreeningWorkflowRequest(BaseModel):
     metric: Literal["potential_energy"]
     unit: Literal["eV"]
     top_k: int = Field(ge=1, le=128)
+    deduplicate_geometry: bool = False
+    geometry_match_ltol: float = Field(default=0.2, ge=0, le=0.5)
+    geometry_match_stol: float = Field(default=0.3, ge=0, le=1)
+    geometry_match_angle_tol_deg: float = Field(default=5, ge=0, le=10)
     tie_break: Literal["score_ascending_candidate_id"]
     failure_policy: Literal["fail_all"]
     receipt_ttl_seconds: int = Field(ge=1, le=3600)
@@ -248,6 +260,28 @@ class CandidateScore(BaseModel):
         return self
 
 
+class CandidateGeometryCluster(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    cluster_id: str = Field(min_length=1)
+    geometry_group: str = Field(min_length=1)
+    member_candidate_ids: tuple[str, ...] = Field(min_length=1)
+    representative_candidate_id: str
+    representative_score_ev: float
+    representative_structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    selection_reason: Literal["lowest_screening_energy_then_candidate_id"] = (
+        "lowest_screening_energy_then_candidate_id"
+    )
+
+    @model_validator(mode="after")
+    def validate_representative(self) -> CandidateGeometryCluster:
+        if self.representative_candidate_id not in self.member_candidate_ids:
+            raise ValueError("geometry cluster representative must be a member")
+        if len(self.member_candidate_ids) != len(set(self.member_candidate_ids)):
+            raise ValueError("geometry cluster contains duplicate member ids")
+        return self
+
+
 class CandidateScreeningReceipt(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -268,11 +302,16 @@ class CandidateScreeningReceipt(BaseModel):
     metric: Literal["potential_energy"]
     unit: Literal["eV"]
     top_k: int = Field(ge=1)
+    deduplicate_geometry: bool = False
+    geometry_match_ltol: float = Field(default=0.2, ge=0, le=0.5)
+    geometry_match_stol: float = Field(default=0.3, ge=0, le=1)
+    geometry_match_angle_tol_deg: float = Field(default=5, ge=0, le=10)
     tie_break: Literal["score_ascending_candidate_id"]
     failure_policy: Literal["fail_all"]
     created_at: datetime
     expires_at: datetime
     candidate_scores: tuple[CandidateScore, ...] = Field(min_length=1)
+    geometry_clusters: tuple[CandidateGeometryCluster, ...] = ()
     selected_candidate_ids: tuple[str, ...] = Field(min_length=1)
     output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     qualification_ceiling: Literal["engineering_candidate_ranking"] = (
@@ -298,7 +337,7 @@ class CandidateScreeningReceipt(BaseModel):
             raise ValueError("screening receipt contains duplicate candidates")
         if any(not math.isfinite(item.score) for item in self.candidate_scores):
             raise ValueError("screening receipt scores must be finite")
-        expected_order = tuple(
+        score_order = tuple(
             item.candidate_id
             for item in sorted(self.candidate_scores, key=lambda item: (item.score, item.candidate_id))
         )
@@ -306,8 +345,43 @@ class CandidateScreeningReceipt(BaseModel):
             range(1, len(self.candidate_scores) + 1)
         ):
             raise ValueError("screening receipt ranks are not contiguous")
-        if tuple(item.candidate_id for item in sorted(self.candidate_scores, key=lambda item: item.rank)) != expected_order:
+        rank_order = tuple(
+            item.candidate_id
+            for item in sorted(self.candidate_scores, key=lambda item: item.rank)
+        )
+        if rank_order != score_order:
             raise ValueError("screening receipt ranking does not match its score and tie-break")
+        score_by_id = {item.candidate_id: item for item in self.candidate_scores}
+        if self.deduplicate_geometry:
+            cluster_members = [
+                candidate_id
+                for cluster in self.geometry_clusters
+                for candidate_id in cluster.member_candidate_ids
+            ]
+            if sorted(cluster_members) != sorted(score_by_id):
+                raise ValueError("geometry clusters must cover every candidate exactly once")
+            cluster_by_representative = {
+                cluster.representative_candidate_id: cluster for cluster in self.geometry_clusters
+            }
+            if len(cluster_by_representative) != len(self.geometry_clusters):
+                raise ValueError("geometry clusters contain duplicate representatives")
+            expected_order = tuple(
+                sorted(
+                    cluster_by_representative,
+                    key=lambda candidate_id: (score_by_id[candidate_id].score, candidate_id),
+                )
+            )
+            for cluster in self.geometry_clusters:
+                representative = score_by_id[cluster.representative_candidate_id]
+                if (
+                    cluster.representative_score_ev != representative.score
+                    or cluster.representative_structure_sha256 != representative.structure_sha256
+                ):
+                    raise ValueError("geometry cluster representative provenance does not match its score")
+        else:
+            if self.geometry_clusters:
+                raise ValueError("geometry clusters require deduplicate_geometry")
+            expected_order = score_order
         if self.selected_candidate_ids != expected_order[: self.top_k]:
             raise ValueError("screening receipt selected candidates do not match top_k")
         if self.output_sha256 != _digest(self.payload()):
@@ -324,10 +398,23 @@ class CandidateScreeningReceipt(BaseModel):
         backend_version: str,
         created_at: datetime,
         score_metadata: Mapping[str, Mapping[str, Any]] | None = None,
+        geometry_clusters: tuple[CandidateGeometryCluster, ...] | list[CandidateGeometryCluster] = (),
     ) -> CandidateScreeningReceipt:
         ordered = sorted(score_values.items(), key=lambda item: (item[1], item[0]))
         entries = {item.candidate_id: item for item in manifest.candidates}
         score_metadata = score_metadata or {}
+        cluster_rows = tuple(geometry_clusters)
+        selected_order = (
+            tuple(
+                cluster.representative_candidate_id
+                for cluster in sorted(
+                    cluster_rows,
+                    key=lambda cluster: (score_values[cluster.representative_candidate_id], cluster.representative_candidate_id),
+                )
+            )
+            if request.deduplicate_geometry
+            else tuple(candidate_id for candidate_id, _score in ordered)
+        )
         records = tuple(
             CandidateScore(
                 candidate_id=candidate_id,
@@ -362,15 +449,31 @@ class CandidateScreeningReceipt(BaseModel):
             "metric": request.metric,
             "unit": request.unit,
             "top_k": request.top_k,
+            "deduplicate_geometry": request.deduplicate_geometry,
+            "geometry_match_ltol": request.geometry_match_ltol,
+            "geometry_match_stol": request.geometry_match_stol,
+            "geometry_match_angle_tol_deg": request.geometry_match_angle_tol_deg,
             "tie_break": request.tie_break,
             "failure_policy": request.failure_policy,
             "created_at": _timestamp(created_at),
             "expires_at": _timestamp(created_at + timedelta(seconds=request.receipt_ttl_seconds)),
             "candidate_scores": [item.model_dump(mode="json") for item in records],
-            "selected_candidate_ids": [item.candidate_id for item in records[: request.top_k]],
+            "geometry_clusters": [item.model_dump(mode="json") for item in cluster_rows],
+            "selected_candidate_ids": list(selected_order[: request.top_k]),
             "qualification_ceiling": "engineering_candidate_ranking",
         }
-        return cls(**payload, output_sha256=_digest(payload))
+        normalized = cls.model_construct(
+            **{
+                **payload,
+                "created_at": created_at,
+                "expires_at": created_at + timedelta(seconds=request.receipt_ttl_seconds),
+                "candidate_scores": records,
+                "geometry_clusters": cluster_rows,
+                "selected_candidate_ids": selected_order[: request.top_k],
+            },
+            output_sha256="",
+        ).model_dump(mode="json", exclude={"output_sha256"})
+        return cls(**payload, output_sha256=_digest(normalized))
 
     def payload(self) -> dict[str, Any]:
         return self.model_dump(mode="json", exclude={"output_sha256"})
@@ -583,14 +686,139 @@ def prescreen_candidate_manifest(
             }
         elif optimizer_metadata:
             score_metadata[entry.candidate_id] = optimizer_metadata
+    return build_candidate_screening_receipt(
+        request,
+        score_values=scores,
+        score_metadata=score_metadata,
+        backend_version=backend_version or dependency_version("ase"),
+        now=now or datetime.now(UTC),
+    )
+
+
+def build_candidate_screening_receipt(
+    request: StructureScreeningRequest,
+    *,
+    score_values: dict[str, float],
+    score_metadata: Mapping[str, Mapping[str, Any]],
+    backend_version: str,
+    now: datetime,
+) -> CandidateScreeningReceipt:
+    """Bind externally executed local-MC inference scores to this manifest."""
+    geometry_clusters = (
+        _cluster_scored_geometries(
+            request.manifest,
+            score_values,
+            score_metadata,
+            ltol=request.geometry_match_ltol,
+            stol=request.geometry_match_stol,
+            angle_tol=request.geometry_match_angle_tol_deg,
+        )
+        if request.deduplicate_geometry
+        else ()
+    )
     return CandidateScreeningReceipt.issue(
         manifest=request.manifest,
         request=request,
-        score_values=scores,
-        backend_version=backend_version or dependency_version("ase"),
-        created_at=now or datetime.now(UTC),
+        score_values=score_values,
+        backend_version=backend_version,
+        created_at=now,
         score_metadata=score_metadata,
+        geometry_clusters=geometry_clusters,
     )
+
+
+def _cluster_scored_geometries(
+    manifest: CandidateStructureManifest,
+    scores: Mapping[str, float],
+    score_metadata: Mapping[str, Mapping[str, Any]],
+    *,
+    ltol: float,
+    stol: float,
+    angle_tol: float,
+) -> tuple[CandidateGeometryCluster, ...]:
+    """Cluster equivalent screened/relaxed geometries and choose the best-scored member."""
+    from pymatgen.analysis.structure_matcher import StructureMatcher
+
+    matcher = StructureMatcher(
+        ltol=ltol,
+        stol=stol,
+        angle_tol=angle_tol,
+        primitive_cell=False,
+        scale=False,
+        attempt_supercell=False,
+        allow_subset=False,
+    )
+    entries = {entry.candidate_id: entry for entry in manifest.candidates}
+    clusters: list[dict[str, Any]] = []
+    ordered_ids = sorted(scores, key=lambda candidate_id: (scores[candidate_id], candidate_id))
+    for candidate_id in ordered_ids:
+        entry = entries[candidate_id]
+        snapshot = score_metadata.get(candidate_id, {}).get("optimized_structure") or entry.structure
+        fixed_indices = {
+            atom_index for group in snapshot.constraints for atom_index in group
+        }
+        composition = tuple(sorted(snapshot.species))
+        fixed_composition = tuple(sorted(snapshot.species[index] for index in fixed_indices))
+        geometry_group = entry.geometry_group or manifest.source_ref
+        compatibility = (
+            geometry_group,
+            composition,
+            snapshot.pbc,
+            fixed_composition,
+        )
+        structure = snapshot_to_pymatgen(snapshot)
+        match_cluster: dict[str, Any] | None = None
+        for cluster in clusters:
+            if cluster["compatibility"] != compatibility:
+                continue
+            mapping = matcher.get_mapping(cluster["reference_structure"], structure)
+            if mapping is None:
+                continue
+            representative_fixed = cluster["fixed_indices"]
+            if any(
+                (index in representative_fixed) != (int(mapping[index]) in fixed_indices)
+                for index in range(len(mapping))
+            ):
+                continue
+            match_cluster = cluster
+            break
+        if match_cluster is None:
+            clusters.append(
+                {
+                    "compatibility": compatibility,
+                    "geometry_group": geometry_group,
+                    "representative_candidate_id": candidate_id,
+                    "representative_structure": snapshot,
+                    "reference_structure": structure,
+                    "fixed_indices": fixed_indices,
+                    "member_candidate_ids": [candidate_id],
+                }
+            )
+        else:
+            match_cluster["member_candidate_ids"].append(candidate_id)
+
+    result: list[CandidateGeometryCluster] = []
+    for cluster in clusters:
+        representative_id = cluster["representative_candidate_id"]
+        representative_snapshot = cluster["representative_structure"]
+        cluster_hash = _digest(
+            {
+                "geometry_group": cluster["geometry_group"],
+                "representative_candidate_id": representative_id,
+                "member_candidate_ids": sorted(cluster["member_candidate_ids"]),
+            }
+        )
+        result.append(
+            CandidateGeometryCluster(
+                cluster_id=f"geometry-{cluster_hash[:20]}",
+                geometry_group=cluster["geometry_group"],
+                member_candidate_ids=tuple(sorted(cluster["member_candidate_ids"])),
+                representative_candidate_id=representative_id,
+                representative_score_ev=scores[representative_id],
+                representative_structure_sha256=representative_snapshot.content_sha256,
+            )
+        )
+    return tuple(result)
 
 
 def screening_output_ref(receipt: CandidateScreeningReceipt) -> OutputRef:
@@ -656,6 +884,7 @@ def issue_adsorbate_candidate_manifest(
         CandidateManifestEntry(
             candidate_id=item.candidate_id,
             source_ref=f"{source_ref}/candidate:{item.candidate_id}",
+            geometry_group=f"substrate:{request.slab.content_sha256}",
             structure_sha256=item.structure.content_sha256,
             structure=item.structure,
         )

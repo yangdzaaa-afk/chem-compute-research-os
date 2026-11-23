@@ -89,6 +89,7 @@ from chem_compute_vasp.modeling.preoptimization import (
     preoptimize_candidates,
 )
 from chem_compute_vasp.modeling.screening import (
+    CandidateGeometryCluster,
     CandidateManifestEntry,
     CandidatePreparePreview,
     CandidateScreeningReceipt,
@@ -98,6 +99,7 @@ from chem_compute_vasp.modeling.screening import (
     StructureScreeningRequest,
     StructureScreeningWorkflowRequest,
     VaspCandidatePreparePreview,
+    build_candidate_screening_receipt,
     build_vasp_candidate_prepare_preview,
     issue_adsorbate_candidate_manifest,
     prescreen_candidate_manifest,
@@ -122,6 +124,7 @@ __all__ = [
     "AtomIdentity",
     "CalculatorRegistry",
     "CalculatorSpec",
+    "CandidateGeometryCluster",
     "CandidateManifestEntry",
     "CandidatePreparePreview",
     "CandidateRankingRequest",
@@ -171,6 +174,7 @@ __all__ = [
     "analyze_elastic_stress_strain",
     "analyze_phonon_force_set",
     "bind_vasp_collected_energy_state",
+    "build_candidate_screening_receipt",
     "build_elastic_strain_candidates",
     "build_neb_candidate_path",
     "build_phonon_displacements",

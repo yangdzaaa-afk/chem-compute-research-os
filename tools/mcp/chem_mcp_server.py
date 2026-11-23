@@ -16530,7 +16530,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="remote_scheduler",
-            description="Run audited scheduler observation or cancellation commands. Generic sbatch/qsub submission is blocked and must use an engine submission service.",
+            description="Run audited scheduler observation or cancellation commands. Read-only Slurm sstat accepts one job or step ID and returns structured resource metrics. Generic sbatch/qsub submission is blocked and must use an engine submission service.",
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
@@ -17703,6 +17703,7 @@ def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
         for cmd in [
             "sbatch",
             "squeue",
+            "sstat",
             "sinfo",
             "sacct",
             "scontrol",
@@ -17753,6 +17754,7 @@ def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
         allowed_commands=(
             "sbatch",
             "squeue",
+            "sstat",
             "sacct",
             "tail",
             "sha256sum",
@@ -22149,6 +22151,7 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         )
     allowed = {
         "squeue",
+        "sstat",
         "sinfo",
         "sacct",
         "scontrol",
@@ -22158,7 +22161,16 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         "pbsnodes",
     }
     if scheduler_command not in allowed:
-        raise ValueError(f"unsupported scheduler command: {scheduler_command}")
+        return {
+            "status": "BLOCK",
+            "failure_class": "unsupported_scheduler_command",
+            "scheduler_command": scheduler_command,
+            "blockers": ["unsupported_scheduler_command"],
+            "supported_commands": sorted(allowed | ENGINE_SPECIFIC_SCHEDULER_SUBMIT_COMMANDS),
+            "message": f"unsupported scheduler command: {scheduler_command}",
+            "remote_scheduler_mutation_executed": False,
+            "side_effect_level": "P0_readonly",
+        }
     if scheduler_command in {"sbatch", "qsub"}:
         return {
             "status": "BLOCK",
@@ -22178,6 +22190,24 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
             "side_effect_level": "P0_readonly",
         }
     args = [str(arg) for arg in arguments.get("args") or []]
+    if scheduler_command == "sstat":
+        job_id, error = _remote_scheduler_sstat_job_id(args)
+        if error:
+            return {
+                "status": "BLOCK",
+                "failure_class": "invalid_sstat_request",
+                "scheduler_command": scheduler_command,
+                "blockers": [error],
+                "message": "sstat requires one validated Slurm job or step ID",
+                "remote_scheduler_mutation_executed": False,
+                "side_effect_level": "P0_readonly",
+            }
+        args = [
+            "--noheader",
+            "--parsable2",
+            f"--jobs={job_id}",
+            "--format=JobID,AllocCPUS,MaxRSS,AveRSS,AveCPU",
+        ]
     mutation_commands = {"scancel", "qdel"}
     side_effect_level = (
         "P4_scheduler_mutation" if scheduler_command in mutation_commands else "P3_remote_probe"
@@ -22218,7 +22248,110 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
         tool_id=scheduler_command,
         side_effect_level=side_effect_level,
     )
+    if scheduler_command == "sstat":
+        return _structure_sstat_result(result, requested_job_id=job_id)
     return result
+
+
+def _remote_scheduler_sstat_job_id(args: list[str]) -> tuple[str | None, str | None]:
+    """Accept a single Slurm ID and harmless output-format flags only."""
+    import re
+
+    job_ids: list[str] = []
+    allowed_fields = {"JobID", "AllocCPUS", "MaxRSS", "AveRSS", "AveCPU"}
+    index = 0
+    while index < len(args):
+        item = args[index]
+        if item in {"-j", "--jobs"}:
+            index += 1
+            if index >= len(args):
+                return None, "sstat_job_id_missing"
+            job_ids.append(args[index])
+        elif item.startswith("--jobs="):
+            job_ids.append(item.partition("=")[2])
+        elif item in {"-n", "--noheader", "-P", "--parsable2"}:
+            pass
+        elif item.startswith("--format="):
+            fields = item.partition("=")[2].split(",")
+            if not fields or any(field not in allowed_fields for field in fields):
+                return None, "sstat_format_not_supported"
+        elif item == "--format":
+            index += 1
+            if index >= len(args) or any(
+                field not in allowed_fields for field in args[index].split(",")
+            ):
+                return None, "sstat_format_not_supported"
+        else:
+            job_ids.append(item)
+        index += 1
+    if len(job_ids) != 1:
+        return None, "sstat_requires_exactly_one_job_id"
+    job_id = job_ids[0]
+    if not re.fullmatch(r"[0-9]+(?:_[0-9]+)?(?:\.[0-9]+)?(?:\+[0-9]+)?", job_id):
+        return None, "sstat_job_id_invalid"
+    return job_id, None
+
+
+def _structure_sstat_result(result: JsonDict, *, requested_job_id: str) -> JsonDict:
+    import re
+    from datetime import UTC, datetime
+
+    observed_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    stdout = str(result.get("stdout") or "")
+    rows: list[JsonDict] = []
+    for line in stdout.splitlines():
+        # Keep empty trailing fields: Slurm may leave a metric unavailable while
+        # still returning the complete parsable2 row.
+        fields = line.strip().split("|")
+        if len(fields) != 5:
+            continue
+        job_step_id, alloc_cpus, max_rss, ave_rss, ave_cpu = fields
+        metrics: JsonDict = {}
+        cpu_match = re.fullmatch(r"[0-9]+", alloc_cpus.strip())
+        metrics["alloc_cpus"] = {
+            "raw_value": alloc_cpus,
+            "value": int(alloc_cpus) if cpu_match else None,
+            "unit": "CPU",
+            "status": "available" if cpu_match else "missing",
+        }
+        for name, raw in (("max_rss", max_rss), ("ave_rss", ave_rss)):
+            memory_match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)([KMGT]?)", raw.strip())
+            metrics[name] = {
+                "raw_value": raw,
+                "value": float(memory_match.group(1)) if memory_match else None,
+                "unit": memory_match.group(2) if memory_match else None,
+                "status": "available" if memory_match else "missing",
+            }
+        metrics["ave_cpu"] = {
+            "raw_value": ave_cpu,
+            "value": ave_cpu or None,
+            "unit": "Slurm elapsed CPU time",
+            "status": "available" if ave_cpu.strip() else "missing",
+        }
+        rows.append({"job_step_id": job_step_id, "metrics": metrics})
+    missing = [
+        f"{row['job_step_id']}:{name}"
+        for row in rows
+        for name, metric in row["metrics"].items()
+        if metric["status"] == "missing"
+    ]
+    usage_status = "available" if rows and not missing else "partial" if rows else "no_statistics"
+    return {
+        **result,
+        "requested_job_id": requested_job_id,
+        "statistics_source": "Slurm sstat",
+        "observed_at": observed_at,
+        "usage_status": usage_status,
+        "job_steps": rows,
+        "missing_metrics": missing,
+        "metric_semantics": {
+            "alloc_cpus": "allocated CPUs for the reported Slurm step",
+            "max_rss": "step maximum resident memory; Slurm memory unit is preserved",
+            "ave_rss": "step average resident memory; Slurm memory unit is preserved",
+            "ave_cpu": "step average CPU time string as reported by Slurm",
+            "not_node_capacity_or_requested_memory": True,
+        },
+    }
 
 
 def remote_tail_file(arguments: JsonDict) -> JsonDict:
