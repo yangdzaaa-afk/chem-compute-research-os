@@ -774,6 +774,29 @@ def test_compute_router_discovery_exposes_selected_execution_mode(monkeypatch) -
     assert "decision_context" in controlled_tool["inputSchema"]["required"]
 
 
+def test_compute_router_daily_discovery_defaults_to_compact_summary(monkeypatch) -> None:
+    mcp_server = load_chem_mcp_server()
+    monkeypatch.setenv("CHEM_COMPUTE_TOOL_PROFILE", "daily")
+
+    listing = mcp_server.chem_compute_list_tools({"server": "vasp"})
+
+    assert listing["detail"] == "summary"
+    assert listing["tool_count"] == listing["available_tool_count"]
+    assert len(json.dumps(listing, ensure_ascii=False)) < 60_000
+    row = next(item for item in listing["tools"] if item["name"] == "vasp_profile")
+    assert row["schema_detail"] == "summary"
+    assert "inputSchema" not in row
+    assert "field_names" in row["input_schema_summary"]
+
+    full = mcp_server.chem_compute_list_tools(
+        {"server": "vasp", "tool": "vasp_profile", "detail": "full"}
+    )
+    assert full["detail"] == "full"
+    assert full["tool_count"] == 1
+    assert full["tools"][0]["schema_detail"] == "full"
+    assert "inputSchema" in full["tools"][0]
+
+
 def test_compute_router_discovery_exposes_remote_gromacs_run() -> None:
     mcp_server = load_chem_mcp_server()
 
@@ -7178,7 +7201,8 @@ def test_compute_router_project_submit_schema_accepts_parameters_and_resources()
 
     properties = spec.input_schema["properties"]
     assert properties["parameters"] == {"type": "object"}
-    assert properties["resources"] == {"type": "object"}
+    assert properties["resources"]["type"] == "object"
+    assert "Explicit Slurm resources." in properties["resources"]["description"]
 
 
 def test_compute_router_project_lifecycle_schema_marks_mutating_facades() -> None:

@@ -111,7 +111,7 @@ Codex 可启动随程序提供的只读科研工作台，结果到达即更新�
 
 ## 日常调用
 
-先用 `chem_compute_list_tools` 查询当前工具及输入字段，再使用项目入口。需要普通任务计划时，`chem_compute_real_run_plan` 会按当前 `assist` / `reproducible` 模式返回日常步骤；只有 `controlled` 计划保留科研决策材料要求。
+先用 `chem_compute_list_tools` 查询当前工具及输入字段，再使用项目入口。daily 配置下该发现接口默认只返回工具名、必填字段和字段清单，避免把所有嵌套 schema 重复放进上下文；确定目标工具后传 `tool="工具名", detail="full"` 获取该工具的权威完整 schema。需要普通任务计划时，`chem_compute_real_run_plan` 会按当前 `assist` / `reproducible` 模式返回日常步骤；只有 `controlled` 计划保留科研决策材料要求。
 
 | 目的 | 接口 | 实际行为 |
 |---|---|---|

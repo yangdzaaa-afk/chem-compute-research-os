@@ -76,6 +76,197 @@ def test_gaussian_product_evidence_builds_internal_review_ceiling_from_complete_
     assert package.result_package.result_state == "internal_scientific_review_candidate"
 
 
+def test_gaussian_product_evidence_blocks_terminal_status_from_another_run(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    request = context.request.model_copy(
+        update={
+            "terminal_status": context.request.terminal_status.model_copy(
+                update={"run_id": "run.gaussian.other"}
+            )
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(request)
+
+    assert package.claim_eligibility_ceiling == ClaimEligibility.ENGINEERING_VALIDATION
+    assert "terminal_status_run_id_mismatch" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_submit_and_collection_from_another_run(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    request = context.request.model_copy(
+        update={
+            "submit_result": context.request.submit_result.model_copy(
+                update={
+                    "run_handle": context.request.run_handle.model_copy(
+                        update={"run_id": "run.gaussian.other"}
+                    )
+                }
+            ),
+            "collection_result": context.request.collection_result.model_copy(
+                update={
+                    "artifact_bundle": context.request.collection_result.artifact_bundle.model_copy(
+                        update={"run_id": "run.gaussian.other"}
+                    )
+                }
+            ),
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(request)
+
+    assert package.claim_eligibility_ceiling == ClaimEligibility.ENGINEERING_VALIDATION
+    assert "submit_run_id_mismatch" in package.blockers
+    assert "collection_run_id_mismatch" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_failed_collection_status(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    collection_result = context.request.collection_result.model_copy(
+        update={
+            "queue_status": context.request.collection_result.queue_status.model_copy(
+                update={"state": RunnerQueueState.FAILED, "scheduler_state": "FAILED"}
+            )
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(
+        context.request.model_copy(update={"collection_result": collection_result})
+    )
+
+    assert "collection_status_not_completed" in package.blockers
+    assert "collection_status_terminal_state_mismatch" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_artifacts_from_another_run(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    artifact = next(
+        item
+        for item in context.request.artifact_evidence
+        if item.kind == GaussianEvidenceArtifactKind.LOG_FILE
+    )
+    receipt = artifact.write_receipt.artifact_receipt
+    assert receipt is not None
+    mismatched_receipt = receipt.model_copy(update={"producing_run_id": "run.gaussian.other"})
+    collected_receipt = next(
+        item
+        for item in context.request.collection_result.artifact_bundle.artifacts
+        if item.artifact_id == receipt.artifact_id
+    )
+    mismatched_collected_receipt = collected_receipt.model_copy(
+        update={"producing_run_id": "run.gaussian.other"}
+    )
+    mismatched_artifact = artifact.model_copy(
+        update={
+            "write_receipt": artifact.write_receipt.model_copy(
+                update={"artifact_receipt": mismatched_receipt}
+            ),
+            "read_receipt": artifact.read_receipt.model_copy(
+                update={
+                    "artifact_receipt": mismatched_receipt,
+                    "producing_run_id": "run.gaussian.other",
+                }
+            ),
+        }
+    )
+    mismatched_collection_result = context.request.collection_result.model_copy(
+        update={
+            "artifact_bundle": context.request.collection_result.artifact_bundle.model_copy(
+                update={
+                    "artifacts": [
+                        mismatched_collected_receipt
+                        if item.artifact_id == collected_receipt.artifact_id
+                        else item
+                        for item in context.request.collection_result.artifact_bundle.artifacts
+                    ]
+                }
+            )
+        }
+    )
+    request = context.request.model_copy(
+        update={
+            "collection_result": mismatched_collection_result,
+            "artifact_evidence": tuple(
+                mismatched_artifact if item is artifact else item
+                for item in context.request.artifact_evidence
+            )
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(request)
+
+    assert package.claim_eligibility_ceiling == ClaimEligibility.ENGINEERING_VALIDATION
+    assert "artifact_producing_run_mismatch:log_file" in package.blockers
+    assert "collected_artifact_mismatch:log_file" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_parser_result_for_another_task(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    request = context.request.model_copy(
+        update={
+            "parsed_result": context.request.parsed_result.model_copy(
+                update={"task_id": "task.gaussian.other"}
+            )
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(request)
+
+    assert package.claim_eligibility_ceiling == ClaimEligibility.ENGINEERING_VALIDATION
+    assert "parsed_result_task_id_mismatch" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_parser_without_log_lineage(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    request = context.request.model_copy(
+        update={
+            "parsed_result": context.request.parsed_result.model_copy(update={"artifact_refs": []})
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(request)
+
+    assert "parsed_result_artifact_refs_required" in package.blockers
+    assert "parsed_result_log_artifact_ref_required" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_wrong_checkpoint_receipt_ref_type(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    request = context.request.model_copy(
+        update={
+            "checkpoint_receipt_ref": DomainRef(
+                ref_id="checkpoint.fixture",
+                ref_type="artifact",
+            )
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(request)
+
+    assert "checkpoint_receipt_ref_invalid" in package.blockers
+    assert package.provenance_graph is None
+
+
 def test_gaussian_product_evidence_blocks_without_checkpoint_receipt(
     tmp_path: Path,
 ) -> None:
@@ -103,6 +294,73 @@ def test_gaussian_product_evidence_blocks_without_normal_termination(
 
     assert package.claim_eligibility_ceiling == ClaimEligibility.ENGINEERING_VALIDATION
     assert "gaussian_normal_termination_required" in package.blockers
+
+
+def test_gaussian_product_evidence_blocks_missing_collected_raw_output(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    log_artifact = next(
+        item
+        for item in context.request.artifact_evidence
+        if item.kind == GaussianEvidenceArtifactKind.LOG_FILE
+    )
+    collection_result = context.request.collection_result.model_copy(
+        update={
+            "artifact_bundle": context.request.collection_result.artifact_bundle.model_copy(
+                update={
+                    "artifacts": [
+                        item
+                        for item in context.request.collection_result.artifact_bundle.artifacts
+                        if item.artifact_id != log_artifact.write_receipt.artifact_receipt.artifact_id
+                    ]
+                }
+            )
+        }
+    )
+
+    package = assemble_gaussian_product_evidence(
+        context.request.model_copy(update={"collection_result": collection_result})
+    )
+
+    assert "collected_artifact_missing:log_file" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_duplicate_artifact_kind(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    log_artifact = next(
+        item
+        for item in context.request.artifact_evidence
+        if item.kind == GaussianEvidenceArtifactKind.LOG_FILE
+    )
+
+    package = assemble_gaussian_product_evidence(
+        context.request.model_copy(
+            update={"artifact_evidence": (*context.request.artifact_evidence, log_artifact)}
+        )
+    )
+
+    assert "duplicate_artifact:log_file" in package.blockers
+    assert package.provenance_graph is None
+
+
+def test_gaussian_product_evidence_blocks_unknown_parser_artifact_reference(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    parsed_result = context.request.parsed_result.model_copy(
+        update={"artifact_refs": ["artifact.unknown"]}
+    )
+
+    package = assemble_gaussian_product_evidence(
+        context.request.model_copy(update={"parsed_result": parsed_result})
+    )
+
+    assert "parsed_result_artifact_ref_missing:artifact.unknown" in package.blockers
+    assert package.provenance_graph is None
 
 
 def _context(tmp_path: Path) -> _FixtureContext:
@@ -198,7 +456,13 @@ def _context(tmp_path: Path) -> _FixtureContext:
         task_id=_TASK_ID,
         parser_id="gaussian.parser.v1",
         data={"normal_termination": True, "frequency_count": 30},
-        artifact_refs=[],
+        artifact_refs=[
+            next(
+                artifact.write_receipt.artifact_receipt.artifact_id
+                for artifact in artifact_evidence
+                if artifact.kind == GaussianEvidenceArtifactKind.LOG_FILE
+            )
+        ],
     )
 
     parser_gate = GateResult(

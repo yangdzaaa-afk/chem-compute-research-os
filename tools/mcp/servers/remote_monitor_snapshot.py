@@ -65,6 +65,10 @@ MONITOR_MAX_PARSER_WORKDIRS = 1
 MONITOR_MAX_IMAGES_PER_WORKDIR = 32
 MONITOR_TAIL_MAX_BYTES = 64 * 1024
 MONITOR_PARSER_TEXT_MAX_BYTES = 256 * 1024
+# Keep ordinary progress checks useful while avoiding a large repeated log tail
+# in the model context.  Callers that need more history can still pass an
+# explicit ``lines`` value within the existing upper bound.
+DEFAULT_MONITOR_LINES = 32
 MONITOR_FILE_SENTINEL = "__CHEM_MONITOR_FILE_END__"
 MONITOR_PARSER_SCOPE_FAILURE_CLASS = "monitor_parser_files_require_one_workdir"
 MONITOR_ROOT_PARSER_FILES = (
@@ -452,7 +456,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         run_snapshot_process = getattr(  # noqa: B009 - preserve the monkeypatch seam
             cluster, "run_remote_snapshot_process"
         )
-        monitor_lines = int(arguments.get("lines") or 80)
+        monitor_lines = int(arguments.get("lines") or DEFAULT_MONITOR_LINES)
         executions: list[JsonDict] = []
         batch_outputs: list[str | bytes] = []
         for batch_job_ids, batch_workdirs in _monitor_request_batches(

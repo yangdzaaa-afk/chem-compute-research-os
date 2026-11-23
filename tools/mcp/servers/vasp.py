@@ -2361,17 +2361,20 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         if name == "POTCAR" and (defer_potcar or potcar_root_value or native_potcar):
             continue
         source_path = Path(str(arguments.get(field) or workdir / name)).absolute()
-        assert_no_reparse_path(Path(source_path.anchor), source_path)
-        if arguments.get(field) and not source_path.exists():
+        try:
+            assert_no_reparse_path(Path(source_path.anchor), source_path)
+        except AuthorizationTicketRootPolicyError as exc:
             return {
                 "status": "BLOCK",
                 "workdir": str(workdir),
                 "task_family": family,
-                "blockers": [f"{name.lower()}_source_missing"],
+                "blockers": [exc.code],
                 "files": {},
                 "files_written": False,
                 "can_promote_to_success": False,
             }
+        if arguments.get(field) and not source_path.exists():
+            raise FileNotFoundError(f"VASP input source missing: {source_path}")
         if source_path.exists():
             if not source_path.is_file():
                 return {
@@ -2497,6 +2500,23 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         incar_annotation_warnings.append(
             "有活跃 INCAR 设置缺少本任务的选值依据。可通过 parameter_reasons 补充。"
         )
+    if write:
+        try:
+            assert_no_reparse_path(Path(workdir_path.anchor), workdir_path)
+            # Report an existing destination conflict before semantic write gates. This
+            # keeps retries fail-closed and preserves the path-boundary contract even
+            # when the planned INCAR still needs parameter reasons.
+            if workdir.exists() and workdir.is_dir():
+                for name, raw in planned.items():
+                    _vasp_compiled_input_exists(workdir / name, raw)
+        except FileExistsError:
+            return {
+                "status": "BLOCK",
+                "blockers": ["local_output_exists"],
+                "message": "输入文件内容冲突, 已有文件已保留。请使用新目录或原请求重试。",
+            }
+        except AuthorizationTicketRootPolicyError as exc:
+            return {"status": "BLOCK", "blockers": [exc.code]}
     if write and arguments.get("require_task_reasons") is True and (
         missing_incar_parameter_reasons or incar_annotations == "native_syntax_preserved"
     ):

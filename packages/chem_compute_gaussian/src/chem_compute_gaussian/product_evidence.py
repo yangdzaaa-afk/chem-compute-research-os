@@ -21,6 +21,7 @@ Contract version: gaussian.product_evidence.v1
 from __future__ import annotations
 
 from enum import StrEnum
+from hashlib import sha256
 
 from chem_compute_core.artifact_provenance import (
     EvidencePackageAssemblyModel,
@@ -28,6 +29,7 @@ from chem_compute_core.artifact_provenance import (
     assemble_evidence_package,
 )
 from chem_compute_core.contracts import (
+    ArtifactRole,
     ClaimEligibility,
     DomainRef,
     EvidenceLevel,
@@ -80,7 +82,7 @@ _AUTHORIZED_REAL_LEVELS = frozenset(
     }
 )
 
-_AUTHORIZATION_RECEIPT_PREFIX = "chem_compute_core.authorization_ticket.v"
+_AUTHORIZATION_RECEIPT_PREFIX = "authorization.receipt.v1."
 
 
 class GaussianEvidenceArtifactKind(StrEnum):
@@ -112,6 +114,18 @@ _LOG_KINDS = frozenset(
 )
 _REQUIRED_ARTIFACT_KINDS = _INPUT_KINDS | _RAW_OUTPUT_KINDS | _LOG_KINDS
 
+_EXPECTED_ARTIFACT_ROLES: dict[GaussianEvidenceArtifactKind, ArtifactRole] = {
+    GaussianEvidenceArtifactKind.INPUT_FILE: ArtifactRole.INPUT,
+    GaussianEvidenceArtifactKind.CHECKPOINT_FILE: ArtifactRole.RAW_OUTPUT,
+    GaussianEvidenceArtifactKind.LOG_FILE: ArtifactRole.RAW_OUTPUT,
+    GaussianEvidenceArtifactKind.FORMATTED_CHECKPOINT: ArtifactRole.RAW_OUTPUT,
+    GaussianEvidenceArtifactKind.FREQUENCY_OUTPUT: ArtifactRole.RAW_OUTPUT,
+    GaussianEvidenceArtifactKind.THERMOCHEMISTRY_OUTPUT: ArtifactRole.RAW_OUTPUT,
+    GaussianEvidenceArtifactKind.RUNNER_STDOUT: ArtifactRole.LOG,
+    GaussianEvidenceArtifactKind.RUNNER_STDERR: ArtifactRole.LOG,
+    GaussianEvidenceArtifactKind.AUTHORIZATION_RECEIPT: ArtifactRole.EVIDENCE_PACKET,
+}
+
 
 class GaussianDurableArtifactEvidence(BaseModel):
     """One Gaussian artifact whose shared-store write and readback agree exactly."""
@@ -140,18 +154,70 @@ class GaussianDurableArtifactEvidence(BaseModel):
 
     @model_validator(mode="after")
     def _validate_receipts_agree(self) -> GaussianDurableArtifactEvidence:
-        if self.write_receipt.content_sha256 != self.read_receipt.content_sha256:
+        write = self.write_receipt
+        read = self.read_receipt
+        artifact = write.artifact_receipt
+        if artifact is None:
+            raise ValueError("Durable artifact evidence requires an artifact receipt")
+        if write.status != ObjectStoreWriteStatus.STORED:
+            raise ValueError("Durable artifact evidence requires a stored write receipt")
+        if write.manifest_sha256 is None:
+            raise ValueError("Durable artifact evidence requires a manifest hash")
+        if not read.integrity_verified:
+            raise ValueError("Durable artifact evidence requires verified readback")
+        if write.content_sha256 != read.content_sha256:
             msg = (
                 f"Write and read content hashes disagree: "
-                f"{self.write_receipt.content_sha256} != {self.read_receipt.content_sha256}"
+                f"{write.content_sha256} != {read.content_sha256}"
             )
             raise ValueError(msg)
-        if self.write_receipt.manifest_sha256 != self.read_receipt.manifest_sha256:
+        if write.manifest_sha256 != read.manifest_sha256:
             msg = (
                 f"Write and read manifest hashes disagree: "
-                f"{self.write_receipt.manifest_sha256} != {self.read_receipt.manifest_sha256}"
+                f"{write.manifest_sha256} != {read.manifest_sha256}"
             )
             raise ValueError(msg)
+        for field in (
+            "object_uri",
+            "manifest_uri",
+            "profile_id",
+            "namespace_id",
+            "object_key",
+            "content_sha256",
+            "manifest_sha256",
+            "producer_ref",
+            "authorization_receipt_ref",
+        ):
+            if getattr(write, field) != getattr(read, field):
+                raise ValueError(f"Write and read {field} values disagree")
+        if artifact != read.artifact_receipt:
+            raise ValueError("Write and read artifact receipts disagree")
+        if write.byte_size != artifact.byte_size:
+            raise ValueError("Artifact receipt byte size does not match store receipts")
+        if len(read.content) != artifact.byte_size:
+            raise ValueError("Read content byte size does not match artifact receipt")
+        if artifact.media_type != read.media_type:
+            raise ValueError("Artifact receipt media type does not match read receipt")
+        if artifact.producer_ref != read.producer_ref:
+            raise ValueError("Artifact receipt producer does not match read receipt")
+        if artifact.sha256.lower() != write.content_sha256.lower():
+            raise ValueError("Artifact receipt content hash does not match store receipt")
+        if artifact.artifact_id != f"artifact.sha256.{write.content_sha256.lower()}":
+            raise ValueError("Artifact receipt ID is not bound to its content hash")
+        if artifact.producing_run_id != read.producing_run_id:
+            raise ValueError("Artifact receipt producing run does not match read receipt")
+        if sha256(read.content).hexdigest() != write.content_sha256:
+            raise ValueError("Read content does not match its content hash")
+        try:
+            expected_role = _EXPECTED_ARTIFACT_ROLES[self.kind]
+            artifact_role = ArtifactRole(artifact.role)
+            read_role = ArtifactRole(read.role)
+        except (KeyError, ValueError) as exc:
+            raise ValueError("Unsupported Gaussian artifact role") from exc
+        if artifact_role != expected_role or read_role != expected_role:
+            raise ValueError(
+                f"Gaussian {self.kind.value} artifact must use {expected_role.value} role"
+            )
         return self
 
     def artifact_ref(self) -> DomainRef:
@@ -292,6 +358,93 @@ class GaussianProductEvidencePackage(BaseModel):
         return self
 
 
+def _add_blocker(blockers: list[str], blocker: str) -> None:
+    """Append one blocker once, keeping the returned contract deterministic."""
+    if blocker not in blockers:
+        blockers.append(blocker)
+
+
+def _validate_runtime_artifact(
+    artifact: GaussianDurableArtifactEvidence,
+    *,
+    run_id: str,
+    blockers: list[str],
+) -> None:
+    """Validate receipt fields that may be changed by an untrusted model copy.
+
+    Pydantic validates an artifact when it is first constructed, but callers can
+    still create a shallow ``model_copy(update=...)`` with a tampered nested
+    receipt. Product assembly must therefore re-check the complete round trip
+    before it derives any evidence or provenance references.
+    """
+    kind = artifact.kind.value
+    write = artifact.write_receipt
+    read = artifact.read_receipt
+    stored = write.artifact_receipt
+
+    if write.status != ObjectStoreWriteStatus.STORED:
+        _add_blocker(blockers, f"artifact_write_not_stored:{kind}")
+    if write.manifest_sha256 is None:
+        _add_blocker(blockers, f"artifact_manifest_missing:{kind}")
+    if not read.integrity_verified:
+        _add_blocker(blockers, f"artifact_readback_not_verified_{kind}")
+    if stored is None:
+        _add_blocker(blockers, f"artifact_receipt_missing:{kind}")
+        return
+
+    if stored != read.artifact_receipt:
+        _add_blocker(blockers, f"artifact_receipt_readback_mismatch:{kind}")
+    for field in (
+        "object_uri",
+        "manifest_uri",
+        "profile_id",
+        "namespace_id",
+        "object_key",
+        "content_sha256",
+        "manifest_sha256",
+        "producer_ref",
+        "authorization_receipt_ref",
+    ):
+        if getattr(write, field) != getattr(read, field):
+            _add_blocker(blockers, f"artifact_{field}_mismatch:{kind}")
+    if write.byte_size != stored.byte_size:
+        _add_blocker(blockers, f"artifact_byte_size_mismatch:{kind}")
+    if len(read.content) != stored.byte_size:
+        _add_blocker(blockers, f"artifact_content_size_mismatch:{kind}")
+    if stored.media_type != read.media_type:
+        _add_blocker(blockers, f"artifact_media_type_mismatch:{kind}")
+    if stored.producer_ref != read.producer_ref:
+        _add_blocker(blockers, f"artifact_producer_mismatch:{kind}")
+    if stored.sha256.lower() != write.content_sha256.lower():
+        _add_blocker(blockers, f"artifact_receipt_hash_mismatch:{kind}")
+    if stored.artifact_id != f"artifact.sha256.{write.content_sha256.lower()}":
+        _add_blocker(blockers, f"artifact_receipt_id_mismatch:{kind}")
+    if stored.producing_run_id != read.producing_run_id:
+        _add_blocker(blockers, f"artifact_producing_run_readback_mismatch:{kind}")
+    if sha256(read.content).hexdigest() != write.content_sha256:
+        _add_blocker(blockers, f"artifact_content_hash_mismatch:{kind}")
+
+    expected_role = _EXPECTED_ARTIFACT_ROLES.get(artifact.kind)
+    try:
+        actual_write_role = ArtifactRole(stored.role)
+        actual_read_role = ArtifactRole(read.role)
+    except ValueError:
+        _add_blocker(blockers, f"artifact_role_invalid:{kind}")
+    else:
+        if expected_role is not None and (
+            actual_write_role != expected_role or actual_read_role != expected_role
+        ):
+            _add_blocker(blockers, f"artifact_role_mismatch:{kind}")
+
+    if artifact.kind in _RAW_OUTPUT_KINDS | _LOG_KINDS:
+        if stored.producing_run_id is None:
+            _add_blocker(blockers, f"artifact_producing_run_missing:{kind}")
+        elif stored.producing_run_id != run_id:
+            _add_blocker(blockers, f"artifact_producing_run_mismatch:{kind}")
+        if read.producing_run_id != run_id:
+            _add_blocker(blockers, f"artifact_read_producing_run_mismatch:{kind}")
+
+
 def assemble_gaussian_product_evidence(
     request: GaussianProductEvidenceRequest,
 ) -> GaussianProductEvidencePackage:
@@ -303,70 +456,236 @@ def assemble_gaussian_product_evidence(
     blockers: list[str] = []
     warnings: list[str] = []
 
+    run_id = request.run_handle.run_id
     # Validate checkpoint chain
     if request.checkpoint_receipt_ref is None:
-        blockers.append("checkpoint_receipt_required")
+        _add_blocker(blockers, "checkpoint_receipt_required")
+    elif request.checkpoint_receipt_ref.ref_type != "checkpoint_receipt":
+        _add_blocker(blockers, "checkpoint_receipt_ref_invalid")
 
-    # Validate runner lifecycle chain
+    # Validate runner lifecycle and identity chain. Runner models validate their
+    # local identities, but product evidence must also bind every stage to the
+    # request's task and the one selected run.
     if not request.terminal_status.is_terminal:
-        blockers.append("run_must_be_terminal")
+        _add_blocker(blockers, "run_must_be_terminal")
 
     if (
         request.terminal_status.state != RunnerQueueState.COMPLETED
         or request.terminal_status.failure is not None
     ):
-        blockers.append("runner_not_completed")
+        _add_blocker(blockers, "runner_not_completed")
+    if request.submit_result.failure is not None:
+        _add_blocker(blockers, "runner_submission_failed")
+    if request.collection_result.failure is not None:
+        _add_blocker(blockers, "collection_failed")
+    if (
+        request.collection_result.queue_status.state != RunnerQueueState.COMPLETED
+        or request.collection_result.queue_status.failure is not None
+    ):
+        _add_blocker(blockers, "collection_status_not_completed")
+    if request.collection_result.queue_status.state != request.terminal_status.state:
+        _add_blocker(blockers, "collection_status_terminal_state_mismatch")
+
+    if request.run_handle.task_id != request.task_id:
+        _add_blocker(blockers, "run_handle_task_id_mismatch")
+    submitted_run = request.submit_result.run_handle
+    if submitted_run is None or submitted_run.run_id != run_id:
+        _add_blocker(blockers, "submit_run_id_mismatch")
+    elif submitted_run.task_id != request.task_id:
+        _add_blocker(blockers, "submit_run_task_id_mismatch")
+    if request.submit_result.queue_status.run_id != run_id:
+        _add_blocker(blockers, "submit_queue_status_run_id_mismatch")
+    if request.terminal_status.run_id != run_id:
+        _add_blocker(blockers, "terminal_status_run_id_mismatch")
+    if request.collection_result.artifact_bundle.run_id != run_id:
+        _add_blocker(blockers, "collection_run_id_mismatch")
+    if request.collection_result.queue_status.run_id != run_id:
+        _add_blocker(blockers, "collection_status_run_id_mismatch")
 
     # Validate artifact chain
-    artifact_kinds = {art.kind for art in request.artifact_evidence}
-    missing_artifacts = _REQUIRED_ARTIFACT_KINDS - artifact_kinds
-    if missing_artifacts:
-        for kind in sorted(missing_artifacts, key=lambda k: k.value):
-            blockers.append(f"missing_artifact_{kind.value}")
+    artifact_by_kind: dict[GaussianEvidenceArtifactKind, GaussianDurableArtifactEvidence] = {}
+    for artifact in request.artifact_evidence:
+        if artifact.kind in artifact_by_kind:
+            _add_blocker(blockers, f"duplicate_artifact:{artifact.kind.value}")
+            continue
+        artifact_by_kind[artifact.kind] = artifact
+        _validate_runtime_artifact(artifact, run_id=run_id, blockers=blockers)
 
-    unverified = [
-        art for art in request.artifact_evidence if not art.read_receipt.integrity_verified
-    ]
-    if unverified:
-        for art in unverified:
-            blockers.append(f"artifact_readback_not_verified_{art.kind.value}")
+    missing_artifacts = _REQUIRED_ARTIFACT_KINDS - set(artifact_by_kind)
+    for kind in sorted(missing_artifacts, key=lambda k: k.value):
+        _add_blocker(blockers, f"missing_artifact_{kind.value}")
+
+    artifact_role_by_id: dict[str, ArtifactRole] = {}
+    for artifact in artifact_by_kind.values():
+        receipt = artifact.write_receipt.artifact_receipt
+        if receipt is None:
+            continue
+        expected_role = _EXPECTED_ARTIFACT_ROLES.get(artifact.kind)
+        if expected_role is None:
+            continue
+        previous_role = artifact_role_by_id.setdefault(receipt.artifact_id, expected_role)
+        if previous_role != expected_role:
+            _add_blocker(
+                blockers,
+                f"artifact_identity_role_collision:{receipt.artifact_id}",
+            )
+
+    # Collection must contain exactly one copy of each raw output and must
+    # agree with the durable write receipt on the content identity and role.
+    collected_artifacts = request.collection_result.artifact_bundle.artifacts
+    for kind in sorted(_RAW_OUTPUT_KINDS, key=lambda value: value.value):
+        artifact = artifact_by_kind.get(kind)
+        if artifact is None:
+            continue
+        receipt = artifact.write_receipt.artifact_receipt
+        if receipt is None:
+            _add_blocker(blockers, f"collected_artifact_missing:{kind.value}")
+            continue
+        matching_collected_artifacts = [
+            collected
+            for collected in collected_artifacts
+            if collected.artifact_id == receipt.artifact_id
+            and collected.sha256.lower() == receipt.sha256.lower()
+            and collected.byte_size == receipt.byte_size
+            and collected.media_type == receipt.media_type
+            and collected.role == receipt.role
+            and collected.producing_run_id == run_id
+        ]
+        same_id_artifacts = [
+            collected
+            for collected in collected_artifacts
+            if collected.artifact_id == receipt.artifact_id
+        ]
+        if not same_id_artifacts:
+            _add_blocker(blockers, f"collected_artifact_missing:{kind.value}")
+        elif len(matching_collected_artifacts) != 1:
+            _add_blocker(blockers, f"collected_artifact_mismatch:{kind.value}")
 
     # Validate parser chain
     if request.parsed_result is None:
-        blockers.append("parsed_result_required")
-    elif not request.parsed_result.data.get("normal_termination"):
-        blockers.append("gaussian_normal_termination_required")
+        _add_blocker(blockers, "parsed_result_required")
+    else:
+        if request.parsed_result.task_id != request.task_id:
+            _add_blocker(blockers, "parsed_result_task_id_mismatch")
+        if not request.parsed_result.data.get("normal_termination"):
+            _add_blocker(blockers, "gaussian_normal_termination_required")
+        known_artifact_ids = {
+            receipt.artifact_id
+            for artifact in artifact_by_kind.values()
+            if (receipt := artifact.write_receipt.artifact_receipt) is not None
+        }
+        for artifact_ref in request.parsed_result.artifact_refs:
+            if artifact_ref not in known_artifact_ids:
+                _add_blocker(
+                    blockers,
+                    f"parsed_result_artifact_ref_missing:{artifact_ref}",
+                )
+        if not request.parsed_result.artifact_refs:
+            _add_blocker(blockers, "parsed_result_artifact_refs_required")
+        log_artifact_ids = {
+            receipt.artifact_id
+            for kind, artifact in artifact_by_kind.items()
+            if kind == GaussianEvidenceArtifactKind.LOG_FILE
+            and (receipt := artifact.write_receipt.artifact_receipt) is not None
+        }
+        if log_artifact_ids and not log_artifact_ids.intersection(
+            request.parsed_result.artifact_refs
+        ):
+            _add_blocker(blockers, "parsed_result_log_artifact_ref_required")
+        if request.parser_version and request.parsed_result.parser_id != request.parser_version:
+            _add_blocker(blockers, "parser_version_mismatch")
+        if request.parsed_result_ref is not None and request.parsed_result_ref.ref_type != (
+            "parsed_result"
+        ):
+            _add_blocker(blockers, "parsed_result_ref_invalid")
 
-    if request.parser_version is None:
-        blockers.append("parser_version_required")
+    if request.parsed_result_ref is not None and request.parsed_result is None:
+        _add_blocker(blockers, "parsed_result_ref_without_result")
+
+    if not request.parser_version or not request.parser_version.strip():
+        _add_blocker(blockers, "parser_version_required")
 
     if request.parser_quality_gate is None:
-        blockers.append("parser_quality_gate_required")
+        _add_blocker(blockers, "parser_quality_gate_required")
     elif request.parser_quality_gate.status != GateStatus.PASS:
-        blockers.append("parser_quality_gate_failed")
+        _add_blocker(blockers, "parser_quality_gate_failed")
 
     # Validate reference chain
     if request.reference_state is None:
-        blockers.append("reference_state_required")
+        _add_blocker(blockers, "reference_state_required")
 
     if request.method_profile_ref is None:
-        blockers.append("method_profile_required")
+        _add_blocker(blockers, "method_profile_required")
+    elif (
+        request.reference_state is not None
+        and request.method_profile_ref not in request.reference_state.method_profile_refs
+    ):
+        _add_blocker(blockers, "method_profile_reference_mismatch")
 
     # Validate thermochemistry and frequency chains
     if request.thermochemistry_gate is None:
-        blockers.append("thermochemistry_gate_required")
+        _add_blocker(blockers, "thermochemistry_gate_required")
     elif request.thermochemistry_gate.status != GateStatus.PASS:
-        blockers.append("thermochemistry_gate_failed")
+        _add_blocker(blockers, "thermochemistry_gate_failed")
 
     if request.frequency_gate is None:
-        blockers.append("frequency_gate_required")
+        _add_blocker(blockers, "frequency_gate_required")
     elif request.frequency_gate.status != GateStatus.PASS:
-        blockers.append("frequency_gate_failed")
+        _add_blocker(blockers, "frequency_gate_failed")
+
+    if request.parsed_result_ref is not None:
+        for gate_name, gate in (
+            ("parser", request.parser_quality_gate),
+            ("thermochemistry", request.thermochemistry_gate),
+            ("frequency", request.frequency_gate),
+        ):
+            if gate is not None and request.parsed_result_ref.ref_id not in gate.evidence_refs:
+                _add_blocker(blockers, f"{gate_name}_gate_parsed_result_ref_missing")
+
+    # One authorization receipt must bind the submit, observation, collection,
+    # and durable object-store records. Optional lifecycle refs are allowed to be
+    # absent, but a present ref may not silently switch authorization scope.
+    submit_authorization_ref = request.submit_result.authorization_receipt_ref
+    if submit_authorization_ref is None:
+        _add_blocker(blockers, "authorization_receipt_required")
+    else:
+        if (
+            submit_authorization_ref.ref_type != "authorization_receipt"
+            or not submit_authorization_ref.ref_id.startswith(_AUTHORIZATION_RECEIPT_PREFIX)
+        ):
+            _add_blocker(blockers, "authorization_receipt_invalid")
+        lifecycle_refs = (
+            ("submit_queue", request.submit_result.queue_status.authorization_receipt_ref),
+            ("terminal", request.terminal_status.authorization_receipt_ref),
+            ("collection", request.collection_result.authorization_receipt_ref),
+            ("collection_queue", request.collection_result.queue_status.authorization_receipt_ref),
+        )
+        for label, ref in lifecycle_refs:
+            if ref is not None and ref != submit_authorization_ref:
+                _add_blocker(blockers, f"authorization_receipt_mismatch:{label}")
+        for artifact in artifact_by_kind.values():
+            write_ref = artifact.write_receipt.authorization_receipt_ref
+            read_ref = artifact.read_receipt.authorization_receipt_ref
+            if write_ref != read_ref:
+                _add_blocker(
+                    blockers,
+                    f"artifact_authorization_receipt_mismatch:{artifact.kind.value}",
+                )
+            for ref in (write_ref, read_ref):
+                if (
+                    ref.ref_type != "authorization_receipt"
+                    or not ref.ref_id.startswith(_AUTHORIZATION_RECEIPT_PREFIX)
+                ):
+                    _add_blocker(
+                        blockers,
+                        f"artifact_authorization_receipt_invalid:{artifact.kind.value}",
+                    )
 
     # Validate evidence level
     if request.evidence_level not in _AUTHORIZED_REAL_LEVELS:
-        blockers.append(
-            f"evidence_level_must_be_authorized_real_got_{request.evidence_level.value}"
+        _add_blocker(
+            blockers,
+            f"evidence_level_must_be_authorized_real_got_{request.evidence_level.value}",
         )
 
     # Derive claim eligibility ceiling
@@ -384,16 +703,18 @@ def assemble_gaussian_product_evidence(
             ref_type="stored",
             ref_id=art.read_receipt.artifact_receipt.artifact_id,
         )
-        for art in request.artifact_evidence
+        for art in artifact_by_kind.values()
         if art.kind in _INPUT_KINDS
+        and art.read_receipt.artifact_receipt is not None
     ]
     output_artifact_refs = [
         DomainRef(
             ref_type="stored",
             ref_id=art.read_receipt.artifact_receipt.artifact_id,
         )
-        for art in request.artifact_evidence
+        for art in artifact_by_kind.values()
         if art.kind in _RAW_OUTPUT_KINDS
+        and art.read_receipt.artifact_receipt is not None
     ]
 
     # Collect gate refs and statuses
@@ -418,12 +739,11 @@ def assemble_gaussian_product_evidence(
     assembly_authorization_refs: tuple[DomainRef, ...] = ()
     if input_artifact_refs and output_artifact_refs and gate_refs:
         parsed_result_refs = []
-        if request.parsed_result:
+        if request.parsed_result_ref is not None:
+            parsed_result_refs.append(request.parsed_result_ref)
+        elif request.parsed_result:
             parsed_result_refs.append(
-                DomainRef(
-                    ref_id=f"parsed.result.{request.task_id}",
-                    ref_type="parsed_result",
-                )
+                DomainRef(ref_id=f"parsed.result.{request.task_id}", ref_type="parsed_result")
             )
 
         reference_state_ref = None
@@ -433,11 +753,9 @@ def assemble_gaussian_product_evidence(
                 ref_type="reference_state",
             )
 
-        submit_authorization_ref = request.submit_result.authorization_receipt_ref
-        if submit_authorization_ref is None:
-            # Same failure class as the previous pydantic rejection of a None list item.
-            raise ValueError("submit_result.authorization_receipt_ref is required")
-        assembly_authorization_refs = (submit_authorization_ref,)
+        assembly_authorization_refs = (
+            (submit_authorization_ref,) if submit_authorization_ref is not None else ()
+        )
         assembly = assemble_evidence_package(
             EvidencePackageAssemblyRequest(
                 evidence_package_id=request.evidence_package_id,
@@ -447,8 +765,11 @@ def assemble_gaussian_product_evidence(
                 analysis_result_refs=[],
                 gate_refs=gate_refs,
                 gate_statuses=gate_statuses,
-                authorization_receipt_refs=[submit_authorization_ref],
+                authorization_receipt_refs=list(assembly_authorization_refs),
                 reference_state_ref=reference_state_ref,
+                evidence_level=request.evidence_level,
+                claim_eligibility_ceiling=claim_eligibility_ceiling,
+                limitations=list(request.limitations),
             )
         )
 
@@ -469,13 +790,15 @@ def assemble_gaussian_product_evidence(
     if assembly and result_package and not blockers:
         # Collect artifact refs by role using artifact_ref() method
         input_refs = tuple(
-            art.artifact_ref() for art in request.artifact_evidence if art.kind in _INPUT_KINDS
+            art.artifact_ref() for art in artifact_by_kind.values() if art.kind in _INPUT_KINDS
         )
         output_refs = tuple(
-            art.artifact_ref() for art in request.artifact_evidence if art.kind in _RAW_OUTPUT_KINDS
+            art.artifact_ref()
+            for art in artifact_by_kind.values()
+            if art.kind in _RAW_OUTPUT_KINDS
         )
         log_refs = tuple(
-            art.artifact_ref() for art in request.artifact_evidence if art.kind in _LOG_KINDS
+            art.artifact_ref() for art in artifact_by_kind.values() if art.kind in _LOG_KINDS
         )
 
         provenance_graph = _build_provenance_graph(
@@ -546,6 +869,13 @@ def _build_provenance_graph(
             ),
         ),
     )
+    unique_role_refs: list[tuple[ProvenanceNodeRole, DomainRef]] = []
+    seen_role_refs: set[tuple[str, str, str]] = set()
+    for role, ref in role_refs:
+        key = (role.value, ref.ref_type, ref.ref_id)
+        if key not in seen_role_refs:
+            seen_role_refs.add(key)
+            unique_role_refs.append((role, ref))
     # Note: checkpoint_receipt_ref is not included in provenance graph as it doesn't
     # fit any standard ProvenanceNodeRole. It remains part of the evidence package
     # metadata but is not represented as a separate node.
@@ -560,7 +890,7 @@ def _build_provenance_graph(
                 ref=root_ref,
                 role=ProvenanceNodeRole.RESULT_PACKAGE,
             ),
-            *(ProvenanceGraphNode(ref=ref, role=role) for role, ref in role_refs),
+            *(ProvenanceGraphNode(ref=ref, role=role) for role, ref in unique_role_refs),
         ],
         edges=[
             ProvenanceGraphEdge(
@@ -568,6 +898,6 @@ def _build_provenance_graph(
                 target_ref=root_ref,
                 relation=ProvenanceRelation(role.value),
             )
-            for role, ref in role_refs
+            for role, ref in unique_role_refs
         ],
     )

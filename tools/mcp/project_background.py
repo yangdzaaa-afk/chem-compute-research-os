@@ -45,6 +45,7 @@ from chem_mcp_shared import (
     remote_read_path_blocker,
 )
 from servers.authorization import assert_no_reparse_path, configured_authorization_context
+from servers.remote_monitor_snapshot import DEFAULT_MONITOR_LINES
 
 MONITOR_SCHEMA = "chem.compute.background-monitor.v1"
 # Bump when persisted settings, events, or delivery semantics are incompatible.
@@ -1583,7 +1584,7 @@ def monitor_tick(
         arguments.update(
             include_parser_files=False,
             include_structure_files=bool(state["settings"].get("scientific_profile")),
-            lines=80,
+            lines=DEFAULT_MONITOR_LINES,
         )
     try:
         snapshot = snapshot_provider(arguments)

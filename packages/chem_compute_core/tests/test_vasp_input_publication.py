@@ -27,6 +27,10 @@ def inputs(tmp_path, monkeypatch):
         "task_family": "static",
         "poscar_path": str(source / "POSCAR"),
         "potcar_path": str(source / "POTCAR"),
+        "parameter_reasons": {
+            name: f"测试夹具显式说明 {name} 的输入依据。"
+            for name in ("ENCUT", "EDIFF", "ISMEAR", "SIGMA", "NSW", "LCHARG", "LWAVE")
+        },
         "write": True,
     }
 

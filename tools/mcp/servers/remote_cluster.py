@@ -33,6 +33,9 @@ from chem_mcp_shared import (
 )
 
 from servers.remote_monitor_snapshot import (
+    DEFAULT_MONITOR_LINES,
+)
+from servers.remote_monitor_snapshot import (
     parse_remote_vasp_monitor_frames as parse_remote_vasp_monitor_frames,
 )
 from servers.remote_monitor_snapshot import (
@@ -441,7 +444,7 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
         return blocker
     assert backend is not None
     workdirs = [str(path) for path in arguments.get("workdirs") or []]
-    lines = int(arguments.get("lines") or 80)
+    lines = int(arguments.get("lines") or DEFAULT_MONITOR_LINES)
     if not workdirs:
         raise ValueError("workdirs cannot be empty")
     if backend == "local":

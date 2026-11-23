@@ -1101,6 +1101,95 @@ def mcp_tool_examples(tool: ToolSpec) -> list[JsonDict]:
     return [example if isinstance(example, dict) else {}]
 
 
+MCP_DISCOVERY_DETAILS = ("summary", "full")
+MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES = 12
+MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES = 64
+
+
+def _mcp_discovery_schema_summary(schema: object, *, depth: int = 0) -> JsonDict:
+    """Return the small, guidance-only part of a JSON schema.
+
+    ``chem_compute_list_tools`` is a router tool, so its result is placed in the
+    model context as ordinary tool output.  Full Pydantic schemas for VASP and
+    ML tools can be hundreds of kilobytes; the daily discovery path only needs
+    names and required fields to choose a next tool.  A caller can request the
+    authoritative schema with ``detail=full``.
+    """
+
+    if not isinstance(schema, dict):
+        return {}
+    summary: JsonDict = {}
+    for key in (
+        "type",
+        "const",
+        "default",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "format",
+        "$ref",
+    ):
+        if key in schema:
+            summary[key] = schema[key]
+    for key in ("enum", "anyOf", "oneOf"):
+        value = schema.get(key)
+        if not isinstance(value, list):
+            continue
+        if key == "enum":
+            summary[key] = value[:MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES]
+            if len(value) > MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES:
+                summary[f"{key}_truncated"] = True
+        elif depth == 0:
+            summary[key] = [
+                _mcp_discovery_schema_summary(item, depth=depth + 1) for item in value[:8]
+            ]
+            if len(value) > 8:
+                summary[f"{key}_truncated"] = True
+    required = schema.get("required")
+    if isinstance(required, list) and required:
+        summary["required"] = [str(item) for item in required]
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        names = [str(name) for name in properties]
+        if depth >= 1:
+            summary["property_names"] = names[:MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES]
+            summary["property_count"] = len(names)
+        else:
+            # The all-tools response only needs a field inventory.  Returning
+            # per-field bounds and nested models here recreates the large
+            # schema payload this summary mode is intended to avoid.
+            summary["field_names"] = names[:MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES]
+            summary["field_count"] = len(names)
+            if len(names) > MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES:
+                summary["field_names_truncated"] = True
+    items = schema.get("items")
+    if isinstance(items, dict):
+        summary["items"] = _mcp_discovery_schema_summary(items, depth=depth + 1)
+    additional = schema.get("additionalProperties")
+    if isinstance(additional, bool):
+        summary["additionalProperties"] = additional
+    return summary
+
+
+def _mcp_discovery_detail(arguments: JsonDict) -> str:
+    raw_detail = arguments.get("detail")
+    if raw_detail is None or str(raw_detail).strip() == "":
+        # The daily profile is the normal Codex installation profile.  Keep
+        # full output as the backwards-compatible default for direct callers
+        # and non-daily installations.
+        return "summary" if compute_tool_profile() == "daily" else "full"
+    detail = str(raw_detail).strip().lower()
+    if detail not in MCP_DISCOVERY_DETAILS:
+        allowed = ", ".join(MCP_DISCOVERY_DETAILS)
+        raise ValueError(f"detail must be one of: {allowed}")
+    return detail
+
+
 def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
     aliases = mcp_tool_compatibility_aliases(server, tool.name)
     input_schema = mcp_tool_input_schema(server, tool, mode=configured_execution_mode())
@@ -1127,15 +1216,31 @@ def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
 
 
 def mcp_tool_discovery_row(
-    server: str, tool: ToolSpec, *, mode: ExecutionMode | str | None = None
+    server: str,
+    tool: ToolSpec,
+    *,
+    mode: ExecutionMode | str | None = None,
+    detail: str = "full",
 ) -> JsonDict:
     input_schema = mcp_tool_input_schema(
         server, tool, mode=configured_execution_mode() if mode is None else mode
     )
+    if detail == "summary":
+        description = tool.description
+        if len(description) > 160:
+            description = description[:157].rsplit(" ", 1)[0] + "..."
+        return {
+            "name": tool.name,
+            "description": description,
+            "schema_detail": "summary",
+            "input_schema_summary": _mcp_discovery_schema_summary(input_schema),
+            "output_schema_available": tool.output_schema is not None,
+        }
     return {
         "name": tool.name,
         "canonical_name": tool.name,
         "description": tool.description,
+        "schema_detail": "full",
         "inputSchema": input_schema,
         "outputSchema": tool.output_schema,
         "annotations": dict(tool.annotations or {}),
@@ -2589,9 +2694,12 @@ def mcp_discovery_output_schema() -> JsonDict:
             "requested_server": {"type": ["string", "null"]},
             "server": {"type": "string"},
             "server_alias_used": {"type": ["string", "null"]},
+            "requested_tool": {"type": ["string", "null"]},
             "tool_count": {"type": "integer", "minimum": 0},
+            "available_tool_count": {"type": "integer", "minimum": 0},
             "tools": {"type": "array", "items": {"type": "object"}},
             "execution_mode": {"type": ["string", "null"]},
+            "detail": {"type": ["string", "null"], "enum": [*MCP_DISCOVERY_DETAILS, None]},
             "error": {"type": ["object", "null"]},
             "can_promote_to_success": {"type": "boolean", "const": False},
         },
@@ -2716,6 +2824,21 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "server": {"type": "string"},
+                    "tool": {
+                        "type": "string",
+                        "description": (
+                            "Optional canonical tool name. Supplying it limits discovery to "
+                            "one tool and is recommended before requesting detail=full."
+                        ),
+                    },
+                    "detail": {
+                        "type": "string",
+                        "enum": list(MCP_DISCOVERY_DETAILS),
+                        "description": (
+                            "Use summary for low-context discovery (the daily profile default); "
+                            "use full only when the authoritative nested schema is needed."
+                        ),
+                    },
                     "execution_mode": {
                         "type": "string",
                         "enum": [item.value for item in ExecutionMode],
@@ -4003,10 +4126,12 @@ def chem_compute_authority_status(arguments: JsonDict) -> JsonDict:
 def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
     raw_server = raw_compute_server_name(arguments.get("server"))
     server = normalize_compute_server_name(arguments.get("server"))
+    requested_tool = str(arguments.get("tool") or "").strip() or None
     try:
         execution_mode = normalize_execution_mode(
             arguments.get("execution_mode"), default=configured_execution_mode()
         )
+        detail = _mcp_discovery_detail(arguments)
     except ValueError as exc:
         return {
             "contract_version": "chem.mcp.discovery.v1",
@@ -4014,13 +4139,24 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
             "requested_server": raw_server,
             "server": server,
             "server_alias_used": raw_server if raw_server and raw_server != server else None,
+            "requested_tool": requested_tool,
             "tool_count": 0,
+            "available_tool_count": 0,
             "tools": [],
             "execution_mode": None,
+            "detail": None,
             "error": canonical_mcp_error(
-                code="invalid_execution_mode",
+                code=(
+                    "invalid_execution_mode"
+                    if "execution mode" in str(exc)
+                    else "invalid_discovery_detail"
+                ),
                 message=str(exc),
-                details={"allowed_modes": [item.value for item in ExecutionMode]},
+                details=(
+                    {"allowed_modes": [item.value for item in ExecutionMode]}
+                    if "execution mode" in str(exc)
+                    else {"allowed_details": list(MCP_DISCOVERY_DETAILS)}
+                ),
             ),
             "can_promote_to_success": False,
         }
@@ -4031,9 +4167,12 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
             "requested_server": raw_server,
             "server": server,
             "server_alias_used": raw_server if raw_server and raw_server != server else None,
+            "requested_tool": requested_tool,
             "tool_count": 0,
+            "available_tool_count": 0,
             "tools": [],
             "execution_mode": execution_mode.value,
+            "detail": detail,
             "error": canonical_mcp_error(
                 code="unknown_server",
                 message="The requested Chem Compute MCP server is not available.",
@@ -4044,9 +4183,38 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
             ),
             "can_promote_to_success": False,
         }
+    available_tools = build_tools(server)
+    selected_tools = available_tools
+    canonical_tool = None
+    if requested_tool is not None:
+        canonical_tool = normalize_tool_call_name(server, requested_tool, available_tools)
+        if canonical_tool not in available_tools:
+            return {
+                "contract_version": "chem.mcp.discovery.v1",
+                "status": "error",
+                "requested_server": raw_server,
+                "server": server,
+                "server_alias_used": raw_server if raw_server and raw_server != server else None,
+                "requested_tool": requested_tool,
+                "tool_count": 0,
+                "available_tool_count": len(available_tools),
+                "tools": [],
+                "execution_mode": execution_mode.value,
+                "detail": detail,
+                "error": canonical_mcp_error(
+                    code="unknown_tool",
+                    message="The requested Chem Compute MCP tool is not available.",
+                    details={
+                        "canonical_tool": canonical_tool,
+                        "available_tools": sorted(available_tools),
+                    },
+                ),
+                "can_promote_to_success": False,
+            }
+        selected_tools = {canonical_tool: available_tools[canonical_tool]}
     tools = [
-        mcp_tool_discovery_row(server, tool, mode=execution_mode)
-        for tool in build_tools(server).values()
+        mcp_tool_discovery_row(server, tool, mode=execution_mode, detail=detail)
+        for tool in selected_tools.values()
     ]
     return {
         "contract_version": "chem.mcp.discovery.v1",
@@ -4054,9 +4222,12 @@ def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
         "requested_server": raw_server,
         "server": server,
         "server_alias_used": raw_server if raw_server and raw_server != server else None,
+        "requested_tool": requested_tool,
         "tool_count": len(tools),
+        "available_tool_count": len(available_tools),
         "tools": tools,
         "execution_mode": execution_mode.value,
+        "detail": detail,
         "error": None,
         "can_promote_to_success": False,
     }
@@ -16448,7 +16619,12 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "remote_root": {"type": "string"},
                     "workdirs": {"type": "array", "items": {"type": "string"}},
-                    "lines": {"type": "integer", "minimum": 1, "maximum": 500},
+                    "lines": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "default": 32,
+                    },
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
                     "fixture_stdout": {"type": "string"},
                 },
@@ -16477,7 +16653,12 @@ def remote_cluster_tools() -> list[ToolSpec]:
                         "maxItems": MONITOR_MAX_WORKDIRS,
                         "uniqueItems": True,
                     },
-                    "lines": {"type": "integer", "minimum": 1, "maximum": 500},
+                    "lines": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "default": 32,
+                    },
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
                     "fixture_stdout": {"type": "string"},
                     "remote_root": {"type": "string"},
@@ -16505,7 +16686,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "target": "yzw-cluster",
                     "job_ids": ["41544"],
                     "workdirs": ["/home/gengzi/yzw/vasp/projects/example/run"],
-                    "lines": 80,
+                    "lines": 32,
                 },
             ),
         ),

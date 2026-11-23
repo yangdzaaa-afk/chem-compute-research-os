@@ -462,6 +462,8 @@ validation预览。方法规则见 `docs/method_profiles/ml_holdout_interval_cov
 
 Project-owned MCP servers live under `tools/mcp/` so they can be versioned with the repository and copied into each user's Codex MCP directory during setup. The stdio protocol layer uses the official Python `mcp` SDK; Chem Compute code owns only the tool business handlers, wrappers, and installer.
 
+The lightweight `chem_compute_list_tools` router keeps the full authoritative schema available but avoids returning it repeatedly in the daily profile. Omit `detail` (or pass `detail="summary"`) to receive a compact inventory; pass the target `tool` together with `detail="full"` when exact nested validation fields are needed. Non-daily profiles retain the historical full-list default.
+
 Implemented servers:
 
 - `chem-design-kb-mcp`: design KB `DOC_INDEX.yaml` refresh, vector-index refresh, verification, query, slice gate, and bounded original document reading.

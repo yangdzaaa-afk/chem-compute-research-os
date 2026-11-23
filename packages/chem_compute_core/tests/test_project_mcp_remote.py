@@ -2811,6 +2811,31 @@ def test_remote_vasp_monitor_snapshot_uses_one_guarded_bounded_remote_batch(
     assert payload["transport_receipt"]["transport"] == "ssh_command"
 
 
+def test_remote_vasp_monitor_snapshot_defaults_to_short_log_tail(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    calls: list[dict[str, Any]] = []
+
+    def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": "",
+            "stderr": "",
+            "client_workdir": str(ROOT),
+            "stdout_truncated": False,
+            "stderr_truncated": False,
+        }
+
+    monkeypatch.setattr(remote_cluster, "run_remote_snapshot_process", fake_snapshot_process)
+
+    remote_cluster.remote_vasp_monitor_snapshot({"workdirs": [workdir]})
+
+    assert len(calls) == 1
+    assert "tail -n 32" in calls[0]["remote_command"]
+
+
 def test_remote_vasp_monitor_snapshot_splits_long_command_batches(
     monkeypatch: Any,
 ) -> None:
@@ -2927,6 +2952,7 @@ def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> Non
         assert tool["inputSchema"]["properties"]["workdirs"]["uniqueItems"] is True
         assert tool["inputSchema"]["properties"]["workdirs"]["items"]["minLength"] == 1
         assert tool["inputSchema"]["properties"]["workdirs"]["maxItems"] == 32
+        assert tool["inputSchema"]["properties"]["lines"]["default"] == 32
         assert tool["outputSchema"]["properties"]["contract_version"]["default"] == (
             "chem_compute_core.monitor_snapshot.v1"
         )
