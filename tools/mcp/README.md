@@ -8,6 +8,10 @@
 
 先用 `mode="preview"` 预览显式声明的 `backend="ase_emt"`、`metric="potential_energy"`、`unit="eV"`、`top_k`、`tie_break="score_ascending_candidate_id"`、`failure_policy="fail_all"` 和回执有效期。预览不运行 ASE。需要实际本地筛选时，显式调用 `mode="execute_local"`；筛选会直接从 manifest 快照计算所有候选，输出带 hash 的 receipt 和 `OutputRef`，按分数升序、候选 ID 稳定排序，并为 Top-K 生成仅在内存中的 VASP POSCAR/Selective Dynamics 预览。recipe 先验证 manifest 并发布结构摘要引用，再由筛选 stage 消费该引用；内容摘要不匹配或结构身份/约束/坐标映射变化时会阻断。
 
+需要使用已安装的机器学习势时，设 `backend="local_mlip"` 并提供 `local_mlip`：`model_id`（`chgnet`、`sevennet`、`mattersim`、`mace` 或 `matgl`）、本机绝对 `weights_path`、`weights_sha256` 和 `device`（`cpu`、`mps` 或 `cuda`）。所选模型库必须已安装在运行 MCP 的 Python 环境中；MCP 不会切换虚拟环境、下载权重或安装依赖。单文件权重的摘要是文件字节 SHA-256；MatGL 目录摘要按相对 POSIX 路径排序，对每个文件依次哈希“相对路径、NUL 字节、文件内容”。权重目录最多 4096 个文件且总大小不超过 2 GiB；符号链接、路径遍历和摘要不符会阻断加载。SevenNet 还要求显式 `model_modal`。
+
+模型筛选返回模型 ID、发行包版本、权重摘要、设备、每个候选的 eV 能量和逐原子 eV/Å 力，并给出最大原子力及力数组摘要。可选 `optimizer_id="FIRE"` 或 `"BFGS"` 做有界局部弛豫；必须同时显式提供 `fmax_ev_per_angstrom`（大于 0 且不超过 0.5）和 `max_steps`（1–50）。回执记录是否收敛、实际步数、输入和优化后结构摘要；VASP 预览绑定优化后结构。若不弛豫，省略这两个参数并保持 `optimizer_id="none"`。这类能量和力只用于候选筛选，不能代替 DFT 或科学资格判断；工具不写本地文件、不上传、不提交 Slurm/VASP。
+
 ASE EMT 能量只代表 `engineering_candidate_ranking`（eV），不等同 DFT 能量、模型校准或科学资格。当前流程不写文件、不物化 POTCAR、不上传、不提交 Slurm/VASP，也不自动选择后续远端执行。执行证据只用于工程联调；此功能没有安装版 MCP fixture 之外的真实 VASP 资格证明。
 
 ## 原暂存名残留为双链接时的恢复 / TASK-0212

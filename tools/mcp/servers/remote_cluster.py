@@ -27,6 +27,7 @@ from chem_mcp_shared import (
     project_transport_receipt,
     quote_linux,
     quote_linux_args,
+    remote_project_root_for_target,
     remote_read_path_blocker,
     run_remote_process,
     run_remote_snapshot_process,
@@ -67,8 +68,19 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     job_name_prefix = optional_string(arguments.get("job_name_prefix"))
     workdir_prefix = optional_string(arguments.get("workdir_prefix"))
     user = optional_string(arguments.get("user"))
+    if user and re.fullmatch(r"[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}", user) is None:
+        return {
+            "status": "BLOCK",
+            "failure_class": "slurm_user_filter_invalid",
+            "blockers": ["user_must_be_a_single_slurm_account_name"],
+            "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
+            "filters": {"user": user},
+            "jobs": [],
+            "can_promote_to_success": False,
+        }
     states = {str(state).upper() for state in arguments.get("states") or []}
-    command = "squeue -h -o '%i|%P|%j|%u|%T|%M|%D|%R|%Z'"
+    user_filter = f"-u {quote_linux(user)} " if user else ""
+    command = f"squeue {user_filter}-h -o '%i|%P|%j|%u|%T|%M|%D|%R|%Z'"
     stdout, execution = remote_text_or_fixture(
         arguments,
         command,
@@ -490,12 +502,22 @@ def remote_vasp_progress(arguments: JsonDict) -> JsonDict:
             "boundary": "bounded VASP progress snapshot only",
             "can_promote_to_success": False,
         }
-    remote_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    explicit_root = optional_string(arguments.get("remote_root"))
+    configured_root, root_error = remote_project_root_for_target(
+        target, fallback_root=REMOTE_PROJECT_ROOT
+    )
+    remote_root = explicit_root or configured_root or ""
+    if explicit_root:
+        root_error = None
     blocked_workdirs = (
         {
             workdir: blocker
             for workdir in workdirs
-            if (blocker := remote_read_path_blocker(workdir, remote_root=remote_root)) is not None
+            if (
+                blocker := root_error
+                or remote_read_path_blocker(workdir, remote_root=remote_root)
+            )
+            is not None
         }
         if arguments.get("fixture_stdout") is None
         else {}

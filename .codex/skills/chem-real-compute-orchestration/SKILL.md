@@ -95,6 +95,8 @@ For bounded developer validation, distinguish read-only environment/path discove
 | qualify | Run result/scientific gates separate from parsing | engine qualification tools |
 | record | Record commands, job IDs, artifacts, status, usage, outcome | `chem-authorization`, compute run registry |
 
+For multiple SSH targets, resolve project roots with `CHEM_REMOTE_PROJECT_ROOTS` (a JSON object keyed by SSH alias or normalized destination); unmatched targets use the legacy `CHEM_REMOTE_PROJECT_ROOT`. A per-call `remote_root` overrides only that call, and the remote profile/layout/path-plan, VASP progress, monitor snapshot, and `remote_tail_file` routes enforce the chosen root. A `remote_slurm_queue` call with `user` runs `squeue -u <user>` remotely, avoiding transfer of unrelated account queues. Multi-workdir `remote_vasp_monitor_snapshot` parser reads are batched one workdir at a time; a rejected workdir is reported as a partial item while other readable workdirs and shared scheduler observations remain available.
+
 ## Missing MCP Means Product Gap
 
 When a runbook needs a tool or gate that is absent from the live router catalog or its schema cannot express the required operation, record the product gap using this shape. Confirm the current catalog and implementation before declaring a gap; an old skill or documentation list is not evidence that a tool is absent. For an ordinary user-authorized calculation, the missing MCP capability alone is not a reason to stop; use the direct route if the same task authorization and technical checks cover it. A missing authorization or an out-of-scope target/path/resource still blocks side effects.

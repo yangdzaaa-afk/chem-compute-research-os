@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -107,12 +107,39 @@ class CandidateStructureManifest(BaseModel):
         return self.model_dump(mode="json", exclude={"content_sha256"})
 
 
+class LocalMLIPScreeningSpec(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    model_id: Literal["chgnet", "sevennet", "mattersim", "mace", "matgl"]
+    weights_path: str = Field(min_length=1)
+    weights_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    device: Literal["cpu", "mps", "cuda"]
+    model_modal: str | None = None
+    optimizer_id: Literal["none", "BFGS", "FIRE"] = "none"
+    fmax_ev_per_angstrom: float | None = Field(default=None, gt=0, le=0.5)
+    max_steps: int | None = Field(default=None, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def validate_relaxation(self) -> LocalMLIPScreeningSpec:
+        if self.model_id == "sevennet" and not self.model_modal:
+            raise ValueError("sevennet model_modal is required to select the checkpoint mode")
+        if self.model_id != "sevennet" and self.model_modal is not None:
+            raise ValueError("model_modal is supported only for SevenNet checkpoints")
+        if self.optimizer_id == "none":
+            if self.fmax_ev_per_angstrom is not None or self.max_steps is not None:
+                raise ValueError("relaxation settings require an explicit optimizer_id")
+        elif self.fmax_ev_per_angstrom is None or self.max_steps is None:
+            raise ValueError("relaxation requires explicit fmax_ev_per_angstrom and max_steps")
+        return self
+
+
 class StructureScreeningRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     manifest: CandidateStructureManifest
     mode: Literal["preview", "execute_local"]
-    backend: Literal["ase_emt"]
+    backend: Literal["ase_emt", "local_mlip"]
+    local_mlip: LocalMLIPScreeningSpec | None = None
     metric: Literal["potential_energy"]
     unit: Literal["eV"]
     top_k: int = Field(ge=1, le=128)
@@ -124,6 +151,8 @@ class StructureScreeningRequest(BaseModel):
     def validate_top_k(self) -> StructureScreeningRequest:
         if self.top_k > len(self.manifest.candidates):
             raise ValueError("top_k cannot exceed candidate count")
+        if (self.backend == "local_mlip") != (self.local_mlip is not None):
+            raise ValueError("local_mlip configuration is required only for backend=local_mlip")
         return self
 
 
@@ -136,7 +165,8 @@ class StructureScreeningWorkflowRequest(BaseModel):
     manifest: CandidateStructureManifest | None = None
     adsorbate_request: AdsorbateModelingRequest | None = None
     mode: Literal["preview", "execute_local"]
-    backend: Literal["ase_emt"]
+    backend: Literal["ase_emt", "local_mlip"]
+    local_mlip: LocalMLIPScreeningSpec | None = None
     metric: Literal["potential_energy"]
     unit: Literal["eV"]
     top_k: int = Field(ge=1, le=128)
@@ -150,6 +180,8 @@ class StructureScreeningWorkflowRequest(BaseModel):
             raise ValueError("provide exactly one of manifest or adsorbate_request")
         if self.manifest is not None and self.top_k > len(self.manifest.candidates):
             raise ValueError("top_k cannot exceed candidate count")
+        if (self.backend == "local_mlip") != (self.local_mlip is not None):
+            raise ValueError("local_mlip configuration is required only for backend=local_mlip")
         if self.adsorbate_request is not None:
             if len(self.adsorbate_request.coverage_fractions) != 1:
                 raise ValueError("one coverage_fraction is required for structure screening")
@@ -163,9 +195,57 @@ class CandidateScore(BaseModel):
 
     candidate_id: str
     structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_structure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     atom_identity_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    atom_count: int = Field(ge=1)
     score: float
     rank: int = Field(ge=1)
+    optimized_structure: LocalStructureSnapshot | None = None
+    forces_ev_per_angstrom: tuple[tuple[float, float, float], ...] | None = None
+    force_max_ev_per_angstrom: float | None = Field(default=None, ge=0)
+    forces_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    optimizer_id: str | None = None
+    optimizer_converged: bool | None = None
+    optimizer_steps: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_structure_and_forces(self) -> CandidateScore:
+        expected_structure_sha256 = (
+            self.optimized_structure.content_sha256
+            if self.optimized_structure is not None
+            else self.input_structure_sha256
+        )
+        if self.structure_sha256 != expected_structure_sha256:
+            raise ValueError("candidate score structure hash does not match its snapshot")
+        if self.optimized_structure is not None and len(self.optimized_structure.species) != self.atom_count:
+            raise ValueError("optimized structure atom count does not match the input")
+        if self.optimizer_id is None:
+            if self.optimized_structure is not None or self.optimizer_converged is not None or self.optimizer_steps is not None:
+                raise ValueError("optimization results require an optimizer_id")
+        elif self.optimized_structure is None or self.optimizer_converged is None or self.optimizer_steps is None:
+            raise ValueError("optimizer_id requires an optimized structure and convergence receipt")
+        if self.forces_ev_per_angstrom is None:
+            if self.force_max_ev_per_angstrom is not None or self.forces_sha256 is not None:
+                raise ValueError("force summaries require per-atom force values")
+        else:
+            if self.force_max_ev_per_angstrom is None or self.forces_sha256 is None:
+                raise ValueError("per-atom forces require maximum-force and hash summaries")
+            if len(self.forces_ev_per_angstrom) == 0 or any(
+                not all(math.isfinite(component) for component in row)
+                for row in self.forces_ev_per_angstrom
+            ):
+                raise ValueError("per-atom forces must be non-empty and finite")
+            if self.forces_sha256 != _digest(self.forces_ev_per_angstrom):
+                raise ValueError("per-atom force hash does not match its values")
+            maximum = max(
+                math.sqrt(sum(component**2 for component in row))
+                for row in self.forces_ev_per_angstrom
+            )
+            if not math.isclose(maximum, self.force_max_ev_per_angstrom, rel_tol=1e-10):
+                raise ValueError("maximum force does not match per-atom force values")
+            if len(self.forces_ev_per_angstrom) != self.atom_count:
+                raise ValueError("per-atom force count does not match the screened structure")
+        return self
 
 
 class CandidateScreeningReceipt(BaseModel):
@@ -179,8 +259,12 @@ class CandidateScreeningReceipt(BaseModel):
     source_kind: str
     source_ref: str
     screening_mode: Literal["execute_local"]
-    backend: Literal["ase_emt"]
+    backend: Literal["ase_emt", "local_mlip"]
     backend_version: str = Field(min_length=1)
+    model_id: str | None = None
+    model_modal: str | None = None
+    weights_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    device: str | None = None
     metric: Literal["potential_energy"]
     unit: Literal["eV"]
     top_k: int = Field(ge=1)
@@ -201,6 +285,13 @@ class CandidateScreeningReceipt(BaseModel):
             raise ValueError("screening receipt timestamps must be timezone-aware")
         if self.expires_at <= self.created_at:
             raise ValueError("screening receipt expiry must follow creation")
+        if self.backend == "local_mlip":
+            if not all((self.model_id, self.weights_sha256, self.device)):
+                raise ValueError("local MLIP receipt requires model, weights and device provenance")
+            if any(item.forces_ev_per_angstrom is None for item in self.candidate_scores):
+                raise ValueError("local MLIP receipt requires per-atom forces for every candidate")
+        elif any((self.model_id, self.model_modal, self.weights_sha256, self.device)):
+            raise ValueError("ASE EMT receipt cannot contain MLIP provenance")
         if self.top_k > len(self.candidate_scores):
             raise ValueError("screening receipt top_k exceeds candidate count")
         if len({item.candidate_id for item in self.candidate_scores}) != len(self.candidate_scores):
@@ -232,18 +323,26 @@ class CandidateScreeningReceipt(BaseModel):
         score_values: dict[str, float],
         backend_version: str,
         created_at: datetime,
+        score_metadata: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> CandidateScreeningReceipt:
         ordered = sorted(score_values.items(), key=lambda item: (item[1], item[0]))
         entries = {item.candidate_id: item for item in manifest.candidates}
+        score_metadata = score_metadata or {}
         records = tuple(
             CandidateScore(
                 candidate_id=candidate_id,
-                structure_sha256=entries[candidate_id].structure_sha256,
+                structure_sha256=(
+                    score_metadata.get(candidate_id, {}).get("optimized_structure")
+                    or entries[candidate_id].structure
+                ).content_sha256,
+                input_structure_sha256=entries[candidate_id].structure_sha256,
                 atom_identity_sha256=_digest(
                     [item.model_dump(mode="json") for item in entries[candidate_id].structure.atom_identity]
                 ),
+                atom_count=len(entries[candidate_id].structure.species),
                 score=float(score),
                 rank=rank,
+                **dict(score_metadata.get(candidate_id) or {}),
             )
             for rank, (candidate_id, score) in enumerate(ordered, start=1)
         )
@@ -256,6 +355,10 @@ class CandidateScreeningReceipt(BaseModel):
             "screening_mode": "execute_local",
             "backend": request.backend,
             "backend_version": backend_version,
+            "model_id": request.local_mlip.model_id if request.local_mlip else None,
+            "model_modal": request.local_mlip.model_modal if request.local_mlip else None,
+            "weights_sha256": request.local_mlip.weights_sha256 if request.local_mlip else None,
+            "device": request.local_mlip.device if request.local_mlip else None,
             "metric": request.metric,
             "unit": request.unit,
             "top_k": request.top_k,
@@ -399,21 +502,60 @@ def prescreen_candidate_manifest(
     request: StructureScreeningRequest,
     *,
     now: datetime | None = None,
+    calculator_factory: Callable[[], Any] | None = None,
+    backend_version: str | None = None,
 ) -> CandidateScreeningReceipt:
-    """Run the one registered local engineering backend on manifest snapshots."""
+    """Run a bounded local engineering backend on manifest snapshots."""
 
     if request.mode != "execute_local":
         raise ValueError("local prescreen requires mode=execute_local")
-    from ase.calculators.emt import EMT
-
     from chem_compute_vasp.modeling.adapters import snapshot_to_ase
 
     scores: dict[str, float] = {}
+    score_metadata: dict[str, dict[str, Any]] = {}
     for entry in request.manifest.candidates:
         try:
             atoms = snapshot_to_ase(entry.structure)
-            atoms.calc = EMT()
+            if request.backend == "ase_emt":
+                from ase.calculators.emt import EMT
+
+                atoms.calc = EMT()
+            elif calculator_factory is None:
+                raise ValueError("local_mlip_calculator_factory_required")
+            else:
+                atoms.calc = calculator_factory()
+            optimizer_metadata: dict[str, Any] = {}
+            if request.local_mlip and request.local_mlip.optimizer_id != "none":
+                from ase.optimize import BFGS, FIRE
+
+                optimizer_type = {"BFGS": BFGS, "FIRE": FIRE}[request.local_mlip.optimizer_id]
+                optimizer = optimizer_type(atoms, logfile=None)
+                converged = bool(
+                    optimizer.run(
+                        fmax=request.local_mlip.fmax_ev_per_angstrom,
+                        steps=request.local_mlip.max_steps,
+                    )
+                )
+                from chem_compute_vasp.modeling.adapters import snapshot_from_ase
+
+                optimized_structure = snapshot_from_ase(
+                    atoms,
+                    structure_id=f"{entry.structure.structure_id}.local-mlip",
+                    constraints=entry.structure.constraints,
+                    atom_identity=entry.structure.atom_identity,
+                )
+                optimizer_metadata = {
+                    "optimized_structure": optimized_structure,
+                    "optimizer_id": request.local_mlip.optimizer_id,
+                    "optimizer_converged": converged,
+                    "optimizer_steps": int(getattr(optimizer, "nsteps", 0)),
+                }
             score = float(atoms.get_potential_energy())
+            forces = (
+                atoms.get_forces(apply_constraint=False)
+                if request.backend == "local_mlip"
+                else None
+            )
         except Exception as exc:
             if request.failure_policy == "fail_all":
                 raise ValueError(
@@ -423,12 +565,31 @@ def prescreen_candidate_manifest(
         if not math.isfinite(score):
             raise ValueError(f"prescreen returned a non-finite score for {entry.candidate_id}")
         scores[entry.candidate_id] = score
+        if forces is not None:
+            force_rows = tuple(
+                tuple(float(component) for component in row)
+                for row in forces.tolist()
+            )
+            if not all(math.isfinite(component) for row in force_rows for component in row):
+                raise ValueError(f"prescreen returned non-finite forces for {entry.candidate_id}")
+            score_metadata[entry.candidate_id] = {
+                **optimizer_metadata,
+                "forces_ev_per_angstrom": force_rows,
+                "force_max_ev_per_angstrom": max(
+                    (math.sqrt(sum(component**2 for component in row)) for row in force_rows),
+                    default=0.0,
+                ),
+                "forces_sha256": _digest(force_rows),
+            }
+        elif optimizer_metadata:
+            score_metadata[entry.candidate_id] = optimizer_metadata
     return CandidateScreeningReceipt.issue(
         manifest=request.manifest,
         request=request,
         score_values=scores,
-        backend_version=dependency_version("ase"),
+        backend_version=backend_version or dependency_version("ase"),
         created_at=now or datetime.now(UTC),
+        score_metadata=score_metadata,
     )
 
 
@@ -537,9 +698,12 @@ def build_vasp_candidate_prepare_preview(
         score = scores.get(candidate_id)
         if entry is None or score is None:
             raise ValueError("screening receipt candidate identity does not match manifest")
-        snapshot = entry.structure
+        input_snapshot = entry.structure
+        snapshot = score.optimized_structure or input_snapshot
         if snapshot.pbc != (True, True, True):
             raise ValueError("VASP reevaluation preview requires a fully periodic structure")
+        if score.input_structure_sha256 != input_snapshot.content_sha256:
+            raise ValueError("screening receipt input structure hash does not match manifest snapshot")
         if score.structure_sha256 != snapshot.content_sha256:
             raise ValueError("screening receipt structure hash does not match manifest snapshot")
         identity_sha256 = _digest(
@@ -548,7 +712,7 @@ def build_vasp_candidate_prepare_preview(
         if score.atom_identity_sha256 != identity_sha256:
             raise ValueError("screening receipt atom identity does not match manifest snapshot")
         inputs = snapshot_to_vasp_structure_inputs(snapshot)
-        previews.append(_candidate_prepare_preview(entry, score, inputs))
+        previews.append(_candidate_prepare_preview(entry, score, inputs, snapshot=snapshot))
     return VaspCandidatePreparePreview.issue(
         manifest=checked_manifest,
         receipt=checked_receipt,
@@ -561,8 +725,10 @@ def _candidate_prepare_preview(
     entry: CandidateManifestEntry,
     score: CandidateScore,
     inputs: VaspStructureInputs,
+    *,
+    snapshot: LocalStructureSnapshot | None = None,
 ) -> CandidatePreparePreview:
-    snapshot = entry.structure
+    snapshot = snapshot or entry.structure
     row_bindings: list[CandidatePrepareRow] = []
     fixed = {index for group in snapshot.constraints for index in group}
     for row_index, (symbol, coordinates, identity, source_index, flags) in enumerate(
@@ -626,7 +792,7 @@ def _candidate_prepare_preview(
         candidate_rank=score.rank,
         engineering_score=score.score,
         score_unit="eV",
-        structure_sha256=entry.structure_sha256,
+        structure_sha256=score.structure_sha256,
         structure=snapshot,
         element_order=element_order,
         atom_rows=tuple(row_bindings),

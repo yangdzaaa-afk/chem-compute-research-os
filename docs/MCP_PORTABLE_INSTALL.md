@@ -192,6 +192,7 @@ python /absolute/path/release/manage.py rollback --manager-root /absolute/path/m
 | `CHEM_COMPUTE_EVIDENCE_ROOT` | 真实执行前必须显式配置的外部证据目录；目录不存在时首次记录会创建 |
 | `CHEM_REMOTE_SSH_TARGET` | 本机 SSH 配置中的目标别名；没有个人集群默认值 |
 | `CHEM_REMOTE_PROJECT_ROOT` | 远程允许访问的绝对项目目录；缺失时拒绝路径访问 |
+| `CHEM_REMOTE_PROJECT_ROOTS` | 可选 JSON 对象，为多个 SSH target 分别配置绝对项目根；未命中时回退到 `CHEM_REMOTE_PROJECT_ROOT` |
 | `CHEM_REMOTE_PROFILE_ID` | 可选远程配置名称，默认 `remote-cluster` |
 | `CHEM_COMPUTE_COMMAND_SSH` | 可选本机 SSH 程序覆盖；其他命令也可用 `CHEM_COMPUTE_COMMAND_<大写名称>`，横线替换为下划线 |
 | `CHEM_COMPUTE_MAIN_PYTHON` | 可选科学 Python；未设置时使用启动 MCP 的 Python |
@@ -199,6 +200,14 @@ python /absolute/path/release/manage.py rollback --manager-root /absolute/path/m
 | `CHEM_COMPUTE_DEFECTS_PYTHON`, `CHEM_COMPUTE_MD_POST_PYTHON`, `CHEM_COMPUTE_PYPROCAR_PYTHON` | 可选独立科学环境解释器 |
 | `CHEM_MLIP_RUNTIME_ROOT`, `CHEM_MLIP_REMOTE_ROOT` | 可选远程机器学习势环境和运行目录；后者默认是前者的 `runs` 子目录 |
 | `CHEM_MLIP_MATGL_LIBRARY_PATH` | 特殊 MatGL 安装需要时显式指定动态库目录 |
+
+多集群环境可按 SSH alias 配置不同项目根，例如：
+
+```bash
+export CHEM_REMOTE_PROJECT_ROOTS='{"cluster-a":"/home/user/projects/chem-a","cluster-b":"/scratch/user/projects/chem-b"}'
+```
+
+键可用 SSH alias 或已配置的标准化 SSH 目标；标准化后重复的键、非绝对路径、路径穿越和无效 JSON 都会被拒绝。调用时显式提供 `remote_root` 可只覆盖该次请求。`remote_cluster_profile`、`remote_task_layout_profile`、`remote_task_path_plan`、`remote_vasp_progress`、`remote_vasp_monitor_snapshot` 和 `remote_tail_file` 按 target 选根，并继续拒绝目标根以外的路径。`remote_slurm_queue` 收到 `user` 时在远端运行 `squeue -u <user>`；成功的空结果会报告 `no_jobs`。
 
 旧变量 `CHEM_REMOTE_YZW_SSH_TARGET` 的显式配置仍可读取；新变量优先。旧审计文件不再决定实际执行的程序路径。本机命令默认按当前系统 `PATH` 查找，Windows 由标准库处理可执行扩展名；可选环境使用对应系统的 `bin` 或 `Scripts` 布局。
 

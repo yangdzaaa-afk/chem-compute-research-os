@@ -41,6 +41,7 @@ from chem_compute_vasp.modeling import (
     GeneticSearchRequest,
     GeometryOptimizationRequest,
     LocalASEPreoptimizationBackend,
+    LocalMLIPScreeningSpec,
     LocalModelCandidate,
     LocalStructureSnapshot,
     NebInterpolationRequest,
@@ -167,6 +168,124 @@ def _calculator(arguments: JsonDict) -> Any:
     from ase.calculators.emt import EMT
 
     return EMT()
+
+
+def _verified_local_mlip_path(spec: LocalMLIPScreeningSpec) -> tuple[Path, str]:
+    raw_path = Path(spec.weights_path).expanduser()
+    if not raw_path.is_absolute() or ".." in raw_path.parts:
+        raise ValueError("local_mlip_weights_path_must_be_absolute_without_traversal")
+    current = Path(raw_path.anchor)
+    for part in raw_path.parts[1:]:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("local_mlip_weights_symlinks_are_forbidden")
+    path = raw_path.resolve(strict=True)
+    if not path.is_file() and not path.is_dir():
+        raise ValueError("local_mlip_weights_path_must_be_a_file_or_directory")
+
+    digest = hashlib.sha256()
+    if path.is_file():
+        with path.open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(block)
+    else:
+        files = sorted(path.rglob("*"))
+        if any(item.is_symlink() for item in files):
+            raise ValueError("local_mlip_weights_symlinks_are_forbidden")
+        regular_files = [item for item in files if item.is_file()]
+        if not regular_files or len(regular_files) > 4096:
+            raise ValueError("local_mlip_weights_directory_file_count_out_of_range")
+        total_size = sum(item.stat().st_size for item in regular_files)
+        if total_size > 2 * 1024**3:
+            raise ValueError("local_mlip_weights_directory_exceeds_2_gib")
+        for item in regular_files:
+            digest.update(item.relative_to(path).as_posix().encode("utf-8"))
+            digest.update(b"\0")
+            with item.open("rb") as source:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(block)
+    actual_sha256 = digest.hexdigest()
+    if actual_sha256 != spec.weights_sha256:
+        raise ValueError("local_mlip_weights_sha256_mismatch")
+    if spec.model_id == "matgl" and not path.is_dir():
+        raise ValueError("matgl_weights_path_must_be_a_model_directory")
+    if spec.model_id != "matgl" and not path.is_file():
+        raise ValueError("selected_model_requires_a_single_checkpoint_file")
+    return path, actual_sha256
+
+
+def _local_mlip_calculator(spec: LocalMLIPScreeningSpec) -> tuple[Any, str, str]:
+    """Load an explicitly selected local MLIP without downloading or writing model data."""
+    from importlib.metadata import version
+
+    import torch
+
+    path, weights_sha256 = _verified_local_mlip_path(spec)
+    if spec.device == "cuda" and not torch.cuda.is_available():
+        raise ValueError("local_mlip_cuda_device_unavailable")
+    if spec.device == "mps" and not torch.backends.mps.is_available():
+        raise ValueError("local_mlip_mps_device_unavailable")
+
+    if spec.model_id == "sevennet":
+        from sevenn.calculator import SevenNetCalculator
+
+        calculator = SevenNetCalculator(
+            model=str(path),
+            file_type="checkpoint",
+            device=spec.device,
+            modal=spec.model_modal,
+        )
+        distribution = "sevenn"
+    elif spec.model_id == "chgnet":
+        from chgnet.model import CHGNet
+        from chgnet.model.dynamics import CHGNetCalculator
+
+        model = CHGNet.from_file(str(path)).to(spec.device)
+        calculator = CHGNetCalculator(model=model, use_device=spec.device)
+        distribution = "chgnet"
+    elif spec.model_id == "mattersim":
+        from mattersim.forcefield import MatterSimCalculator
+        from mattersim.forcefield.potential import M3Gnet, Potential
+
+        checkpoint = torch.load(path, map_location=spec.device, weights_only=True)
+        if not isinstance(checkpoint, dict) or checkpoint.get("model_name") != "m3gnet":
+            raise ValueError("mattersim_checkpoint_model_name_must_be_m3gnet")
+        model = M3Gnet(device=spec.device, **checkpoint["model_args"]).to(spec.device)
+        model.load_state_dict(checkpoint["model"], strict=False)
+        model.eval()
+        potential = Potential(
+            model,
+            device=spec.device,
+            model_name="m3gnet",
+            last_epoch=-1,
+            validation_metrics={"loss": 0.0},
+            description="local prescreen inference",
+        )
+        calculator = MatterSimCalculator(
+            potential=potential,
+            compute_stress=False,
+            device=spec.device,
+        )
+        distribution = "mattersim"
+    elif spec.model_id == "mace":
+        from mace.calculators import MACECalculator
+
+        calculator = MACECalculator(
+            model_paths=[str(path)],
+            device=spec.device,
+            default_dtype="float32",
+        )
+        distribution = "mace-torch"
+    else:
+        import matgl
+        from matgl.ext.ase import PESCalculator
+
+        potential = matgl.load_model(str(path))
+        if hasattr(potential, "to"):
+            potential = potential.to(spec.device)
+        calculator = PESCalculator(potential=potential, stress=False)
+        distribution = "matgl"
+    return calculator, version(distribution), weights_sha256
 
 
 def vasp_modeling_profile(arguments: JsonDict) -> JsonDict:
@@ -353,6 +472,9 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
             "manifest_sha256": request.manifest.content_sha256,
             "candidate_count": len(request.manifest.candidates),
             "backend": request.backend,
+            "model_id": request.local_mlip.model_id if request.local_mlip else None,
+            "weights_sha256": request.local_mlip.weights_sha256 if request.local_mlip else None,
+            "device": request.local_mlip.device if request.local_mlip else None,
             "metric": request.metric,
             "unit": request.unit,
             "top_k": request.top_k,
@@ -363,7 +485,60 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
             "remote_upload_performed": False,
             "scheduler_submit_performed": False,
         }
-    receipt = prescreen_candidate_manifest(request)
+    model_provenance: JsonDict | None = None
+    calculator_factory = None
+    backend_version = None
+    if request.local_mlip is not None:
+        try:
+            calculator, backend_version, weights_sha256 = _local_mlip_calculator(
+                request.local_mlip
+            )
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            code = str(exc) or "local_mlip_load_failed"
+            return {
+                "status": "blocked",
+                "operation": "structure_screening_and_vasp_prepare_preview",
+                "blockers": [code],
+                "model_id": request.local_mlip.model_id,
+                "device": request.local_mlip.device,
+                "side_effects_executed": False,
+                "remote_upload_performed": False,
+                "scheduler_submit_performed": False,
+                "qualification_ceiling": "engineering_validation",
+            }
+        def calculator_factory() -> Any:
+            return calculator
+
+        model_provenance = {
+            "model_id": request.local_mlip.model_id,
+            "model_modal": request.local_mlip.model_modal,
+            "distribution_version": backend_version,
+            "weights_filename": Path(request.local_mlip.weights_path).name,
+            "weights_sha256": weights_sha256,
+            "device": request.local_mlip.device,
+            "optimizer_id": request.local_mlip.optimizer_id,
+            "fmax_ev_per_angstrom": request.local_mlip.fmax_ev_per_angstrom,
+            "max_steps": request.local_mlip.max_steps,
+        }
+    try:
+        receipt = prescreen_candidate_manifest(
+            request,
+            calculator_factory=calculator_factory,
+            backend_version=backend_version,
+        )
+    except (ArithmeticError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        if request.backend != "local_mlip":
+            raise
+        return {
+            "status": "blocked",
+            "operation": "structure_screening_and_vasp_prepare_preview",
+            "blockers": [str(exc) or "local_mlip_inference_failed"],
+            "model_provenance": model_provenance,
+            "side_effects_executed": False,
+            "remote_upload_performed": False,
+            "scheduler_submit_performed": False,
+            "qualification_ceiling": "engineering_validation",
+        }
     output_ref = screening_output_ref(receipt)
     prepare_preview = build_vasp_candidate_prepare_preview(
         manifest=request.manifest,
@@ -377,6 +552,7 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
         "local_backend_executed": True,
         "backend": receipt.backend,
         "backend_version": receipt.backend_version,
+        **({"model_provenance": model_provenance} if model_provenance else {}),
         "metric": receipt.metric,
         "unit": receipt.unit,
         "failure_policy": receipt.failure_policy,
@@ -408,7 +584,11 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
         "remote_upload_performed": False,
         "scheduler_submit_performed": False,
         "warnings": [
-            "ASE EMT scores are engineering candidate rankings in eV, not DFT energies",
+            (
+                "ASE EMT scores are engineering candidate rankings in eV, not DFT energies"
+                if receipt.backend == "ase_emt"
+                else "Local MLIP energies and forces are screening evidence, not DFT results"
+            ),
             "VASP prepare preview does not establish scientific qualification",
         ],
     }

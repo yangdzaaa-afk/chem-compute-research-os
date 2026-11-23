@@ -49,6 +49,7 @@ from chem_mcp_shared import (
     optional_string,
     project_transport_receipt,
     quote_linux,
+    remote_project_root_for_target,
     remote_read_path_blocker,
 )
 
@@ -317,8 +318,14 @@ def _monitor_request_batches(
             candidate_workdirs.append(value)
         if (
             (batch_job_ids or batch_workdirs)
-            and command_size(candidate_job_ids, candidate_workdirs)
-            > MONITOR_REMOTE_COMMAND_MAX_CHARS
+            and (
+                (
+                    include_parser_files
+                    and len(candidate_workdirs) > MONITOR_MAX_PARSER_WORKDIRS
+                )
+                or command_size(candidate_job_ids, candidate_workdirs)
+                > MONITOR_REMOTE_COMMAND_MAX_CHARS
+            )
         ):
             batches.append((batch_job_ids, batch_workdirs))
             batch_job_ids = []
@@ -387,8 +394,15 @@ _MONITOR_ROOT: contextvars.ContextVar[str] = contextvars.ContextVar(
 
 
 def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
-    # Prefer the caller's project root; fall back to CHEM_REMOTE_PROJECT_ROOT.
-    root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    explicit_root = optional_string(arguments.get("remote_root"))
+    configured_root, root_error = remote_project_root_for_target(
+        optional_string(arguments.get("target"))
+    )
+    root = explicit_root or configured_root or ""
+    if explicit_root:
+        root_error = None
+    if root_error:
+        root = ""
     token = _MONITOR_ROOT.set(root)
     try:
         return _remote_vasp_monitor_snapshot(arguments)
@@ -431,7 +445,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     queue_workdir_prefix = optional_string(arguments.get("queue_workdir_prefix"))
     include_parser_files = bool(arguments.get("include_parser_files", False))
     parser_scope_failure: str | None = None
-    if include_parser_files and len(workdirs) != MONITOR_MAX_PARSER_WORKDIRS:
+    if include_parser_files and not workdirs:
         parser_scope_failure = MONITOR_PARSER_SCOPE_FAILURE_CLASS
         include_parser_files = False
     include_structure_files = bool(arguments.get("include_structure_files", False))
@@ -440,6 +454,8 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         structure_scope_failure = "monitor_structure_files_require_one_workdir"
         include_structure_files = False
     observed_at = datetime.now(UTC)
+    blockers: dict[str, str] = {}
+    transport_workdirs = list(workdirs)
     if arguments.get("fixture_stdout") is None:
         blockers = {
             workdir: blocker
@@ -447,12 +463,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             if (blocker := remote_read_path_blocker(workdir, remote_root=_MONITOR_ROOT.get()))
             is not None
         }
-        if blockers:
-            return _blocked_snapshot(
-                target=target,
-                observed_at=observed_at,
-                blockers=blockers,
-            )
+        transport_workdirs = [workdir for workdir in workdirs if workdir not in blockers]
         run_snapshot_process = getattr(  # noqa: B009 - preserve the monkeypatch seam
             cluster, "run_remote_snapshot_process"
         )
@@ -461,7 +472,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         batch_outputs: list[str | bytes] = []
         for batch_job_ids, batch_workdirs in _monitor_request_batches(
             job_ids,
-            workdirs,
+            transport_workdirs,
             monitor_lines,
             include_parser_files=include_parser_files,
             include_structure_files=include_structure_files,
@@ -550,6 +561,33 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                 "payload": "",
             }
         )
+    for workdir, blocker in blockers.items():
+        for source in ("progress", "images"):
+            frames.append(
+                {
+                    "source": source,
+                    "key": workdir,
+                    "source_id": f"{source}:{workdir}",
+                    "status": "failed",
+                    "raw_started_at": None,
+                    "raw_completed_at": None,
+                    "failure_class": blocker,
+                    "payload": "",
+                }
+            )
+        if include_parser_files:
+            frames.append(
+                {
+                    "source": "parser_guard",
+                    "key": workdir,
+                    "source_id": f"parser_guard:{workdir}",
+                    "status": "failed",
+                    "raw_started_at": None,
+                    "raw_completed_at": None,
+                    "failure_class": blocker,
+                    "payload": "",
+                }
+            )
     frames = _ensure_frame_coverage(frames, job_ids=job_ids, workdirs=workdirs)
     for frame in frames:
         if (
@@ -694,6 +732,16 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         [
             *_progress_paths(progress),
             *(log.path_observation for log in logs if log.source_ref.startswith("log:")),
+            *[
+                _path(
+                    workdir,
+                    "vasp_workdir",
+                    status=TransportPathStatus.FAILED,
+                    missing_policy=TransportMissingPolicy.REPORT,
+                    failure_class=blocker,
+                )
+                for workdir, blocker in blockers.items()
+            ],
         ]
         + [image.workdir_observation for image in images]
         + [*parser_path_observations]

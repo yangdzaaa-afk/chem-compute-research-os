@@ -110,6 +110,7 @@ from chem_mcp_shared import (
     local_vaspkit_task_id,
     parse_gaussian_module_probe,
     project_transport_receipt,
+    remote_project_root_for_target,
     remote_read_path_blocker,
     run_local_vaspkit,
     vaspkit_version_from_output,
@@ -3049,10 +3050,12 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_project_structure_screen",
             description=(
-                "Run the registered local ASE EMT candidate prescreen from either a checked "
-                "structure manifest or an explicit adsorbate modeling request that generates "
-                "its manifest through the existing VASP candidate tool. Return stable Top-K plus "
-                "an in-memory VASP prepare preview. Manifest issuer authenticity is not verified. "
+                "Run the local ASE EMT or explicitly selected local MLIP candidate prescreen from "
+                "either a checked structure manifest or an explicit adsorbate modeling request "
+                "that generates its manifest through the existing VASP candidate tool. MLIP "
+                "requests bind a local weight path and SHA-256, device, and optional bounded "
+                "optimizer settings. Return stable Top-K, force/model provenance, and an in-memory "
+                "VASP prepare preview. Manifest issuer authenticity is not verified. "
                 "This operation never writes files, uploads inputs, submits jobs, materializes "
                 "POTCAR, or establishes scientific qualification."
             ),
@@ -16774,6 +16777,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
+                    "remote_root": {"type": "string"},
                     "path": {"type": "string"},
                     "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
@@ -17669,14 +17673,24 @@ def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
         effective_target = REMOTE_DEFAULT_TARGET
     else:
         effective_target = requested_target or REMOTE_DEFAULT_TARGET
-    effective_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    explicit_root = optional_string(arguments.get("remote_root"))
+    configured_root, root_error = remote_project_root_for_target(effective_target)
+    effective_root = explicit_root or configured_root or ""
+    if explicit_root:
+        root_error = None
+    if root_error:
+        effective_root = ""
     if not effective_target or not effective_root:
         return {
             "status": "needs_configuration",
             "profile_id": REMOTE_PROFILE_ID,
             "default_target": effective_target or None,
             "remote_root": effective_root or None,
-            "required_configuration": ["CHEM_REMOTE_SSH_TARGET", "CHEM_REMOTE_PROJECT_ROOT"],
+            "required_configuration": [
+                "CHEM_REMOTE_SSH_TARGET or target",
+                "CHEM_REMOTE_PROJECT_ROOTS or CHEM_REMOTE_PROJECT_ROOT",
+            ],
+            "configuration_error": root_error,
             "can_promote_to_success": False,
         }
     target_aliases = dict(REMOTE_TARGET_ALIASES)
@@ -18355,12 +18369,23 @@ def seconds_to_walltime(seconds: int) -> str:
 
 def remote_task_layout_profile(arguments: JsonDict) -> JsonDict:
     engine = normalize_task_layout_engine(optional_string(arguments.get("engine")) or "all")
-    remote_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    target = optional_string(arguments.get("target"))
+    explicit_root = optional_string(arguments.get("remote_root"))
+    configured_root, root_error = remote_project_root_for_target(target)
+    remote_root = explicit_root or configured_root or ""
+    if root_error and not explicit_root:
+        return {
+            "status": "needs_configuration",
+            "target": target or REMOTE_DEFAULT_TARGET or None,
+            "remote_root": None,
+            "blockers": [root_error],
+            "can_promote_to_success": False,
+        }
     profiles = remote_task_engine_profiles()
     selected = profiles if engine == "all" else {engine: profiles[engine]}
     return {
         "status": "ok",
-        "target": normalize_remote_target(optional_string(arguments.get("target"))),
+        "target": normalize_remote_target(target),
         "remote_root": remote_root,
         "shared_layout": shared_remote_task_layout(remote_root),
         "engine_profiles": selected,
@@ -18371,7 +18396,18 @@ def remote_task_layout_profile(arguments: JsonDict) -> JsonDict:
 
 def remote_task_path_plan(arguments: JsonDict) -> JsonDict:
     engine = normalize_task_layout_engine(str(arguments["engine"]))
-    remote_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    target = optional_string(arguments.get("target"))
+    explicit_root = optional_string(arguments.get("remote_root"))
+    configured_root, root_error = remote_project_root_for_target(target)
+    remote_root = explicit_root or configured_root or ""
+    if root_error and not explicit_root:
+        return {
+            "status": "needs_configuration",
+            "target": target or REMOTE_DEFAULT_TARGET or None,
+            "remote_root": None,
+            "blockers": [root_error],
+            "can_promote_to_success": False,
+        }
     project_id = optional_string(arguments.get("project_id")) or "default_project"
     campaign_id = optional_string(arguments.get("campaign_id")) or "default_campaign"
     logical_task_id = str(arguments["logical_task_id"])
@@ -18394,6 +18430,8 @@ def remote_task_path_plan(arguments: JsonDict) -> JsonDict:
 def remote_task_path_audit(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     plan_payload = remote_task_path_plan(arguments)
+    if plan_payload.get("status") != "ok":
+        return plan_payload
     plan = plan_payload["plan"]
     workdir = str(arguments["workdir"]).rstrip("/")
     expected = str(plan["workdir"]).rstrip("/")
@@ -22204,6 +22242,11 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
         str(arguments.get("missing_policy") or TransportMissingPolicy.REQUIRED)
     )
     target = normalize_remote_target(optional_string(arguments.get("target")))
+    explicit_root = optional_string(arguments.get("remote_root"))
+    configured_root, root_error = remote_project_root_for_target(target)
+    remote_root = explicit_root or configured_root or ""
+    if explicit_root:
+        root_error = None
     observed_at = datetime.now(UTC)
 
     def finalize(
@@ -22256,7 +22299,7 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
             limitations=("transport_not_invoked_missing_policy_not_applicable",),
         )
 
-    blocker = remote_read_path_blocker(path)
+    blocker = root_error or remote_read_path_blocker(path, remote_root=remote_root)
     if not blocker and is_remote_sensitive_content_name(path):
         blocker = "remote_sensitive_content_forbidden"
     if blocker:
@@ -22292,7 +22335,9 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
         )
     result = run_remote_process(
         target=target,
-        remote_command=build_guarded_remote_tail_command(path=path, lines=lines),
+        remote_command=build_guarded_remote_tail_command(
+            path=path, lines=lines, remote_root=remote_root
+        ),
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[],
         tool_id="tail",

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import importlib
 import sys
 from pathlib import Path
 
+import pytest
 from chem_compute_core.contracts import (
     ScientificDecisionBinding,
     ScientificDecisionConsumption,
@@ -262,6 +264,19 @@ def test_structure_screen_tool_publishes_schema_and_runs_fixture_preview() -> No
     assert {"manifest", "mode", "backend", "metric", "unit", "top_k"} <= set(
         project_schema["properties"]
     )
+    local_mlip_schema = project_schema["properties"]["local_mlip"]
+    assert local_mlip_schema["anyOf"][0]["$ref"].endswith("LocalMLIPScreeningSpec")
+    local_mlip_spec_schema = project_schema["$defs"]["LocalMLIPScreeningSpec"]
+    assert {"model_id", "weights_path", "weights_sha256", "device"} <= set(
+        local_mlip_spec_schema["required"]
+    )
+    assert local_mlip_spec_schema["properties"]["model_id"]["enum"] == [
+        "chgnet",
+        "sevennet",
+        "mattersim",
+        "mace",
+        "matgl",
+    ]
     controlled_project_schema = chem_mcp_server.mcp_tool_input_schema(
         "compute", project_tool, mode="controlled"
     )
@@ -323,6 +338,33 @@ def test_structure_screen_tool_publishes_schema_and_runs_fixture_preview() -> No
     )
     assert project_result["status"] == "planned", project_result
     assert project_result["local_backend_executed"] is False
+
+
+def test_local_mlip_weight_directory_hash_is_deterministic_and_checked(tmp_path: Path) -> None:
+    _vasp_module()
+    from chem_compute_vasp.modeling import LocalMLIPScreeningSpec
+    from servers.vasp_modeling_tools import _verified_local_mlip_path
+
+    weights = tmp_path / "matgl-model"
+    weights.mkdir()
+    (weights / "state.pt").write_bytes(b"state")
+    (weights / "model.json").write_bytes(b"metadata")
+    expected = hashlib.sha256(
+        b"model.json\0metadata" + b"state.pt\0state"
+    ).hexdigest()
+    spec = LocalMLIPScreeningSpec(
+        model_id="matgl",
+        weights_path=str(weights),
+        weights_sha256=expected,
+        device="cpu",
+    )
+
+    resolved, actual = _verified_local_mlip_path(spec)
+
+    assert resolved == weights.resolve()
+    assert actual == expected
+    with pytest.raises(ValueError, match="local_mlip_weights_sha256_mismatch"):
+        _verified_local_mlip_path(spec.model_copy(update={"weights_sha256": "0" * 64}))
 
 
 def test_project_structure_screen_wrapper_strips_router_metadata(monkeypatch) -> None:

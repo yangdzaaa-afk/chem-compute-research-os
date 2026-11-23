@@ -3,13 +3,17 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
+from typing import ClassVar
 
+import numpy as np
 import pytest
+from ase.calculators.calculator import Calculator, all_changes
 from chem_compute_vasp.modeling import (
     AdsorbateModelingRequest,
     CandidateManifestEntry,
     CandidateScreeningReceipt,
     CandidateStructureManifest,
+    LocalMLIPScreeningSpec,
     LocalModelCandidate,
     LocalStructureSnapshot,
     StructureScreeningRequest,
@@ -180,6 +184,105 @@ def test_ase_prescreen_ranks_manifest_and_builds_ag_no2_preview_with_identity_ma
     inputs = snapshot_to_vasp_structure_inputs(manifest.candidates[0].structure)
     assert inputs.source_index_by_row == (10, 12, 3, 11)
     assert inputs.coordinate_set.coordinates[0] == pytest.approx((0.2, 0.3, 0.4))
+
+
+class _FixedForceCalculator(Calculator):
+    implemented_properties: ClassVar[list[str]] = ["energy", "forces"]
+
+    def calculate(self, atoms=None, properties=("energy",), system_changes=all_changes):
+        super().calculate(atoms, properties, system_changes)
+        self.results["energy"] = -1.25
+        self.results["forces"] = np.full((len(atoms), 3), 0.1)
+
+
+def _mlip_screening_request(
+    manifest: CandidateStructureManifest,
+    *,
+    optimizer_id: str = "none",
+    fmax_ev_per_angstrom: float | None = None,
+    max_steps: int | None = None,
+) -> StructureScreeningRequest:
+    return StructureScreeningRequest(
+        manifest=manifest,
+        mode="execute_local",
+        backend="local_mlip",
+        local_mlip=LocalMLIPScreeningSpec(
+            model_id="chgnet",
+            weights_path="/models/chgnet-r2scan.pth.tar",
+            weights_sha256="a" * 64,
+            device="cpu",
+            optimizer_id=optimizer_id,
+            fmax_ev_per_angstrom=fmax_ev_per_angstrom,
+            max_steps=max_steps,
+        ),
+        metric="potential_energy",
+        unit="eV",
+        top_k=1,
+        tie_break="score_ascending_candidate_id",
+        failure_policy="fail_all",
+        receipt_ttl_seconds=600,
+    )
+
+
+def test_local_mlip_prescreen_binds_model_weights_forces_and_prepare_preview() -> None:
+    manifest = _manifest()
+    request = _mlip_screening_request(manifest)
+    receipt = prescreen_candidate_manifest(
+        request,
+        calculator_factory=_FixedForceCalculator,
+        backend_version="0.4.2",
+    )
+
+    assert receipt.backend == "local_mlip"
+    assert receipt.model_id == "chgnet"
+    assert receipt.weights_sha256 == "a" * 64
+    assert receipt.device == "cpu"
+    for score in receipt.candidate_scores:
+        assert score.forces_ev_per_angstrom == ((0.1, 0.1, 0.1),) * 4
+        assert score.force_max_ev_per_angstrom == pytest.approx(3**0.5 * 0.1)
+        assert score.forces_sha256
+
+    preview = build_vasp_candidate_prepare_preview(
+        manifest=manifest,
+        receipt=receipt,
+        output_ref=screening_output_ref(receipt),
+    )
+    assert preview.scientific_qualification_passed is False
+    assert preview.screening_receipt.backend_version == "0.4.2"
+    assert preview.selected_candidates[0].structure == manifest.candidates[0].structure
+
+
+def test_local_mlip_short_relaxation_requires_explicit_limits_and_returns_structure() -> None:
+    manifest = _manifest()
+    with pytest.raises(ValidationError, match="explicit fmax_ev_per_angstrom and max_steps"):
+        _mlip_screening_request(manifest, optimizer_id="FIRE")
+
+    request = _mlip_screening_request(
+        manifest,
+        optimizer_id="FIRE",
+        fmax_ev_per_angstrom=0.01,
+        max_steps=3,
+    )
+    receipt = prescreen_candidate_manifest(
+        request,
+        calculator_factory=_FixedForceCalculator,
+        backend_version="0.4.2",
+    )
+    score = receipt.candidate_scores[0]
+
+    assert score.optimizer_id == "FIRE"
+    assert score.optimizer_converged is False
+    assert 0 < score.optimizer_steps <= 3
+    assert score.optimized_structure is not None
+    assert score.structure_sha256 == score.optimized_structure.content_sha256
+    assert score.input_structure_sha256 == manifest.candidates[0].structure.content_sha256
+    assert score.optimized_structure.atom_identity == manifest.candidates[0].structure.atom_identity
+    preview = build_vasp_candidate_prepare_preview(
+        manifest=manifest,
+        receipt=receipt,
+        output_ref=screening_output_ref(receipt),
+    )
+    assert preview.selected_candidates[0].structure == score.optimized_structure
 
 
 def test_manifest_rejects_empty_duplicate_heterogeneous_and_hash_mismatch() -> None:

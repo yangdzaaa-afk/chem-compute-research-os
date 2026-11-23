@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import posixpath
 import re
@@ -234,6 +235,50 @@ def normalize_remote_target(target: str | None) -> str:
     if not resolved:
         raise ValueError("remote_target_not_configured: set CHEM_REMOTE_SSH_TARGET or target")
     return resolved
+
+
+def remote_project_root_for_target(
+    target: str | None, *, fallback_root: str | None = REMOTE_PROJECT_ROOT
+) -> tuple[str | None, str | None]:
+    """Resolve the configured project root for one SSH target.
+
+    ``CHEM_REMOTE_PROJECT_ROOTS`` is a JSON object keyed by SSH config alias or
+    normalized destination.  The legacy single-root setting remains the
+    fallback for targets without an entry.
+    """
+    raw = os.environ.get("CHEM_REMOTE_PROJECT_ROOTS", "").strip()
+    roots: dict[str, str] = {}
+    if raw:
+        try:
+            configured = json.loads(raw)
+        except json.JSONDecodeError:
+            return None, "remote_project_roots_invalid"
+        if not isinstance(configured, dict):
+            return None, "remote_project_roots_invalid"
+        for configured_target, configured_root in configured.items():
+            if not isinstance(configured_target, str) or not configured_target.strip():
+                return None, "remote_project_roots_invalid"
+            if (
+                not isinstance(configured_root, str)
+                or not configured_root.startswith("/")
+                or "\x00" in configured_root
+                or configured_root != configured_root.strip()
+            ):
+                return None, "remote_project_roots_invalid"
+            if ".." in configured_root.split("/") or configured_root.rstrip("/") == "":
+                return None, "remote_project_roots_invalid"
+            try:
+                normalized = normalize_remote_target(configured_target)
+            except ValueError:
+                return None, "remote_project_roots_invalid"
+            if normalized in roots:
+                return None, "remote_project_roots_invalid"
+            roots[normalized] = configured_root.rstrip("/") or "/"
+    try:
+        normalized_target = normalize_remote_target(target)
+    except ValueError:
+        return None, "remote_target_not_configured"
+    return roots.get(normalized_target) or (fallback_root or None), None
 
 
 def read_audit_text(filename: str, *, max_chars: int = 30000) -> str:

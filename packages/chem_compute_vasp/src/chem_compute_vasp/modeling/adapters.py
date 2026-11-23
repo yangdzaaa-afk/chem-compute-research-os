@@ -286,6 +286,7 @@ def snapshot_from_ase(
     *,
     structure_id: str,
     constraints: tuple[tuple[int, ...], ...] = (),
+    atom_identity: tuple[AtomIdentity, ...] | None = None,
 ) -> LocalStructureSnapshot:
     return LocalStructureSnapshot.from_payload(
         structure_id=structure_id,
@@ -294,6 +295,7 @@ def snapshot_from_ase(
         fractional_coordinates=atoms.get_scaled_positions(wrap=False).tolist(),
         pbc=(bool(atoms.pbc[0]), bool(atoms.pbc[1]), bool(atoms.pbc[2])),
         constraints=constraints,
+        atom_identity=atom_identity,
     )
 
 
