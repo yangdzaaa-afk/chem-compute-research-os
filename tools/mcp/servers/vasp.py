@@ -343,7 +343,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_validate_input_set",
-            description="Validate a VASP input directory for required files and basic risks.",
+            description="Validate required VASP inputs and strictly parse POSCAR atom counts, element order, coordinate mode, selective-dynamics flags, and trailing content.",
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
@@ -860,7 +860,10 @@ def tools() -> list[ToolSpec]:
                     },
                     "kpoints_strategy": {"type": "string"},
                     "kpoints": {"type": "array", "items": {"type": "integer"}},
-                    "expected_kpoints": {"type": "object", "description": "Expected generated mesh, centering and shift; for example mesh=[5,5,1], centering=Gamma, shift=[0,0,0]. A mismatch blocks publication even when VASPKIT exits zero."},
+                    "expected_kpoints": {
+                        "type": "object",
+                        "description": "Expected generated mesh, centering and shift; for example mesh=[5,5,1], centering=Gamma, shift=[0,0,0]. A mismatch blocks publication even when VASPKIT exits zero.",
+                    },
                     "prefer_vaspkit": {
                         "type": "boolean",
                         "description": "Prefer local VASPKIT for Gamma-only meshes and the configured PBE library. Project prepare enables this for backend=local.",
@@ -1157,6 +1160,17 @@ def tools() -> list[ToolSpec]:
                     "model_type": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
                     "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                    "require_selective_dynamics": {"type": "boolean"},
+                    "adsorbate_bond_pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                            "minItems": 2,
+                            "maxItems": 2,
+                        },
+                    },
                     "min_adsorbate_height": {"type": "number"},
                     "min_adsorbate_slab_distance": {"type": "number"},
                     "min_lateral_image_distance": {"type": "number"},
@@ -1493,6 +1507,12 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
                 file_info["path"] = replace_snapshot_prefix(
                     str(file_info["path"]), str(snapshot["local_workdir"]), source_workdir
                 )
+        structure_summary = result.get("structure")
+        if isinstance(structure_summary, dict) and structure_summary.get("path"):
+            structure_summary["snapshot_path"] = structure_summary["path"]
+            structure_summary["path"] = replace_snapshot_prefix(
+                str(structure_summary["path"]), str(snapshot["local_workdir"]), source_workdir
+            )
         remote_exists = {
             str(item.get("name")): bool(item.get("exists")) for item in snapshot.get("files", [])
         }
@@ -1531,10 +1551,10 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
         kpoints = files["KPOINTS"].read_text(encoding="utf-8", errors="replace").strip()
         if not kpoints:
             problems.append("empty_kpoints")
+    structure_summary = None
     if files["POSCAR"].exists():
-        lines = files["POSCAR"].read_text(encoding="utf-8", errors="replace").splitlines()
-        if len(lines) < 8:
-            problems.append("poscar_too_short")
+        structure_summary = parse_vasp_audit_poscar(files["POSCAR"])
+        problems.extend(str(problem) for problem in structure_summary.get("problems") or [])
     remote_file_metadata = arguments.get("remote_file_metadata")
     if missing and isinstance(remote_file_metadata, dict):
         missing = [
@@ -1591,6 +1611,7 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
         "files": {
             name: {"path": str(path), "exists": path.exists()} for name, path in files.items()
         },
+        "structure": structure_summary,
         "problems": problems,
         "warnings": warnings,
         "input_manifest": current_manifest,
@@ -1835,8 +1856,12 @@ def vasp_recommend_selective_dynamics(
 
     normalized_adsorbate_indices = normalize_indices(adsorbate_indices)
     normalized_slab_indices = normalize_indices(slab_indices)
-    valid_adsorbate = sorted({idx for idx in normalized_adsorbate_indices if 1 <= idx <= atom_count})
-    if normalized_adsorbate_indices and len(valid_adsorbate) != len(set(normalized_adsorbate_indices)):
+    valid_adsorbate = sorted(
+        {idx for idx in normalized_adsorbate_indices if 1 <= idx <= atom_count}
+    )
+    if normalized_adsorbate_indices and len(valid_adsorbate) != len(
+        set(normalized_adsorbate_indices)
+    ):
         warnings.append("adsorbate_indices_out_of_range_ignored")
     if not valid_adsorbate and system_type == "slab_adsorbate":
         warnings.append("adsorbate_indices_missing_selective_dynamics_requires_review")
@@ -1844,7 +1869,7 @@ def vasp_recommend_selective_dynamics(
     slab_candidates = sorted(
         {
             idx
-        for idx in (normalized_slab_indices or all_indices)
+            for idx in (normalized_slab_indices or all_indices)
             if 1 <= idx <= atom_count and idx not in set(valid_adsorbate)
         }
     )
@@ -2056,28 +2081,45 @@ def verify_kpoints_expectation(content: str, expected: JsonDict, *, provider: st
     mesh = expected.get("mesh") if isinstance(expected, dict) else None
     shift = expected.get("shift", [0, 0, 0]) if isinstance(expected, dict) else None
     center = str(expected.get("centering", "Gamma")).lower() if isinstance(expected, dict) else ""
-    centers = {"gamma": "Gamma", "g": "Gamma", "monkhorst-pack": "Monkhorst",
-               "monkhorst": "Monkhorst", "mp": "Monkhorst"}
+    centers = {
+        "gamma": "Gamma",
+        "g": "Gamma",
+        "monkhorst-pack": "Monkhorst",
+        "monkhorst": "Monkhorst",
+        "mp": "Monkhorst",
+    }
     if (
-        not isinstance(mesh, list) or len(mesh) != 3
+        not isinstance(mesh, list)
+        or len(mesh) != 3
         or any(type(value) is not int or value <= 0 for value in mesh)
-        or center not in centers or not isinstance(shift, list) or len(shift) != 3
+        or center not in centers
+        or not isinstance(shift, list)
+        or len(shift) != 3
         or any(type(value) not in {int, float} or not math.isfinite(value) for value in shift)
     ):
         raise ValueError("expected_kpoints_invalid")
     actual = None
     try:
         parsed = Kpoints.from_str(content)
-        actual = {"mesh": list(parsed.kpts[0]), "centering": parsed.style.name,
-                  "shift": list(parsed.kpts_shift)}
+        actual = {
+            "mesh": list(parsed.kpts[0]),
+            "centering": parsed.style.name,
+            "shift": list(parsed.kpts_shift),
+        }
         matches = parsed.num_kpts == 0 and actual == {
-            "mesh": mesh, "centering": centers[center], "shift": shift,
+            "mesh": mesh,
+            "centering": centers[center],
+            "shift": shift,
         }
     except (ValueError, IndexError, TypeError):
         matches = False
-    return {"status": "ok" if matches else "failed", "provider": provider,
-            "expected": {"mesh": mesh, "centering": centers[center], "shift": shift},
-            "actual": actual, "blockers": [] if matches else ["kpoints_expectation_mismatch"]}
+    return {
+        "status": "ok" if matches else "failed",
+        "provider": provider,
+        "expected": {"mesh": mesh, "centering": centers[center], "shift": shift},
+        "actual": actual,
+        "blockers": [] if matches else ["kpoints_expectation_mismatch"],
+    }
 
 
 def _annotate_vaspkit_incar(
@@ -2231,8 +2273,12 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             )
             kpoints_plan["verification"] = verification
             if verification["status"] != "ok":
-                return {"status": "BLOCK", "blockers": verification["blockers"],
-                        "kpoints_plan": kpoints_plan, "files_written": False}
+                return {
+                    "status": "BLOCK",
+                    "blockers": verification["blockers"],
+                    "kpoints_plan": kpoints_plan,
+                    "files_written": False,
+                }
     if incar_template:
         if not re.fullmatch(r"[A-Z]{2,24}", incar_template) or arguments.get("incar_overrides"):
             return {"status": "BLOCK", "blockers": ["vaspkit_incar_template_or_overrides_invalid"]}
@@ -2260,7 +2306,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     ):
         library = local_vaspkit_pbe_library()
         family_name = normalize_potential_family(potential_family)
-        if library["available"] and (family_name == "PBE" or (family_name is None and library["selected"])):
+        if library["available"] and (
+            family_name == "PBE" or (family_name is None and library["selected"])
+        ):
             potential_family = potential_family or "PBE"
             native_potcar = vaspkit_found and library["selected"]
             if not native_potcar:
@@ -2324,7 +2372,13 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 "files_written": False,
                 "can_promote_to_success": False,
             }
-        if not (defer_potcar or potcar_root_value or native_potcar or native_tasks or arguments.get("write")):
+        if not (
+            defer_potcar
+            or potcar_root_value
+            or native_potcar
+            or native_tasks
+            or arguments.get("write")
+        ):
             return {
                 "status": "BLOCK",
                 "workdir": str(workdir),
@@ -2414,11 +2468,17 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         if native_potcar:
             symbols = structure["symbols"]
             declared = arguments.get("potential_mapping")
-            mapping = normalize_potential_mapping(declared) if declared is not None else {
-                symbol: symbol for symbol in symbols
-            }
-            if not mapping or set(mapping) != set(symbols) or any(
-                not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) for name in mapping.values()
+            mapping = (
+                normalize_potential_mapping(declared)
+                if declared is not None
+                else {symbol: symbol for symbol in symbols}
+            )
+            if (
+                not mapping
+                or set(mapping) != set(symbols)
+                or any(
+                    not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) for name in mapping.values()
+                )
             ):
                 return {"status": "BLOCK", "blockers": ["vaspkit_potential_mapping_invalid"]}
             native_tasks = {
@@ -2466,8 +2526,12 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                     )
                     kpoints_plan["verification"] = verification
                     if verification["status"] != "ok":
-                        return {"status": "BLOCK", "blockers": verification["blockers"],
-                                "kpoints_plan": kpoints_plan, "files_written": False}
+                        return {
+                            "status": "BLOCK",
+                            "blockers": verification["blockers"],
+                            "kpoints_plan": kpoints_plan,
+                            "files_written": False,
+                        }
             if "INCAR" in generated:
                 annotated = _annotate_vaspkit_incar(
                     generated["INCAR"],
@@ -2517,8 +2581,10 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             }
         except AuthorizationTicketRootPolicyError as exc:
             return {"status": "BLOCK", "blockers": [exc.code]}
-    if write and arguments.get("require_task_reasons") is True and (
-        missing_incar_parameter_reasons or incar_annotations == "native_syntax_preserved"
+    if (
+        write
+        and arguments.get("require_task_reasons") is True
+        and (missing_incar_parameter_reasons or incar_annotations == "native_syntax_preserved")
     ):
         return {
             "status": "BLOCK",
@@ -2614,7 +2680,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "copied_files": copied_files,
         "source_files": {
             "POSCAR": None if inline_poscar is not None else str(poscar_path),
-            "POTCAR": None if defer_potcar or potcar_root_value or native_potcar else str(potcar_path),
+            "POTCAR": None
+            if defer_potcar or potcar_root_value or native_potcar
+            else str(potcar_path),
         },
         "deferred_inputs": ["POTCAR"] if defer_potcar else [],
         "local_potcar_read": False if defer_potcar else None,
@@ -2630,10 +2698,14 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             "INCAR": "vaspkit" if incar_template else "builtin",
             "KPOINTS": kpoints_plan["provider"],
             "POTCAR": (
-                "deferred" if defer_potcar
-                else "vaspkit" if native_potcar
-                else "builtin" if potcar_assembly
-                else "provided" if "POTCAR" in planned
+                "deferred"
+                if defer_potcar
+                else "vaspkit"
+                if native_potcar
+                else "builtin"
+                if potcar_assembly
+                else "provided"
+                if "POTCAR" in planned
                 else "missing"
             ),
         },
@@ -4738,6 +4810,7 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
         "min_vacuum_thickness": arguments.get("min_vacuum_thickness"),
         "require_selective_dynamics": arguments.get("require_selective_dynamics"),
         "fixed_layer_indices": arguments.get("fixed_layer_indices") or [],
+        "adsorbate_bond_pairs": arguments.get("adsorbate_bond_pairs"),
     }
     potcar_path = workdir / "POTCAR"
     if potcar_path.exists():
@@ -7329,25 +7402,34 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", potential)
             for symbol, potential in mapping.items()
         ):
-            return {"status": "blocked", "blockers": ["vaspkit_potential_mapping_invalid"],
-                    "execution_performed": False, "files_written": False}
+            return {
+                "status": "blocked",
+                "blockers": ["vaspkit_potential_mapping_invalid"],
+                "execution_performed": False,
+                "files_written": False,
+            }
         # Task 104 accepts explicit PAW names. Order them from the actual remote
         # POSCAR instead of relying on mapping insertion order or site defaults.
-        generation = "\n".join([
-            "(",
-            "set -euo pipefail",
-            "read -r -a species < <(sed -n '6p' POSCAR)",
-            f'test "${{#species[@]}}" -eq {len(mapping)}',
-            "selection=(104)",
-            'for symbol in "${species[@]}"; do',
-            '  case "$symbol" in',
-            *[f"    {symbol}) selection+=({quote_linux(potential)});;" for symbol, potential in mapping.items()],
-            "    *) exit 65;;",
-            "  esac",
-            "done",
-            "printf '%s\\n' \"${selection[@]}\" | vaspkit",
-            ")",
-        ])
+        generation = "\n".join(
+            [
+                "(",
+                "set -euo pipefail",
+                "read -r -a species < <(sed -n '6p' POSCAR)",
+                f'test "${{#species[@]}}" -eq {len(mapping)}',
+                "selection=(104)",
+                'for symbol in "${species[@]}"; do',
+                '  case "$symbol" in',
+                *[
+                    f"    {symbol}) selection+=({quote_linux(potential)});;"
+                    for symbol, potential in mapping.items()
+                ],
+                "    *) exit 65;;",
+                "  esac",
+                "done",
+                "printf '%s\\n' \"${selection[@]}\" | vaspkit",
+                ")",
+            ]
+        )
     remote_script = "\n".join(
         [
             "set +e",

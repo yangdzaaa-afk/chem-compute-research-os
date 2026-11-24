@@ -217,9 +217,7 @@ def test_native_incar_annotations_preserve_assignment_syntax(
     vasp = import_vasp_server()
     poscar, potcar = _write_two_species_inputs(tmp_path / "source")
     monkeypatch.setattr(vasp, "local_command_path", lambda _: sys.executable)
-    monkeypatch.setattr(
-        vasp, "_run_vaspkit_input_tasks", lambda *_: ({"INCAR": native}, {})
-    )
+    monkeypatch.setattr(vasp, "_run_vaspkit_input_tasks", lambda *_: ({"INCAR": native}, {}))
     workdir = tmp_path / "compiled"
     result = vasp.vasp_input_bundle_compile(
         {
@@ -425,6 +423,88 @@ def test_vasp_validate_input_set_uses_actual_potcar_order_family_and_mapping(
     order_mismatch = vasp.vasp_validate_input_set({"workdir": str(workdir)})
     assert order_mismatch["status"] == "invalid"
     assert "potcar_symbol_order_mismatch" in order_mismatch["problems"]
+
+
+def test_vasp_validate_input_set_rejects_nonempty_poscar_tail_and_accepts_clean_handoff(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "strict-poscar"
+    write_minimal_vasp_input_set(workdir)
+    poscar = workdir / "POSCAR"
+    original = poscar.read_text(encoding="utf-8")
+    poscar.write_text(original + "\nCartesian\n0 0 0\n", encoding="utf-8")
+
+    rejected = vasp.vasp_validate_input_set({"workdir": str(workdir)})
+
+    assert rejected["status"] == "invalid"
+    assert "poscar_nonempty_trailing_content" in rejected["problems"]
+    assert rejected["structure"]["atom_count"] == 1
+    assert rejected["structure"]["symbols"] == ["H"]
+    assert rejected["structure"]["nonempty_trailing_line_numbers"] == [10, 11]
+
+    poscar.write_text(original, encoding="utf-8")
+    accepted = vasp.vasp_validate_input_set({"workdir": str(workdir)})
+
+    assert accepted["status"] == "ok"
+    assert accepted["structure"]["parseable"] is True
+    assert accepted["structure"]["atom_count"] == 1
+    assert accepted["structure"]["problems"] == []
+
+
+def test_vasp_audit_poscar_reports_coordinate_mode_and_selective_mask_errors(
+    tmp_path: Path,
+) -> None:
+    vasp = import_vasp_server()
+    poscar = tmp_path / "POSCAR.invalid"
+    poscar.write_text(
+        "\n".join(
+            [
+                "strict POSCAR diagnostics",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 20",
+                "Pt H",
+                "1 1",
+                "Selective dynamics",
+                "Direct",
+                "0 0 0 F X F",
+                "0 0 0 T T T",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    summary = vasp.parse_vasp_audit_poscar(poscar)
+
+    assert summary["parseable"] is False
+    assert "poscar_selective_flags_invalid" in summary["problems"]
+
+    poscar.write_text(
+        poscar.read_text(encoding="utf-8").replace("Direct", "Fractional-ish"), encoding="utf-8"
+    )
+    summary = vasp.parse_vasp_audit_poscar(poscar)
+    assert "poscar_invalid_coordinate_mode" in summary["problems"]
+
+    poscar.write_text(
+        "\n".join(
+            [
+                "declared coordinate count must match",
+                "1.0",
+                "8 0 0",
+                "0 8 0",
+                "0 0 20",
+                "H",
+                "2",
+                "Direct",
+                "0 0 0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    summary = vasp.parse_vasp_audit_poscar(poscar)
+    assert "poscar_coordinate_count_mismatch" in summary["problems"]
 
 
 def test_vasp_input_bundle_verification_requires_identity_manifest(tmp_path: Path) -> None:
@@ -806,8 +886,14 @@ def test_generated_remote_potcar_verification_keeps_the_effective_root(
         return {
             "status": "ok",
             "local_workdir": poscar.parent,
-            "files": [{"name": "POTCAR", "sha256": original_hash,
-                       "size": original_size, "dataset_end_count": 2}],
+            "files": [
+                {
+                    "name": "POTCAR",
+                    "sha256": original_hash,
+                    "size": original_size,
+                    "dataset_end_count": 2,
+                }
+            ],
             "execution": {},
         }
 
@@ -816,16 +902,24 @@ def test_generated_remote_potcar_verification_keeps_the_effective_root(
         vasp, "validate_vasp_mutation_authorization", lambda *_a, **_k: {"status": "authorized"}
     )
     monkeypatch.setattr(
-        vasp, "run_remote_process", lambda **kwargs: {
-            "status": "completed", "exit_code": 0, "target": kwargs["target"],
+        vasp,
+        "run_remote_process",
+        lambda **kwargs: {
+            "status": "completed",
+            "exit_code": 0,
+            "target": kwargs["target"],
             "stdout": "__CHEM_POTCAR_RESULT__|exists=1|non_empty=1|"
-                      f"size={original_size}|sha256={original_hash}|task_exit=0\n",
+            f"size={original_size}|sha256={original_hash}|task_exit=0\n",
+        },
+    )
+    result = vasp.generate_remote_potcar_default(
+        {
+            "target": "review-cluster",
+            "workdir": root + "/task",
+            "write": True,
+            **({"remote_root": root} if explicit_root else {}),
         }
     )
-    result = vasp.generate_remote_potcar_default({
-        "target": "review-cluster", "workdir": root + "/task", "write": True,
-        **({"remote_root": root} if explicit_root else {}),
-    })
     assert result["status"] == "written", result
     assert result["verification"]["species_order"] == ["Fe", "O"]
     assert result["verification"]["potcar_sha256"] == "sha256:" + original_hash

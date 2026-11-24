@@ -288,9 +288,7 @@ def _monitor_request_batches(
     include_structure_files: bool = False,
 ) -> list[tuple[list[str], list[str]]]:
     """Pack monitor inputs into command-size-bounded remote batches."""
-    items = [("job_id", value) for value in job_ids] + [
-        ("workdir", value) for value in workdirs
-    ]
+    items = [("job_id", value) for value in job_ids] + [("workdir", value) for value in workdirs]
     if not items:
         return [([], [])]
 
@@ -299,15 +297,18 @@ def _monitor_request_batches(
     batch_workdirs: list[str] = []
 
     def command_size(candidate_job_ids: list[str], candidate_workdirs: list[str]) -> int:
-        return len(
-            build_remote_vasp_monitor_snapshot_script(
-                candidate_job_ids,
-                candidate_workdirs,
-                lines,
-                include_parser_files=include_parser_files,
-                include_structure_files=include_structure_files,
+        return (
+            len(
+                build_remote_vasp_monitor_snapshot_script(
+                    candidate_job_ids,
+                    candidate_workdirs,
+                    lines,
+                    include_parser_files=include_parser_files,
+                    include_structure_files=include_structure_files,
+                )
             )
-        ) + 128
+            + 128
+        )
 
     for kind, value in items:
         candidate_job_ids = [*batch_job_ids]
@@ -316,16 +317,10 @@ def _monitor_request_batches(
             candidate_job_ids.append(value)
         else:
             candidate_workdirs.append(value)
-        if (
-            (batch_job_ids or batch_workdirs)
-            and (
-                (
-                    include_parser_files
-                    and len(candidate_workdirs) > MONITOR_MAX_PARSER_WORKDIRS
-                )
-                or command_size(candidate_job_ids, candidate_workdirs)
-                > MONITOR_REMOTE_COMMAND_MAX_CHARS
-            )
+        if (batch_job_ids or batch_workdirs) and (
+            (include_parser_files and len(candidate_workdirs) > MONITOR_MAX_PARSER_WORKDIRS)
+            or command_size(candidate_job_ids, candidate_workdirs)
+            > MONITOR_REMOTE_COMMAND_MAX_CHARS
         ):
             batches.append((batch_job_ids, batch_workdirs))
             batch_job_ids = []
@@ -376,11 +371,7 @@ def _merge_monitor_executions(executions: list[JsonDict]) -> JsonDict:
     if stderr:
         merged["stderr"] = stderr[-MONITOR_TAIL_MAX_BYTES:]
     failure_class = next(
-        (
-            str(item.get("failure_class"))
-            for item in executions
-            if item.get("failure_class")
-        ),
+        (str(item.get("failure_class")) for item in executions if item.get("failure_class")),
         None,
     )
     if failure_class:
@@ -449,10 +440,6 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         parser_scope_failure = MONITOR_PARSER_SCOPE_FAILURE_CLASS
         include_parser_files = False
     include_structure_files = bool(arguments.get("include_structure_files", False))
-    structure_scope_failure: str | None = None
-    if include_structure_files and len(workdirs) != MONITOR_MAX_PARSER_WORKDIRS:
-        structure_scope_failure = "monitor_structure_files_require_one_workdir"
-        include_structure_files = False
     observed_at = datetime.now(UTC)
     blockers: dict[str, str] = {}
     transport_workdirs = list(workdirs)
@@ -548,19 +535,6 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                 "payload": "",
             }
         )
-    if structure_scope_failure is not None:
-        frames.append(
-            {
-                "source": "parser_guard",
-                "key": "structure_scope",
-                "source_id": "parser_guard:structure_scope",
-                "status": "failed",
-                "raw_started_at": None,
-                "raw_completed_at": None,
-                "failure_class": structure_scope_failure,
-                "payload": "",
-            }
-        )
     for workdir, blocker in blockers.items():
         for source in ("progress", "images"):
             frames.append(
@@ -575,7 +549,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                     "payload": "",
                 }
             )
-        if include_parser_files:
+        if include_parser_files or include_structure_files:
             frames.append(
                 {
                     "source": "parser_guard",
@@ -605,9 +579,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             _transport_status(item.get("status")) == TransportReceiptStatus.FAILED
             for item in executions
         )
-    ) and any(
-        frame.get("status") == "observed" for frame in frames
-    ):
+    ) and any(frame.get("status") == "observed" for frame in frames):
         failure_class = str(execution.get("failure_class") or "").strip()
         frames.append(
             {
@@ -908,9 +880,11 @@ def _dedupe_queue_jobs(jobs: list[JsonDict]) -> list[JsonDict]:
     seen: set[str] = set()
     for job in jobs:
         job_id = str(job.get("job_id") or "").strip()
-        key = f"job:{job_id}" if job_id else "row:" + "|".join(
-            str(job.get(field) or "")
-            for field in ("user", "name", "state", "workdir")
+        key = (
+            f"job:{job_id}"
+            if job_id
+            else "row:"
+            + "|".join(str(job.get(field) or "") for field in ("user", "name", "state", "workdir"))
         )
         if key in seen:
             continue
@@ -930,8 +904,7 @@ def _filter_queue_jobs(
     return [
         job
         for job in jobs
-        if (workdir := str(job.get("workdir") or "")) == prefix
-        or workdir.startswith(prefix + "/")
+        if (workdir := str(job.get("workdir") or "")) == prefix or workdir.startswith(prefix + "/")
     ]
 
 
@@ -1021,10 +994,10 @@ def _guarded_parser_file_frames_script(
     if stable_read:
         capture_command = quote_linux(
             "before=$(stat -c '%s:%y' -- \"$1\") || exit 46; "
-            "[ \"${before%%:*}\" = \"$3\" ] || exit 46; "
-            "head -c \"$2\" -- \"$1\" || exit 46; "
+            '[ "${before%%:*}" = "$3" ] || exit 46; '
+            'head -c "$2" -- "$1" || exit 46; '
             "after=$(stat -c '%s:%y' -- \"$1\") || exit 46; "
-            "[ \"$before\" = \"$after\" ] || exit 46; "
+            '[ "$before" = "$after" ] || exit 46; '
             f"printf {quote_linux(MONITOR_FILE_SENTINEL)}"
         )
         capture_arguments = ' "$resolved_file" "$limit" "$size"'
@@ -1710,7 +1683,11 @@ def _walltime_budget_warnings(
                 source_refs=(
                     f"scontrol:{job_id}",
                     f"progress:{workdir}:"
-                    + ("latest_outcar_loop" if observation.get("latest_outcar_loop") else "outcar_tail"),
+                    + (
+                        "latest_outcar_loop"
+                        if observation.get("latest_outcar_loop")
+                        else "outcar_tail"
+                    ),
                 ),
             )
         )

@@ -210,12 +210,8 @@ def test_structure_atom_order_alignment_blocks_ambiguous_same_element_mapping(
     reference = tmp_path / "reference.xyz"
     target = tmp_path / "target.xyz"
     output = tmp_path / "aligned.xyz"
-    reference.write_text(
-        "3\nreference\nC 0 0 0\nH 1 0 0\nH -1 0 0\n", encoding="utf-8"
-    )
-    target.write_text(
-        "3\ntarget reordered\nH -1 0 0\nC 0 0 0\nH 1 0 0\n", encoding="utf-8"
-    )
+    reference.write_text("3\nreference\nC 0 0 0\nH 1 0 0\nH -1 0 0\n", encoding="utf-8")
+    target.write_text("3\ntarget reordered\nH -1 0 0\nC 0 0 0\nH 1 0 0\n", encoding="utf-8")
     process = start_mcp_server(
         "structure", env_overrides={"CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path)}
     )
@@ -254,8 +250,9 @@ def test_structure_atom_order_alignment_blocks_ambiguous_same_element_mapping(
             2,
         )
         assert ambiguous["status"] == "BLOCK"
-        assert "same_element_mapping_ambiguous_requires_explicit_atom_mapping" in (
-            ambiguous["blockers"]
+        assert (
+            "same_element_mapping_ambiguous_requires_explicit_atom_mapping"
+            in (ambiguous["blockers"])
         )
         assert not output.exists()
 
@@ -294,9 +291,7 @@ def test_structure_atom_order_alignment_blocks_ambiguous_same_element_mapping(
         )
         assert qst["status"] == "ok"
         assert qst["outputs"][0]["mapping_basis"] == "same_reference_source_identity"
-        assert qst["outputs"][1]["mapping_basis"] == (
-            "caller_supplied_zero_based_atom_mapping"
-        )
+        assert qst["outputs"][1]["mapping_basis"] == ("caller_supplied_zero_based_atom_mapping")
     finally:
         process.kill()
 
@@ -306,8 +301,7 @@ def test_structure_connectivity_reports_components_as_unreviewed_candidates(
 ) -> None:
     structure_path = tmp_path / "two_components.xyz"
     structure_path.write_text(
-        "4\ntwo disconnected coordinate fragments\n"
-        "H 0 0 0\nH 0.74 0 0\nO 8 0 0\nO 8.74 0 0\n",
+        "4\ntwo disconnected coordinate fragments\nH 0 0 0\nH 0.74 0 0\nO 8 0 0\nO 8.74 0 0\n",
         encoding="utf-8",
     )
     process = start_mcp_server(
@@ -1223,7 +1217,9 @@ def test_nomad_live_record_uses_record_specific_system_endpoint(
     structure = import_structure_server()
     calls: list[tuple[str, dict[str, str]]] = []
 
-    def fake_fetch(url: str, timeout_seconds: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
+    def fake_fetch(
+        url: str, timeout_seconds: int, headers: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         calls.append((url, headers or {}))
         assert timeout_seconds == 3
         return {
@@ -1263,7 +1259,9 @@ def test_nomad_streamed_octet_structure_uses_requested_cif_format(
 ) -> None:
     structure = import_structure_server()
 
-    def fake_fetch(url: str, timeout_seconds: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
+    def fake_fetch(
+        url: str, timeout_seconds: int, headers: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         assert url.endswith("/systems/entry-123?format=cif")
         assert timeout_seconds == 3
         assert headers == {"Accept": "chemical/x-cif"}
@@ -1298,7 +1296,9 @@ def test_nomad_optional_token_is_sent_only_as_bearer_header(
     structure = import_structure_server()
     captured: list[dict[str, str]] = []
 
-    def fake_fetch(url: str, timeout_seconds: int, headers: dict[str, str] | None = None) -> dict[str, Any]:
+    def fake_fetch(
+        url: str, timeout_seconds: int, headers: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         captured.append(headers or {})
         return {
             "status_code": 200,
@@ -1371,9 +1371,7 @@ def test_materials_project_rest_rejects_unmatched_or_missing_structure() -> None
     unmatched = structure._live_result_from_fetch(
         {
             "status_code": 200,
-            "raw_content": json.dumps(
-                {"data": [{"material_id": "mp-other", "structure": {}}]}
-            ),
+            "raw_content": json.dumps({"data": [{"material_id": "mp-other", "structure": {}}]}),
             "content_type": "application/json",
         },
         url="https://api.materialsproject.org/materials/summary/",
@@ -1414,7 +1412,11 @@ def test_materials_project_mp_api_receives_configured_key_and_materializes_struc
         def search(self, **kwargs: Any) -> list[Any]:
             assert kwargs["material_ids"] == ["mp-1"]
             assert "structure" in kwargs["fields"]
-            return [types.SimpleNamespace(material_id="mp-1", formula_pretty="Cu", structure=pmg_structure)]
+            return [
+                types.SimpleNamespace(
+                    material_id="mp-1", formula_pretty="Cu", structure=pmg_structure
+                )
+            ]
 
     class FakeMPRester:
         def __init__(self, api_key: str) -> None:
@@ -1554,9 +1556,7 @@ def test_structure_provider_catalog_distinguishes_canonical_and_metadata_sources
     assert providers["provider.pubchem"]["adapter_status"] == "live_http_available"
 
 
-def test_jarvis_live_record_uses_public_cif_adapter(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
+def test_jarvis_live_record_uses_public_cif_adapter(tmp_path: Path, monkeypatch: Any) -> None:
     structure = import_structure_server()
     calls: list[str] = []
 
@@ -1584,8 +1584,7 @@ def test_jarvis_live_record_uses_public_cif_adapter(
     )
 
     assert calls == [
-        "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/"
-        "JVASP-1002/JVASP-1002_prem.cif"
+        "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/JVASP-1002/JVASP-1002_prem.cif"
     ]
     assert payload["status"] == "ok"
     assert payload["retrieval_status"] == "live_retrieved"
@@ -1655,6 +1654,7 @@ def test_structure_adsorption_preflight_checks_height_lateral_and_potcar(tmp_pat
                         "potcar_path": str(potcar),
                         "adsorbate_indices": [2],
                         "slab_indices": [0, 1],
+                        "adsorbate_bond_pairs": [],
                         "min_adsorbate_height": 1.0,
                         "min_lateral_image_distance": 6.0,
                     },
@@ -1731,6 +1731,7 @@ def test_structure_adsorption_batch_preflight_checks_selective_dynamics_and_vacu
                         "adsorbate_indices": [2],
                         "slab_indices": [0, 1],
                         "fixed_layer_indices": [0, 1],
+                        "adsorbate_bond_pairs": [],
                         "require_selective_dynamics": True,
                         "min_adsorbate_height": 1.0,
                         "min_adsorbate_slab_distance": 1.0,
@@ -1786,6 +1787,7 @@ def test_structure_adsorption_preflight_rejects_unexpected_fixed_atoms(tmp_path:
             "adsorbate_indices": [2],
             "slab_indices": [0, 1],
             "fixed_layer_indices": [0],
+            "adsorbate_bond_pairs": [],
             "require_selective_dynamics": True,
             "min_adsorbate_height": 1.0,
             "min_adsorbate_slab_distance": 1.0,
@@ -1835,7 +1837,7 @@ def test_structure_snapshot_duplicate_names_do_not_overwrite(
     assert {path.name: path.read_bytes() for path in destination.iterdir()} == original
 
 
-def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_indices(
+def test_structure_remote_adsorption_batch_preflight_uses_explicit_indices(
     tmp_path: Path,
 ) -> None:
     remote_root = tmp_path / "remote_structures"
@@ -1860,7 +1862,9 @@ def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_in
                 "workdirs": [str(task_a), str(task_b)],
                 "structure_filename": "CONTCAR",
                 "remote_fixture_mode": "local_snapshot",
-                "adsorbate_symbols": ["H"],
+                "adsorbate_indices": [2],
+                "slab_indices": [0, 1],
+                "adsorbate_bond_pairs": [],
                 "min_adsorbate_height": 1.0,
                 "min_lateral_image_distance": 6.0,
             },
@@ -1875,6 +1879,7 @@ def test_structure_remote_adsorption_batch_preflight_uses_snapshot_and_infers_in
         ]
         assert payload["results"][0]["adsorbate_indices"] == [2]
         assert payload["results"][0]["slab_indices"] == [0, 1]
+        assert payload["results"][0]["periodic_representation"]["status"] == "ok"
         assert payload["results"][0]["evidence_paths"]["remote_structure_path"].endswith("/CONTCAR")
         assert Path(payload["results"][0]["evidence_paths"]["snapshot_structure_path"]).exists()
     finally:
@@ -1927,7 +1932,7 @@ def test_structure_remote_snapshot_blocks_case_insensitive_sensitive_payloads(
     assert all('tr "[:lower:]" "[:upper:]"' in call["remote_command"] for call in calls)
 
 
-def test_structure_remote_adsorption_preflight_omits_case_insensitive_sensitive_filenames(
+def test_structure_remote_adsorption_preflight_requires_explicit_atom_groups(
     tmp_path: Path,
 ) -> None:
     remote_workdir = tmp_path / "remote_structure"
@@ -1946,10 +1951,13 @@ def test_structure_remote_adsorption_preflight_omits_case_insensitive_sensitive_
                     "workdirs": [str(remote_workdir)],
                     "structure_filename": structure_filename,
                     "remote_fixture_mode": "local_snapshot",
-                    "adsorbate_symbols": ["H"],
                 },
             )
             result = payload["results"][0]
+            assert result["status"] == "review"
+            assert result["adsorbate_indices"] == []
+            assert result["slab_indices"] == []
+            assert "adsorbate_indices_required_for_geometry_diagnostics" in result["review_reasons"]
             snapshot = Path(result["snapshot_workdir"])
             assert result["evidence_paths"]["snapshot_potcar_path"] is None
             for name in ["potcar", "WaVeCaR", "aeccar2", "POTCAR"]:
@@ -2215,6 +2223,7 @@ def test_structure_required_high_level_builders_run_on_fixtures(tmp_path: Path) 
                 "potcar_path": str(potcar),
                 "adsorbate_indices": adsorbate_indices,
                 "slab_indices": slab_indices,
+                "adsorbate_bond_pairs": [],
                 "min_adsorbate_height": 1.0,
             },
             8,
@@ -2454,12 +2463,12 @@ def test_adsorption_builder_freezes_bottom_layers_and_verifies_identity_on_tilte
         "layer_tolerance_angstrom": 0.35,
     }
     assert candidate["surface_layer_analysis"]["surface_normal"] == pytest.approx(
-        [0.0, -2**-0.5, 2**-0.5]
+        [0.0, -(2**-0.5), 2**-0.5]
     )
-    assert candidate["surface_layer_analysis"]["bottom_side"].startswith(
-        "first substrate layer"
-    )
-    assert [layer["source_atom_indices"] for layer in candidate["surface_layer_analysis"]["layers"]] == [
+    assert candidate["surface_layer_analysis"]["bottom_side"].startswith("first substrate layer")
+    assert [
+        layer["source_atom_indices"] for layer in candidate["surface_layer_analysis"]["layers"]
+    ] == [
         [0],
         [1],
         [2, 4],
@@ -2487,14 +2496,14 @@ def test_adsorption_builder_freezes_bottom_layers_and_verifies_identity_on_tilte
     assert candidate["constraint_verification"]["status"] == "verified"
     assert set(candidate["constraint_verification"]["checks"].values()) == {"pass"}
     assert candidate["constraint_verification"]["poscar_sha256"].startswith("sha256:")
-    assert candidate["atom_identity_map_sha256"] == candidate["constraint_verification"][
-        "atom_identity_map_sha256"
-    ]
+    assert (
+        candidate["atom_identity_map_sha256"]
+        == candidate["constraint_verification"]["atom_identity_map_sha256"]
+    )
 
     normal = candidate["surface_layer_analysis"]["surface_normal"]
     top_projection = max(
-        sum(parsed["cartesian"][index][axis] * normal[axis] for axis in range(3))
-        for index in [3]
+        sum(parsed["cartesian"][index][axis] * normal[axis] for axis in range(3)) for index in [3]
     )
     adsorbate_projection = sum(
         parsed["cartesian"][candidate["adsorbate_indices"][0]][axis] * normal[axis]
@@ -2563,38 +2572,8 @@ def test_adsorption_poscar_verifier_rejects_non_tf_constraint_token(tmp_path: Pa
         + "\n",
         encoding="utf-8",
     )
-    identity = {
-        "role": "substrate",
-        "source_name": "slab",
-        "source_sha256": "sha256:slab",
-        "source_atom_index": 0,
-        "source_atom_count": 1,
-        "source_element": "Ag",
-        "layer_id": 0,
-    }
-    normalized = {
-        "atom_symbols": ["Ag"],
-        "cartesian": [[0.0, 0.0, 0.0]],
-        "selective_dynamics": True,
-        "selective_flags": [[False, False, False]],
-        "atom_identity": [identity],
-    }
-    identity_map, _, _ = structure.adsorption_poscar_identity_map(normalized)
-    parsed = structure.parse_poscar(poscar)
-
-    verification = structure.verify_adsorption_poscar_roundtrip(
-        normalized=normalized,
-        parsed=parsed,
-        poscar_path=poscar,
-        identity_map=identity_map,
-        freeze_policy={"mode": "bottom_layers", "layer_count": 1},
-        fixed_source_indices={0},
-        layer_by_source_index={0: 0},
-    )
-
-    assert verification["status"] == "blocked"
-    assert verification["checks"]["selective_dynamics_tokens_are_T_or_F"] == "fail"
-    assert "poscar_selective_dynamics_roundtrip_mismatch" in verification["blockers"]
+    with pytest.raises(ValueError, match="poscar_selective_flags_invalid"):
+        structure.parse_poscar(poscar)
 
 
 def test_parse_poscar_negative_scale_targets_cell_volume(tmp_path: Path) -> None:
@@ -2624,6 +2603,115 @@ def test_parse_poscar_negative_scale_targets_cell_volume(tmp_path: Path) -> None
     assert parsed["lattice"][1] == pytest.approx([0, 3, 0])
     assert parsed["lattice"][2] == pytest.approx([0, 0, 3])
     assert parsed["cartesian"][0] == pytest.approx([0, 0, 0.75])
+
+
+def test_parse_poscar_rejects_nonempty_content_after_declared_coordinates(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    poscar = tmp_path / "POSCAR.trailing"
+    poscar.write_text(
+        "\n".join(
+            [
+                "trailing content must be rejected",
+                "1.0",
+                "4 0 0",
+                "0 4 0",
+                "0 0 10",
+                "Ag",
+                "1",
+                "Direct",
+                "0 0 0.2",
+                "Cartesian",
+                "0 0 0",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="poscar_nonempty_trailing_content"):
+        structure.parse_poscar(poscar)
+
+
+def test_adsorption_preflight_reviews_periodic_split_and_previews_whole_system_translation(
+    tmp_path: Path,
+) -> None:
+    structure = import_structure_server()
+    source = tmp_path / "POSCAR.source"
+    corrected = tmp_path / "POSCAR.corrected"
+
+    def write_candidate(
+        path: Path, adsorbate_x: tuple[float, float], slab_x: tuple[float, float]
+    ) -> None:
+        path.write_text(
+            "\n".join(
+                [
+                    "periodic adsorption diagnostic",
+                    "1.0",
+                    "10 0 0",
+                    "0 10 0",
+                    "0 0 20",
+                    "Pt O",
+                    "2 2",
+                    "Selective dynamics",
+                    "Direct",
+                    f"{slab_x[0]} 0.1 0.3 F F F",
+                    f"{slab_x[1]} 0.1 0.4 F F F",
+                    f"{adsorbate_x[0]} 0.5 0.6 T T T",
+                    f"{adsorbate_x[1]} 0.52 0.6 T T T",
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    write_candidate(source, (0.98, 3.02), (0.1, 0.3))
+    write_candidate(corrected, (0.48, 0.52), (0.6, 0.8))
+    arguments = {
+        "adsorbate_indices": [2, 3],
+        "slab_indices": [0, 1],
+        "fixed_layer_indices": [0, 1],
+        "adsorbate_bond_pairs": [[2, 3]],
+        "require_selective_dynamics": True,
+        "min_adsorbate_height": 1.0,
+        "min_adsorbate_slab_distance": 1.0,
+        "min_lateral_image_distance": 6.0,
+        "min_vacuum_thickness": 12.0,
+    }
+
+    source_result = structure.structure_adsorption_preflight(
+        {"structure_path": str(source), **arguments}
+    )
+    corrected_result = structure.structure_adsorption_preflight(
+        {"structure_path": str(corrected), **arguments}
+    )
+
+    assert source_result["status"] == "review"
+    assert (
+        source_result["periodic_representation"]["in_plane_axes"]["x"]["crosses_cell_boundary"]
+        is True
+    )
+    assert source_result["periodic_representation"]["writes_structure"] is False
+    assert source_result["vertical_layout"]["vacuum_above_highest_atom_angstrom"] == pytest.approx(
+        8.0
+    )
+    assert source_result["selective_dynamics"]["actual_fixed_indices"] == [0, 1]
+
+    assert corrected_result["status"] == "ok"
+    assert (
+        corrected_result["periodic_representation"]["in_plane_axes"]["x"]["crosses_cell_boundary"]
+        is False
+    )
+    assert corrected_result["key_bond_lengths"][0]["distance_angstrom"] == pytest.approx(
+        source_result["key_bond_lengths"][0]["distance_angstrom"]
+    )
+    assert corrected_result["nearest_adsorbate_slab_distance"] == pytest.approx(
+        source_result["nearest_adsorbate_slab_distance"]
+    )
+    assert corrected_result["vertical_layout"]["adsorbate_fractional_z_range"] == pytest.approx(
+        source_result["vertical_layout"]["adsorbate_fractional_z_range"]
+    )
 
 
 def test_slab_layer_tolerance_limits_total_layer_projection_span() -> None:

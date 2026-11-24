@@ -156,45 +156,109 @@ def parse_kpoints(path: Path) -> JsonDict:
 def parse_poscar(path: Path) -> JsonDict:
     if not path.exists():
         return {"exists": False, "parseable": False, "problems": ["missing"]}
-    problems = []
+    problems: list[str] = []
     try:
         raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        lines = [line.strip() for line in raw_lines if line.strip()]
-        if len(lines) < 8:
-            return {"exists": True, "parseable": False, "problems": ["too_short"]}
-        scale = float(lines[1].split()[0])
+        if len(raw_lines) < 8:
+            return {"exists": True, "parseable": False, "problems": ["poscar_too_short"]}
+
+        scale_fields = raw_lines[1].split()
+        if len(scale_fields) not in {1, 3}:
+            problems.append("poscar_invalid_scale")
+            return _poscar_parse_failure(path, problems)
+        scale_values = [float(value) for value in scale_fields]
+        if any(not math.isfinite(value) or value == 0 for value in scale_values):
+            problems.append("poscar_invalid_scale")
+            return _poscar_parse_failure(path, problems)
+        raw_lattice = [
+            [float(value) for value in raw_lines[index].split()[:3]] for index in range(2, 5)
+        ]
+        if any(
+            len(row) != 3 or not all(math.isfinite(value) for value in row) for row in raw_lattice
+        ):
+            problems.append("poscar_invalid_lattice")
+            return _poscar_parse_failure(path, problems)
+        if len(scale_values) == 1 and scale_values[0] < 0:
+            raw_volume = abs(determinant(raw_lattice))
+            if not math.isfinite(raw_volume) or raw_volume <= 1e-12:
+                problems.append("poscar_singular_lattice")
+                return _poscar_parse_failure(path, problems)
+            scale_values = [(abs(scale_values[0]) / raw_volume) ** (1.0 / 3.0)]
+        scale_xyz = scale_values * 3 if len(scale_values) == 1 else scale_values
         lattice = [
-            [float(value) * scale for value in lines[index].split()[:3]] for index in range(2, 5)
+            [value * scale_xyz[axis] for axis, value in enumerate(row)] for row in raw_lattice
         ]
         volume = determinant(lattice)
-        symbols = lines[5].split()
-        counts = [int(float(value)) for value in lines[6].split()]
+        if not math.isfinite(volume) or abs(volume) <= 1e-12:
+            problems.append("poscar_singular_lattice")
+        symbols = raw_lines[5].split()
+        counts_fields = raw_lines[6].split()
+        if not symbols or any(not re.fullmatch(r"[A-Z][a-z]?", symbol) for symbol in symbols):
+            problems.append("poscar_invalid_element_symbols")
+        try:
+            counts = [int(value) for value in counts_fields]
+        except ValueError:
+            counts = []
+            problems.append("poscar_invalid_atom_counts")
+        if any(count < 0 for count in counts) or not counts or sum(counts) <= 0:
+            problems.append("poscar_invalid_atom_counts")
         if len(symbols) != len(counts):
-            problems.append("symbol_count_length_mismatch")
+            problems.append("poscar_symbol_count_mismatch")
+        if problems:
+            return _poscar_parse_failure(path, problems, symbols=symbols, counts=counts)
         cursor = 7
-        selective = lines[cursor].lower().startswith("s")
+        selective = raw_lines[cursor].strip().lower().startswith("s")
         if selective:
             cursor += 1
-        coordinate_mode = lines[cursor].lower()
+        mode_fields = raw_lines[cursor].strip().lower().split()
+        coordinate_mode = mode_fields[0] if mode_fields else ""
+        if coordinate_mode not in {"d", "direct", "c", "cartesian", "k"}:
+            problems.append("poscar_invalid_coordinate_mode")
+            return _poscar_parse_failure(
+                path, problems, symbols=symbols, counts=counts, selective=selective
+            )
         cursor += 1
         atom_count = sum(counts)
-        coord_lines = lines[cursor : cursor + atom_count]
+        coord_lines = raw_lines[cursor : cursor + atom_count]
         if len(coord_lines) != atom_count:
-            problems.append("coordinate_count_mismatch")
-        coordinates = [[float(value) for value in line.split()[:3]] for line in coord_lines]
+            problems.append("poscar_coordinate_count_mismatch")
+        coordinates: list[list[float]] = []
+        selective_flags: list[list[bool]] = []
+        for line in coord_lines:
+            fields = line.split()
+            if len(fields) < 3:
+                problems.append("poscar_coordinate_invalid")
+                continue
+            try:
+                coordinate = [float(value) for value in fields[:3]]
+            except ValueError:
+                problems.append("poscar_coordinate_invalid")
+                continue
+            coordinates.append(coordinate)
+            if selective:
+                flags = fields[3:6]
+                if len(flags) != 3 or any(flag.upper() not in {"T", "F"} for flag in flags):
+                    problems.append("poscar_selective_flags_invalid")
+                else:
+                    selective_flags.append([flag.upper() == "T" for flag in flags])
         if any(not math.isfinite(value) for coord in coordinates for value in coord):
-            problems.append("nonfinite_coordinate")
-        selective_flags_ok = True
-        if selective:
-            for line in coord_lines:
-                parts = line.split()
-                if len(parts) < 6 or not all(part[0].upper() in {"T", "F"} for part in parts[3:6]):
-                    selective_flags_ok = False
+            problems.append("poscar_nonfinite_coordinate")
+        tail_lines = raw_lines[cursor + atom_count :]
+        nonempty_tail_lines = [
+            index + cursor + atom_count + 1 for index, line in enumerate(tail_lines) if line.strip()
+        ]
+        if nonempty_tail_lines:
+            problems.append("poscar_nonempty_trailing_content")
+        if len(coordinates) != atom_count and "poscar_coordinate_count_mismatch" not in problems:
+            problems.append("poscar_coordinate_count_mismatch")
         if coordinate_mode.startswith("d"):
             fractional = coordinates
             cartesian = [frac_to_cart(coord, lattice) for coord in coordinates]
         else:
-            cartesian = [[value * scale for value in coord] for coord in coordinates]
+            cartesian = [
+                [value * scale_xyz[axis] for axis, value in enumerate(coord)]
+                for coord in coordinates
+            ]
             fractional = [cart_to_frac(coord, lattice) for coord in cartesian]
         return {
             "exists": True,
@@ -203,9 +267,13 @@ def parse_poscar(path: Path) -> JsonDict:
             "symbols": symbols,
             "counts": counts,
             "atom_count": atom_count,
-            "coordinate_mode": "Direct" if coordinate_mode.startswith("d") else "Cartesian",
+            "coordinate_mode": "Direct" if coordinate_mode in {"d", "direct"} else "Cartesian",
             "selective_dynamics": selective,
-            "selective_flags_ok": selective_flags_ok,
+            "selective_flags_ok": "poscar_selective_flags_invalid" not in problems,
+            "selective_flags": selective_flags,
+            "atom_symbols": [
+                symbol for symbol, count in zip(symbols, counts, strict=True) for _ in range(count)
+            ],
             "volume": volume,
             "lattice": lattice,
             "fractional": fractional,
@@ -213,6 +281,7 @@ def parse_poscar(path: Path) -> JsonDict:
             "min_distance": min_distance(cartesian),
             "z_span": z_span(cartesian),
             "vacuum_thickness": vacuum_thickness(lattice, cartesian),
+            "nonempty_trailing_line_numbers": nonempty_tail_lines,
             "problems": problems,
         }
     except Exception as exc:
@@ -220,8 +289,29 @@ def parse_poscar(path: Path) -> JsonDict:
             "exists": True,
             "parseable": False,
             "path": str(path),
-            "problems": [f"parse_error:{type(exc).__name__}"],
+            "problems": [f"poscar_parse_error:{type(exc).__name__}"],
         }
+
+
+def _poscar_parse_failure(
+    path: Path,
+    problems: list[str],
+    *,
+    symbols: list[str] | None = None,
+    counts: list[int] | None = None,
+    selective: bool = False,
+) -> JsonDict:
+    return {
+        "exists": True,
+        "parseable": False,
+        "path": str(path),
+        "symbols": symbols or [],
+        "counts": counts or [],
+        "atom_count": sum(counts or []),
+        "selective_dynamics": selective,
+        "selective_flags_ok": not selective,
+        "problems": list(dict.fromkeys(problems)),
+    }
 
 
 def parse_potcar(path: Path) -> JsonDict:

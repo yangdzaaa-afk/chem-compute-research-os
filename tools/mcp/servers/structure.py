@@ -117,8 +117,7 @@ STRUCTURE_PROVIDER_CATALOG: list[JsonDict] = [
         # does not provide a reliable single-record response for these IDs.
         "source_url_template": "https://www.ctcms.nist.gov/~knc6/jsmol/{record_id}.html",
         "live_url_template": (
-            "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/"
-            "{record_id}/{record_id}_prem.cif"
+            "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/{record_id}/{record_id}_prem.cif"
         ),
         "license_note": "Check JARVIS/NIST terms and polite usage guidance.",
         "adapter_status": "live_http_available",
@@ -387,19 +386,28 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_adsorption_preflight",
-            description="Validate an adsorption structure for adsorbate height, lateral periodic distance, and POSCAR/POTCAR element order.",
+            description="Strictly validate an adsorption POSCAR and report explicit-index geometry, periodic-boundary, layout, fixed-mask, and key-bond diagnostics without modifying the structure.",
             input_schema=object_schema(
                 {
                     "structure_path": {"type": "string"},
                     "potcar_path": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
                     "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                    "require_selective_dynamics": {"type": "boolean"},
+                    "adsorbate_bond_pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                            "minItems": 2,
+                            "maxItems": 2,
+                        },
+                    },
                     "min_adsorbate_height": {"type": "number"},
                     "min_adsorbate_slab_distance": {"type": "number"},
                     "min_lateral_image_distance": {"type": "number"},
                     "min_vacuum_thickness": {"type": "number"},
-                    "require_selective_dynamics": {"type": "boolean"},
-                    "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
                 },
                 required=["structure_path", "adsorbate_indices"],
             ),
@@ -420,6 +428,15 @@ def tools() -> list[ToolSpec]:
                     "min_vacuum_thickness": {"type": "number"},
                     "require_selective_dynamics": {"type": "boolean"},
                     "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                    "adsorbate_bond_pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                            "minItems": 2,
+                            "maxItems": 2,
+                        },
+                    },
                 },
                 required=["structure_paths", "adsorbate_indices"],
             ),
@@ -427,7 +444,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_remote_adsorption_batch_preflight",
-            description="Snapshot remote POSCAR/CONTCAR/POTCAR files and run adsorption preflight across remote task directories.",
+            description="Snapshot remote POSCAR/CONTCAR/POTCAR files and run adsorption preflight using explicitly supplied atom indices; unresolved groups remain review items.",
             input_schema=object_schema(
                 {
                     "target": {"type": "string"},
@@ -439,13 +456,21 @@ def tools() -> list[ToolSpec]:
                     "model_type": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
                     "slab_indices": {"type": "array", "items": {"type": "integer"}},
-                    "adsorbate_symbols": {"type": "array", "items": {"type": "string"}},
                     "min_adsorbate_height": {"type": "number"},
                     "min_adsorbate_slab_distance": {"type": "number"},
                     "min_lateral_image_distance": {"type": "number"},
                     "min_vacuum_thickness": {"type": "number"},
                     "require_selective_dynamics": {"type": "boolean"},
                     "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                    "adsorbate_bond_pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                            "minItems": 2,
+                            "maxItems": 2,
+                        },
+                    },
                 },
                 required=["workdirs"],
             ),
@@ -584,7 +609,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_scientific_preflight_by_task_family",
-            description="Dispatch task-family-specific structure preflight checks for adsorption, slab, defect, interface, or bulk tasks.",
+            description="Dispatch task-family structure checks; adsorption geometry requires explicit atom indices and reports review when groups or key bond pairs are missing.",
             input_schema=object_schema(
                 {
                     "task_family": {"type": "string"},
@@ -592,6 +617,17 @@ def tools() -> list[ToolSpec]:
                     "potcar_path": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
                     "slab_indices": {"type": "array", "items": {"type": "integer"}},
+                    "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                    "require_selective_dynamics": {"type": "boolean"},
+                    "adsorbate_bond_pairs": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                            "minItems": 2,
+                            "maxItems": 2,
+                        },
+                    },
                     "min_adsorbate_height": {"type": "number"},
                     "min_adsorbate_slab_distance": {"type": "number"},
                     "min_lateral_image_distance": {"type": "number"},
@@ -1762,8 +1798,12 @@ def _resolve_materials_project_live(
         requested_id = record_id or "mp-149"
         matching_docs = [doc for doc in docs if str(doc.material_id) == requested_id]
         if not matching_docs:
-            raise ValueError(f"Materials Project response did not match requested record {requested_id}")
-        structure = next((doc.structure for doc in matching_docs if getattr(doc, "structure", None)), None)
+            raise ValueError(
+                f"Materials Project response did not match requested record {requested_id}"
+            )
+        structure = next(
+            (doc.structure for doc in matching_docs if getattr(doc, "structure", None)), None
+        )
         if structure is None:
             raise ValueError("Materials Project response did not include a structure")
         raw_content = structure_to_cif(structure)
@@ -1803,9 +1843,7 @@ def _resolve_materials_project_live(
                 "bytes_hashed": None,
                 "adapter": "materials_project_mp_api",
                 "error_type": type(exc).__name__,
-                "error_message": _redact_configured_secrets(
-                    str(exc), provider=provider
-                )[:240],
+                "error_message": _redact_configured_secrets(str(exc), provider=provider)[:240],
                 "secret_values_exposed": False,
             },
         }
@@ -1825,18 +1863,24 @@ def _live_result_from_fetch(
         provider, fetch, expected_record_id=expected_record_id
     )
     mp_structure_missing = bool(
-        ok and provider and provider.get("provider_id") == "provider.materials-project"
+        ok
+        and provider
+        and provider.get("provider_id") == "provider.materials-project"
         and raw_content is None
     )
     pubchem_structure_missing = bool(
-        ok and provider and provider.get("provider_id") == "provider.pubchem"
+        ok
+        and provider
+        and provider.get("provider_id") == "provider.pubchem"
         and raw_content is None
     )
     structure_missing = mp_structure_missing or pubchem_structure_missing
     content_hash = (
         "sha256:" + hashlib.sha256(raw_content.encode("utf-8")).hexdigest()
         if raw_content is not None
-        else None if mp_structure_missing else _live_fetch_hash(fetch)
+        else None
+        if mp_structure_missing
+        else _live_fetch_hash(fetch)
     )
     return {
         "status": "ok" if ok and not structure_missing else "review",
@@ -1853,9 +1897,7 @@ def _live_result_from_fetch(
             "content_length": fetch.get("content_length"),
             "bytes_hashed": fetch.get("bytes_hashed"),
             "adapter": adapter,
-            "error_type": (
-                "ValueError" if structure_missing else fetch.get("error_type")
-            ),
+            "error_type": ("ValueError" if structure_missing else fetch.get("error_type")),
             "error_message": (
                 "Materials Project response did not match the requested material_id "
                 "or did not include its structure"
@@ -1864,7 +1906,8 @@ def _live_result_from_fetch(
                 if pubchem_structure_missing
                 else _redact_configured_secrets(
                     str(fetch.get("error_message") or ""), provider=provider
-                ) or None
+                )
+                or None
             ),
             "secret_values_exposed": False,
         },
@@ -1947,9 +1990,7 @@ def pubchem_json_to_xyz(raw_content: str, *, expected_cid: str | None) -> str:
     for compound in compounds:
         if not isinstance(compound, dict):
             continue
-        cid = str(
-            ((compound.get("id") or {}).get("id") or {}).get("cid") or ""
-        )
+        cid = str(((compound.get("id") or {}).get("id") or {}).get("cid") or "")
         if expected_cid and cid != str(expected_cid):
             continue
         atomic_numbers = (compound.get("atoms") or {}).get("element")
@@ -2132,10 +2173,7 @@ def _jarvis_record_id(record_id: str | None) -> str | None:
 
 
 def _jarvis_cif_url(record_id: str) -> str:
-    return (
-        "https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/"
-        f"{record_id}/{record_id}_prem.cif"
-    )
+    return f"https://www.ctcms.nist.gov/~knc6/jsmol/VASP-FIGS/{record_id}/{record_id}_prem.cif"
 
 
 def _materials_project_rest_url(record_id: str | None) -> str:
@@ -2695,8 +2733,17 @@ def packmol_binary_path() -> str:
 
 def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     structure_path = Path(str(arguments["structure_path"])).resolve()
-    structure = parse_poscar(structure_path)
-    adsorbate_indices = [int(index) for index in arguments["adsorbate_indices"]]
+    try:
+        structure = parse_poscar(structure_path)
+    except (OSError, ValueError) as exc:
+        return {
+            "status": "invalid",
+            "structure_path": str(structure_path),
+            "problems": [str(exc)],
+            "warnings": [],
+            "can_promote_to_success": False,
+        }
+    adsorbate_indices = [int(index) for index in arguments.get("adsorbate_indices") or []]
     slab_indices = [int(index) for index in arguments.get("slab_indices") or []]
     min_height = float(arguments.get("min_adsorbate_height") or 0.8)
     min_adsorbate_slab = float(arguments.get("min_adsorbate_slab_distance") or 0.8)
@@ -2706,7 +2753,14 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     fixed_layer_indices = [int(index) for index in arguments.get("fixed_layer_indices") or []]
     problems: list[str] = []
     warnings: list[str] = []
+    review_reasons: list[str] = []
     atom_count = len(structure["cartesian"])
+    if len(adsorbate_indices) != len(set(adsorbate_indices)):
+        problems.append("adsorbate_indices_duplicate")
+    if len(slab_indices) != len(set(slab_indices)):
+        problems.append("slab_indices_duplicate")
+    if len(fixed_layer_indices) != len(set(fixed_layer_indices)):
+        problems.append("fixed_layer_indices_duplicate")
     bad_indices = [
         index
         for index in adsorbate_indices + slab_indices + fixed_layer_indices
@@ -2718,6 +2772,10 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     slab_set = set(slab_indices)
     if adsorbate_set & slab_set:
         problems.append("adsorbate_slab_index_overlap")
+    if not adsorbate_indices:
+        review_reasons.append("adsorbate_indices_required_for_geometry_diagnostics")
+    if not slab_indices:
+        review_reasons.append("slab_indices_required_for_geometry_diagnostics")
     if problems:
         return {
             "status": "invalid",
@@ -2726,29 +2784,38 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
             "warnings": warnings,
             "atom_count": atom_count,
         }
-    if not slab_indices:
-        slab_indices = [index for index in range(atom_count) if index not in adsorbate_set]
-        warnings.append("slab_indices inferred as non-adsorbate atoms")
-    slab_set = set(slab_indices)
-    unassigned_indices = sorted(set(range(atom_count)) - adsorbate_set - slab_set)
-    if unassigned_indices:
+    groups_available = bool(adsorbate_indices and slab_indices)
+    unassigned_indices = (
+        sorted(set(range(atom_count)) - adsorbate_set - slab_set) if groups_available else []
+    )
+    if groups_available and unassigned_indices:
         problems.append("atom_group_partition_incomplete")
     fixed_layer_set = set(fixed_layer_indices)
-    if fixed_layer_set and not fixed_layer_set.issubset(slab_set):
+    if fixed_layer_set and groups_available and not fixed_layer_set.issubset(slab_set):
         problems.append("fixed_layer_indices_outside_slab")
-    height_summary = adsorption_height_summary(structure, adsorbate_indices, slab_indices)
+    height_summary = (
+        adsorption_height_summary(structure, adsorbate_indices, slab_indices)
+        if groups_available
+        else {"min_height_above_slab": None, "max_slab_z": None, "min_adsorbate_z": None}
+    )
     if (
         height_summary["min_height_above_slab"] is not None
         and height_summary["min_height_above_slab"] < min_height
     ):
         problems.append("adsorbate_too_close_to_slab")
-    nearest_distance = nearest_adsorbate_slab_distance(structure, adsorbate_indices, slab_indices)
+    nearest_distance = (
+        nearest_adsorbate_slab_distance(structure, adsorbate_indices, slab_indices)
+        if groups_available
+        else None
+    )
     if nearest_distance is not None and nearest_distance < min_adsorbate_slab:
         problems.append("adsorbate_slab_distance_too_short")
-    lateral_distance = min_lateral_image_distance(structure, adsorbate_indices)
+    lateral_distance = (
+        min_lateral_image_distance(structure, adsorbate_indices) if adsorbate_indices else None
+    )
     if lateral_distance is not None and lateral_distance < min_lateral:
         problems.append("adsorbate_periodic_image_too_close")
-    vacuum = slab_vacuum_thickness(structure)
+    vacuum = slab_vacuum_thickness(structure) if groups_available else None
     if vacuum is not None and vacuum < min_vacuum:
         problems.append("slab_vacuum_too_thin")
     selective_summary = selective_dynamics_summary(structure, fixed_layer_indices)
@@ -2758,6 +2825,28 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         problems.append("fixed_layer_indices_not_fixed")
     if fixed_layer_indices and not selective_summary["exact_fixed_mask"]:
         problems.append("fixed_layer_mask_mismatch")
+    periodic_representation = (
+        adsorption_periodic_representation(structure, adsorbate_indices)
+        if adsorbate_indices
+        else {"status": "unavailable", "reason": "explicit_adsorbate_indices_required"}
+    )
+    if periodic_representation.get("status") == "review":
+        review_reasons.append("adsorbate_xy_coordinates_cross_periodic_boundary")
+    layout = (
+        adsorption_vertical_layout(structure, adsorbate_indices, slab_indices)
+        if groups_available
+        else {"status": "unavailable", "reason": "explicit_adsorbate_and_slab_indices_required"}
+    )
+    if layout.get("status") == "review":
+        review_reasons.extend(str(item) for item in layout.get("review_reasons") or [])
+    key_bond_lengths, bond_problems = adsorption_key_bond_lengths(
+        structure,
+        adsorbate_indices,
+        arguments.get("adsorbate_bond_pairs"),
+    )
+    problems.extend(bond_problems)
+    if adsorbate_indices and arguments.get("adsorbate_bond_pairs") is None:
+        review_reasons.append("adsorbate_bond_pairs_not_provided")
     potcar_summary = None
     if arguments.get("potcar_path"):
         potcar_path = Path(str(arguments["potcar_path"])).resolve()
@@ -2765,7 +2854,7 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         if potcar_summary["symbols"] != structure["symbols"]:
             problems.append("potcar_symbol_order_mismatch")
     return {
-        "status": "ok" if not problems else "invalid",
+        "status": "invalid" if problems else "review" if review_reasons else "ok",
         "structure_path": str(structure_path),
         "atom_count": atom_count,
         "symbols": structure["symbols"],
@@ -2777,10 +2866,14 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         "nearest_adsorbate_slab_distance": nearest_distance,
         "min_lateral_image_distance": lateral_distance,
         "vacuum_thickness": vacuum,
+        "periodic_representation": periodic_representation,
+        "vertical_layout": layout,
+        "key_bond_lengths": key_bond_lengths,
         "selective_dynamics": selective_summary,
         "potcar_summary": potcar_summary,
         "problems": problems,
         "warnings": warnings,
+        "review_reasons": list(dict.fromkeys(review_reasons)),
     }
 
 
@@ -2793,10 +2886,19 @@ def structure_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict:
         results.append(structure_adsorption_preflight(item_args))
     consistency_summary = adsorption_batch_consistency_summary(results)
     return {
-        "status": "ok" if all(result["status"] == "ok" for result in results) else "invalid",
+        "status": (
+            "invalid"
+            if any(result["status"] == "invalid" for result in results)
+            else "review"
+            if any(result["status"] == "review" for result in results)
+            else "ok"
+        ),
         "count": len(results),
         "invalid_paths": [
-            result["structure_path"] for result in results if result["status"] != "ok"
+            result["structure_path"] for result in results if result["status"] == "invalid"
+        ],
+        "review_paths": [
+            result["structure_path"] for result in results if result["status"] == "review"
         ],
         "consistency_summary": consistency_summary,
         "results": results,
@@ -2879,7 +2981,7 @@ def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict
                 }
             )
             continue
-        atom_sets = infer_adsorption_atom_sets(structure_path, arguments)
+        atom_sets = explicit_adsorption_atom_sets(arguments)
         item_args = dict(arguments)
         item_args["structure_path"] = str(structure_path)
         item_args["adsorbate_indices"] = atom_sets["adsorbate_indices"]
@@ -2889,7 +2991,6 @@ def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict
         item_args.pop("remote_fixture_mode", None)
         item_args.pop("remote_max_file_bytes", None)
         item_args.pop("structure_filename", None)
-        item_args.pop("adsorbate_symbols", None)
         potcar_path = snapshot_dir / "POTCAR"
         if potcar_path.exists():
             item_args["potcar_path"] = str(potcar_path)
@@ -2984,21 +3085,9 @@ def normalize_structure_model_type(arguments: JsonDict, structure_path: Path) ->
     return "unknown"
 
 
-def infer_adsorption_atom_sets(structure_path: Path, arguments: JsonDict) -> JsonDict:
-    structure = parse_poscar(structure_path)
-    atom_count = len(structure["atom_symbols"])
+def explicit_adsorption_atom_sets(arguments: JsonDict) -> JsonDict:
     adsorbate_indices = [int(index) for index in arguments.get("adsorbate_indices") or []]
-    if not adsorbate_indices:
-        adsorbate_symbols = {str(symbol) for symbol in arguments.get("adsorbate_symbols") or []}
-        adsorbate_indices = [
-            index
-            for index, symbol in enumerate(structure["atom_symbols"])
-            if symbol in adsorbate_symbols
-        ]
     slab_indices = [int(index) for index in arguments.get("slab_indices") or []]
-    if not slab_indices:
-        adsorbate_set = set(adsorbate_indices)
-        slab_indices = [index for index in range(atom_count) if index not in adsorbate_set]
     return {"adsorbate_indices": adsorbate_indices, "slab_indices": slab_indices}
 
 
@@ -3150,12 +3239,9 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
                 surface_normal=normal,
             )
             projection_origin = float(surface["slab_projection_origin_angstrom"])
-            top_projection = projection_origin + max(
-                surface["projection_by_source_index"].values()
-            )
+            top_projection = projection_origin + max(surface["projection_by_source_index"].values())
             anchor_projection = projection_origin + sum(
-                surface["projection_by_source_index"][atom_index]
-                for atom_index in top_indices
+                surface["projection_by_source_index"][atom_index] for atom_index in top_indices
             ) / len(top_indices)
             anchor_branch_shift = anchor_projection - sum(
                 anchor[axis] * normal[axis] for axis in range(3)
@@ -3168,8 +3254,7 @@ def structure_build_adsorption_sites(arguments: JsonDict) -> JsonDict:
                 for _symbol, coord in adsorbates
             ]
             lowest_adsorbate_projection = min(
-                sum(coord[axis] * normal[axis] for axis in range(3))
-                for coord in unshifted
+                sum(coord[axis] * normal[axis] for axis in range(3)) for coord in unshifted
             )
             normal_shift = top_projection + height - lowest_adsorbate_projection
             shifted_adsorbates = [
@@ -3388,8 +3473,7 @@ def infer_slab_layers(
 
     wrapped = sorted(
         (
-            sum(structure["cartesian"][index][axis] * normal[axis] for axis in range(3))
-            % period,
+            sum(structure["cartesian"][index][axis] * normal[axis] for axis in range(3)) % period,
             index,
         )
         for index in substrate_indices
@@ -3422,7 +3506,10 @@ def infer_slab_layers(
     layers: list[JsonDict] = []
     layer_by_source_index: dict[int, int] = {}
     for atom_index, projection in ordered:
-        if not layers or projection - float(layers[-1]["projection_min_angstrom"]) > tolerance_angstrom:
+        if (
+            not layers
+            or projection - float(layers[-1]["projection_min_angstrom"]) > tolerance_angstrom
+        ):
             layer_id = len(layers)
             layers.append(
                 {
@@ -3462,14 +3549,14 @@ def infer_slab_layers(
     }
 
 
-def adsorption_poscar_identity_map(normalized: JsonDict) -> tuple[list[JsonDict], list[int], list[int]]:
+def adsorption_poscar_identity_map(
+    normalized: JsonDict,
+) -> tuple[list[JsonDict], list[int], list[int]]:
     identities = normalized.get("atom_identity") or []
     atom_symbols = normalized["atom_symbols"]
     if len(identities) != len(atom_symbols):
         raise ValueError("atom identity records must match the normalized POSCAR atom count")
-    flags = normalized.get("selective_flags") or [
-        [True, True, True] for _ in atom_symbols
-    ]
+    flags = normalized.get("selective_flags") or [[True, True, True] for _ in atom_symbols]
     if len(flags) != len(atom_symbols):
         raise ValueError("selective dynamics flags must match the normalized POSCAR atom count")
     identity_map = []
@@ -3592,9 +3679,9 @@ def verify_adsorption_poscar_roundtrip(
     for rows in source_groups.values():
         source_count = int(rows[0]["source_atom_count"])
         source_indices = sorted(int(row["source_atom_index"]) for row in rows)
-        if any(int(row["source_atom_count"]) != source_count for row in rows) or source_indices != list(
-            range(source_count)
-        ):
+        if any(
+            int(row["source_atom_count"]) != source_count for row in rows
+        ) or source_indices != list(range(source_count)):
             blockers.append("atom_identity_source_index_mismatch")
     if actual_symbols != expected_symbols or len(parsed["cartesian"]) != atom_count:
         blockers.append("poscar_atom_order_mismatch")
@@ -3612,9 +3699,7 @@ def verify_adsorption_poscar_roundtrip(
         )
         if max_coordinate_error > 1e-7:
             blockers.append("poscar_coordinate_roundtrip_mismatch")
-    actual_flags = parsed.get("selective_flags") or [
-        [True, True, True] for _ in range(atom_count)
-    ]
+    actual_flags = parsed.get("selective_flags") or [[True, True, True] for _ in range(atom_count)]
     selective_present, raw_flag_tokens = read_poscar_selective_flag_tokens(poscar_path, atom_count)
     expected_selective = bool(normalized.get("selective_dynamics"))
     if freeze_policy["mode"] == "bottom_layers":
@@ -3622,8 +3707,8 @@ def verify_adsorption_poscar_roundtrip(
     raw_flags_valid = (
         len(raw_flag_tokens) == atom_count
         and all(
-        len(tokens) == 3 and all(token in {"T", "F"} for token in tokens)
-        for tokens in raw_flag_tokens
+            len(tokens) == 3 and all(token in {"T", "F"} for token in tokens)
+            for tokens in raw_flag_tokens
         )
         if selective_present
         else not expected_selective and not raw_flag_tokens
@@ -3661,8 +3746,7 @@ def verify_adsorption_poscar_roundtrip(
         expected_policy_fixed = {
             int(row["poscar_index"])
             for row in identity_map
-            if row["role"] == "substrate"
-            and int(row["source_atom_index"]) in fixed_source_indices
+            if row["role"] == "substrate" and int(row["source_atom_index"]) in fixed_source_indices
         }
         for poscar_index in expected_policy_fixed:
             if actual_flags[poscar_index] != [False, False, False]:
@@ -3678,9 +3762,7 @@ def verify_adsorption_poscar_roundtrip(
                     break
     checks = {
         "identity_map_is_complete_and_ordered": "pass"
-        if not any(
-            issue.startswith("atom_identity_") for issue in blockers
-        )
+        if not any(issue.startswith("atom_identity_") for issue in blockers)
         else "fail",
         "elements_and_atom_order_roundtrip": "pass"
         if "poscar_atom_order_mismatch" not in blockers
@@ -3691,9 +3773,7 @@ def verify_adsorption_poscar_roundtrip(
         "selective_dynamics_marker_roundtrip": "pass"
         if selective_present == expected_selective
         else "fail",
-        "selective_dynamics_tokens_are_T_or_F": "pass"
-        if raw_flags_valid
-        else "fail",
+        "selective_dynamics_tokens_are_T_or_F": "pass" if raw_flags_valid else "fail",
         "selective_dynamics_roundtrip": "pass"
         if "poscar_selective_dynamics_roundtrip_mismatch" not in blockers
         else "fail",
@@ -3702,14 +3782,20 @@ def verify_adsorption_poscar_roundtrip(
         else "fail",
     }
     if freeze_policy["mode"] == "bottom_layers":
-        checks["bottom_layers_are_fully_fixed"] = "pass" if not any(
-            issue in blockers
-            for issue in (
-                "selected_bottom_layer_atom_not_fully_fixed",
-                "substrate_layer_identity_mismatch",
+        checks["bottom_layers_are_fully_fixed"] = (
+            "pass"
+            if not any(
+                issue in blockers
+                for issue in (
+                    "selected_bottom_layer_atom_not_fully_fixed",
+                    "substrate_layer_identity_mismatch",
+                )
             )
-        ) else "fail"
-        checks["adsorbate_remains_mobile"] = "pass" if "adsorbate_atom_is_constrained" not in blockers else "fail"
+            else "fail"
+        )
+        checks["adsorbate_remains_mobile"] = (
+            "pass" if "adsorbate_atom_is_constrained" not in blockers else "fail"
+        )
     return {
         "status": "verified" if not blockers else "blocked",
         "checks": checks,
@@ -3910,6 +3996,9 @@ def structure_scientific_preflight_by_task_family(arguments: JsonDict) -> JsonDi
             "potcar_path": arguments.get("potcar_path"),
             "adsorbate_indices": arguments.get("adsorbate_indices") or [],
             "slab_indices": arguments.get("slab_indices") or [],
+            "fixed_layer_indices": arguments.get("fixed_layer_indices") or [],
+            "require_selective_dynamics": arguments.get("require_selective_dynamics"),
+            "adsorbate_bond_pairs": arguments.get("adsorbate_bond_pairs"),
             "min_adsorbate_height": arguments.get("min_adsorbate_height") or 0.8,
             "min_adsorbate_slab_distance": arguments.get("min_adsorbate_slab_distance") or 0.8,
             "min_lateral_image_distance": arguments.get("min_lateral_image_distance") or 6.0,
@@ -3937,7 +4026,8 @@ def structure_scientific_preflight_by_task_family(arguments: JsonDict) -> JsonDi
 
 def adsorption_batch_consistency_summary(results: list[JsonDict]) -> JsonDict:
     valid = [result for result in results if result["status"] == "ok"]
-    invalid = [result for result in results if result["status"] != "ok"]
+    review = [result for result in results if result["status"] == "review"]
+    invalid = [result for result in results if result["status"] == "invalid"]
     element_orders = unique_lists(result["symbols"] for result in results)
     potcar_orders = unique_lists(
         result["potcar_summary"]["symbols"] for result in results if result.get("potcar_summary")
@@ -3951,6 +4041,7 @@ def adsorption_batch_consistency_summary(results: list[JsonDict]) -> JsonDict:
             problem_counts[problem] = problem_counts.get(problem, 0) + 1
     return {
         "valid_count": len(valid),
+        "review_count": len(review),
         "invalid_count": len(invalid),
         "element_orders": element_orders,
         "potcar_orders": potcar_orders,
@@ -3977,16 +4068,21 @@ def unique_lists(values: object) -> list[list[object]]:
 
 
 def parse_poscar(path: Path) -> JsonDict:
-    lines = [
-        line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-    ]
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     if len(lines) < 8:
-        raise ValueError("POSCAR/CONTCAR has fewer than 8 lines")
-    scale = float(lines[1].split()[0])
-    if not math.isfinite(scale) or scale == 0:
-        raise ValueError("POSCAR scale factor must be finite and nonzero")
+        raise ValueError("poscar_too_short")
+    scale_fields = lines[1].split()
+    if len(scale_fields) not in {1, 3}:
+        raise ValueError("poscar_scale_invalid")
+    scale_factors = [float(value) for value in scale_fields]
+    if any(not math.isfinite(value) or value == 0 for value in scale_factors):
+        raise ValueError("poscar_scale_invalid")
+    if len(scale_factors) == 3 and any(value < 0 for value in scale_factors):
+        raise ValueError("poscar_scale_invalid")
     raw_lattice = [[float(value) for value in lines[index].split()[:3]] for index in range(2, 5)]
-    if scale < 0:
+    if any(len(row) != 3 or not all(math.isfinite(value) for value in row) for row in raw_lattice):
+        raise ValueError("poscar_lattice_invalid")
+    if len(scale_factors) == 1 and scale_factors[0] < 0:
         raw_volume = abs(
             raw_lattice[0][0]
             * (raw_lattice[1][1] * raw_lattice[2][2] - raw_lattice[1][2] * raw_lattice[2][1])
@@ -3997,37 +4093,67 @@ def parse_poscar(path: Path) -> JsonDict:
         )
         if not math.isfinite(raw_volume) or raw_volume <= 1e-12:
             raise ValueError("cannot apply negative POSCAR scale to a singular lattice")
-        scale = (abs(scale) / raw_volume) ** (1.0 / 3.0)
-    lattice = [
-        [value * scale for value in row] for row in raw_lattice
-    ]
+        scale_factors = [(abs(scale_factors[0]) / raw_volume) ** (1.0 / 3.0)]
+    scale_xyz = scale_factors * 3 if len(scale_factors) == 1 else scale_factors
+    lattice = [[value * scale_xyz[axis] for axis, value in enumerate(row)] for row in raw_lattice]
+    determinant = (
+        lattice[0][0] * (lattice[1][1] * lattice[2][2] - lattice[1][2] * lattice[2][1])
+        - lattice[0][1] * (lattice[1][0] * lattice[2][2] - lattice[1][2] * lattice[2][0])
+        + lattice[0][2] * (lattice[1][0] * lattice[2][1] - lattice[1][1] * lattice[2][0])
+    )
+    if not math.isfinite(determinant) or abs(determinant) <= 1e-12:
+        raise ValueError("poscar_lattice_singular")
     symbols = lines[5].split()
-    counts = [int(float(value)) for value in lines[6].split()]
-    if len(symbols) != len(counts):
-        raise ValueError("POSCAR symbol/count lengths differ")
+    if not symbols or any(not re.fullmatch(r"[A-Z][a-z]?", symbol) for symbol in symbols):
+        raise ValueError("poscar_element_symbols_invalid")
+    counts_fields = lines[6].split()
+    if not counts_fields or any(not re.fullmatch(r"\d+", value) for value in counts_fields):
+        raise ValueError("poscar_atom_counts_invalid")
+    counts = [int(value) for value in counts_fields]
+    if len(symbols) != len(counts) or any(count < 0 for count in counts) or sum(counts) < 1:
+        raise ValueError("poscar_symbol_count_mismatch")
     cursor = 7
-    selective = lines[cursor].lower().startswith("s")
+    selective = lines[cursor].strip().lower().startswith("s")
     if selective:
         cursor += 1
-    coordinate_mode = lines[cursor].lower()
+    mode_fields = lines[cursor].strip().lower().split()
+    coordinate_mode = mode_fields[0] if mode_fields else ""
+    if coordinate_mode not in {"d", "direct", "c", "cartesian", "k"}:
+        raise ValueError("poscar_coordinate_mode_invalid")
     cursor += 1
+    atom_count = sum(counts)
+    if len(lines) < cursor + atom_count:
+        raise ValueError("poscar_coordinate_count_mismatch")
     atom_symbols = [
         symbol for symbol, count in zip(symbols, counts, strict=True) for _ in range(count)
     ]
-    coordinates = [
-        [float(value) for value in lines[cursor + index].split()[:3]]
-        for index in range(sum(counts))
-    ]
+    coordinates: list[list[float]] = []
     selective_flags = []
-    if selective:
-        for index in range(sum(counts)):
-            parts = lines[cursor + index].split()
-            selective_flags.append([part.upper().startswith("T") for part in parts[3:6]])
-    if coordinate_mode.startswith("d"):
+    for index in range(atom_count):
+        parts = lines[cursor + index].split()
+        if len(parts) < 3:
+            raise ValueError("poscar_coordinate_invalid")
+        try:
+            coordinate = [float(value) for value in parts[:3]]
+        except ValueError as exc:
+            raise ValueError("poscar_coordinate_invalid") from exc
+        if not all(math.isfinite(value) for value in coordinate):
+            raise ValueError("poscar_nonfinite_coordinate")
+        coordinates.append(coordinate)
+        if selective:
+            flags = parts[3:6]
+            if len(flags) != 3 or any(flag.upper() not in {"T", "F"} for flag in flags):
+                raise ValueError("poscar_selective_flags_invalid")
+            selective_flags.append([flag.upper() == "T" for flag in flags])
+    if any(line.strip() for line in lines[cursor + atom_count :]):
+        raise ValueError("poscar_nonempty_trailing_content")
+    if coordinate_mode in {"d", "direct"}:
         cartesian = [frac_to_cart(coord, lattice) for coord in coordinates]
         fractional = coordinates
     else:
-        cartesian = [[value * scale for value in coord] for coord in coordinates]
+        cartesian = [
+            [value * scale_xyz[axis] for axis, value in enumerate(coord)] for coord in coordinates
+        ]
         fractional = [cart_to_frac(coord, lattice) for coord in cartesian]
     return {
         "symbols": symbols,
@@ -4085,6 +4211,158 @@ def invert_3x3(matrix: list[list[float]], determinant: float) -> list[list[float
     ]
 
 
+def adsorption_periodic_representation(
+    structure: JsonDict, adsorbate_indices: list[int]
+) -> JsonDict:
+    fractional = structure["fractional"]
+    axis_summaries = {}
+    shifts = [0.0, 0.0, 0.0]
+    for axis, name in ((0, "x"), (1, "y")):
+        values = [float(fractional[index][axis]) for index in adsorbate_indices]
+        wrapped = sorted(value % 1.0 for value in values)
+        gaps = [
+            (wrapped[(index + 1) % len(wrapped)] - wrapped[index]) % 1.0
+            for index in range(len(wrapped))
+        ]
+        largest_gap_index = max(range(len(gaps)), key=gaps.__getitem__)
+        arc_start = wrapped[(largest_gap_index + 1) % len(wrapped)]
+        arc_width = max(0.0, 1.0 - gaps[largest_gap_index])
+        center = (arc_start + arc_width / 2.0) % 1.0
+        raw_span = max(values) - min(values)
+        crosses_boundary = raw_span > 0.5 and arc_width + 1e-8 < raw_span
+        shift = (0.5 - center) % 1.0 if crosses_boundary else 0.0
+        if shift > 0.5:
+            shift -= 1.0
+        shifts[axis] = shift
+        axis_summaries[name] = {
+            "raw_fractional_span": raw_span,
+            "minimum_periodic_span": arc_width,
+            "crosses_cell_boundary": crosses_boundary,
+            "whole_system_translation_fractional": shift,
+            "center_after_translation_fractional": (center + shift) % 1.0,
+            "continuous_inside_cell_after_translation": arc_width < 1.0 - 1e-8,
+        }
+    translated_preview = [
+        [
+            (coordinate[0] + shifts[0]) % 1.0,
+            (coordinate[1] + shifts[1]) % 1.0,
+            coordinate[2],
+        ]
+        for coordinate in fractional
+    ]
+    needs_review = any(item["crosses_cell_boundary"] for item in axis_summaries.values())
+    return {
+        "status": "review" if needs_review else "ok",
+        "in_plane_axes": axis_summaries,
+        "whole_system_translation_fractional": shifts,
+        "whole_system_fractional_preview": translated_preview,
+        "preserves_relative_geometry": True,
+        "z_coordinates_unchanged": True,
+        "writes_structure": False,
+    }
+
+
+def adsorption_vertical_layout(
+    structure: JsonDict, adsorbate_indices: list[int], slab_indices: list[int]
+) -> JsonDict:
+    fractional = structure["fractional"]
+    lattice = structure["lattice"]
+    slab_z = [fractional[index][2] for index in slab_indices]
+    adsorbate_z = [fractional[index][2] for index in adsorbate_indices]
+    a, b, c = lattice
+    cross_ab = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    area_ab = math.sqrt(sum(value * value for value in cross_ab))
+    cell_volume = abs(
+        a[0] * (b[1] * c[2] - b[2] * c[1])
+        - a[1] * (b[0] * c[2] - b[2] * c[0])
+        + a[2] * (b[0] * c[1] - b[1] * c[0])
+    )
+    c_height = cell_volume / area_ab if area_ab > 1e-12 else None
+    highest_z = max(fractional[index][2] for index in range(len(fractional)))
+    vacuum_above = (1.0 - highest_z) * c_height if c_height is not None else None
+    above = min(adsorbate_z) > max(slab_z)
+    reasons = []
+    if not above:
+        reasons.append("adsorbate_not_above_substrate_z")
+    if highest_z > 1.0 + 1e-8 or highest_z < -1e-8:
+        reasons.append("highest_atom_outside_cell_z_range")
+    return {
+        "status": "review" if reasons else "ok",
+        "slab_fractional_z_range": [min(slab_z), max(slab_z)],
+        "adsorbate_fractional_z_range": [min(adsorbate_z), max(adsorbate_z)],
+        "adsorbate_above_substrate_z": above,
+        "highest_atom_fractional_z": highest_z,
+        "cell_c_height_angstrom": c_height,
+        "vacuum_above_highest_atom_angstrom": vacuum_above,
+        "review_reasons": reasons,
+        "z_geometry_modified": False,
+    }
+
+
+def adsorption_key_bond_lengths(
+    structure: JsonDict, adsorbate_indices: list[int], raw_pairs: object
+) -> tuple[list[JsonDict] | None, list[str]]:
+    if raw_pairs is None:
+        return None, []
+    if not isinstance(raw_pairs, list):
+        return None, ["adsorbate_bond_pairs_invalid"]
+    adsorbate_set = set(adsorbate_indices)
+    lengths = []
+    problems = []
+    seen: set[tuple[int, int]] = set()
+    for pair in raw_pairs:
+        if (
+            not isinstance(pair, (list, tuple))
+            or len(pair) != 2
+            or any(type(index) is not int for index in pair)
+        ):
+            problems.append("adsorbate_bond_pairs_invalid")
+            continue
+        first, second = pair
+        normalized = tuple(sorted((first, second)))
+        if first == second or not set(normalized).issubset(adsorbate_set):
+            problems.append("adsorbate_bond_pair_outside_adsorbate_indices")
+            continue
+        if normalized in seen:
+            problems.append("adsorbate_bond_pairs_duplicate")
+            continue
+        seen.add(normalized)
+        lengths.append(
+            {
+                "indices": [first, second],
+                "elements": [structure["atom_symbols"][first], structure["atom_symbols"][second]],
+                "distance_angstrom": minimum_in_plane_image_distance(structure, first, second),
+            }
+        )
+    return lengths, list(dict.fromkeys(problems))
+
+
+def minimum_in_plane_image_distance(
+    structure: JsonDict, first_index: int, second_index: int
+) -> float:
+    first = structure["fractional"][first_index]
+    second = structure["fractional"][second_index]
+    fractional_delta = [second[axis] - first[axis] for axis in range(3)]
+    lattice = structure["lattice"]
+    base_shift_a = -round(fractional_delta[0])
+    base_shift_b = -round(fractional_delta[1])
+    return min(
+        math.sqrt(
+            sum(
+                (
+                    (fractional_delta[0] + shift_a) * lattice[0][axis]
+                    + (fractional_delta[1] + shift_b) * lattice[1][axis]
+                    + fractional_delta[2] * lattice[2][axis]
+                )
+                ** 2
+                for axis in range(3)
+            )
+        )
+        for shift_a in (base_shift_a - 1, base_shift_a, base_shift_a + 1)
+        for shift_b in (base_shift_b - 1, base_shift_b, base_shift_b + 1)
+    )
+
+
 def adsorption_height_summary(
     structure: JsonDict, adsorbate_indices: list[int], slab_indices: list[int]
 ) -> JsonDict:
@@ -4105,16 +4383,10 @@ def nearest_adsorbate_slab_distance(
 ) -> float | None:
     if not adsorbate_indices or not slab_indices:
         return None
-    cartesian = structure["cartesian"]
     nearest = None
     for ads_index in adsorbate_indices:
         for slab_index in slab_indices:
-            distance = math.sqrt(
-                sum(
-                    (cartesian[ads_index][axis] - cartesian[slab_index][axis]) ** 2
-                    for axis in range(3)
-                )
-            )
+            distance = minimum_in_plane_image_distance(structure, ads_index, slab_index)
             nearest = distance if nearest is None else min(nearest, distance)
     return nearest
 
@@ -4171,8 +4443,7 @@ def min_lateral_image_distance(structure: JsonDict, adsorbate_indices: list[int]
         ]:
             shifted = [frac[0] + shift_a, frac[1] + shift_b, frac[2]]
             delta = [
-                (shifted[0] - frac[0]) * lattice[0][axis]
-                + (shifted[1] - frac[1]) * lattice[1][axis]
+                (shifted[0] - frac[0]) * lattice[0][axis] + shift_b * lattice[1][axis]
                 for axis in range(3)
             ]
             distance = math.sqrt(sum(value * value for value in delta))
@@ -4244,8 +4515,7 @@ def write_poscar(path: Path, structure: JsonDict, title: str) -> None:
             lines.append(line)
     else:
         lines.extend(
-            " ".join(f"{value:.10g}" for value in coord)
-            for coord in normalized["cartesian"]
+            " ".join(f"{value:.10g}" for value in coord) for coord in normalized["cartesian"]
         )
     write_new_text(path, "\n".join(lines) + "\n", encoding="utf-8")
 
@@ -4379,15 +4649,15 @@ def normalize_structure_order(structure: JsonDict) -> JsonDict:
             grouped[symbol] = []
             symbols.append(symbol)
         grouped[symbol].append((source_index, coord))
-    source_indices = [
-        source_index for symbol in symbols for source_index, _ in grouped[symbol]
-    ]
+    source_indices = [source_index for symbol in symbols for source_index, _ in grouped[symbol]]
     cartesian = [coord for symbol in symbols for _, coord in grouped[symbol]]
     selective_dynamics = bool(structure.get("selective_dynamics"))
     source_flags = structure.get("selective_flags") or []
     if selective_dynamics and len(source_flags) != len(structure["atom_symbols"]):
         raise ValueError("selective dynamics flags must match atom count")
-    selective_flags = [list(source_flags[index]) for index in source_indices] if selective_dynamics else []
+    selective_flags = (
+        [list(source_flags[index]) for index in source_indices] if selective_dynamics else []
+    )
     normalized = {
         "symbols": symbols,
         "counts": [len(grouped[symbol]) for symbol in symbols],
@@ -4486,9 +4756,7 @@ def adsorption_site_anchor(
         if site == "top":
             return list(top_atoms[0])
         if site == "bridge" and len(top_atoms) >= 2:
-            return [
-                (top_atoms[0][axis] + top_atoms[1][axis]) / 2 for axis in range(3)
-            ]
+            return [(top_atoms[0][axis] + top_atoms[1][axis]) / 2 for axis in range(3)]
         return [sum(coord[axis] for coord in top_atoms) / len(top_atoms) for axis in range(3)]
     top_atom = max(cartesian, key=lambda coord: coord[2])
     if site == "top":

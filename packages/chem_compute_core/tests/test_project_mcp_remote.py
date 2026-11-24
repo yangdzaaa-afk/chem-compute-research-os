@@ -188,7 +188,7 @@ def test_remote_cluster_mcp_returns_audited_profile_without_ssh(tmp_path: Path) 
         assert set(runner_profile["allowed_commands"]) == {
             "sbatch",
             "squeue",
-                "sstat",
+            "sstat",
             "sacct",
             "tail",
             "sha256sum",
@@ -420,12 +420,12 @@ def test_remote_run_command_allows_bounded_readonly_probe_without_ticket_or_root
     )
     assert payload["status"] == "completed"
     assert calls[-1]["remote_command"].startswith("/bin/bash -lc ")
-    assert 'PATH=/usr/bin:/bin:/usr/sbin:/sbin' in calls[-1]["remote_command"]
+    assert "PATH=/usr/bin:/bin:/usr/sbin:/sbin" in calls[-1]["remote_command"]
     assert 'command -v "$requested_executable"' in calls[-1]["remote_command"]
     assert 'readlink -f -- "$executable_candidate"' in calls[-1]["remote_command"]
     assert 'exec "$resolved_executable" "$@"' in calls[-1]["remote_command"]
     assert 'case "$resolved_executable" in' in calls[-1]["remote_command"]
-    assert 'shift 1' in calls[-1]["remote_command"]
+    assert "shift 1" in calls[-1]["remote_command"]
     assert calls[-1]["remote_command"].endswith("-- 'hostname'")
     assert calls[-1]["target"] == "yzw-cluster"
     assert calls[-1]["side_effect_level"] == "P3_remote_probe"
@@ -476,9 +476,7 @@ def test_remote_run_command_allows_bounded_readonly_probe_without_ticket_or_root
         "REMOTE_TARGET_ALIASES",
         {"default": "-oProxyCommand=evil"},
     )
-    payload = chem_mcp_server.remote_run_command(
-        {"target": "default", "executable": "hostname"}
-    )
+    payload = chem_mcp_server.remote_run_command({"target": "default", "executable": "hostname"})
     assert payload["status"] == "BLOCK"
     assert payload["failure_class"] == "remote_target_invalid"
     assert len(calls) == 2
@@ -503,7 +501,7 @@ def test_remote_run_command_calls_transport_with_supported_arguments(
     assert payload["status"] == "completed"
     assert len(calls) == 1
     assert calls[0]["command"][-1].startswith("/bin/bash -lc ")
-    assert 'PATH=/usr/bin:/bin:/usr/sbin:/sbin' in calls[0]["command"][-1]
+    assert "PATH=/usr/bin:/bin:/usr/sbin:/sbin" in calls[0]["command"][-1]
     assert calls[0]["command"][-1].endswith("-- 'hostname'")
     assert calls[0]["expected_outputs"] == []
     assert calls[0]["side_effect_level"] == "P3_remote_probe"
@@ -1058,12 +1056,8 @@ def test_remote_scheduler_sstat_preserves_missing_and_empty_metrics(
         "run_remote_process",
         lambda **kwargs: {"status": "completed", "stdout": next(outputs), "exit_code": 0},
     )
-    partial = chem_mcp_server.remote_scheduler(
-        {"scheduler_command": "sstat", "args": ["44681.0"]}
-    )
-    empty = chem_mcp_server.remote_scheduler(
-        {"scheduler_command": "sstat", "args": ["44682.0"]}
-    )
+    partial = chem_mcp_server.remote_scheduler({"scheduler_command": "sstat", "args": ["44681.0"]})
+    empty = chem_mcp_server.remote_scheduler({"scheduler_command": "sstat", "args": ["44682.0"]})
 
     assert partial["usage_status"] == "partial"
     metrics = partial["job_steps"][0]["metrics"]
@@ -1095,9 +1089,7 @@ def test_remote_scheduler_sstat_and_unknown_command_return_structured_blocks(
     invalid = chem_mcp_server.remote_scheduler(
         {"scheduler_command": "sstat", "args": ["44681; touch /tmp/pwn"]}
     )
-    unsupported = chem_mcp_server.remote_scheduler(
-        {"scheduler_command": "squeue; touch /tmp/pwn"}
-    )
+    unsupported = chem_mcp_server.remote_scheduler({"scheduler_command": "squeue; touch /tmp/pwn"})
     assert invalid["failure_class"] == "invalid_sstat_request"
     assert unsupported["failure_class"] == "unsupported_scheduler_command"
     assert invalid["remote_scheduler_mutation_executed"] is False
@@ -1884,9 +1876,11 @@ def test_scheduler_read_retries_one_transient_ssh_close(monkeypatch, tool_id, se
         "stdout": "",
         "stderr": "Connection closed by 192.0.2.1 port 22",
     }
-    next_receipt = {"status": "completed", "stdout": "scheduler rows"} if (
-        second_status == "completed"
-    ) else closed
+    next_receipt = (
+        {"status": "completed", "stdout": "scheduler rows"}
+        if (second_status == "completed")
+        else closed
+    )
     calls = []
 
     def run(**kwargs):
@@ -2342,12 +2336,10 @@ def test_remote_vasp_monitor_snapshot_filters_queue_by_project_prefix() -> None:
         source="queue",
         payload="\n".join(
             [
-                "41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|"
-                f"{project_root}/run-a",
+                f"41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{project_root}/run-a",
                 "41545|52cores|vasp-neb|gengzi|PENDING|00:00|1|(Priority)|"
                 "/home/gengzi/wrq/other/run",
-                "41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|"
-                f"{project_root}/run-a",
+                f"41544|52cores|vasp-neb|gengzi|RUNNING|01:00|1|cn5|{project_root}/run-a",
             ]
         ),
     )
@@ -2610,7 +2602,8 @@ def test_remote_vasp_monitor_snapshot_reports_walltime_budget_risk() -> None:
     )
 
     warning = next(
-        item for item in payload["warning_classes"]
+        item
+        for item in payload["warning_classes"]
         if item["warning_class"] == "WALLTIME_BUDGET_RISK"
     )
     assert warning["count"] == 1
@@ -2644,8 +2637,7 @@ def test_remote_vasp_monitor_snapshot_does_not_infer_risk_without_finite_time() 
     )
 
     assert not any(
-        item["warning_class"] == "WALLTIME_BUDGET_RISK"
-        for item in payload["warning_classes"]
+        item["warning_class"] == "WALLTIME_BUDGET_RISK" for item in payload["warning_classes"]
     )
 
 
@@ -2670,8 +2662,7 @@ def test_remote_vasp_monitor_snapshot_does_not_misattribute_nested_output_to_job
     )
 
     assert not any(
-        item["warning_class"] == "WALLTIME_BUDGET_RISK"
-        for item in payload["warning_classes"]
+        item["warning_class"] == "WALLTIME_BUDGET_RISK" for item in payload["warning_classes"]
     )
 
 
@@ -2751,7 +2742,7 @@ def test_background_science_snapshot_reads_only_stable_bounded_poscar_pair():
     assert "stat -c" in command and "%s:%y" in command
     assert 'head -c "$2"' in command
     assert '"$before" = "$after"' in command
-    assert "tail -c \"$2\"" not in command
+    assert 'tail -c "$2"' not in command
 
 
 def test_remote_vasp_monitor_snapshot_keeps_failed_parser_path_audit_evidence() -> None:
@@ -3095,10 +3086,7 @@ def test_remote_vasp_monitor_snapshot_splits_long_command_batches(
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     remote_cluster = importlib.import_module("servers.remote_cluster")
     calls: list[dict[str, Any]] = []
-    workdirs = [
-        f"/home/gengzi/yzw/vasp/projects/{'x' * 400}/run-{index}"
-        for index in range(16)
-    ]
+    workdirs = [f"/home/gengzi/yzw/vasp/projects/{'x' * 400}/run-{index}" for index in range(16)]
 
     def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
         calls.append(kwargs)
@@ -3149,12 +3137,24 @@ def test_remote_vasp_monitor_snapshot_keeps_valid_workdirs_when_one_is_outside_r
     good_workdir = "/safe/project/good"
     blocked_workdir = "/etc/passwd"
     calls: list[dict[str, Any]] = []
+    fixture = monitor_snapshot_fixture(workdir=good_workdir)
+    for filename, content in (
+        ("INCAR", "ENCUT=400\n"),
+        ("POSCAR", "good POSCAR\n"),
+        ("CONTCAR", "good CONTCAR\n"),
+    ):
+        fixture += monitor_parser_file_frame(
+            source="parser_file",
+            requested_path=f"{good_workdir}/{filename}",
+            resolved_path=f"{good_workdir}/{filename}",
+            payload=content,
+        )
 
     def fake_snapshot_process(**kwargs: Any) -> dict[str, Any]:
         calls.append(kwargs)
         return {
             "status": "completed",
-            "stdout": monitor_snapshot_fixture(workdir=good_workdir),
+            "stdout": fixture,
             "stderr": "",
             "client_workdir": str(ROOT),
             "stdout_truncated": False,
@@ -3170,6 +3170,7 @@ def test_remote_vasp_monitor_snapshot_keeps_valid_workdirs_when_one_is_outside_r
             "job_ids": ["41544"],
             "workdirs": [good_workdir, blocked_workdir],
             "include_parser_files": True,
+            "include_structure_files": True,
         }
     )
 
@@ -3192,6 +3193,13 @@ def test_remote_vasp_monitor_snapshot_keeps_valid_workdirs_when_one_is_outside_r
         if item["source_id"] == f"parser_guard:{blocked_workdir}"
     )
     assert parser_guard["status"] == "failed"
+    assert parser_guard["error"]["failure_class"] == "remote_path_outside_configured_root"
+    good_structure_paths = {
+        item["path_observation"]["requested_path"]
+        for item in payload["logs"]
+        if item["source_ref"].startswith("parser_file:")
+    }
+    assert {f"{good_workdir}/POSCAR", f"{good_workdir}/CONTCAR"}.issubset(good_structure_paths)
 
 
 def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> None:
@@ -3268,17 +3276,33 @@ def test_remote_vasp_monitor_snapshot_reads_parser_files_for_each_workdir() -> N
         ),
     )
     fixture = queue + "".join(
-        monitor_parser_file_frame(
-            source="parser_file",
-            requested_path=f"{workdir}/INCAR",
-            resolved_path=f"{workdir}/INCAR",
-            payload=f"SYSTEM = run-{index}\n",
-            status="missing" if index == 6 else "observed",
+        "".join(
+            [
+                monitor_parser_file_frame(
+                    source="parser_file",
+                    requested_path=f"{workdir}/INCAR",
+                    resolved_path=f"{workdir}/INCAR",
+                    payload=f"SYSTEM = run-{index}\n",
+                ),
+                monitor_parser_file_frame(
+                    source="parser_file",
+                    requested_path=f"{workdir}/POSCAR",
+                    resolved_path=f"{workdir}/POSCAR",
+                    payload=f"POSCAR run-{index}\n",
+                ),
+                monitor_parser_file_frame(
+                    source="parser_file",
+                    requested_path=f"{workdir}/CONTCAR",
+                    resolved_path=f"{workdir}/CONTCAR",
+                    payload=f"CONTCAR run-{index}\n",
+                    status="missing" if index == 6 else "observed",
+                ),
+            ]
         )
         for index, workdir in enumerate(workdirs)
     )
     batches = remote_monitor._monitor_request_batches(
-        [], workdirs, 32, include_parser_files=True
+        [], workdirs, 32, include_parser_files=True, include_structure_files=True
     )
 
     try:
@@ -3290,6 +3314,7 @@ def test_remote_vasp_monitor_snapshot_reads_parser_files_for_each_workdir() -> N
                 "job_ids": job_ids,
                 "workdirs": workdirs,
                 "include_parser_files": True,
+                "include_structure_files": True,
                 "fixture_stdout": fixture,
             },
             2,
@@ -3304,13 +3329,24 @@ def test_remote_vasp_monitor_snapshot_reads_parser_files_for_each_workdir() -> N
     assert all(len(batch_workdirs) == 1 for _, batch_workdirs in batches)
     assert not any(source["source_id"] == "parser_guard:scope" for source in payload["sources"])
     parser_logs = {
-        item["path_observation"]["requested_path"]: item for item in payload["logs"]
+        item["path_observation"]["requested_path"]: item
+        for item in payload["logs"]
         if item["source_ref"].startswith("parser_file:")
     }
-    assert len(parser_logs) == 7
-    assert all(parser_logs[f"{workdir}/INCAR"]["path_observation"]["status"] == "observed"
-               for workdir in workdirs[:-1])
-    assert parser_logs[f"{workdirs[-1]}/INCAR"]["path_observation"]["status"] == "missing"
+    assert len(parser_logs) == 21
+    assert all(
+        parser_logs[f"{workdir}/INCAR"]["path_observation"]["status"] == "observed"
+        for workdir in workdirs
+    )
+    assert all(
+        parser_logs[f"{workdir}/POSCAR"]["path_observation"]["status"] == "observed"
+        for workdir in workdirs
+    )
+    assert all(
+        parser_logs[f"{workdir}/CONTCAR"]["path_observation"]["status"] == "observed"
+        for workdir in workdirs[:-1]
+    )
+    assert parser_logs[f"{workdirs[-1]}/CONTCAR"]["path_observation"]["status"] == "missing"
 
 
 def test_remote_vasp_monitor_snapshot_marks_parser_image_limit_partial() -> None:
@@ -3668,9 +3704,7 @@ def test_remote_vasp_progress_resolves_target_project_root_without_call_override
         )
 
     monkeypatch.setattr(remote_cluster, "remote_text_or_fixture", fake_remote_text_or_fixture)
-    payload = remote_cluster.remote_vasp_progress(
-        {"target": target, "workdirs": [workdir]}
-    )
+    payload = remote_cluster.remote_vasp_progress({"target": target, "workdirs": [workdir]})
 
     assert payload["status"] == "ok"
     assert payload["tasks"][0]["status"] == "missing"
@@ -4513,8 +4547,6 @@ def test_remote_transfer_get_handles_disappearing_staging_entry_only(
     else:
         result = chem_mcp_server.remote_transfer_get(arguments)
         assert result["status"] == "completed"
-        assert result["artifacts"] == [
-            {"path": str(destination), "exists": True, "size": 22}
-        ]
+        assert result["artifacts"] == [{"path": str(destination), "exists": True, "size": 22}]
         assert not staged_paths[0].parent.exists()
     assert destination.read_bytes() == b"real transfer payload\n"
