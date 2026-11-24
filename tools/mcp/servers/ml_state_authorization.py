@@ -168,6 +168,7 @@ class ProjectLeaseFixedStateAuthorizationResolver:
             remote_paths=sorted(paths),
             expected_artifacts=list(_COLLECT_FILES),
             command_candidates=sorted(commands),
+            resource_limits=lease.get("resource_limits"),
         )
         allowed_artifacts = lease.get("expected_artifacts")
         if (

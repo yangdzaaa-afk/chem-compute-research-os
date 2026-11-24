@@ -101,8 +101,9 @@ def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> No
 
 
 @pytest.mark.parametrize("job_name", [None, "ZRT_PHE_END_R1"])
+@pytest.mark.parametrize("candidate_count", [1, 4])
 def test_daily_vasp_submits_reviewed_script_without_rewriting(
-    daily, monkeypatch, tmp_path, job_name
+    daily, monkeypatch, tmp_path, job_name, candidate_count
 ):
     import shlex
 
@@ -124,6 +125,16 @@ export I_MPI_FABRICS='shm'
 mpirun -np "${SLURM_NTASKS}" vasp_std
 
 """
+    candidates = [f"node-{chr(ord('a') + index)}" for index in range(candidate_count)]
+    original_snapshot = module.vasp.collect_vasp_scheduler_snapshot
+
+    def scheduler_snapshot(*args):
+        nodes, jobs, execution = original_snapshot(*args)
+        return [{**nodes[0], "node": name} for name in candidates], jobs, execution
+
+    monkeypatch.setattr(module.vasp, "collect_vasp_scheduler_snapshot", scheduler_snapshot)
+    script = script.replace("--nodelist=node-a", "--nodelist=" + ",".join(candidates))
+    arguments["authorized_nodes"] = candidates
     arguments["resources"]["mem"] = "1024M"
     if job_name is not None:
         arguments["job_name"] = job_name
@@ -184,11 +195,89 @@ mpirun -np "${SLURM_NTASKS}" vasp_std
     assert not (workdir / "received.sbatch").exists()
     result = module.daily_vasp_submit(arguments)
     assert result["job_id"] == "12345", result
+    assert result["selected_nodes"] == candidates
     assert result["logical_task_id"] == "daily-relax"
     assert result["job_name"] == (job_name or "daily-relax")
     assert (workdir / "received.sbatch").read_bytes() == script.encode()
     assert result["reviewed_slurm_script_sha256"] == arguments["reviewed_slurm_script_sha256"]
     assert not module.daily_vasp_submit(arguments)["submission_performed"]
+
+
+@pytest.mark.parametrize("hosts,nodes", [("node-a,node-a", 1), ("node-a,../x", 1), ("node-a", 2), ("", 1)])
+def test_reviewed_script_rejects_duplicate_invalid_or_insufficient_nodes(daily, hosts, nodes):
+    module, arguments, _, _ = daily
+    resources = {**arguments["resources"], "nodes": nodes}
+    script = (
+        "#!/bin/bash\n#SBATCH --job-name=daily-relax\n#SBATCH --partition=short\n"
+        f"#SBATCH --nodes={nodes}\n#SBATCH --ntasks=2\n#SBATCH --time=00:05:00\n"
+        + (f"#SBATCH --nodelist={hosts}\n" if hosts else "") + "vasp_std\n"
+    )
+    with pytest.raises(ValueError, match="reviewed_slurm_script_"):
+        module.validate_reviewed_slurm_script(script, hashlib.sha256(script.encode()).hexdigest(), resources, "daily-relax")
+
+
+@pytest.mark.parametrize("allowed", [["node-a", "node-a"], ["../node-a"], [1], "node-a"])
+def test_daily_vasp_rejects_invalid_authorized_node_collection(daily, allowed):
+    module, arguments, _, _ = daily
+    result = module.daily_vasp_submit({**arguments, "authorized_nodes": allowed})
+    assert "authorized_nodes_invalid" in result["blockers"]
+    assert not result["submission_performed"]
+
+
+def test_reviewed_candidate_set_rejects_unavailable_member(daily, monkeypatch):
+    module, arguments, _, _ = daily
+    original = module.vasp.collect_vasp_scheduler_snapshot
+
+    def snapshot(*args):
+        nodes, jobs, execution = original(*args)
+        return [*nodes, {**nodes[0], "node": "node-b", "state": "down"}], jobs, execution
+
+    monkeypatch.setattr(module.vasp, "collect_vasp_scheduler_snapshot", snapshot)
+    script = (
+        "#!/bin/bash\n#SBATCH --job-name=daily-relax\n#SBATCH --partition=short\n"
+        "#SBATCH --nodes=1\n#SBATCH --ntasks=2\n#SBATCH --time=00:05:00\n"
+        "#SBATCH --nodelist=node-a,node-b\nvasp_std\n"
+    )
+    result = module.daily_vasp_submit({
+        **arguments, "authorized_nodes": ["node-a", "node-b"],
+        "reviewed_slurm_script": script,
+        "reviewed_slurm_script_sha256": hashlib.sha256(script.encode()).hexdigest(),
+    })
+    assert "reviewed_slurm_script_nodes_outside_eligible_scope" in result["blockers"]
+    assert not result["submission_performed"]
+
+
+def test_reviewed_candidate_set_must_match_authorized_nodes(daily):
+    module, arguments, _, _ = daily
+    script = (
+        "#!/bin/bash\n#SBATCH --job-name=daily-relax\n#SBATCH --partition=short\n"
+        "#SBATCH --nodes=1\n#SBATCH --ntasks=2\n#SBATCH --time=00:05:00\n"
+        "#SBATCH --nodelist=node-a\nvasp_std\n"
+    )
+    result = module.daily_vasp_submit({
+        **arguments,
+        "authorized_nodes": ["node-a", "node-b"],
+        "reviewed_slurm_script": script,
+        "reviewed_slurm_script_sha256": hashlib.sha256(script.encode()).hexdigest(),
+    })
+    assert "reviewed_slurm_script_node_scope_mismatch" in result["blockers"]
+    assert not result["submission_performed"]
+
+
+def test_reviewed_candidate_set_requires_explicit_authorized_nodes(daily):
+    module, arguments, _, _ = daily
+    script = (
+        "#!/bin/bash\n#SBATCH --job-name=daily-relax\n#SBATCH --partition=short\n"
+        "#SBATCH --nodes=1\n#SBATCH --ntasks=2\n#SBATCH --time=00:05:00\n"
+        "#SBATCH --nodelist=node-a\nvasp_std\n"
+    )
+    result = module.daily_vasp_submit({
+        **arguments,
+        "reviewed_slurm_script": script,
+        "reviewed_slurm_script_sha256": hashlib.sha256(script.encode()).hexdigest(),
+    })
+    assert "reviewed_slurm_script_authorized_nodes_required" in result["blockers"]
+    assert not result["submission_performed"]
 
 
 def test_daily_vasp_renders_explicit_job_name(daily) -> None:

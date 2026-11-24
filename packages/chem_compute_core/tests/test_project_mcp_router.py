@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -7885,6 +7886,146 @@ def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
     assert result["prepare_stages"]["readback_verified"] is True
 
 
+def test_vasp_materialization_reuses_matching_existing_bundle_without_overwrite(tmp_path: Path) -> None:
+    mcp_server = load_chem_mcp_server()
+    source = tmp_path / "bundle"
+    destination = tmp_path / "remote-task"
+    source.mkdir()
+    for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR"):
+        (source / name).write_text(f"{name}\n", encoding="utf-8")
+    arguments = {
+        "backend": "local",
+        "local_bundle_dir": str(source),
+        "remote_workdir": str(destination),
+        "manifest_path": str(tmp_path / "manifest.json"),
+        "input_bundle_gate_status": "PASS",
+    }
+    first = mcp_server.materialize_vasp_input_bundle(arguments)
+    assert first["status"] == "ok", first
+    before = {name: (destination / name).read_bytes() for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR")}
+    second = mcp_server.materialize_vasp_input_bundle(arguments)
+    assert second["status"] == "ok", second
+    assert second["reused_existing_inputs"] is True
+    assert second["materialization_performed"] is False
+    assert before == {name: (destination / name).read_bytes() for name in before}
+    (destination / "OUTCAR").write_text("existing output\n", encoding="utf-8")
+    conflict = mcp_server.materialize_vasp_input_bundle(arguments)
+    assert conflict["status"] == "BLOCK"
+    assert "vasp_materialization_existing_content_conflict" in conflict["blockers"]
+
+
+@pytest.mark.parametrize("damage", [None, "changed", "extra", "symlink"])
+def test_remote_materialization_directory_guard_checks_exact_input_tree(tmp_path: Path, damage) -> None:
+    mcp_server = load_chem_mcp_server()
+    destination = tmp_path / "remote-task"
+    expected = []
+    for name, data in (("INCAR", b"ENCUT=400\n"), ("POSCAR", b"Si\n")):
+        expected.append({
+            "relative_path": name,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "byte_size": len(data),
+        })
+    command = mcp_server._build_vasp_materialization_directory_command(str(destination), expected)
+    fresh = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+    assert fresh.returncode == 0
+    (destination / "INCAR").write_bytes(b"ENCUT=400\n")
+    (destination / "POSCAR").write_bytes(b"Si\n")
+    if damage == "changed":
+        (destination / "INCAR").write_bytes(b"ENCUT=401\n")
+    elif damage == "extra":
+        (destination / "OUTCAR").write_text("existing\n", encoding="utf-8")
+    elif damage == "symlink":
+        (destination / "POSCAR").unlink()
+        (destination / "POSCAR").symlink_to(tmp_path / "outside-poscar")
+    before = {path.name: path.read_bytes() for path in destination.iterdir() if path.is_file()}
+    result = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+    if damage is None:
+        assert result.returncode == 0
+        assert "__CHEM_VASP_MATERIALIZATION_REUSED__" in result.stdout
+    else:
+        assert result.returncode != 0
+        assert "__CHEM_VASP_MATERIALIZATION_REUSED__" not in result.stdout
+    assert before == {path.name: path.read_bytes() for path in destination.iterdir() if path.is_file()}
+
+
+def test_remote_vasp_materialization_reuses_verified_task_directory(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    source = tmp_path / "bundle"
+    destination = tmp_path / "remote-root" / "task-1"
+    source.mkdir()
+    for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR"):
+        (source / name).write_text(f"{name}\n", encoding="utf-8")
+    monkeypatch.setattr(
+        mcp_server, "validate_project_lease_scope",
+        lambda *args, **kwargs: {"status": "authorized", "remote_root": str(destination.parent), "path_scopes": [str(destination.parent)]},
+    )
+    monkeypatch.setattr(
+        mcp_server, "_prepare_authorized_stage_transfer",
+        lambda arguments, **kwargs: (
+            None,
+            SimpleNamespace(
+                resolved_workdir=str(destination),
+                transfer=SimpleNamespace(
+                    resolved_remote_path=str(destination / "vasp_input_bundle.tgz"),
+                    local_path=str(kwargs["local_path"]),
+                ),
+                authorization={"status": "authorized"},
+            ),
+        ),
+    )
+    transfer_calls = []
+
+    def transfer(transfer_request):
+        transfer_calls.append(transfer_request)
+        Path(transfer_request.resolved_remote_path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(transfer_request.local_path, transfer_request.resolved_remote_path)
+        return {"status": "completed"}
+
+    monkeypatch.setattr(mcp_server, "_execute_remote_transfer_put", transfer)
+    remote_calls = []
+
+    def remote(**request):
+        remote_calls.append(request["tool_id"])
+        script = shlex.split(request["remote_command"])[2]
+        result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        return {
+            "status": "completed" if result.returncode == 0 else "failed",
+            "return_code": result.returncode,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+        }
+
+    monkeypatch.setattr(mcp_server, "run_remote_process", remote)
+    arguments = {
+        "backend": "remote",
+        "target": "test-cluster",
+        "remote_root": str(destination.parent),
+        "project_root": str(tmp_path),
+        "local_bundle_dir": str(source),
+        "remote_workdir": str(destination),
+        "manifest_path": str(tmp_path / "materialization.json"),
+        "input_bundle_gate_status": "PASS",
+    }
+    first = mcp_server.materialize_vasp_input_bundle(arguments)
+    assert first["status"] == "ok", first
+    before = {path.name: path.read_bytes() for path in destination.iterdir()}
+    second = mcp_server.materialize_vasp_input_bundle(arguments)
+    assert second["status"] == "ok", second
+    assert second["readback_verified"] is True
+    assert second["reused_existing_inputs"] is True
+    assert second["materialization_performed"] is False
+    assert len(transfer_calls) == 1
+    assert remote_calls.count("remote-vasp-materialization-unpack") == 1
+    assert before == {path.name: path.read_bytes() for path in destination.iterdir()}
+    (destination / "OUTCAR").write_text("existing output\n", encoding="utf-8")
+    conflict = mcp_server.materialize_vasp_input_bundle(arguments)
+    assert conflict["status"] == "BLOCK"
+    assert "vasp_materialization_existing_content_conflict" in conflict["blockers"]
+    assert len(transfer_calls) == 1
+
+
 def test_compute_router_project_prepare_vasp_preview_does_not_require_generated_files(
     monkeypatch,
     tmp_path: Path,
@@ -10861,7 +11002,6 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     assert gaussian_cancel_without_ticket["remote_scheduler_mutation_executed"] is False
     assert "authorization_ticket_required" in gaussian_cancel_without_ticket["blockers"]
     assert gaussian_cancel_without_ticket["can_promote_to_success"] is False
-
     gaussian_cancel_missing_ticket_path = mcp_server.chem_compute_real_run_cancel(
         {
             "engine": "gaussian",
@@ -10876,6 +11016,51 @@ def test_compute_router_record_and_cancel_facades_preserve_boundaries(
     assert gaussian_cancel_missing_ticket_path["mutating_side_effects_executed"] is False
     assert gaussian_cancel_missing_ticket_path["remote_scheduler_mutation_executed"] is False
     assert gaussian_cancel_missing_ticket_path["can_promote_to_success"] is False
+
+
+def test_compute_router_forwards_ssh_fallback_record_and_accepts_dry_run_receipt(
+    monkeypatch, tmp_path: Path
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    ticket_path = tmp_path / "submit-ticket.yaml"
+    ticket_path.write_text("authorization_id: fixture\n", encoding="utf-8")
+    captured = []
+
+    def record_tool(**kwargs):
+        captured.append(kwargs)
+        return {"call_status": "ok", "result": {"status": "ok", "record_path": "receipt.jsonl"}}
+
+    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", record_tool)
+    command = "ssh yzw-cluster 'cd /scratch/project/task-1 && sbatch --nodes=1 --ntasks=60 --time=00:10:00 --test-only vasp.slurm'"
+    resources = {"nodes": 1, "ntasks": 60, "walltime": "00:10:00", "mem": "64G"}
+    arguments = {
+        "engine": "vasp",
+        "ticket_path": str(ticket_path),
+        "run_id": "ssh-fallback-dry-run",
+        "command": command,
+        "command_sha256": hashlib.sha256(command.encode()).hexdigest(),
+        "status": "completed",
+        "target": "yzw-cluster",
+        "execution_source": "ssh_fallback",
+        "remote_workdir": "/scratch/project/task-1",
+        "resources": resources,
+        "dry_run": True,
+        "job_receipt": {"status": "completed", "return_code": 0, "target": "yzw-cluster", "workdir": "/scratch/project/task-1", "resources": resources},
+        "execute": True,
+    }
+    schema_entry = next(
+        spec for spec in mcp_server.compute_router_tools()
+        if spec.name == "chem_compute_real_run_record"
+    )
+    properties = schema_entry.input_schema["properties"]
+    assert {"execution_source", "command_sha256", "remote_workdir", "resources", "dry_run", "job_receipt", "target"} <= set(properties)
+    result = mcp_server.chem_compute_real_run_record(arguments)
+    assert result["status"] == "ok", result
+    assert captured[0]["server"] == "authorization"
+    assert captured[0]["tool"] == "authorization_record_execution"
+    assert captured[0]["arguments"]["execution_source"] == "ssh_fallback"
+    assert captured[0]["arguments"]["job_receipt"]["return_code"] == 0
+    assert captured[0]["arguments"]["dry_run"] is True
 
 
 def test_compute_router_real_run_record_requires_job_artifact_and_outcome_before_write(

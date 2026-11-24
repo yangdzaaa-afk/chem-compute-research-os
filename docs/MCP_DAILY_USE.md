@@ -142,7 +142,11 @@ VASP 常规新任务提交示例，所有路径和软件名均由实际环境确
 
 先准备并上传完整的 `INCAR`、`POSCAR`、`KPOINTS`、`POTCAR`。POTCAR 必须来自用户合法可用的软件环境，不分发或输出其全文。预检通过后再将 `execute` 改为 `true`。程序自动保存内部授权和执行记录，不需要输入研究计划、任务中心、状态中心或签名审查证明。
 
-单个日常 VASP 作业已有核验过的 Slurm 脚本时，可传 `reviewed_slurm_script` 的完整 UTF-8 文本及其 `reviewed_slurm_script_sha256`。入口核对脚本哈希、资源、分区和明确节点后，将原文提交给 Slurm，保留脚本内的物理核、输入哈希和 MPI 启动检查。脚本需使用 `#SBATCH --name=value` 格式显式声明作业名、分区、节点数、任务数、时限和节点名，与调用参数一致；需要内存时同时声明 `--mem`。此路径仍执行输入完整性、目录和防重复提交检查，启动时的输入检查由已核验脚本提供。
+单个日常 VASP 作业已有核验过的 Slurm 脚本时，可传 `reviewed_slurm_script` 的完整 UTF-8 文本及其 `reviewed_slurm_script_sha256`，同时将相同节点名集合传给 `authorized_nodes`。脚本可列出多于 `resources.nodes` 的候选节点，Slurm 按请求节点数从该集合调度。入口核对脚本哈希、资源、分区、候选节点可用性和授权范围后，将原文提交给 Slurm，保留脚本内的物理核、输入哈希和 MPI 启动检查。脚本需使用 `#SBATCH --name=value` 格式显式声明作业名、分区、节点数、任务数、时限和节点名；需要内存时同时声明 `--mem`。此路径仍执行输入完整性、目录和防重复提交检查，启动时的输入检查由已核验脚本提供。
+
+远端准备若在输入写入后被后续预检阻断，可对相同任务和路径重试。入口仅在目标目录恰好包含本次所需输入且每个文件哈希一致时读回并复用；额外文件、符号链接或内容冲突会阻断，已有文件不会被覆盖。
+
+项目状态回执保留调度快照时间和来源。作业字段缺失时可从另一个成功来源补齐；作业号、状态、ExitCode、WorkDir 或活动队列记录冲突时保持 `unknown`，回执提供一次有界只读复核建议。
 
 回收和远端 VASP 分析可显式传入 `remote_root`。同一根目录用于解析远端路径、读取文件和核对下载哈希；文件必须位于该根目录内。解析后的收敛结论与 Slurm 的终态分别返回。
 
@@ -373,6 +377,11 @@ evidence receipt。`evidence_candidate` 只是现有 evidence 入口的候选边
 文字。查看、渲染或导出不会调用 handoff、提交作业、修复/取消执行或写入 evidence；
 真正记录仍须通过公开的 `chem_compute_real_run_record`，并补齐该工具 schema 要求的
 `ticket_path`、`command` 和实际作业/产物信息。
+
+若 MCP 专属限制使普通已授权提交改由 SSH 完成，可将记录明确标记为
+`execution_source="ssh_fallback"`，并提供命令 SHA-256、`target`、`remote_workdir`、
+资源、`dry_run` 和实际 Slurm 回执。记录入口只写入来源明确的回执，不执行 SSH 或
+Slurm 命令。授权检查会重新核对项目 lease、目标、路径、资源、必要排除节点和命令范围。
 
 NEB 路径先调用 `chem_compute_call_tool(server="vasp", tool="vasp_modeling_neb_interpolate")`
 （或已有的 `vasp_modeling_neb_optimize`），把返回的完整 `neb_path` 原样交给

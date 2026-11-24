@@ -153,6 +153,7 @@ from servers.authorization import (
     authorization_record_execution,
     authorization_root_error_payload,
     configured_authorization_context,
+    execution_source_schema,
     issue_project_operation_ticket,
     path_in_scope,
     project_authorization_call,
@@ -3632,7 +3633,9 @@ def compute_router_tools() -> list[ToolSpec]:
             name="chem_compute_real_run_record",
             description=(
                 "Plan or append a real-run execution record through the authorization MCP "
-                "without promoting the record to scientific evidence."
+                "without promoting the record to scientific evidence. An explicitly identified "
+                "SSH fallback requires its lease-bounded command digest, target, workdir, resources, "
+                "dry-run flag, and scheduler receipt."
             ),
             input_schema=object_schema(
                 {
@@ -3652,6 +3655,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "qualification_status": {"type": "string"},
                     "append_registry": {"type": "boolean"},
                     "execute": {"type": "boolean"},
+                    "target": {"type": "string"},
+                    **execution_source_schema(),
                 },
                 required=["engine"],
             ),
@@ -6480,7 +6485,15 @@ def _project_facade_vasp_prepare(
                     arguments=materialize_arguments,
                 )
                 materialize_payload = _project_facade_result_payload(materialize_result)
-                stage_info["remote_staging"] = materialize_payload
+                stage_info["remote_staging"] = {
+                    **materialize_payload,
+                    "status": "prepared" if materialize_payload.get("readback_verified") else "blocked",
+                    "execution": {
+                        "status": "completed"
+                        if materialize_payload.get("materialization_performed")
+                        else "skipped"
+                    },
+                }
                 stage_info["readback_verified"] = bool(materialize_payload.get("readback_verified"))
                 if (
                     _project_facade_delegated_blocked(materialize_result)
@@ -7149,7 +7162,7 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
         operation_performed = local_files_written or remote_execution_performed
         files_written = bool(
             local_files_written
-            or remote_staging.get("status") == "prepared"
+            or remote_staging.get("materialization_performed") is True
             or remote_potcar_generation.get("files_written") is True
         )
         input_identity = prepare_stages.get("input_identity")
@@ -12205,6 +12218,7 @@ def lifecycle_vasp_scheduler_projection(
         result={
             "status": status,
             "snapshot_id": snapshot.get("snapshot_id"),
+            "observed_at": snapshot.get("observed_at"),
             "target": snapshot.get("target"),
             "job_ids": job_ids,
             "found_job_ids": found,
@@ -12213,6 +12227,8 @@ def lifecycle_vasp_scheduler_projection(
             "errors_by_job": errors,
             "accounting_by_job": job_observations.get("accounting_by_job") or {},
             "jobs": jobs,
+            "queue": snapshot.get("queue") or {},
+            "sources": snapshot.get("sources") or [],
             "execution": snapshot.get("transport_receipt"),
             "can_promote_to_success": False,
         },
@@ -13243,6 +13259,13 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
             "resource_usage_summary",
             "qualification_status",
             "append_registry",
+            "target",
+            "execution_source",
+            "command_sha256",
+            "remote_workdir",
+            "resources",
+            "dry_run",
+            "job_receipt",
         ]
         if key in arguments and arguments[key] is not None
     }
@@ -13266,14 +13289,21 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     job_ids = [str(item) for item in target_args.get("job_ids") or []]
     if optional_string(target_args.get("job_id")):
         job_ids.append(str(target_args["job_id"]))
-    if not job_ids:
+    fallback = target_args.get("execution_source") == "ssh_fallback"
+    if fallback:
+        receipt = target_args.get("job_receipt") or {}
+        job_ids.extend(str(item) for item in receipt.get("job_ids") or [])
+        if receipt.get("job_id"):
+            job_ids.append(str(receipt["job_id"]))
+    if not job_ids and not (fallback and (target_args.get("dry_run") is True or target_args.get("status") == "failed")):
         missing_evidence.append("job_id_or_job_ids")
-    if not [str(item) for item in target_args.get("artifact_ids") or []]:
+    if not fallback and not [str(item) for item in target_args.get("artifact_ids") or []]:
         missing_evidence.append("artifact_ids")
     if (
         target_args.get("return_code") is None
         and not optional_string(target_args.get("outcome_summary"))
         and not optional_string(target_args.get("qualification_status"))
+        and not (fallback and isinstance(target_args.get("job_receipt"), dict) and type(target_args["job_receipt"].get("return_code")) is int)
     ):
         missing_evidence.append("outcome_summary_or_return_code")
     if arguments.get("execute") is True and missing_evidence:
@@ -24882,6 +24912,38 @@ def _parse_vasp_materialization_readback(
     return files, list(dict.fromkeys(blockers))
 
 
+def _build_vasp_materialization_directory_command(
+    remote_workdir: str, expected_files: list[JsonDict]
+) -> str:
+    names = "|".join(str(item["relative_path"]) for item in expected_files)
+    checks = [
+        f"test \"$(sha256sum -- {quote_linux(posixpath.join(remote_workdir, str(item['relative_path'])))} | awk '{{print $1}}')\" = {quote_linux(str(item['sha256']))}"
+        for item in expected_files
+    ]
+    return "\n".join(
+        [
+            "set -euo pipefail",
+            f"destination={quote_linux(remote_workdir)}",
+            f"mkdir -p -- {quote_linux(posixpath.dirname(remote_workdir.rstrip('/')) or '/')}",
+            'if [ -e "$destination" ] || [ -L "$destination" ]; then',
+            '  test -d "$destination"; test ! -L "$destination"',
+            '  while IFS= read -r existing; do',
+            '    test ! -L "$existing"',
+            '    relative=${existing#"$destination"/}',
+            '    case "$relative" in',
+            f"      {names}) test -f \"$existing\";;",
+            "      *) printf 'vasp_materialization_block|existing_content_conflict\\n' >&2; exit 73;;",
+            "    esac",
+            '  done < <(find "$destination" -mindepth 1 -maxdepth 1 -print)',
+            *["  " + check for check in checks],
+            "  printf '__CHEM_VASP_MATERIALIZATION_REUSED__\\n'",
+            "  exit 0",
+            "fi",
+            'mkdir -- "$destination"',
+        ]
+    )
+
+
 def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
     """Write an approved VASP input bundle once and verify every byte before success."""
     backend = str(arguments.get("backend") or "remote").lower()
@@ -24946,14 +25008,63 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
     }
 
     if backend == "local":
-        destination = Path(requested_workdir).expanduser().resolve()
-        if destination.exists() or destination.is_symlink():
+        destination_input = Path(requested_workdir).expanduser()
+        destination = destination_input.resolve()
+        if destination_input.is_symlink():
             return remote_policy_block(
                 failure_class="vasp_materialization_destination_policy",
                 blocker="vasp_materialization_destination_exists",
                 remote_workdir=str(destination),
                 side_effect_level="P2_local_file_write",
             )
+        if destination.exists():
+            if not destination.is_dir() or destination.is_symlink():
+                return remote_policy_block(
+                    failure_class="vasp_materialization_destination_policy",
+                    blocker="vasp_materialization_destination_exists",
+                    remote_workdir=str(destination),
+                    side_effect_level="P2_local_file_write",
+                )
+            existing_names = {item.name for item in destination.iterdir()}
+            expected_names = {str(item["relative_path"]) for item in expected_files}
+            readback_files, readback_blockers = _vasp_materialization_local_readback(
+                destination, expected_files
+            )
+            unsafe_entries = [
+                item.name
+                for item in destination.iterdir()
+                if item.is_symlink() or not item.is_file()
+            ]
+            if existing_names != expected_names or unsafe_entries or readback_blockers:
+                return remote_policy_block(
+                    failure_class="vasp_materialization_destination_policy",
+                    blocker="vasp_materialization_existing_content_conflict",
+                    remote_workdir=str(destination),
+                    conflicting_entries=sorted(unsafe_entries),
+                    readback_blockers=readback_blockers,
+                    side_effect_level="P2_local_file_write",
+                )
+            manifest = {
+                "contract_version": "chem_compute_vasp.remote_materialization.v1",
+                "backend": backend,
+                "source": str(source),
+                "remote_workdir": str(destination),
+                "files": readback_files,
+                "readback_verified": True,
+                "input_bundle_refs": refs,
+                "materialization_performed": False,
+                "reused_existing_inputs": True,
+            }
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+            return {
+                **manifest,
+                "status": "ok",
+                "manifest_path": str(manifest_path),
+                "blockers": [],
+                "side_effect_level": "P2_local_file_write",
+                "can_promote_to_success": False,
+            }
         destination.parent.mkdir(parents=True, exist_ok=True)
         staging = Path(
             tempfile.mkdtemp(prefix=".vasp-materialization.", dir=str(destination.parent))
@@ -24980,6 +25091,7 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             "readback_verified": not readback_blockers,
             "input_bundle_refs": refs,
             "materialization_performed": not readback_blockers,
+            "reused_existing_inputs": False,
         }
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         write_text_lf(manifest_path, json.dumps(manifest, indent=2))
@@ -25047,34 +25159,31 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             )
         resolved_workdir = stage_transfer.resolved_workdir
         remote_archive = stage_transfer.transfer.resolved_remote_path
+        directory_command = _build_vasp_materialization_directory_command(
+            resolved_workdir, expected_files
+        )
         mkdir_result = run_remote_process(
             target=target,
             remote_command="bash -lc "
-            + quote_linux(
-                "\n".join(
-                    [
-                        "set -euo pipefail",
-                        f"mkdir -p -- {quote_linux(posixpath.dirname(resolved_workdir.rstrip('/')) or '/')}",
-                        f"if [ -e {quote_linux(resolved_workdir)} ] || [ -L {quote_linux(resolved_workdir)} ]; then",
-                        "  printf 'vasp_materialization_block|destination_exists\\n' >&2",
-                        "  exit 73",
-                        "fi",
-                        f"mkdir -- {quote_linux(resolved_workdir)}",
-                    ]
-                )
-            ),
+            + quote_linux(directory_command),
             timeout_seconds=timeout_seconds,
             expected_outputs=[],
             tool_id="remote-vasp-materialization-mkdir",
             side_effect_level="P4_remote_file_write",
         )
-        put_result = (
-            _execute_remote_transfer_put(stage_transfer.transfer)
-            if mkdir_result.get("status") == "completed"
-            else {"status": "skipped"}
-        )
-        unpack_result = (
-            run_remote_process(
+        reused = "__CHEM_VASP_MATERIALIZATION_REUSED__" in str(mkdir_result.get("stdout") or "")
+        if mkdir_result.get("status") != "completed":
+            put_result = {"status": "skipped"}
+        elif reused:
+            put_result = {"status": "completed", "reused": True}
+        else:
+            put_result = _execute_remote_transfer_put(stage_transfer.transfer)
+        if put_result.get("status") != "completed":
+            unpack_result = {"status": "skipped"}
+        elif reused:
+            unpack_result = {"status": "completed", "reused": True}
+        else:
+            unpack_result = run_remote_process(
                 target=target,
                 remote_command="bash -lc "
                 + quote_linux(
@@ -25091,9 +25200,6 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
                 tool_id="remote-vasp-materialization-unpack",
                 side_effect_level="P4_remote_file_write",
             )
-            if put_result.get("status") == "completed"
-            else {"status": "skipped"}
-        )
     readback_result = (
         run_remote_process(
             target=target,
@@ -25109,15 +25215,22 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
         if unpack_result.get("status") == "completed"
         else {"status": "skipped"}
     )
-    readback_files, readback_blockers = _parse_vasp_materialization_readback(
-        readback_result, expected_files
-    )
-    if mkdir_result.get("status") != "completed":
-        readback_blockers.append("vasp_materialization_destination_create_failed")
-    if put_result.get("status") != "completed":
-        readback_blockers.append("vasp_materialization_transfer_failed")
-    if unpack_result.get("status") != "completed":
-        readback_blockers.append("vasp_materialization_unpack_failed")
+    if (
+        mkdir_result.get("status") != "completed"
+        and "vasp_materialization_block|existing_content_conflict"
+        in str(mkdir_result.get("stderr") or "")
+    ):
+        readback_files, readback_blockers = [], ["vasp_materialization_existing_content_conflict"]
+    else:
+        readback_files, readback_blockers = _parse_vasp_materialization_readback(
+            readback_result, expected_files
+        )
+        if mkdir_result.get("status") != "completed":
+            readback_blockers.append("vasp_materialization_destination_create_failed")
+        if put_result.get("status") != "completed":
+            readback_blockers.append("vasp_materialization_transfer_failed")
+        if unpack_result.get("status") != "completed":
+            readback_blockers.append("vasp_materialization_unpack_failed")
     manifest = {
         "contract_version": "chem_compute_vasp.remote_materialization.v1",
         "backend": backend,
@@ -25132,7 +25245,8 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
         "put_status": put_result.get("status"),
         "unpack_status": unpack_result.get("status"),
         "readback_status": readback_result.get("status"),
-        "materialization_performed": not readback_blockers,
+        "materialization_performed": not readback_blockers and not reused,
+        "reused_existing_inputs": not readback_blockers and reused,
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     write_text_lf(manifest_path, json.dumps(manifest, indent=2))

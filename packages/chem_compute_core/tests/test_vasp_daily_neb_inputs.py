@@ -189,7 +189,44 @@ def test_neb_staging_materializes_and_reads_back_all_candidate_bound_images(neb_
         },
         execute,
     )
-    assert again["status"] == "blocked"
+    assert again["status"] == "prepared", again
+    assert again["input_identity"] == result["input_identity"]
+    assert again["reused_existing_inputs"] is True
+
+
+@pytest.mark.parametrize("damage", ["hash", "extra_file", "extra_dir", "file_symlink", "image_symlink", "path_symlink"])
+def test_staging_retry_preserves_existing_tree_on_conflict(neb_inputs, damage):
+    _, stage, arguments, local, _, execute, _ = neb_inputs
+    remote = local.parent / "retry-conflict"
+    request = {
+        **arguments, "project_root": str(local.parent), "local_bundle_dir": str(local),
+        "remote_workdir": str(remote), "neb_image_count": 1, "execute": True,
+    }
+    assert stage.stage_remote_inputs(request, execute)["status"] == "prepared"
+    if damage == "hash":
+        (remote / "INCAR").write_text("user changes\n")
+    elif damage == "extra_file":
+        (remote / "OUTCAR").write_text("user output\n")
+    elif damage == "extra_dir":
+        (remote / "other").mkdir()
+    elif damage == "file_symlink":
+        (remote / "INCAR").unlink()
+        (remote / "INCAR").symlink_to(local / "INCAR")
+    elif damage == "image_symlink":
+        (remote / "01/POSCAR").unlink()
+        (remote / "01").rmdir()
+        (remote / "01").symlink_to(local / "01", target_is_directory=True)
+    else:
+        real = remote.with_name("real-existing-tree")
+        remote.rename(real)
+        remote.symlink_to(real, target_is_directory=True)
+    before = {str(p.relative_to(remote)): p.read_bytes() for p in remote.rglob("*") if p.is_file()}
+    result = stage.stage_remote_inputs(request, execute)
+    assert result["status"] == "blocked", result
+    assert not result["readback_verified"]
+    assert before == {str(p.relative_to(remote)): p.read_bytes() for p in remote.rglob("*") if p.is_file()}
+    if damage.endswith("symlink"):
+        assert (remote if damage == "path_symlink" else remote / ("01" if damage == "image_symlink" else "INCAR")).is_symlink()
 
 
 def test_neb_prepare_inspection_uses_existing_shared_remote_transport(neb_inputs, monkeypatch):

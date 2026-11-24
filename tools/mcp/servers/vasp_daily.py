@@ -209,9 +209,12 @@ def validate_reviewed_slurm_script(
         raise ValueError("reviewed_slurm_script_resource_mismatch:mem")
     host_text = options.pop("nodelist", None)
     hosts = host_text.split(",") if host_text else []
-    if (not whole_node or hosts) and (len(hosts) != resources["nodes"] or len(hosts) != len(set(hosts)) or any(
-        not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host) for host in hosts
-    )):
+    if (
+        len(hosts) != len(set(hosts))
+        or (hosts and len(hosts) < resources["nodes"])
+        or (not whole_node and not hosts)
+        or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host) for host in hosts)
+    ):
         raise ValueError("reviewed_slurm_script_explicit_nodelist_required")
     exclusions = (options.pop("exclude", None) or "").split(",")
     if exclusions != [""] and any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", host) for host in exclusions):
@@ -348,6 +351,20 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         key.startswith("fixture_") or key == "remote_fixture_mode" for key in arguments
     ):
         blockers.append("fixture_execution_forbidden")
+    authorized_nodes = arguments.get("authorized_nodes")
+    if authorized_nodes is None:
+        authorized_nodes = []
+    if (
+        not isinstance(authorized_nodes, list)
+        or any(
+            not isinstance(node, str)
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", node)
+            for node in authorized_nodes
+        )
+        or len(authorized_nodes) != len(set(authorized_nodes))
+    ):
+        blockers.append("authorized_nodes_invalid")
+        authorized_nodes = []
     if blockers:
         return result
 
@@ -367,6 +384,11 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             return result
         reviewed_sha256 = reviewed_sha256.lower()
         result["reviewed_slurm_script_sha256"] = reviewed_sha256
+    if reviewed_nodes:
+        if not authorized_nodes:
+            blockers.append("reviewed_slurm_script_authorized_nodes_required")
+        elif set(reviewed_nodes) != set(authorized_nodes):
+            blockers.append("reviewed_slurm_script_node_scope_mismatch")
 
     checked = {
         **arguments,
@@ -581,7 +603,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         for key in ("node_status", "queue")
     ):
         blockers.append("scheduler_observation_failed")
-    whitelist = {str(node) for node in arguments.get("authorized_nodes") or []}
+    whitelist = set(authorized_nodes)
     candidates = [
         node
         for node in nodes
@@ -604,7 +626,7 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     if reviewed_nodes is not None and not set(reviewed_nodes).issubset(candidate_names):
         blockers.append("reviewed_slurm_script_nodes_outside_eligible_scope")
     selected = reviewed_nodes or ([] if whole_node else sorted(candidate_names)[: resources["nodes"]])
-    if len(candidate_names) < resources["nodes"] or (not whole_node and len(selected) != resources["nodes"]):
+    if len(candidate_names) < resources["nodes"] or (not whole_node and len(selected) < resources["nodes"]):
         blockers.append("no_nodes_satisfy_explicit_resources")
     excluded = sorted(
         {

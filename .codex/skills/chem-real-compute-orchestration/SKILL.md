@@ -17,6 +17,12 @@ For daily work, prefer the project facade to inspect, prepare, submit, monitor, 
 
 Keep explicit targets, project directories, input checks, budgets, no-overwrite and duplicate-submission protections. Report scientific warnings honestly; a computed result is not automatically a validated claim. Missing convergence or independent validation limits interpretation rather than blocking ordinary inspection.
 
+For VASP leases, carry structured `max_nodes`, `max_cpus`, and `max_walltime_minutes` into the derived submit ticket. Keep historical tickets intact when deriving a corrected ticket. Preserve required exclusions from the lease's resource budget. On scheduler status conflicts, retain source times and field-level values, return `unknown`, and use only a bounded read-only recheck of the exact job.
+
+Retry remote preparation only when the existing directory's complete file tree and hashes match the expected task inputs. Reject symlinks, mismatched files, and additional outputs without overwriting them. For a reviewed Slurm script, bind its digest to the authorized candidate-node set, while allowing that candidate count to exceed `resources.nodes`.
+
+Record an SSH submit fallback with `chem_compute_real_run_record` using `execution_source="ssh_fallback"`, command digest, target, workdir, resources, dry-run flag, and the actual scheduler receipt. The record tool stores evidence only and never converts SSH execution into an MCP submission result.
+
 Use the full decision packet and claim-qualification procedure below only for explicitly selected `controlled` workflows or formal claim qualification. Ordinary `assist` / `reproducible` work reuses existing authorization; do not create a second ticket for an already authorized operation. Read-only remote inspection and snapshots do not need a run authorization ticket. Bounded developer validation follows the repository's standing developer authority and isolated test-root protocol. Direct SSH for a real user calculation follows that calculation's explicit user-authorized scope and does not inherit the development-only test-root restriction.
 
 Only a `controlled` router call requires `decision_context` to include `research_decision_package_ref`, `method_decision_ref`, `modeling_decision_ref`, non-empty `parameter_decision_set_refs`, `task_center_admission_ref`, `state_center_snapshot_ref`, and a 64-hex `state_center_snapshot_sha256`.

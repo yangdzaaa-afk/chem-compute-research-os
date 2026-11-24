@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -668,6 +669,239 @@ def test_authorization_project_lease_is_user_facing_and_project_scoped(tmp_path:
         assert "project_lease_revoked" in denied["blockers"]
     finally:
         process.kill()
+
+
+def test_structured_vasp_resources_need_matching_memory_and_exclusions():
+    tools_mcp_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
+    sys.path.insert(0, str(tools_mcp_root))
+    from servers.authorization import evaluate_resource_scope
+
+    request = {"nodes": 1, "ntasks": 60, "walltime": "00:10:00", "mem": "64G", "exclude_nodes": ["cn5"]}
+    no_memory = evaluate_resource_scope({"resource_budget": "one node, up to 60 CPUs, exclude cn5"}, request)
+    assert "authorization_memory_scope_missing" in no_memory["blockers"]
+    missing_exclusion = evaluate_resource_scope({"resource_budget": "max_mem=64G, exclude cn5"}, request | {"exclude_nodes": []})
+    assert "authorization_resource_exclusion_mismatch" in missing_exclusion["blockers"]
+
+
+def _build_vasp_lease_ticket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    project_id = hashlib.sha256(os.path.normcase(str(project_root.resolve())).encode()).hexdigest()[:16]
+    ticket_root = evidence_root / "projects" / project_id / "authorization_tickets"
+    ticket_root.mkdir(parents=True)
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_root))
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    tools_mcp_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
+    sys.path.insert(0, str(tools_mcp_root))
+    from servers import authorization
+
+    lease_result = authorization.authorization_create_project_lease(
+        {
+            "project_root": str(project_root),
+            "evidence_root": str(evidence_root),
+            "ticket_root": str(ticket_root),
+            "lease_id": "ssh-fallback-test",
+            "target": "yzw-cluster",
+            "remote_root": "/scratch/project",
+            "engines": ["vasp"],
+            "allowed_operations": ["submit"],
+            "resource_budget": "one node, up to 60 CPUs, memory <=64G, exclude cn5",
+            "walltime_budget": "max_walltime 10 minutes",
+            "resource_limits": {
+                "max_nodes": 1,
+                "max_cpus": 60,
+                "max_gpus": 0,
+                "max_walltime_minutes": 10,
+                "max_storage_gb": 0,
+            },
+            "expected_artifacts": ["OUTCAR"],
+            "stop_condition": "stop after one authorized VASP submission",
+            "ttl_seconds": 86400,
+        }
+    )
+    assert lease_result["status"] == "ok", lease_result
+    workdir = "/scratch/project/task-1"
+    legacy_id = authorization.project_operation_ticket_id(
+        lease_id=lease_result["lease_id"],
+        lease_sha256=hashlib.sha256(Path(lease_result["lease_path"]).read_bytes()).hexdigest(),
+        action="submit_vasp_task",
+        operation="submit",
+        target="yzw-cluster",
+        remote_paths=[workdir],
+        expected_artifacts=["OUTCAR"],
+        command_candidates=["sbatch"],
+    )
+    legacy_path = ticket_root / f"{legacy_id}.yaml"
+    legacy_path.write_text("authorization_id: historical-ticket\n", encoding="utf-8")
+    ticket_result = authorization.issue_project_operation_ticket(
+        {
+            "project_root": str(project_root),
+            "evidence_root": str(evidence_root),
+            "ticket_root": str(ticket_root),
+            "project_lease_path": lease_result["lease_path"],
+            "target": "yzw-cluster",
+        },
+        action="submit_vasp_task",
+        engine="vasp",
+        operation="submit",
+        target="yzw-cluster",
+        remote_paths=[workdir],
+        expected_artifacts=["OUTCAR"],
+        command_candidates=["sbatch"],
+    )
+    assert ticket_result["status"] == "authorized", ticket_result
+    ticket_path = Path(ticket_result["ticket_path"])
+    ticket = yaml.safe_load(ticket_path.read_text(encoding="utf-8"))
+    assert ticket["resource_limits"]["max_nodes"] == 1
+    assert authorization.evaluate_resource_scope(
+        ticket,
+        {"nodes": 1, "ntasks": 60, "walltime": "00:10:00", "mem": "64G", "exclude_nodes": ["cn5"]},
+    )["blockers"] == []
+    resources = {
+        "nodes": 1,
+        "ntasks": 60,
+        "walltime": "00:10:00",
+        "mem": "64G",
+        "partition": "compute",
+        "exclude_nodes": ["cn5"],
+    }
+    command = (
+        "ssh yzw-cluster "
+        + shlex.quote(
+            f"cd {workdir} && sbatch --nodes=1 --ntasks=60 --time=00:10:00 "
+            "--mem=64G --partition=compute --exclude=cn5 --parsable vasp.slurm"
+        )
+    )
+    record = {
+        "ticket_path": str(ticket_path),
+        "ticket_root": str(ticket_root),
+        "project_root": str(project_root),
+        "evidence_root": str(evidence_root),
+        "run_id": "ssh-fallback-run-1",
+        "command": command,
+        "command_sha256": hashlib.sha256(command.encode("utf-8")).hexdigest(),
+        "execution_source": "ssh_fallback",
+        "status": "completed",
+        "target": "yzw-cluster",
+        "remote_workdir": workdir,
+        "resources": resources,
+        "dry_run": False,
+        "job_id": "44723",
+        "return_code": 0,
+        "job_receipt": {
+            "status": "completed",
+            "return_code": 0,
+            "job_id": "44723",
+            "target": "yzw-cluster",
+            "workdir": workdir,
+            "resources": resources,
+        },
+    }
+    assert legacy_path.read_text(encoding="utf-8") == "authorization_id: historical-ticket\n"
+    return authorization, ticket_result, ticket, record
+
+
+def test_authorization_records_bounded_ssh_fallback_against_project_lease(tmp_path, monkeypatch):
+    authorization, _ticket_result, ticket, record = _build_vasp_lease_ticket(tmp_path, monkeypatch)
+    legacy_id = authorization.project_operation_ticket_id(
+        lease_id=ticket["project_lease_id"],
+        lease_sha256=ticket["project_lease_sha256"],
+        action="submit_vasp_task",
+        operation="submit",
+        target=ticket["target"],
+        remote_paths=ticket["remote_paths"],
+        expected_artifacts=ticket["expected_artifacts"],
+        command_candidates=["sbatch"],
+    )
+    assert ticket["authorization_id"] != legacy_id
+    result = authorization.authorization_record_execution(record)
+    assert result["status"] == "ok", result
+    saved = result["record"]
+    assert saved["execution_source"] == "ssh_fallback"
+    assert saved["command_sha256"] == record["command_sha256"]
+    assert saved["target"] == "yzw-cluster"
+    assert saved["remote_workdir"] == record["remote_workdir"]
+    assert saved["resources"] == record["resources"]
+    assert saved["dry_run"] is False
+    assert saved["job_id"] == "44723"
+    assert saved["return_code"] == 0
+    assert saved["authorization"]["resource_scope"]["limits"]["nodes"] == 1
+    lines = Path(result["record_path"]).read_text(encoding="utf-8").splitlines()
+    assert json.loads(lines[-1]) == saved
+
+
+@pytest.mark.parametrize(
+    "change,blocker",
+    [
+        ({"command_sha256": "0" * 64}, "ssh_fallback_command_sha256_mismatch"),
+        ({"target": "other-cluster"}, "authorization_target_mismatch"),
+        ({"resources": {"nodes": 2, "ntasks": 60, "walltime": "00:10:00", "mem": "64G"}}, "authorization_resource_budget_exceeded"),
+        ({"resources": {"nodes": 1, "ntasks": 61, "walltime": "00:10:00", "mem": "64G"}}, "authorization_resource_budget_exceeded"),
+        ({"resources": {"nodes": 1, "ntasks": 60, "walltime": "00:11:00", "mem": "64G"}}, "authorization_walltime_budget_exceeded"),
+        ({"resources": {"nodes": 1, "ntasks": 60, "walltime": "00:10:00", "mem": "65G"}}, "authorization_memory_budget_exceeded"),
+        ({"remote_workdir": "/scratch/project/other"}, "authorization_remote_path_out_of_scope"),
+    ],
+)
+def test_authorization_rejects_ssh_fallback_hash_scope_and_resource_mismatches(
+    tmp_path, monkeypatch, change, blocker
+):
+    authorization, _, _, record = _build_vasp_lease_ticket(tmp_path, monkeypatch)
+    result = authorization.authorization_record_execution(record | change)
+    assert result["status"] == "denied", result
+    assert blocker in result["blockers"]
+    assert not Path(record["ticket_path"]).with_suffix(".execution.jsonl").exists()
+
+
+def test_authorization_rejects_ssh_fallback_command_and_receipt_drift(tmp_path, monkeypatch):
+    authorization, _, _, record = _build_vasp_lease_ticket(tmp_path, monkeypatch)
+    changed_command = record["command"].replace("sbatch", "rm")
+    changed = record | {
+        "command": changed_command,
+        "command_sha256": hashlib.sha256(changed_command.encode()).hexdigest(),
+    }
+    denied = authorization.authorization_record_execution(changed)
+    assert denied["status"] == "denied"
+    assert "authorization_command_not_allowed" in denied["blockers"]
+    missing_workdir = record["command"].replace(
+        f"cd {record['remote_workdir']} && ", ""
+    ).replace(f"--chdir={record['remote_workdir']} ", "")
+    missing_workdir_result = authorization.authorization_record_execution(
+        record
+        | {
+            "command": missing_workdir,
+            "command_sha256": hashlib.sha256(missing_workdir.encode()).hexdigest(),
+        }
+    )
+    assert missing_workdir_result["status"] == "denied"
+    assert "ssh_fallback_command_invalid" in missing_workdir_result["blockers"]
+    bad_receipt = record | {"job_receipt": {**record["job_receipt"], "job_id": "999"}}
+    mismatch = authorization.authorization_record_execution(bad_receipt)
+    assert mismatch["status"] == "denied"
+    assert "ssh_fallback_job_receipt_mismatch" in mismatch["blockers"]
+    bad_status = record | {
+        "job_receipt": {**record["job_receipt"], "status": "failed"}
+    }
+    status_mismatch = authorization.authorization_record_execution(bad_status)
+    assert status_mismatch["status"] == "denied"
+    assert "ssh_fallback_job_receipt_required" in status_mismatch["blockers"]
+    assert not Path(record["ticket_path"]).with_suffix(".execution.jsonl").exists()
+
+
+def test_authorization_enforces_lease_required_node_exclusions(tmp_path, monkeypatch):
+    authorization, _, _, record = _build_vasp_lease_ticket(tmp_path, monkeypatch)
+    command = record["command"].replace("--exclude=cn5", "--exclude=cn6")
+    resources = {**record["resources"], "exclude_nodes": ["cn6"]}
+    changed = record | {
+        "command": command,
+        "command_sha256": hashlib.sha256(command.encode()).hexdigest(),
+        "resources": resources,
+        "job_receipt": {**record["job_receipt"], "resources": resources},
+    }
+    result = authorization.authorization_record_execution(changed)
+    assert result["status"] == "denied", result
+    assert "authorization_resource_exclusion_mismatch" in result["blockers"]
+    assert not Path(record["ticket_path"]).with_suffix(".execution.jsonl").exists()
 
 
 def test_authorization_project_lease_rejects_expiry_beyond_safety_maximum(tmp_path: Path) -> None:

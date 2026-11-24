@@ -229,6 +229,12 @@ class ProjectLeaseFixedStateLifecycleAuthorizationResolver:
                 remote_paths=[binding.remote_workdir],
                 expected_artifacts=files,
                 command_candidates=commands,
+                resource_limits=(
+                    lease.get("resource_limits")
+                    if ticket.get("engine") == "vasp"
+                    and ticket.get("operation") in {"submit", "rerun"}
+                    else None
+                ),
             )
             if (
                 ticket.get("authorization_id") != expected_id

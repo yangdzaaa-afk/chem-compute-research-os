@@ -5,12 +5,13 @@ import json
 import math
 import os
 import re
+import shlex
 import stat
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import wraps
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
@@ -91,6 +92,37 @@ def authorization_context_schema() -> dict[str, object]:
         "project_root": {"type": "string"},
         "evidence_root": {"type": "string"},
         "ticket_root": {"type": "string"},
+    }
+
+
+def execution_source_schema() -> dict[str, object]:
+    """Shared fields for recording an authorized SSH submission, never executing it."""
+    resources = object_schema({
+        "nodes": {"type": "integer", "minimum": 1},
+        "ntasks": {"type": "integer", "minimum": 1},
+        "walltime": {"type": "string"},
+        "mem": {"type": "string"},
+        "partition": {"type": "string"},
+        "exclude_nodes": {"type": "array", "items": {"type": "string"}},
+        "whole_node": {"type": "boolean"},
+    }, required=["nodes", "ntasks", "walltime"])
+    return {
+        "execution_source": {"type": "string", "enum": ["mcp", "ssh_fallback"]},
+        "command_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "remote_workdir": {"type": "string"},
+        "resources": resources,
+        "dry_run": {"type": "boolean"},
+        "job_receipt": object_schema({
+            "status": {"type": "string"},
+            "job_id": {"type": "string"},
+            "job_ids": {"type": "array", "items": {"type": "string"}},
+            "return_code": {"type": "integer"},
+            "target": {"type": "string"},
+            "workdir": {"type": "string"},
+            "resources": resources,
+            "stdout_summary": {"type": "string"},
+            "stderr_summary": {"type": "string"},
+        }, required=["status", "return_code"]),
     }
 
 
@@ -317,6 +349,7 @@ def tools() -> list[ToolSpec]:
                     "resource_usage_summary": {"type": "string"},
                     "qualification_status": {"type": "string"},
                     "append_registry": {"type": "boolean"},
+                    **execution_source_schema(),
                     **authorization_context_schema(),
                 },
                 required=["ticket_path", "run_id", "command", "status"],
@@ -753,6 +786,7 @@ def project_operation_ticket_id(
     remote_paths,
     expected_artifacts,
     command_candidates,
+    resource_limits=None,
 ) -> str:
     """Original issuer identity, also used by read-only application projections."""
     descriptor = {
@@ -767,6 +801,8 @@ def project_operation_ticket_id(
             {str(item).strip() for item in command_candidates if str(item).strip()}
         ),
     }
+    if resource_limits is not None:
+        descriptor["resource_limits"] = resource_limits
     digest = hashlib.sha256(
         json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()[:20]
@@ -835,6 +871,11 @@ def issue_project_operation_ticket(
     exact_commands = sorted(
         {str(item).strip() for item in command_candidates or [] if str(item).strip()}
     )
+    resource_limits = (
+        lease.get("resource_limits")
+        if engine == "vasp" and operation in {"submit", "rerun"}
+        else None
+    )
     lease_sha256 = hashlib.sha256(lease_path.read_bytes()).hexdigest()
     ticket_id = project_operation_ticket_id(
         lease_id=lease.get("authorization_id"),
@@ -845,6 +886,7 @@ def issue_project_operation_ticket(
         remote_paths=remote_paths or [],
         expected_artifacts=artifacts,
         command_candidates=exact_commands,
+        resource_limits=resource_limits,
     )
     ticket_path = assert_confined_ticket_path(
         ticket_root / f"{ticket_id}.yaml", approved_root=ticket_root
@@ -865,6 +907,7 @@ def issue_project_operation_ticket(
             "operator": lease.get("operator") or "codex",
             "target": target or lease.get("target"),
             "resource_budget": lease.get("resource_budget"),
+            "resource_limits": lease.get("resource_limits"),
             "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
             "walltime_budget": lease.get("walltime_budget"),
             "allowed_commands": project_operation_allowed_commands(
@@ -1089,6 +1132,276 @@ def authorization_side_effect_preview(arguments: JsonDict) -> JsonDict:
     }
 
 
+def _ssh_submit_command_blockers(command, *, target, workdir, resources, dry_run):
+    """Recognize a bounded sbatch receipt descriptor or a simple SSH/cd wrapper."""
+    try:
+        words = shlex.split(command)
+        if words[:1] != ["ssh"]:
+            return ["authorization_command_not_allowed"]
+        if len(words) != 3 or words[1] != target:
+            return ["authorization_target_mismatch"]
+        command = words[2]
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        words = list(lexer)
+    except ValueError:
+        return ["ssh_fallback_command_invalid"]
+    if any(char in command for char in "\x00\r\n`$"):
+        return ["ssh_fallback_command_invalid"]
+    if words[:1] == ["cd"]:
+        if len(words) < 4 or words[1] != workdir or words[2] != "&&":
+            return ["authorization_remote_path_out_of_scope"]
+        words = words[3:]
+    if words[:1] != ["sbatch"]:
+        return ["authorization_command_not_allowed"]
+    options = {
+        "--nodes": "nodes", "-N": "nodes", "--ntasks": "ntasks", "-n": "ntasks",
+        "--time": "walltime", "-t": "walltime", "--mem": "mem",
+        "--partition": "partition", "-p": "partition",
+        "--chdir": "workdir", "-D": "workdir", "--exclude": "exclude_nodes",
+    }
+    index, scripts, seen_options = 1, 0, set()
+    working_dir_bound = command.lstrip().startswith("cd ")
+    test_only = False
+    while index < len(words):
+        word = words[index]
+        index += 1
+        if word == "--parsable":
+            continue
+        if word == "--exclusive":
+            if resources.get("whole_node") is not True:
+                return ["ssh_fallback_command_resource_mismatch"]
+            seen_options.add("whole_node")
+            continue
+        if word == "--test-only":
+            test_only = True
+            continue
+        name, equal, value = word.partition("=")
+        if name in options:
+            if name in seen_options:
+                return ["ssh_fallback_command_invalid"]
+            seen_options.add(name)
+            if not equal:
+                if index >= len(words):
+                    return ["ssh_fallback_command_invalid"]
+                value, index = words[index], index + 1
+            field = options[name]
+            if field in seen_options:
+                return ["ssh_fallback_command_invalid"]
+            seen_options.add(field)
+            if field == "workdir":
+                working_dir_bound = True
+            expected = workdir if field == "workdir" else resources.get(field)
+            if field == "walltime":
+                matches = parse_walltime_seconds(value) == parse_walltime_seconds(expected)
+            elif field == "mem":
+                matches = parse_resource_memory_mb(value) == parse_resource_memory_mb(expected)
+            elif field == "exclude_nodes":
+                matches = sorted(value.split(",")) == sorted(expected or [])
+            else:
+                matches = value == str(expected)
+            if not matches:
+                return ["authorization_remote_path_out_of_scope" if field == "workdir"
+                        else "ssh_fallback_command_resource_mismatch"]
+        elif word.startswith("-") or word in {";", "&&", "||", "|", ">", "<", "(", ")", "&"}:
+            return ["authorization_command_not_allowed"]
+        else:
+            path = PurePosixPath(word)
+            if (
+                ".." in path.parts
+                or (path.is_absolute() and not path_in_scope(word, workdir))
+                or (not path.is_absolute() and len(path.parts) != 1)
+                or path.name in {"", "."}
+            ):
+                return ["authorization_remote_path_out_of_scope"]
+            scripts += 1
+            if scripts > 1:
+                return ["ssh_fallback_command_invalid"]
+    required_fields = {"nodes", "ntasks", "walltime"}
+    required_fields.update(name for name in ("mem", "partition", "exclude_nodes") if resources.get(name))
+    if resources.get("whole_node") is True:
+        required_fields.add("whole_node")
+    if scripts != 1 or not working_dir_bound or not required_fields.issubset(seen_options):
+        return ["ssh_fallback_command_invalid"]
+    if test_only is not dry_run:
+        return ["ssh_fallback_dry_run_mismatch"]
+    return []
+
+
+def _declared_excluded_nodes(resource_budget: object) -> set[str]:
+    text = str(resource_budget or "")
+    match = re.search(
+        r"\bexclude_nodes\s*(?:<=|=|:)?\s*((?:[A-Za-z0-9_.-]+\s*,\s*)*[A-Za-z0-9_.-]+)",
+        text,
+        re.I,
+    )
+    if not match:
+        match = re.search(
+            r"\bexclude\s+(?:nodes?\s+)?((?:[A-Za-z0-9_.-]+\s*,\s*)*[A-Za-z0-9_.-]+)",
+            text,
+            re.I,
+        )
+    return {node.strip() for node in match[1].split(",")} if match else set()
+
+
+def _validate_ssh_fallback_record(
+    arguments: JsonDict,
+    *,
+    ticket_path: Path,
+    ticket_root: Path,
+    ticket_root_policy_id: str,
+    ticket: JsonDict,
+) -> tuple[JsonDict | None, JsonDict | None]:
+    """Validate an explicitly identified SSH submit receipt against its lease."""
+    target = optional_string(arguments.get("target"))
+    workdir = optional_string(arguments.get("remote_workdir"))
+    resources = arguments.get("resources")
+    command_hash = optional_string(arguments.get("command_sha256"))
+    dry_run = arguments.get("dry_run")
+    blockers: list[str] = []
+    if ticket.get("operation") != "submit" or not ticket.get("project_lease_path"):
+        blockers.append("ssh_fallback_requires_project_submit_lease")
+    if not target or target != str(ticket.get("target") or ""):
+        blockers.append("authorization_target_mismatch")
+    if not workdir or not workdir.startswith("/") or ".." in PurePosixPath(workdir).parts:
+        blockers.append("authorization_remote_namespace_required")
+    remote_paths = [normalize_path_text(item) for item in ticket.get("remote_paths") or []]
+    normalized_workdir = normalize_path_text(workdir)
+    if workdir and normalized_workdir not in remote_paths:
+        blockers.append("authorization_remote_path_out_of_scope")
+    if not isinstance(resources, dict):
+        blockers.append("authorization_resource_scope_missing")
+        resources = {}
+    if (
+        positive_int(resources.get("nodes")) is None
+        or positive_int(resources.get("ntasks")) is None
+        or not isinstance(resources.get("walltime"), str)
+        or not parse_walltime_seconds(resources.get("walltime"))
+    ):
+        blockers.append("authorization_resource_scope_missing")
+    resource_result = {"request": {}, "limits": {}, "blockers": []}
+    if not command_hash or not re.fullmatch(r"[a-f0-9]{64}", command_hash):
+        blockers.append("ssh_fallback_command_sha256_required")
+    elif command_hash != hashlib.sha256(str(arguments["command"]).encode("utf-8")).hexdigest():
+        blockers.append("ssh_fallback_command_sha256_mismatch")
+    if type(dry_run) is not bool:
+        blockers.append("ssh_fallback_dry_run_required")
+    blockers.extend(_ssh_submit_command_blockers(
+        str(arguments["command"]), target=target, workdir=normalized_workdir,
+        resources=resources, dry_run=dry_run,
+    ))
+
+    lease_path = Path(str(ticket.get("project_lease_path") or ""))
+    try:
+        lease_bytes = lease_path.read_bytes()
+        lease = yaml.safe_load(lease_bytes) or {}
+    except (OSError, yaml.YAMLError):
+        lease_bytes, lease = b"", {}
+    if (
+        not isinstance(lease, dict)
+        or hashlib.sha256(lease_bytes).hexdigest() != ticket.get("project_lease_sha256")
+        or lease.get("authorization_id") != ticket.get("project_lease_id")
+    ):
+        blockers.append("project_lease_binding_invalid")
+    else:
+        expires_at = parse_timestamp(str(lease.get("expires_at") or "")) if isinstance(lease, dict) else None
+        if expires_at is None or expires_at.tzinfo is None or datetime.now(UTC) > expires_at:
+            blockers.append("project_lease_expired")
+        if lease.get("revoked_at"):
+            blockers.append("project_lease_revoked")
+        if "submit" not in (lease.get("allowed_operations") or []):
+            blockers.append("project_lease_operation_not_allowed")
+        if target != str(lease.get("target") or ""):
+            blockers.append("authorization_target_mismatch")
+        remote_root = normalize_path_text(lease.get("remote_root"))
+        if workdir and remote_root and not path_in_scope(normalized_workdir, remote_root):
+            blockers.append("authorization_remote_path_out_of_scope")
+        if resources:
+            lease_ticket = {
+                **ticket,
+                "resource_budget": lease.get("resource_budget"),
+                "resource_limits": lease.get("resource_limits") or {},
+                "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
+                "walltime_budget": lease.get("walltime_budget"),
+                "stop_condition": lease.get("stop_condition"),
+            }
+            resource_result = evaluate_resource_scope(lease_ticket, resources)
+            blockers.extend(resource_result["blockers"])
+    if not isinstance(lease, dict) or not lease:
+        resource_result = evaluate_resource_scope(ticket, resources)
+        blockers.extend(resource_result["blockers"])
+
+    authorization = evaluate_authorization_ticket(
+        path=ticket_path,
+        root=ticket_root,
+        ticket_root_policy_id=ticket_root_policy_id,
+        ticket=ticket,
+        command="sbatch",
+        target=target,
+    )
+    if authorization.get("status") != "authorized":
+        if authorization.get("expired"):
+            blockers.append("authorization_ticket_expired")
+        if not authorization.get("command_allowed"):
+            blockers.append("authorization_command_not_allowed")
+        if not authorization.get("target_allowed"):
+            blockers.append("authorization_target_mismatch")
+        blockers.extend(authorization.get("blockers") or [])
+
+    receipt = arguments.get("job_receipt")
+    receipt = receipt if isinstance(receipt, dict) else {}
+    if (
+        type(receipt.get("return_code")) is not int
+        or not optional_string(receipt.get("status"))
+        or str(receipt.get("status")) != str(arguments.get("status"))
+    ):
+        blockers.append("ssh_fallback_job_receipt_required")
+    elif (arguments.get("status") == "completed") != (receipt.get("return_code") == 0):
+        blockers.append("ssh_fallback_job_receipt_mismatch")
+    if arguments.get("return_code") is not None and arguments["return_code"] != receipt.get("return_code"):
+        blockers.append("ssh_fallback_job_receipt_mismatch")
+    if receipt.get("resources") is not None and receipt["resources"] != resources:
+        blockers.append("ssh_fallback_job_receipt_mismatch")
+    job_ids = [str(item) for item in arguments.get("job_ids") or []]
+    if optional_string(arguments.get("job_id")):
+        job_ids.append(str(arguments["job_id"]))
+    receipt_ids = [str(item) for item in receipt.get("job_ids") or []]
+    if optional_string(receipt.get("job_id")):
+        receipt_ids.append(str(receipt["job_id"]))
+    if receipt_ids and job_ids and set(receipt_ids) != set(job_ids):
+        blockers.append("ssh_fallback_job_receipt_mismatch")
+    ids = job_ids or receipt_ids
+    if any(not re.fullmatch(r"[0-9]+(?:_[0-9]+)?", value) for value in ids):
+        blockers.append("ssh_fallback_job_id_invalid")
+    if dry_run is True and ids:
+        blockers.append("ssh_fallback_dry_run_has_job_id")
+    if dry_run is False and arguments.get("status") == "completed" and not ids:
+        blockers.append("ssh_fallback_job_receipt_required")
+    if receipt.get("target") and receipt.get("target") != target:
+        blockers.append("ssh_fallback_job_receipt_mismatch")
+    if receipt.get("workdir") and normalize_path_text(receipt.get("workdir")) != normalized_workdir:
+        blockers.append("ssh_fallback_job_receipt_mismatch")
+    if blockers:
+        return None, {"status": "denied", "blockers": sorted(set(blockers)), "authorization": authorization}
+    return {
+        "authorization": {**authorization, "resource_scope": resource_result},
+        "execution_source": "ssh_fallback",
+        "target": target,
+        "job_id": ids[0] if len(ids) == 1 else None,
+        "job_ids": list(dict.fromkeys(ids)),
+        "command_sha256": command_hash,
+        "remote_workdir": normalized_workdir,
+        "resources": dict(resources),
+        "dry_run": dry_run,
+        "job_receipt": {
+            key: value
+            for key, value in receipt.items()
+            if key in {"status", "job_id", "job_ids", "return_code", "target", "workdir", "resources", "stdout_summary", "stderr_summary"}
+        },
+    }, None
+
+
 def authorization_record_execution(arguments: JsonDict) -> JsonDict:
     ticket_path, root, ticket_root_policy_id, ticket = resolve_bound_ticket(
         arguments,
@@ -1097,14 +1410,36 @@ def authorization_record_execution(arguments: JsonDict) -> JsonDict:
     # Reuse the already-bound ticket for the lifecycle check. Re-resolving the
     # path here can apply the current process project root instead of the
     # project/evidence context that authorized the ticket in the first place.
-    authorization = evaluate_authorization_ticket(
-        path=ticket_path,
-        root=root,
-        ticket_root_policy_id=ticket_root_policy_id,
-        ticket=ticket,
-        command=str(arguments["command"]),
-        target=optional_string(arguments.get("target")),
-    )
+    execution_source = str(arguments.get("execution_source") or "mcp")
+    fallback_fields = None
+    if execution_source == "ssh_fallback":
+        fallback_fields, fallback_error = _validate_ssh_fallback_record(
+            arguments,
+            ticket_path=ticket_path,
+            ticket_root=root,
+            ticket_root_policy_id=ticket_root_policy_id,
+            ticket=ticket,
+        )
+        if fallback_error:
+            return {
+                "status": "denied",
+                "ticket_path": str(ticket_path),
+                "ticket_root": str(root),
+                "ticket_root_policy_id": ticket_root_policy_id,
+                **fallback_error,
+            }
+        authorization = fallback_fields["authorization"]
+    elif execution_source == "mcp":
+        authorization = evaluate_authorization_ticket(
+            path=ticket_path,
+            root=root,
+            ticket_root_policy_id=ticket_root_policy_id,
+            ticket=ticket,
+            command=str(arguments["command"]),
+            target=optional_string(arguments.get("target")),
+        )
+    else:
+        return {"status": "denied", "ticket_path": str(ticket_path), "blockers": ["execution_source_invalid"]}
     if authorization.get("status") != "authorized":
         blockers = []
         if authorization.get("expired"):
@@ -1128,13 +1463,16 @@ def authorization_record_execution(arguments: JsonDict) -> JsonDict:
         "status": str(arguments["status"]),
         "job_id": optional_string(arguments.get("job_id")),
         "job_ids": [str(item) for item in arguments.get("job_ids") or []],
-        "return_code": arguments.get("return_code"),
+        "return_code": arguments.get("return_code") if arguments.get("return_code") is not None
+        else (fallback_fields or {}).get("job_receipt", {}).get("return_code"),
         "stdout_summary": optional_string(arguments.get("stdout_summary")),
         "stderr_summary": optional_string(arguments.get("stderr_summary")),
         "artifact_ids": [str(item) for item in arguments.get("artifact_ids") or []],
         "outcome_summary": optional_string(arguments.get("outcome_summary")),
         "resource_usage_summary": optional_string(arguments.get("resource_usage_summary")),
         "qualification_status": optional_string(arguments.get("qualification_status")),
+        "execution_source": execution_source,
+        **(fallback_fields or {}),
         "ticket_root": str(root),
         "ticket_root_policy_id": ticket_root_policy_id,
         "recorded_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -1337,6 +1675,7 @@ def validate_project_operation_projection(
     # JSON preserves numeric/boolean distinctions that Python equality loses.
     for name in (
         "resource_budget",
+        "resource_limits",
         "max_concurrent_nodes",
         "walltime_budget",
         "stop_condition",
@@ -1694,15 +2033,31 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
             str(ticket.get("stop_condition") or ""),
         ]
     )
+    structured = ticket.get("resource_limits")
+    structured = structured if isinstance(structured, dict) else {}
+    structured_nodes = positive_int(structured.get("max_nodes"))
+    structured_cpus = positive_int(structured.get("max_cpus"))
+    structured_walltime = positive_int(structured.get("max_walltime_minutes"))
+    text_nodes = parse_int_limit(budget_text, ["max_nodes", "nodes"])
+    text_tasks = parse_int_limit(budget_text, ["max_ntasks", "ntasks", "tasks", "cores", "cpus"])
+    text_walltime = (
+        parse_walltime_seconds(optional_string(ticket.get("walltime_budget")))
+        or parse_walltime_limit_seconds(budget_text)
+    )
+
+    def tighter_limit(*values: int | None) -> int | None:
+        present = [value for value in values if value is not None]
+        return min(present) if present else None
+
     limits = {
         "max_concurrent_nodes": positive_int(ticket.get("max_concurrent_nodes"))
         or parse_int_limit(budget_text, ["max_concurrent_nodes", "max_project_nodes"])
-        or parse_int_limit(budget_text, ["max_nodes", "nodes"]),
-        "nodes": parse_int_limit(budget_text, ["max_nodes", "nodes"]),
-        "ntasks": parse_int_limit(budget_text, ["max_ntasks", "ntasks", "tasks", "cores", "cpus"]),
-        "walltime_seconds": (
-            parse_walltime_seconds(optional_string(ticket.get("walltime_budget")))
-            or parse_walltime_limit_seconds(budget_text)
+        or tighter_limit(structured_nodes, text_nodes),
+        "nodes": tighter_limit(structured_nodes, text_nodes),
+        "ntasks": tighter_limit(structured_cpus, text_tasks),
+        "walltime_seconds": tighter_limit(
+            structured_walltime * 60 if structured_walltime is not None else None,
+            text_walltime,
         ),
     }
     blockers: list[str] = []
@@ -1726,13 +2081,32 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
         str(ticket.get("resource_budget") or ""),
         re.I,
     )
-    if memory_limit and "mem" in resources:
+    if "mem" in resources:
         request["memory_mb"] = parse_resource_memory_mb(resources.get("mem"))
-        limits["memory_mb"] = parse_resource_memory_mb(memory_limit[1])
-        if limits["memory_mb"] is None or request["memory_mb"] is None:
+        limits["memory_mb"] = parse_resource_memory_mb(memory_limit[1]) if memory_limit else None
+        if limits["memory_mb"] is None:
+            blockers.append("authorization_memory_scope_missing")
+        elif request["memory_mb"] is None:
             blockers.append("authorization_memory_scope_invalid")
         elif request["memory_mb"] > limits["memory_mb"]:
             blockers.append("authorization_memory_budget_exceeded")
+    required_exclusions = _declared_excluded_nodes(ticket.get("resource_budget"))
+    requested_exclusions = resources.get("exclude_nodes") or []
+    if (
+        not isinstance(requested_exclusions, list)
+        or any(
+            not isinstance(node, str)
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", node)
+            for node in requested_exclusions
+        )
+        or len(requested_exclusions) != len(set(requested_exclusions))
+    ):
+        blockers.append("authorization_resource_exclusion_invalid")
+    elif not required_exclusions.issubset(set(requested_exclusions)):
+        blockers.append("authorization_resource_exclusion_mismatch")
+    if required_exclusions:
+        limits["exclude_nodes"] = sorted(required_exclusions)
+        request["exclude_nodes"] = sorted(set(requested_exclusions))
     return {
         "request": request,
         "limits": limits,

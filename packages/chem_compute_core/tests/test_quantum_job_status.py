@@ -123,6 +123,82 @@ def test_vasp_nested_snapshot_conflict_and_missing_exit():
     assert scheduler_observation(wrapper, ["123"])["status"] == "unknown"
 
 
+@pytest.mark.parametrize("state", ["TIMEOUT", "FAILED", "COMPLETED"])
+def test_vasp_accounting_fills_missing_fields_and_preserves_source_times(state):
+    wrapper = vasp(row(state="", exit_code=""), row(state=state, WorkDir="/project/task"))
+    wrapper["result"].update(
+        snapshot_id="monitor-snapshot:fixture",
+        observed_at="2026-11-24T04:37:01Z",
+        queue={"jobs": []},
+        sources=[
+            {"source_id": "scontrol:123", "status": "observed", "raw_completed_at": "2026-11-24T04:37:00Z"},
+            {"source_id": "sacct:123", "status": "observed", "raw_completed_at": "2026-11-24T04:37:01Z"},
+            {"source_id": "queue", "status": "observed", "raw_completed_at": "2026-11-24T04:36:59Z"},
+        ],
+    )
+    result = scheduler_observation(wrapper, ["123"])
+    assert result["status"] == ("completed" if state == "COMPLETED" else "failed")
+    assert result["terminal_confirmed"] is True
+    observed = result["jobs"][0]
+    assert observed["raw_state"] == state
+    assert observed["workdir"] == "/project/task"
+    assert observed["exit_code"] == "0:0"
+    assert observed["source_observations"] == wrapper["result"]["sources"]
+    assert result["observed_at"] == "2026-11-24T04:37:01Z"
+
+
+@pytest.mark.parametrize("field", ["job_id", "state", "exit_code", "workdir", "queue_state"])
+def test_vasp_true_conflicts_block_terminal_and_explain_bounded_recheck(field):
+    primary, account = row(WorkDir="/a"), row(WorkDir="/a")
+    if field == "job_id":
+        primary["JobId"] = "124"
+    elif field == "state":
+        primary["JobState"] = "TIMEOUT"
+    elif field == "exit_code":
+        account["ExitCode"] = "1:0"
+    elif field == "workdir":
+        account["WorkDir"] = "/b"
+    wrapper = vasp(primary, account)
+    wrapper["result"].update(
+        observed_at="2026-11-24T04:37:01Z",
+        sources=[{"source_id": "sacct:123", "raw_completed_at": "2026-11-24T04:37:01Z"}],
+        queue={"jobs": [{"job_id": "123", "state": "RUNNING"}]} if field == "queue_state" else {},
+    )
+    result = scheduler_observation(wrapper, ["123"])
+    assert result["status"] == "unknown" and not result["terminal_confirmed"]
+    observed = result["jobs"][0]
+    assert observed["reason"] == "scheduler_observations_conflict"
+    conflict = next(item for item in observed["conflicts"] if item["field"] == field)
+    assert conflict["observed_at"] == wrapper["result"]["observed_at"]
+    assert "sacct:123" in conflict["sources"]
+    assert conflict["source_observations"] == wrapper["result"]["sources"]
+    assert observed["recommended_recheck"]["read_only"] is True
+    assert observed["recommended_recheck"]["job_ids"] == ["123"]
+    assert observed["recommended_recheck"]["max_attempts"] == 1
+
+
+def test_vasp_terminal_is_not_confirmed_when_queue_observation_failed():
+    wrapper = vasp(row(state="TIMEOUT"), row(state="TIMEOUT"))
+    wrapper["result"].update(
+        sources=[
+            {"source_id": "sacct:123", "status": "observed"},
+            {
+                "source_id": "queue",
+                "status": "failed",
+                "raw_completed_at": "2026-11-24T04:37:01Z",
+                "error": {"failure_class": "monitor_queue_command_failed"},
+            },
+        ],
+        queue={"jobs": []},
+    )
+    result = scheduler_observation(wrapper, ["123"])
+    assert result["status"] == "unknown"
+    assert result["terminal_confirmed"] is False
+    assert result["jobs"][0]["reason"] == "scheduler_queue_observation_unavailable"
+    assert result["jobs"][0]["missing_observations"][0]["source_id"] == "queue"
+    assert result["jobs"][0]["recommended_recheck"]["read_only"] is True
+
+
 @pytest.mark.parametrize(
     "states,expected,terminal",
     [

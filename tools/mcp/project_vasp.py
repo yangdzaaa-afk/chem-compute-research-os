@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import posixpath
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from chem_compute_vasp.incar_annotations import (
     missing_task_parameter_reasons,
@@ -67,7 +68,8 @@ def stage_remote_inputs(arguments, executor):
         )
     ):
         raise ValueError("verified_checkpoint_identity_required")
-    root = scoped_paths(arguments, workdir, *sources.values())
+    root = posixpath.normpath(scoped_paths(arguments, workdir, *sources.values()))
+    workdir = posixpath.normpath(workdir)
     context = configured_authorization_context(arguments)
     project = Path(context["project_root"])
     local = Path(
@@ -78,15 +80,22 @@ def stage_remote_inputs(arguments, executor):
     if not local.is_relative_to(project):
         raise ValueError("local_input_outside_project")
     checks, writes = [], []
+    expected_hashes: dict[str, str] = {}
+    expected_hash_commands: list[str] = []
     staged_names = (*input_names, *sorted(checkpoints), *identity_files, *neb_names)
+    staged_dirs = sorted({
+        str(parent) for name in staged_names for parent in PurePosixPath(name).parents
+        if str(parent) != "."
+    })
     for name in staged_names:
         if name in sources:
             source = str(sources[name])
             checks.extend(
                 [
+                    f"test ! -L {quote_linux(source)}",
                     f"source=$(readlink -f -- {quote_linux(source)})",
                     'case "$source" in "$root"/*) ;; *) exit 64;; esac',
-                    f'test ! -L {quote_linux(source)}; test -s "$source"',
+                    'test -s "$source"',
                     f"hash_{name}=$(sha256sum -- \"$source\" | cut -d ' ' -f 1)",
                 ]
             )
@@ -95,9 +104,17 @@ def stage_remote_inputs(arguments, executor):
                 if not re.fullmatch(r"[a-f0-9]{64}", expected):
                     raise ValueError("expected_remote_hash_invalid")
                 checks.append(f'test "$hash_{name}" = {quote_linux(expected)}')
+                expected_hashes[name] = expected
+                expected_hash_commands.append(
+                    f'test "$(sha256sum -- {quote_linux(workdir + "/" + name)} | cut -d " " -f 1)" = {quote_linux(expected)}'
+                )
+            else:
+                expected_hash_commands.append(
+                    f'test "$(sha256sum -- {quote_linux(workdir + "/" + name)} | cut -d " " -f 1)" = "$hash_{name}"'
+                )
             writes.extend(
                 [
-                    f"cp -- {quote_linux(source)} {quote_linux(workdir + '/' + name)}",
+                    f"cp --no-clobber -- {quote_linux(source)} {quote_linux(workdir + '/' + name)}",
                     f"printf '%s  %s\\n' \"$hash_{name}\" {quote_linux(workdir + '/' + name)} | sha256sum --status -c -",
                 ]
             )
@@ -117,6 +134,11 @@ def stage_remote_inputs(arguments, executor):
             ):
                 raise ValueError("local_input_missing_or_unsafe:" + name)
             data = path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            expected_hashes[name] = digest
+            expected_hash_commands.append(
+                f'test "$(sha256sum -- {quote_linux(workdir + "/" + name)} | cut -d " " -f 1)" = {quote_linux(digest)}'
+            )
             encoded = base64.b64encode(data).decode("ascii")
             writes.extend(
                 [
@@ -128,32 +150,58 @@ def stage_remote_inputs(arguments, executor):
         [
             "set -euo pipefail",
             # A new project's root may not exist yet; create only the declared
-            # root. The task workdir below stays a fresh, non-overwriting mkdir.
+            # root. An existing destination is reusable only when its complete
+            # file tree is the expected input tree and every file matches the
+            # expected hash; no existing file is overwritten.
             f"mkdir -p -- {quote_linux(root)}",
+            f"test ! -L {quote_linux(root)} || {{ echo remote_input_path_identity_conflict >&2; exit 73; }}",
+            f"probe={quote_linux(workdir)}",
+            f"while test \"$probe\" != {quote_linux(root.rstrip('/'))}; do",
+            '  test ! -L "$probe" || { echo remote_input_path_identity_conflict >&2; exit 73; }',
+            '  probe=$(dirname -- "$probe")',
+            'done',
             f"root=$(readlink -f -- {quote_linux(root)})",
             f"path=$(readlink -m -- {quote_linux(workdir)})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+            'created=0',
             *checks,
-            # Series append a candidate below a not-yet-created series path.
-            # Create its parents after scope resolution; reserve the leaf with
-            # exclusive mkdir so an existing calculation is never overwritten.
             'mkdir -p -- "$(dirname -- "$path")"',
-            f"mkdir -- {quote_linux(workdir)}",
+            'if test -e "$path" || test -L "$path"; then',
+            '  test -d "$path"; test ! -L "$path"',
+            '  while IFS= read -r existing; do',
+            '    test ! -L "$existing"',
+            '    relative=${existing#"$path"/}',
+            '    case "$relative" in',
+            f"      {'|'.join(staged_names)} ) test -f \"$existing\" ;;",
+            *([f"      {'|'.join(staged_dirs)} ) test -d \"$existing\" ;;"] if staged_dirs else []),
+            '      *) echo remote_input_existing_content_conflict >&2; exit 73 ;;',
+            '    esac',
+            '  done < <(find "$path" -mindepth 1 -print)',
+            'else',
+            '  mkdir -- "$path"',
+            '  created=1',
             *(
                 [
-                    f"mkdir -- {quote_linux(workdir + '/' + str(index).zfill(2))}"
+                    f"  mkdir -- {quote_linux(workdir + '/' + str(index).zfill(2))}"
                     for index in range(neb_count + 2)
                 ]
                 if neb_count is not None
                 else []
             ),
-            *writes,
+            'fi',
+            'if test "$created" = 1; then',
+            '  set -o noclobber',
+            *[f"  {line}" for line in writes],
+            'fi',
+            *[line + ' || { echo remote_input_hash_conflict >&2; exit 74; }'
+              for line in expected_hash_commands],
             f"cd -- {quote_linux(workdir)}",
             "sha256sum -- " + " ".join(staged_names),
             *[
                 f"printf '__CHEM_INPUT_SIZE__ %s %s\\n' \"$(wc -c < {quote_linux(name)} | tr -d '[:space:]')\" {quote_linux(name)}"
                 for name in staged_names
             ],
+            'printf "__CHEM_INPUT_REUSED__ %s\\n" "$((1-created))"',
         ]
     )
     if arguments.get("execute") is not True:
@@ -172,12 +220,17 @@ def stage_remote_inputs(arguments, executor):
     for name, identity in hashes.items():
         if name in sizes:
             identity["bytes"] = sizes[name]
-    verified = execution.get("status") == "completed" and set(hashes) == set(sizes) == expected_names
+    verified = (
+        execution.get("status") == "completed"
+        and set(hashes) == set(sizes) == expected_names
+        and all(hashes.get(name, {}).get("sha256") == digest for name, digest in expected_hashes.items())
+    )
     return {
         "status": "prepared" if verified else "blocked",
         "execution": execution,
         "input_identity": hashes,
         "readback_verified": verified,
+        "reused_existing_inputs": verified and "__CHEM_INPUT_REUSED__ 1" in str(execution.get("stdout") or "").splitlines(),
         "blockers": [] if verified else ["remote_input_staging_not_verified"],
         "workdir": str(local),
         "remote_workdir": workdir,

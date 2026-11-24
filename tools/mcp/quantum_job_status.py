@@ -50,6 +50,7 @@ def scheduler_observation(scheduler: dict[str, Any], job_ids: list[str]) -> dict
         and all(_ID.fullmatch(job) for job in job_ids)
     )
     observations = []
+    scheduler_sources = data.get("sources") if isinstance(data.get("sources"), list) else []
     for job in dict.fromkeys(job_ids):
         item: dict[str, Any] = {
             "job_id": job,
@@ -57,6 +58,16 @@ def scheduler_observation(scheduler: dict[str, Any], job_ids: list[str]) -> dict
             "terminal_confirmed": False,
             "reason": "scheduler_evidence_unavailable",
         }
+        if usable:
+            item["snapshot_id"] = data.get("snapshot_id")
+            item["observed_at"] = data.get("observed_at")
+            item["source_observations"] = [
+                dict(source)
+                for source in scheduler_sources
+                if isinstance(source, dict)
+                and (str(source.get("source_id") or "").endswith(f":{job}")
+                     or source.get("source_id") == "queue")
+            ]
         observations.append(item)
         if not usable or not valid_request:
             continue
@@ -71,25 +82,73 @@ def scheduler_observation(scheduler: dict[str, Any], job_ids: list[str]) -> dict
             source_kind = "fixture" if receipt.get("execution_location") == "fixture" else "remote"
             primary = data["lookup_by_job"].get(job)
             account = (data.get("accounting_by_job") or {}).get(job)
-            if not isinstance(primary, dict) or allocation_job_id(primary) != job:
+            if not isinstance(primary, dict):
                 continue
+            conflicts = []
+            if allocation_job_id(primary) != job:
+                conflicts.append({
+                    "field": "job_id",
+                    "values": {"requested": job, "job_detail": allocation_job_id(primary)},
+                })
             if isinstance(account, dict):
-                if allocation_job_id(account) != job or _state(account) != _state(primary):
-                    item["reason"] = "scheduler_observations_conflict"
-                    continue
+                if allocation_job_id(account) != job:
+                    conflicts.append(
+                        {
+                            "field": "job_id",
+                            "values": {
+                                "job_detail": allocation_job_id(primary),
+                                "accounting": allocation_job_id(account),
+                            },
+                        }
+                    )
+                if _state(account) and _state(primary) and _state(account) != _state(primary):
+                    conflicts.append(
+                        {
+                            "field": "state",
+                            "values": {
+                                "job_detail": _state(primary),
+                                "accounting": _state(account),
+                            },
+                        }
+                    )
                 first_exit, second_exit = primary.get("ExitCode"), account.get("ExitCode")
                 if first_exit and second_exit and first_exit != second_exit:
-                    item["reason"] = "scheduler_observations_conflict"
-                    continue
+                    conflicts.append(
+                        {
+                            "field": "exit_code",
+                            "values": {"job_detail": first_exit, "accounting": second_exit},
+                        }
+                    )
                 first_dir, second_dir = primary.get("WorkDir"), account.get("WorkDir")
                 if (
                     first_dir
                     and second_dir
                     and posixpath.normpath(str(first_dir)) != posixpath.normpath(str(second_dir))
                 ):
-                    item["reason"] = "scheduler_observations_conflict"
-                    continue
-                primary = {**primary, "ExitCode": first_exit or second_exit}
+                    conflicts.append(
+                        {
+                            "field": "workdir",
+                            "values": {"job_detail": str(first_dir), "accounting": str(second_dir)},
+                        }
+                    )
+                primary = {
+                    **primary,
+                    "JobState": _state(primary) or _state(account),
+                    "ExitCode": first_exit or second_exit,
+                    "WorkDir": first_dir or second_dir,
+                }
+            if conflicts:
+                item["reason"] = "scheduler_observations_conflict"
+                item["conflicts"] = [
+                    {
+                        **conflict,
+                        "sources": [f"scontrol:{job}", f"sacct:{job}"],
+                        "observed_at": data.get("observed_at"),
+                        "source_observations": item["source_observations"],
+                    }
+                    for conflict in conflicts
+                ]
+                continue
         else:
             rows = data.get("jobs") or []
             matches = [r for r in rows if isinstance(r, dict) and allocation_job_id(r) == job]
@@ -102,7 +161,59 @@ def scheduler_observation(scheduler: dict[str, Any], job_ids: list[str]) -> dict
             if not _successful(evidence.get(source)):
                 continue
             source_kind = "fixture" if evidence[source].get("status") == "fixture" else "remote"
+        queue_rows = data.get("queue")
+        if isinstance(queue_rows, dict):
+            queue_rows = queue_rows.get("jobs")
+        if isinstance(queue_rows, list):
+            active_matches = [
+                row
+                for row in queue_rows
+                if isinstance(row, dict)
+                and str(row.get("job_id") or row.get("JobId") or row.get("JobID") or "") == job
+                and str(row.get("state") or row.get("JobState") or row.get("State") or "")
+                .strip()
+                .upper()
+                in _RUNNING | _PENDING
+            ]
+            raw_state = _state(primary)
+            if active_matches and raw_state not in _RUNNING | _PENDING:
+                item["reason"] = "scheduler_observations_conflict"
+                item["conflicts"] = [
+                    {
+                        "field": "queue_state",
+                        "sources": [f"scontrol:{job}", f"sacct:{job}", "queue"],
+                        "observed_at": data.get("observed_at"),
+                        "source_observations": item.get("source_observations", []),
+                        "values": {
+                            "terminal_source": raw_state,
+                            "queue": [
+                                str(row.get("state") or row.get("JobState") or row.get("State"))
+                                for row in active_matches
+                            ],
+                        },
+                    }
+                ]
+                continue
         raw, exit_code = _state(primary), str(primary.get("ExitCode") or "")
+        queue_source = next(
+            (
+                source
+                for source in item.get("source_observations", [])
+                if source.get("source_id") == "queue"
+            ),
+            None,
+        )
+        if queue_source and queue_source.get("status") != "observed" and raw not in _RUNNING | _PENDING:
+            item["reason"] = "scheduler_queue_observation_unavailable"
+            item["missing_observations"] = [
+                {
+                    "source_id": "queue",
+                    "status": queue_source.get("status"),
+                    "failure_class": (queue_source.get("error") or {}).get("failure_class"),
+                    "observed_at": queue_source.get("raw_completed_at"),
+                }
+            ]
+            continue
         status = (
             "completed"
             if raw == "COMPLETED" and exit_code == "0:0"
@@ -130,6 +241,30 @@ def scheduler_observation(scheduler: dict[str, Any], job_ids: list[str]) -> dict
         )
         if primary.get("WorkDir"):
             item["workdir"] = str(primary["WorkDir"])
+    for item in observations:
+        if item["reason"] in {
+            "scheduler_observations_conflict",
+            "scheduler_queue_observation_unavailable",
+        }:
+            item["recommended_recheck"] = {
+                "read_only": True,
+                "job_ids": [item["job_id"]],
+                "commands": [
+                    f"sacct -X -j {item['job_id']} --noheader --parsable2 --format=JobID,State,ExitCode,WorkDir",
+                    f"scontrol show job {item['job_id']}",
+                    f"squeue -h -j {item['job_id']} -o '%i|%T'",
+                ],
+                "max_attempts": 1,
+            }
+    if usable:
+        result_metadata = {
+            "snapshot_id": data.get("snapshot_id"),
+            "observed_at": data.get("observed_at"),
+            "target": data.get("target"),
+            "source_observations": [dict(source) for source in scheduler_sources if isinstance(source, dict)],
+        }
+    else:
+        result_metadata = {}
     states = {item["status"] for item in observations}
     terminal = bool(observations) and all(item["terminal_confirmed"] for item in observations)
     status = (
@@ -153,5 +288,6 @@ def scheduler_observation(scheduler: dict[str, Any], job_ids: list[str]) -> dict
         "jobs": observations,
         "status": status,
         "terminal_confirmed": terminal,
+        **result_metadata,
         **({"job_id": job_ids[0]} if len(job_ids) == 1 else {}),
     }
