@@ -42,6 +42,7 @@ from chem_compute_vasp.daily_science import incar_values
 from chem_compute_vasp.dos import parse_vasp_dos
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.incar_annotations import (
+    RELAXATION_INCAR_TEMPLATE_VERSION,
     missing_task_parameter_reasons,
     render_annotated_incar,
 )
@@ -2233,6 +2234,11 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     mp_strategies = {"monkhorst", "monkhorst-pack", "mp"}
     kspacing = arguments.get("vaspkit_kspacing")
     incar_template = optional_string(arguments.get("vaspkit_incar_template"))
+    use_relaxation_template = not incar_template and profile in _GROUP_RELAXATION_PROFILES
+    incar_template_metadata = (
+        {"incar_template_version": RELAXATION_INCAR_TEMPLATE_VERSION}
+        if use_relaxation_template else {}
+    )
     prefer_vaspkit = arguments.get("prefer_vaspkit") is True
     vaspkit_found = False
     if prefer_vaspkit or kspacing is not None or incar_template:
@@ -2363,6 +2369,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 source="template",
                 parameter_sources={key: "explicit" for key in overrides},
                 vasp_version=vasp_version,
+                use_relaxation_template=use_relaxation_template,
             )
         ),
         "KPOINTS": kpoints_plan["content"],
@@ -2659,6 +2666,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             },
             "files_written": False,
             "incar_annotations": incar_annotations,
+            **incar_template_metadata,
             "incar_annotation_warnings": incar_annotation_warnings,
             "missing_incar_parameter_reasons": missing_incar_parameter_reasons,
         }
@@ -2748,6 +2756,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             else {}
         ),
         "incar_annotations": incar_annotations,
+        **incar_template_metadata,
         "incar_annotation_warnings": incar_annotation_warnings,
         "target_vasp_version": vasp_version,
         "annotation_catalog_version": DEFAULT_VASP_VERSION,
@@ -12999,6 +13008,9 @@ INCAR_PROFILES: dict[str, JsonDict] = {
 
 DEFAULT_BAND_LINE_PATH = ["G 0.0 0.0 0.0", "X 0.5 0.0 0.0", "M 0.5 0.5 0.0", "G 0.0 0.0 0.0"]
 
+_GROUP_RELAXATION_PROFILES = {"relax", "slab", "adsorption"}
+_GROUP_RELAXATION_SCF_DEFAULTS = {"NELMIN": "5", "NELM": "200"}
+
 INCAR_PROFILE_DEFAULTS: dict[str, dict[str, str]] = {
     "static": {
         "ENCUT": "400",
@@ -13010,6 +13022,7 @@ INCAR_PROFILE_DEFAULTS: dict[str, dict[str, str]] = {
         "LWAVE": ".TRUE.",
     },
     "relax": {
+        **_GROUP_RELAXATION_SCF_DEFAULTS,
         "ENCUT": "400",
         "EDIFF": "1E-5",
         "EDIFFG": "-0.03",
@@ -13020,6 +13033,7 @@ INCAR_PROFILE_DEFAULTS: dict[str, dict[str, str]] = {
         "SIGMA": "0.05",
     },
     "slab": {
+        **_GROUP_RELAXATION_SCF_DEFAULTS,
         "ENCUT": "400",
         "EDIFF": "1E-5",
         "EDIFFG": "-0.03",
@@ -13032,6 +13046,7 @@ INCAR_PROFILE_DEFAULTS: dict[str, dict[str, str]] = {
         "IDIPOL": "3",
     },
     "adsorption": {
+        **_GROUP_RELAXATION_SCF_DEFAULTS,
         "ENCUT": "400",
         "EDIFF": "1E-5",
         "EDIFFG": "-0.03",

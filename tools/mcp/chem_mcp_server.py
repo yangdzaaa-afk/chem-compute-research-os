@@ -2558,6 +2558,7 @@ def mcp_success_call_result(
                         for field in (
                             "status", "blockers", "problems", "readback_verified",
                             "files_written", "reused_existing_inputs", "selective_dynamics_policy",
+                            "incar_template_version",
                             "potcar_sha256", "potential_family", "potential_mapping",
                         )
                         if field in stage

@@ -34,6 +34,8 @@
 
 新生成的 INCAR 按计算功能分组。每组先列本次生效的赋值和中文取值依据，再注释与本任务相关的默认行为和有意省略的参数。默认行为取决于实际输入时，注释会写出条件。例如未写 `ISTART` 时，VASP 是否尝试沿用波函数取决于运行目录是否有 `WAVECAR`。运行后可以到 `OUTCAR` 核对实际设置。完整目录可按标签搜索。[VASP 6.6.1 INCAR 中文标签目录](VASP_INCAR_TAG_REFERENCE.md)
 
+内置的 `relax`、`slab`、`adsorption` 输入编译默认采用组内弛豫模板 `group-relaxation-v1`。INCAR 沿用 I/O、电子、磁性、几何、DFT+U 和色散的英文分组。模板标签的行尾注释依次给出英文用途、中文参数说明和本次选值依据。电子循环采用 `NELMIN=5`、`NELM=200`，任务设置可通过 `input_bundle_arguments.incar_overrides` 覆盖。`POTIM=0.2` 以注释作为共轭梯度起始示例。模板版本可在准备回执的 `prepare_stages.local_generation.incar_template_version` 核对。指定 `vaspkit_incar_template` 时使用所选原生模板。
+
 Codex 为每个生效的赋值分析本阶段的计算目的、采用当前数值的理由和适用条件，在 `input_bundle_arguments.parameter_reasons` 按标签传入中文说明。即使沿用模板值，也要说明它在这个体系、这个阶段是否作为初始取值，或是否有可比计算或收敛证据。预览会标明哪些行还缺本次的具体理由。阶段推进和电子续算接收顶层的 `parameter_reasons`，同时保留各自原有的取值字段。
 
 选择有意省略的参数时，同样可以在 `parameter_reasons` 写它的中文理由。它会以注释出现在对应组里。例如先做几何优化、下一阶段才计算自旋轨道耦合时，可以在活跃赋值之外记录本阶段省略 `LSORBIT` 的原因。

@@ -1494,6 +1494,58 @@ def test_vasp_input_bundle_compile_emits_submit_handoff_summary(tmp_path: Path) 
         process.kill()
 
 
+@pytest.mark.parametrize("family", ["relax", "slab", "adsorption", "static"])
+def test_vasp_bundle_preview_uses_group_relaxation_template(tmp_path: Path, family: str) -> None:
+    from chem_compute_vasp.daily_science import incar_values
+
+    source = tmp_path / "source"
+    write_adsorption_vasp_input_set(source)
+    destination = tmp_path / "task"
+    arguments = {
+        "workdir": str(destination),
+        "task_family": family,
+        "poscar_path": str(source / "POSCAR"),
+        "defer_potcar": True,
+        "write": False,
+    }
+    server = import_vasp_server()
+    preview = server.vasp_input_bundle_compile(arguments)
+    assert preview["status"] == "preview", preview
+    text = preview["files"]["INCAR"]["content"]
+    if family == "static":
+        assert "incar_template_version" not in preview
+        assert "NELM" not in incar_values(text)
+        return
+
+    assert preview["incar_template_version"] == "group-relaxation-v1"
+    values = incar_values(text)
+    assert values["NELMIN"] == "5"
+    assert values["NELM"] == "200"
+    assert {"POTIM", "MAGMOM", "IVDW", "NCORE", "LDAU"}.isdisjoint(values)
+    assert "# POTIM  # Step-width scaling for ionic relaxation or time step for MD" in text
+    headings = (
+        "Initial parameters / I/O", "Electronic Relaxation", "Magnetic parameters",
+        "Geometry opt parameters", "DFT +U", "Dispersion",
+    )
+    positions = [text.index(heading) for heading in headings]
+    assert positions == sorted(positions)
+    for tag in ("ISIF", "EDIFF", "NELMIN", "NELM"):
+        assert sum(line.startswith(f"{tag} =") for line in text.splitlines()) == 1
+
+    overridden = server.vasp_input_bundle_compile({
+        **arguments,
+        "incar_overrides": {"nelm": 120, "POTIM": 0.2},
+        "parameter_reasons": {"NELM": "该测试沿用此前已验证的电子步数上限。"},
+    })
+    changed = overridden["files"]["INCAR"]["content"]
+    assert incar_values(changed) == {**values, "NELM": "120", "POTIM": "0.2"}
+    nelm_line = next(line for line in changed.splitlines() if line.startswith("NELM = 120"))
+    assert "Maximum number of electronic SCF steps" in nelm_line
+    assert "参数说明\uff1a规定每个电子自洽循环允许的最大迭代步数" in nelm_line
+    assert "选值依据\uff1a该测试沿用此前已验证的电子步数上限。" in nelm_line
+    assert not destination.exists()
+
+
 def test_vasp_input_bundle_compile_accepts_inline_poscar_without_preview_writes(
     tmp_path: Path,
 ) -> None:
