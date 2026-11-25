@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import math
+from collections import deque
 from collections.abc import Sequence
 from importlib.resources import files
 from itertools import combinations
@@ -168,4 +169,82 @@ def inherit_collinear_moments(
         "index_base": 0,
         "bulk_site_map": bulk_site_map,
         "candidates": [magnetic_candidate("inherited_bulk", moments)],
+    }
+
+
+def propagate_bulk_afm_candidate(
+    structure_path: Path,
+    bulk_workdir: Path,
+    anchors: dict[str, int],
+    *,
+    tolerance: float = 0.25,
+    scale: float = 1.2,
+    excluded_indices: Sequence[int] = (),
+) -> dict[str, Any]:
+    """Adapt analyze_afm_pairs and propagate_afm from zwyang's magmom_auto.py."""
+    from pymatgen.io.vasp.inputs import Poscar
+
+    if not math.isfinite(tolerance) or tolerance <= 0 or not math.isfinite(scale) or scale <= 0:
+        raise ValueError("positive_finite_afm_tolerance_and_scale_required")
+    target = Poscar.from_file(structure_path, check_for_potcar=False).structure
+    state = read_collinear_site_moments(bulk_workdir)
+    bulk = Poscar.from_file(state["structure"], check_for_potcar=False).structure
+    reference_moments = state["moments_mu_b"]
+    excluded = set(excluded_indices)
+    if not anchors or any(index < 0 or index >= len(target) for index in excluded):
+        raise ValueError("afm_anchors_and_valid_excluded_indices_required")
+    diagnostics = {}
+    moments = [0.0] * len(target)
+    unresolved = False
+    for element, anchor in anchors.items():
+        indices = [
+            i for i, site in enumerate(target) if site.species_string == element and i not in excluded
+        ]
+        if anchor not in indices:
+            raise ValueError(f"invalid_afm_anchor:{element}")
+        bulk_indices = [i for i, symbol in enumerate(state["species"]) if symbol == element]
+        opposite_pairs = [
+            bulk.get_distance(i, j)
+            for i, j in combinations(bulk_indices, 2) if reference_moments[i] * reference_moments[j] < 0
+        ]
+        if not opposite_pairs:
+            raise ValueError(f"bulk_opposite_sign_pair_required:{element}")
+        distance = min(opposite_pairs)
+        adjacent: dict[int, list[int]] = {i: [] for i in indices}
+        for i, j in combinations(indices, 2):
+            if abs(target.get_distance(i, j) - distance) < tolerance:
+                adjacent[i].append(j)
+                adjacent[j].append(i)
+        signs = {anchor: 1}
+        queue = deque([anchor])
+        conflicts = set()
+        while queue:
+            i = queue.popleft()
+            for j in adjacent[i]:
+                expected = -signs[i]
+                if j not in signs:
+                    signs[j] = expected
+                    queue.append(j)
+                elif signs[j] != expected:
+                    conflicts.add(tuple(sorted((i, j))))
+        unassigned = sorted(set(indices) - signs.keys())
+        magnitude = scale * max(abs(reference_moments[i]) for i in bulk_indices)
+        if not math.isfinite(magnitude):
+            raise ValueError(f"nonfinite_afm_moment:{element}")
+        for i, sign in signs.items():
+            moments[i] = sign * magnitude
+        unresolved |= bool(conflicts or unassigned)
+        diagnostics[element] = {
+            "bulk_pair_distance_angstrom": float(distance),
+            "anchor_index": anchor,
+            "conflicting_pairs": [list(pair) for pair in sorted(conflicts)],
+            "unassigned_indices": unassigned,
+        }
+    return {
+        "status": "unresolved" if unresolved else "candidate",
+        "method": "magmom_auto.distance_afm_collinear.v1",
+        "source_outcar": state["outcar"],
+        "index_base": 0,
+        "elements": diagnostics,
+        "candidates": [] if unresolved else [magnetic_candidate("distance_afm", moments)],
     }

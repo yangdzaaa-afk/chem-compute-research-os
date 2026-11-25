@@ -328,13 +328,17 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_convert_with_ase",
-            description="Convert a structure file using ASE read/write in the audited main Python environment.",
+            description="Convert a structure or select trajectory frames using ASE in the audited main Python environment.",
             input_schema=object_schema(
                 {
                     "input_path": {"type": "string"},
                     "output_path": {"type": "string"},
                     "input_format": {"type": "string"},
                     "output_format": {"type": "string"},
+                    "frame": {
+                        "type": "integer",
+                        "description": "Zero-based frame index. Negative indices count from the end. Default is the last frame.",
+                    },
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
                 },
                 required=["input_path", "output_path"],
@@ -2626,8 +2630,8 @@ def structure_convert_with_ase(arguments: JsonDict) -> JsonDict:
         + """
 from ase.io import read, write
 import sys
-input_path, output_path, input_format, output_format = sys.argv[1:5]
-atoms = read(input_path, format=input_format or None)
+input_path, output_path, input_format, output_format, frame = sys.argv[1:6]
+atoms = read(input_path, format=input_format or None, index=int(frame) if frame else None)
 write(output_path, atoms, format=output_format or None)
 print(f"converted {len(atoms)} atoms")
 """
@@ -2644,6 +2648,7 @@ print(f"converted {len(atoms)} atoms")
             str(arguments["output_path"]),
             input_format,
             output_format,
+            str(arguments["frame"]) if "frame" in arguments else "",
         ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])],

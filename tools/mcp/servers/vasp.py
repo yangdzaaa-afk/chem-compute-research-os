@@ -44,7 +44,7 @@ from chem_compute_vasp.charge_difference import (
     planar_charge_difference,
 )
 from chem_compute_vasp.daily_science import incar_values, outcar_harmonic_thermochemistry
-from chem_compute_vasp.diagnostic_trends import summarize_output_trends
+from chem_compute_vasp.diagnostic_trends import analyze_md_temperature, summarize_output_trends
 from chem_compute_vasp.dos import parse_vasp_dos, vaspkit_projected_dos_sum
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.incar_annotations import (
@@ -56,6 +56,7 @@ from chem_compute_vasp.incar_catalog import DEFAULT_VASP_VERSION, TAG_CATALOG_SO
 from chem_compute_vasp.magnetic_seeds import (
     element_table_magmom,
     inherit_collinear_moments,
+    propagate_bulk_afm_candidate,
     read_collinear_site_moments,
     wyckoff_magnetic_candidates,
 )
@@ -734,6 +735,10 @@ def tools() -> list[ToolSpec]:
                             "system": {"type": "string"},
                             "slab": {"type": "string"},
                             "adsorbate": {"type": "string"},
+                            "verify_reference_inputs": {
+                                "type": "boolean",
+                                "description": "Compare explicit ENCUT and dipole settings in the INCAR beside each CHGCAR before subtraction.",
+                            },
                             "volume_output": {
                                 "type": "string",
                                 "description": "Optional new CHGDIFF output path under workdir.",
@@ -813,11 +818,19 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "occupancy_cutoff": {
+                        "type": "number", "minimum": 0, "maximum": 2,
+                        "description": "Optional EIGENVAL minimum occupied population. Zero uses strictly positive occupancy.",
+                    },
                     "projected_dos": {
                         "type": "object",
                         "properties": {
                             "file": {"type": "string", "description": "Unpolarized or spin-up DAT file under workdir."},
                             "spin_down_file": {"type": "string", "description": "Optional matching spin-down DAT file."},
+                            "output_dat": {
+                                "type": "string",
+                                "description": "Optional new DAT table under workdir. Spin densities retain their stored signs.",
+                            },
                             "orbitals": {
                                 "type": "array", "items": {"type": "string"},
                                 "minItems": 1, "maxItems": 16, "uniqueItems": True,
@@ -849,6 +862,11 @@ def tools() -> list[ToolSpec]:
                     "frequency_outcar": {
                         "type": "string",
                         "description": "Frequency OUTCAR under workdir. Defaults to vib/OUTCAR or OUTCAR, with legacy names also accepted.",
+                    },
+                    "frequency_outcars": {
+                        "type": "array", "items": {"type": "string"},
+                        "minItems": 1, "maxItems": 32, "uniqueItems": True,
+                        "description": "Additional frequency OUTCAR files under workdir to summarize individually.",
                     },
                 },
                 required=["workdir"],
@@ -924,9 +942,9 @@ def tools() -> list[ToolSpec]:
                     },
                     "magnetic_order": {
                         "type": "object",
-                        "description": "Discover Wyckoff groups, enumerate collinear candidates, or inherit a bulk moment by explicit zero-based site mapping.",
+                        "description": "Enumerate Wyckoff candidates, inherit bulk moments by site mapping, or propagate AFM from bulk pair distances.",
                         "properties": {
-                            "mode": {"type": "string", "enum": ["wyckoff", "inherit_bulk"]},
+                            "mode": {"type": "string", "enum": ["wyckoff", "inherit_bulk", "distance_afm"]},
                             "group_moments": {
                                 "type": "object",
                                 "additionalProperties": {"type": "number", "exclusiveMinimum": 0},
@@ -938,6 +956,17 @@ def tools() -> list[ToolSpec]:
                                 "items": {"type": ["integer", "null"], "minimum": 0},
                             },
                             "scale": {"type": "number", "exclusiveMinimum": 0},
+                            "anchors": {
+                                "type": "object",
+                                "description": "For distance_afm, map each participating element to a positive-spin target atom index (zero-based).",
+                                "additionalProperties": {"type": "integer", "minimum": 0},
+                            },
+                            "pair_tolerance_angstrom": {"type": "number", "exclusiveMinimum": 0},
+                            "excluded_indices": {
+                                "type": "array",
+                                "items": {"type": "integer", "minimum": 0},
+                                "uniqueItems": True,
+                            },
                             "unmapped_moments": {
                                 "type": "object", "additionalProperties": {"type": "number"},
                             },
@@ -1973,6 +2002,15 @@ def _recommend_magnetic_order(structure_path: Path, settings: JsonDict) -> JsonD
                 settings["bulk_site_map"],
                 scale=settings.get("scale", 1.2),
                 unmapped_moments=settings.get("unmapped_moments"),
+            )
+        if settings["mode"] == "distance_afm":
+            return propagate_bulk_afm_candidate(
+                structure_path,
+                Path(settings["bulk_workdir"]).resolve(),
+                settings["anchors"],
+                tolerance=settings.get("pair_tolerance_angstrom", 0.25),
+                scale=settings.get("scale", 1.2),
+                excluded_indices=settings.get("excluded_indices", ()),
             )
         raise ValueError("unsupported_magnetic_order_mode")
     except (ImportError, OSError, TypeError, ValueError, KeyError) as exc:
@@ -4963,6 +5001,7 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
                 "remote_file_metadata": arguments.get("remote_file_metadata"),
             }
         )
+    vibration = None if preflight_mode else observed_vibration_subdirectory(workdir)
     postprocess = build_postprocess_route(workdir, family)
     dag = vasp_task_dependency_dag_check(
         {**arguments, "workdir": str(workdir), "task_family": family, "stage": stage}
@@ -5023,6 +5062,8 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             "problems": structure_preflight.get("problems", []),
             "warnings": structure_preflight.get("warnings", []),
         }
+    if vibration is not None:
+        sections["vibration"] = vibration
     findings = collect_compute_audit_findings(readiness, dag, canonical, provenance)
     if structure_preflight and structure_preflight.get("status") != "ok":
         structure_preflight_risk = structure_preflight_audit_status(structure_preflight)
@@ -5076,6 +5117,41 @@ def vasp_compute_task_audit_remote(arguments: JsonDict) -> JsonDict:
         collect_dependencies=collect_task_dependencies,
         slugify=slugify_logical_task_id,
     )
+
+
+def observed_vibration_subdirectory(workdir: Path) -> JsonDict | None:
+    directory = workdir / "vib"
+    if not directory.is_dir() or not directory.resolve().is_relative_to(workdir):
+        return None
+    outcar = find_frequency_outcar(workdir, ("vib/OUTCAR", "vib/OUTCAR-"))
+    if outcar is None:
+        return {"status": "REVIEW", "observation": "insufficient_evidence", "reason": "vib_outcar_missing"}
+    return observe_frequency_outcar(outcar)
+
+
+def find_frequency_outcar(workdir: Path, names: tuple[str, ...]) -> Path | None:
+    for name in names:
+        path = (workdir / name).resolve()
+        if path.is_relative_to(workdir) and path.is_file() and path.stat().st_size:
+            return path
+    return None
+
+
+def observe_frequency_outcar(outcar: Path) -> JsonDict:
+    summary = stream_outcar_summary(outcar, 2_000_000)
+    count = summary.get("frequency_mode_count", 0)
+    imaginary = summary.get("frequency_imaginary_mode_count", 0)
+    complete = bool(summary.get("completed") and not summary.get("truncated"))
+    return {
+        "status": "REVIEW" if imaginary or not count or not complete else "PASS",
+        "observation": ("imaginary_modes_observed" if imaginary else
+                        "no_imaginary_modes_observed" if count else "insufficient_evidence"),
+        "source": str(outcar),
+        "observed_mode_count": count,
+        "completed": complete,
+        "imaginary_mode_count": imaginary,
+        "imaginary_modes_cm1": summary.get("frequency_imaginary_modes_cm1", []),
+    }
 
 
 def vasp_audit_is_monitor_state(arguments: JsonDict, workdir: Path, stage: str) -> bool:
@@ -12271,6 +12347,8 @@ def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
     if len(set(paths)) != len(paths):
         return {"status": "BLOCK", "blockers": ["distinct_charge_grid_files_required"]}
     try:
+        if sources.get("verify_reference_inputs"):
+            verify_charge_difference_incars(workdir, paths)
         output = None
         if name := sources.get("volume_output"):
             path = workdir / name
@@ -12284,6 +12362,25 @@ def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
         return {"status": "BLOCK", "blockers": ["pymatgen_charge_parser_unavailable"]}
     except (OSError, ValueError, IndexError, KeyError) as exc:
         return {"status": "BLOCK", "blockers": ["charge_grid_analysis_failed"], "reason": str(exc)}
+
+
+def verify_charge_difference_incars(workdir: Path, density_paths: list[Path]) -> None:
+    from pymatgen.io.vasp.inputs import Incar
+
+    settings = []
+    for path in density_paths:
+        incar_path = path.with_name("INCAR").resolve()
+        if not incar_path.is_relative_to(workdir) or not incar_path.is_file():
+            raise ValueError("charge_difference_matching_incar_required")
+        incar = Incar.from_file(incar_path)
+        if "ENCUT" not in incar:
+            raise ValueError("charge_difference_explicit_encut_required")
+        dipole = (incar.get("LDIPOL", False), incar.get("IDIPOL", 0), incar.get("DIPOL"))
+        if (dipole[0] or dipole[1]) and dipole[2] is None:
+            raise ValueError("charge_difference_explicit_dipole_center_required")
+        settings.append((incar["ENCUT"], *dipole))
+    if any(entry != settings[0] for entry in settings[1:]):
+        raise ValueError("charge_difference_incar_encut_or_dipole_mismatch")
 
 
 def _prepare_charge_difference_fragments(workdir: Path, settings: JsonDict) -> JsonDict:
@@ -12782,9 +12879,11 @@ def parse_max_force(text: str) -> float | None:
     return parse_force_metrics(text)["max_force_ev_per_ang"]
 
 
-def parse_dos_band_result(workdir: Path) -> JsonDict:
+def parse_dos_band_result(workdir: Path, *, occupancy_cutoff: float | None = None) -> JsonDict:
     doscar = parse_doscar(workdir / "DOSCAR") if (workdir / "DOSCAR").exists() else None
-    eigenval = parse_eigenval(workdir / "EIGENVAL") if (workdir / "EIGENVAL").exists() else None
+    eigenval = None
+    if (workdir / "EIGENVAL").is_file():
+        eigenval = parse_eigenval(workdir / "EIGENVAL", occupancy_cutoff=occupancy_cutoff)
     procar_path = workdir / "PROCAR"
     procar = parse_procar_summary(procar_path) if procar_path.exists() else None
     band_center_path = workdir / "BAND_CENTER"
@@ -12802,6 +12901,10 @@ def parse_dos_band_result(workdir: Path) -> JsonDict:
         "band_gap": eigenval.get("band_gap") if eigenval else None,
         "fundamental_band_gap": eigenval.get("fundamental_band_gap") if eigenval else None,
         "spin_band_gaps": eigenval.get("spin_band_gaps") if eigenval else None,
+        **({"occupancy_analysis": {
+            key: eigenval[key] for key in
+            ("occupancy_cutoff", "occupancy_comparison", "band_table_complete", "observed_band_rows")
+        }} if eigenval and occupancy_cutoff is not None else {}),
         **({"band_centers": band_center} if band_center is not None else {}),
         "spin_channels": eigenval.get("spin_channels") if eigenval else None,
         "vbm": eigenval.get("vbm") if eigenval else None,
@@ -12820,7 +12923,10 @@ def parse_dos_band_result(workdir: Path) -> JsonDict:
 
 def vasp_parse_dos_band(arguments: JsonDict) -> JsonDict:
     workdir = Path(arguments["workdir"]).resolve()
-    result = parse_dos_band_result(workdir)
+    try:
+        result = parse_dos_band_result(workdir, occupancy_cutoff=arguments.get("occupancy_cutoff"))
+    except ValueError as exc:
+        return {"status": "unavailable", "reason": str(exc)}
     if selection := arguments.get("projected_dos"):
         try:
             paths = [(workdir / selection["file"]).resolve()]
@@ -12833,13 +12939,32 @@ def vasp_parse_dos_band(arguments: JsonDict) -> JsonDict:
             channels = [vaspkit_projected_dos_sum(path, selection["orbitals"]) for path in paths]
             if len(channels) == 2 and channels[0]["energy_ev"] != channels[1]["energy_ev"]:
                 raise ValueError("vaspkit_pdos_spin_grid_mismatch")
-            result["projected_dos"] = {
+            projection = {
                 "status": "ok",
                 "energy_reference": "as_stored",
                 "spin_convention": "as_stored",
                 "channels": dict(zip(("up", "down"), channels, strict=True))
                 if len(channels) == 2 else {"input": channels[0]},
             }
+            if name := selection.get("output_dat"):
+                path = workdir / name
+                output = path.parent.resolve() / path.name
+                if not output.is_relative_to(workdir) or output == workdir or not output.parent.is_dir():
+                    raise ValueError("pdos_output_requires_existing_parent_under_workdir")
+                labels = tuple(projection["channels"])
+                rows = zip(
+                    channels[0]["energy_ev"], *(channel["density"] for channel in channels),
+                    strict=True,
+                )
+                table = "# Energy(eV) " + " ".join(labels) + "\n"
+                table += "".join(" ".join(f"{value:.12g}" for value in row) + "\n" for row in rows)
+                data = table.encode()
+                publication = _publish_vasp_compiled_inputs(output.parent, {output.name: data})
+                projection["artifact"] = {
+                    "path": str(output), "sha256": hashlib.sha256(data).hexdigest(),
+                    "publication": publication,
+                }
+            result["projected_dos"] = projection
         except (ImportError, OSError, ValueError, KeyError) as exc:
             result["projected_dos"] = {"status": "unavailable", "reason": str(exc)}
     return result
@@ -12879,18 +13004,23 @@ def parse_doscar(path: Path) -> JsonDict:
     }
 
 
-def parse_eigenval(path: Path) -> JsonDict:
+def parse_eigenval(path: Path, *, occupancy_cutoff: float | None = None) -> JsonDict:
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     counts = parse_floats(lines[5]) if len(lines) > 5 else []
     electron_count = int(counts[0]) if len(counts) >= 3 else None
     kpoint_count = int(counts[1]) if len(counts) >= 3 else None
     band_count = int(counts[2]) if len(counts) >= 3 else None
     band_rows: list[list[float]] = []
+    valid_kpoint_headers = 0
     if kpoint_count and band_count:
         cursor = 6
         for _ in range(kpoint_count):
             while cursor < len(lines) and not parse_floats(lines[cursor]):
                 cursor += 1
+            if cursor < len(lines):
+                coordinates = parse_floats(lines[cursor])
+                if len(coordinates) == 4 and all(map(math.isfinite, coordinates)):
+                    valid_kpoint_headers += 1
             cursor += 1
             for _ in range(band_count):
                 if cursor >= len(lines):
@@ -12902,16 +13032,34 @@ def parse_eigenval(path: Path) -> JsonDict:
     else:
         band_rows = [values for line in lines[6:] if len(values := parse_floats(line)) >= 3]
     spin_channels = 2 if any(len(values) >= 5 for values in band_rows) else 1
+    if occupancy_cutoff is not None and (
+        not math.isfinite(occupancy_cutoff) or not 0 <= occupancy_cutoff <= 2 / spin_channels
+    ):
+        raise ValueError("occupancy_cutoff_exceeds_spin_channel_capacity")
+    band_table_complete = bool(
+        kpoint_count and band_count and valid_kpoint_headers == kpoint_count
+        and len(band_rows) == kpoint_count * band_count
+        and all(len(values) == (5 if spin_channels == 2 else 3)
+                and values[0] == index % band_count + 1
+                and all(map(math.isfinite, values))
+                for index, values in enumerate(band_rows))
+    )
     channels = ["up", "down"] if spin_channels == 2 else ["total"]
     occupied_by_spin: dict[str, list[float]] = {channel: [] for channel in channels}
     unoccupied_by_spin: dict[str, list[float]] = {channel: [] for channel in channels}
     for values in band_rows:
         if spin_channels == 2 and len(values) >= 5:
             row = {"up": (values[1], values[3]), "down": (values[2], values[4])}
-        else:
+        elif spin_channels == 1:
             row = {"total": (values[1], values[2])}
+        else:
+            continue
         for channel, (energy, occupancy) in row.items():
-            if occupancy > 0.5:
+            occupied = (
+                occupancy >= occupancy_cutoff if occupancy_cutoff
+                else occupancy > (0.5 if occupancy_cutoff is None else 0.0)
+            )
+            if occupied:
                 occupied_by_spin[channel].append(energy)
             else:
                 unoccupied_by_spin[channel].append(energy)
@@ -12934,6 +13082,10 @@ def parse_eigenval(path: Path) -> JsonDict:
     cbm = min(unoccupied_all) if unoccupied_all else None
     fundamental_band_gap = cbm - vbm if vbm is not None and cbm is not None else None
     band_gap = min(spin_band_gaps.values()) if spin_band_gaps else fundamental_band_gap
+    if occupancy_cutoff is not None and not band_table_complete:
+        band_gap = fundamental_band_gap = vbm = cbm = None
+        spin_edges = {}
+        spin_band_gaps = {}
     return {
         "path": str(path),
         "electron_count": electron_count,
@@ -12946,6 +13098,10 @@ def parse_eigenval(path: Path) -> JsonDict:
         "spin_channels": spin_channels,
         "spin_edges": spin_edges,
         "spin_band_gaps": spin_band_gaps,
+        "occupancy_cutoff": 0.5 if occupancy_cutoff is None else occupancy_cutoff,
+        "occupancy_comparison": ">=" if occupancy_cutoff else ">",
+        "band_table_complete": band_table_complete,
+        "observed_band_rows": len(band_rows),
     }
 
 
@@ -12988,6 +13144,9 @@ def parse_aimd_result(workdir: Path) -> JsonDict:
         "temperature_first": temperatures[0] if temperatures else None,
         "temperature_last": temperatures[-1] if temperatures else None,
         "temperature_drift": temperatures[-1] - temperatures[0] if len(temperatures) >= 2 else None,
+        "temperature_trend": analyze_md_temperature(
+            temperatures, tebeg=float_or_none(parse_incar(workdir / "INCAR").get("TEBEG")),
+        ),
         "energy_first": energies[0] if energies else None,
         "energy_last": energies[-1] if energies else None,
         "energy_drift": energies[-1] - energies[0] if len(energies) >= 2 else None,
@@ -13024,19 +13183,32 @@ def parse_oszicar_md(path: Path) -> list[JsonDict]:
 def vasp_parse_phonon(arguments: JsonDict) -> JsonDict:
     workdir = Path(arguments["workdir"]).resolve()
     result = parse_phonon_result(workdir)
-    if "temperature_k" not in arguments:
-        return result
+    if sources := arguments.get("frequency_outcars"):
+        observations = []
+        for name in sources:
+            try:
+                path = (workdir / name).resolve()
+                if not path.is_relative_to(workdir) or not path.is_file() or not path.stat().st_size:
+                    raise ValueError("frequency_outcar_required_under_workdir")
+                observations.append({"requested_source": name, **observe_frequency_outcar(path)})
+            except (OSError, ValueError) as exc:
+                observations.append({"requested_source": name, "status": "unavailable", "reason": str(exc)})
+        result["outcar_frequency_summaries"] = observations
     try:
         if name := arguments.get("frequency_outcar"):
             outcar = (workdir / name).resolve()
             if not outcar.is_relative_to(workdir):
                 raise ValueError("frequency_outcar_required_under_workdir")
         else:
-            outcar = next(
-                (workdir / name for name in ("vib/OUTCAR", "vib/OUTCAR-", "OUTCAR", "OUTCAR-")
-                 if (workdir / name).is_file() and (workdir / name).stat().st_size),
-                workdir / "OUTCAR",
+            outcar = find_frequency_outcar(
+                workdir, ("vib/OUTCAR", "vib/OUTCAR-", "OUTCAR", "OUTCAR-"),
             )
+        if outcar is not None:
+            result["outcar_frequency_summary"] = observe_frequency_outcar(outcar)
+        if "temperature_k" not in arguments:
+            return result
+        if outcar is None:
+            raise ValueError("frequency_outcar_missing")
         result["harmonic_thermochemistry"] = outcar_harmonic_thermochemistry(
             outcar,
             temperature=arguments["temperature_k"],
@@ -13044,7 +13216,8 @@ def vasp_parse_phonon(arguments: JsonDict) -> JsonDict:
             transition_state=arguments.get("transition_state", False),
         )
     except (ImportError, KeyError, OSError, ValueError) as exc:
-        result["harmonic_thermochemistry"] = {"status": "unavailable", "reason": str(exc)}
+        key = "harmonic_thermochemistry" if "temperature_k" in arguments else "outcar_frequency_summary"
+        result[key] = {"status": "unavailable", "reason": str(exc)}
     return result
 
 

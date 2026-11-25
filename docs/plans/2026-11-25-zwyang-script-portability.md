@@ -265,6 +265,8 @@ MCP 需要把站点经验拆成四层。
 
 ## MCP 优化方向
 
+以下为最初盘点提出的方向。实际覆盖和剩余事项见下方的逐项复核。
+
 ### P0：跨集群运行基础
 
 1. 从 `jobsub`、`sjob.py` 和模板库复制配置解析与脚本渲染实现，接入现有 `ClusterProfile` 与 capability discovery。至少覆盖 scheduler、partition、launcher、module initialization、VASP executable、MPI library、VASPKIT/Bader/phonopy 能力、POTCAR source、模板根、路径根和用户队列。
@@ -292,3 +294,19 @@ MCP 需要把站点经验拆成四层。
 ## 集成核验
 
 首批生产实现的核验范围包括变更文件的 Ruff 和语法检查、仓库契约、独立安装清单、CSV 哈希和 MCP `initialize`、`tools/list`。队列入口在 compute 的 daily 和 full 配置中注册。收敛、磁矩、振动和差分电荷参数在 VASP 工具中注册。按本次范围，远端队列操作、跨集群运行及科学行为留待实际使用验证。
+
+## 后续逐项复核
+
+| 范围 | 生产入口和剩余事项 |
+| --- | --- |
+| `VASP_check.py` | `vasp_diagnose_convergence` 使用已有耗时、受力和收敛解析。站点的 MD 温度窗口统计接入 `vasp_parse_aimd`。站点终端输出和文件活性启发式未移植。 |
+| `check` | `vasp_compute_task_audit` 原有综合审计。本地目录或已回收目录可在同一报告查看 `vib/OUTCAR` 或 `vib/OUTCAR-` 的频率。远端审计的现有快照覆盖取决于采集文件清单。 |
+| 磁矩 | `magnetic_order.mode=distance_afm` 接入最短反号对距离和逐邻居传播，显式给定目标锚点及需排除的原子，传播冲突和未覆盖位点进入回执。`MAGMOM.py` 只改 MAGMOM。其他 DFT+U 参数继续使用显式 INCAR 设置。 |
+| 振动 | 项目日常推进已有 `static → frequency`、`IBRION=5` 和 KPOINTS/POTCAR 继承。频率入口支持单个 OUTCAR 的谐振修正，并可用 `frequency_outcars` 汇总显式指定的多个频率文件。 |
+| NEB | 已有续算暂存、图像来源清单和续算提交链。TS 频率任务仍需显式准备，热修正通过调用者绑定的三份频率文件评估。 |
+| 差分电荷 | 已有固定几何准备和三份密度相减。`verify_reference_inputs` 选项核对三个配套 INCAR 的 ENCUT 和偶极设置。母体系输入来源由调用者绑定，自动识别真空和选择 NBANDS、自动推进三份作业尚未接入。 |
+| DOS / PDOS | 指定文件与轨道后可导出求和 DAT，保留原数据符号。站点的单图/分图 PNG 导出未移植。 |
+| 带隙 | `vasp_parse_dos_band(occupancy_cutoff=...)` 提供可选的站点占据判据，报告 EIGENVAL 表的完整性。旧 OUTCAR 文本入口和 k 点位置输出未移植。 |
+| ELF / COHP | `vasp_charge_post_check` 覆盖电荷类产物检查，`lobster_run_and_parse` 覆盖 LOBSTER 运行和输出摘要。站点专用输入生成和 ELF/COHP 结果流程未完成。 |
+| 批量 / 轨迹 | `structure_convert_with_ase(frame=...)` 支持显式抽取一帧。站点批量目录扫描、轨迹拼接及其他批量操作未逐项接入。 |
+| AIMD / MLIP / 电化学 | 已有独立 AIMD 检查和 MLIP 路径。站点的跨引擎串联脚本、GPU 配置和恒电势专用流程尚未逐个做完整源码对照。 |

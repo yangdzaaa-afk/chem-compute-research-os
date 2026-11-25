@@ -13,6 +13,34 @@ from statistics import median
 from typing import Any
 
 
+def analyze_md_temperature(
+    temperatures: Sequence[float | None], tebeg: float | None = None, window: int = 20,
+) -> dict[str, Any] | None:
+    """Port the temperature window statistics from VASP_check.py."""
+    valid = [temperature for temperature in temperatures
+             if temperature is not None and math.isfinite(temperature)]
+    if len(valid) < window + 5:
+        return None
+    recent = valid[-window:]
+    mean = sum(recent) / len(recent)
+    variance = sum((temperature - mean) ** 2 for temperature in recent) / len(recent)
+    std = math.sqrt(variance)
+    center = (len(recent) - 1) / 2
+    numerator = sum((index - center) * (temperature - mean)
+                    for index, temperature in enumerate(recent))
+    denominator = sum((index - center) ** 2 for index in range(len(recent)))
+    return {
+        "mean_k": mean,
+        "std_k": std,
+        "relative_std_percent": 100.0 * std / mean if mean > 1e-6 else 0.0,
+        "slope_k_per_step": numerator / denominator if denominator else 0.0,
+        "window_steps": window,
+        "recent_k": recent,
+        "tebeg_k": tebeg,
+        "sample_count": len(valid),
+    }
+
+
 def summarize_output_trends(
     outcar: dict[str, Any] | None,
     oszicar: dict[str, Any] | None,
