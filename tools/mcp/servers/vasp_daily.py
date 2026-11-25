@@ -8,6 +8,7 @@ import json
 import os
 import re
 import tempfile
+import uuid
 from pathlib import Path, PurePosixPath
 
 from chem_compute_core.slurm_queue import validate_dependency
@@ -15,7 +16,12 @@ from chem_mcp_shared import JsonDict, quote_linux, run_remote_process
 from daily_execution import submit_daily_script
 
 from servers import vasp
-from servers.authorization import parse_resource_memory_mb, parse_walltime_seconds
+from servers.authorization import (
+    parse_resource_memory_mb,
+    parse_walltime_seconds,
+    record_project_execution,
+    validate_project_lease_scope,
+)
 
 _INPUTS = ("INCAR", "POSCAR", "KPOINTS", "POTCAR")
 _OUTPUTS = ("OUTCAR", "OSZICAR", "vasprun.xml", "CONTCAR")
@@ -36,6 +42,68 @@ _NO_OVERWRITE = (
     "stdout",
     "stderr",
 )
+
+
+def resolve_partition_walltime(
+    arguments: JsonDict, target: str, partition: str
+) -> tuple[str | None, JsonDict, str | None]:
+    """Resolve Slurm's effective default for an omitted walltime."""
+    fixture = arguments.get("fixture_partition_stdout")
+    if fixture is not None:
+        stdout = str(fixture)
+    else:
+        execution = run_remote_process(
+            target=target,
+            remote_command="scontrol show partition -o",
+            timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+            tool_id="scontrol-partitions",
+            side_effect_level="P3_remote_probe",
+        )
+        if execution.get("status") != "completed":
+            return None, {"status": execution.get("status")}, "partition_limits_unavailable"
+        stdout = str(execution.get("stdout") or "")
+    requested = set(partition.split(","))
+    rows = {}
+    for line in stdout.splitlines():
+        fields = dict(re.findall(r"(?:^|\s)(PartitionName|DefaultTime|MaxTime)=(\S+)", line))
+        name = fields.get("PartitionName")
+        if name in requested and name is not None:
+            rows[name] = {"default_time": fields.get("DefaultTime"), "max_time": fields.get("MaxTime")}
+    if set(rows) != requested or any(None in row.values() for row in rows.values()):
+        return None, {"status": "unavailable", "partitions": rows}, "partition_limits_missing"
+    details = {"status": "unavailable", "partitions": rows}
+    effective_times: set[str] = set()
+    for row in rows.values():
+        default = str(row["default_time"]).upper()
+        maximum = str(row["max_time"]).upper()
+        effective = maximum if default == "NONE" else default
+        limit_seconds = _partition_time_seconds(maximum)
+        effective_seconds = _partition_time_seconds(effective)
+        if (
+            (maximum != "UNLIMITED" and limit_seconds is None)
+            or (effective != "UNLIMITED" and effective_seconds is None)
+            or (limit_seconds is not None and (
+                effective_seconds is None or effective_seconds > limit_seconds
+            ))
+        ):
+            return None, details, "partition_walltime_invalid"
+        if effective_seconds is not None:
+            hours, remainder = divmod(effective_seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            effective = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+        effective_times.add(effective)
+    if len(effective_times) != 1:
+        return None, details, "partition_limits_conflicting"
+    walltime = effective_times.pop()
+    return walltime, {**details, "status": "resolved", "effective_walltime": walltime}, None
+
+
+def _partition_time_seconds(value: str) -> int | None:
+    match = re.fullmatch(r"(?:(\d+)-)?(\d+):([0-5]\d):([0-5]\d)", value)
+    if match is None:
+        return None
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return (days * 86400 + hours * 3600 + minutes * 60 + seconds) or None
 
 
 def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
@@ -198,9 +266,15 @@ def validate_reviewed_slurm_script(
             raise ValueError("reviewed_slurm_script_exclusive_required")
     elif options.pop("ntasks", None) != str(resources["ntasks"]):
         raise ValueError("reviewed_slurm_script_resource_mismatch:ntasks")
-    if parse_walltime_seconds(options.pop("time", None)) != parse_walltime_seconds(
-        resources["walltime"]
-    ):
+    script_walltime = options.pop("time", None)
+    requested_walltime = str(resources.get("walltime") or "")
+    if requested_walltime.upper() == "UNLIMITED":
+        walltime_matches = script_walltime is None
+    else:
+        walltime_matches = parse_walltime_seconds(script_walltime) == parse_walltime_seconds(
+            requested_walltime
+        )
+    if not walltime_matches:
         raise ValueError("reviewed_slurm_script_resource_mismatch:time")
     mem = options.pop("mem", "")
     if (mem != "" and not re.fullmatch(r"[1-9][0-9]*[KMGT]?", mem or "", re.I)) or (
@@ -324,14 +398,28 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             resources["mem"] = f"{int(memory_mb)}M"
     if not blockers and resources["ntasks"] < resources["nodes"]:
         blockers.append("ntasks_must_cover_requested_nodes")
-    walltime = str(resources.get("walltime") or "")
-    if not re.fullmatch(r"[0-9]+(?::[0-9]{1,2}){1,2}", walltime) or not parse_walltime_seconds(
-        walltime
-    ):
-        blockers.append("explicit_walltime_required")
     partition = str(resources.get("partition") or "")
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:,[A-Za-z0-9_][A-Za-z0-9_.-]*)*", partition):
         blockers.append("partition_invalid")
+    walltime = str(resources.get("walltime") or "")
+    if not walltime and not blockers:
+        resolved_walltime, partition_limits, error = resolve_partition_walltime(
+            arguments, target, partition
+        )
+        result["partition_limits"] = partition_limits
+        if error:
+            blockers.append(error)
+        else:
+            resources["walltime"] = resolved_walltime
+            walltime = str(resolved_walltime)
+    unlimited_walltime = walltime.upper() == "UNLIMITED"
+    if walltime and not unlimited_walltime and (
+        not re.fullmatch(r"[0-9]+(?::[0-9]{1,2}){1,2}", walltime)
+        or not parse_walltime_seconds(walltime)
+    ):
+        blockers.append("explicit_walltime_required")
+    elif unlimited_walltime:
+        resources["walltime"] = "UNLIMITED"
     for label, value in (("job_name", job_name),):
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value):
             blockers.append(f"{label}_invalid")
@@ -398,13 +486,23 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
         "remote_root": root,
         "resources": {**resources, "mem": resources.get("mem")},
     }
-    authorization = (
-        vasp.validate_vasp_mutation_authorization(
-            checked, action="submit_canonical_vasp_task", expected_artifacts=list(_OUTPUTS)
+    if not dry_run and checked.get("project_lease_path"):
+        authorization = validate_project_lease_scope(
+            checked,
+            target=target,
+            engine="vasp",
+            operation="submit",
+            remote_paths=[workdir],
+            resources=resources,
         )
-        if not dry_run
-        else {"status": "not_required"}
-    )
+    else:
+        authorization = (
+            vasp.validate_vasp_mutation_authorization(
+                checked, action="submit_canonical_vasp_task", expected_artifacts=list(_OUTPUTS)
+            )
+            if not dry_run
+            else {"status": "not_required"}
+        )
     result["authorization"] = authorization
     if not dry_run and authorization.get("status") != "authorized":
         blockers.extend(authorization.get("blockers") or ["authorization_ticket_required"])
@@ -654,6 +752,10 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             module=module or "__none__",
             executable=executable,
         )
+        if unlimited_walltime:
+            script = "\n".join(
+                line for line in script.splitlines() if not line.startswith("#SBATCH --time=")
+            ) + "\n"
         # Keep arbitrary workdir characters out of SBATCH directives; pass cwd as an argument.
         script = (
             "\n".join(
@@ -727,8 +829,45 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
     result.update({"status": "planned", "can_submit": True})
     if dry_run or render_only:
         return result
-    result.update(
-        submit_daily_script(
+    if checked.get("project_lease_path"):
+        authorization = validate_project_lease_scope(
+            checked,
+            target=target,
+            engine="vasp",
+            operation="submit",
+            remote_paths=[workdir],
+            resources=resources,
+        )
+        result["authorization"] = authorization
+        if authorization.get("status") != "authorized":
+            blockers.extend(authorization.get("blockers") or ["project_lease_required"])
+            result.update({"status": "blocked", "can_submit": False})
+            return result
+    execution_record_args = None
+    if checked.get("project_lease_path"):
+        execution_record_args = {
+            "project_lease_path": authorization.get("lease_path"),
+            "lease_id": authorization.get("lease_id"),
+            "project_root": checked.get("project_root"),
+            "target": target,
+            "engine": "vasp",
+            "operation": "submit",
+            "action": "submit_canonical_vasp_task",
+            "task_path": workdir,
+            "remote_paths": [workdir],
+            "resources": resources,
+            "run_id": str(arguments.get("run_id") or f"vasp.submit.{uuid.uuid4().hex}"),
+        }
+        started = record_project_execution(
+            {**execution_record_args, "event": "started", "status": "started"}
+        )
+        if started.get("status") != "ok":
+            result["authorization"] = started
+            blockers.extend(started.get("blockers") or ["project_lease_required"])
+            result.update({"status": "blocked", "can_submit": False})
+            return result
+    try:
+        submission = submit_daily_script(
             target=target,
             workdir=workdir,
             remote_root=root,
@@ -745,7 +884,30 @@ def daily_vasp_submit(arguments: JsonDict, *, render_only: bool = False) -> Json
             scheduler_dependency=dependency,
             **({"reviewed_script_sha256": reviewed_sha256} if reviewed_sha256 else {}),
         )
-    )
+    except Exception as error:
+        if execution_record_args is not None:
+            record_project_execution(
+                {
+                    **execution_record_args,
+                    "event": "failed",
+                    "status": "failed",
+                    "result_summary": f"submission_error:{type(error).__name__}",
+                }
+            )
+        raise
+    result.update(submission)
+    if execution_record_args is not None:
+        event = "completed" if submission.get("status") == "completed" else "failed"
+        result["execution_record"] = record_project_execution(
+            {
+                **execution_record_args,
+                "event": event,
+                "status": submission.get("status") or "failed",
+                "job_id": submission.get("job_id"),
+                "job_ids": submission.get("job_ids") or [],
+                "result_summary": submission.get("status"),
+            }
+        )
     return result
 
 

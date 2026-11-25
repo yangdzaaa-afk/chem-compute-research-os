@@ -2833,7 +2833,7 @@ def test_local_vasp_materialization_refuses_existing_directory(tmp_path: Path) -
     )
 
     assert payload["status"] == "BLOCK"
-    assert payload["blockers"] == ["vasp_materialization_destination_exists"]
+    assert payload["blockers"] == ["vasp_materialization_existing_content_conflict"]
     assert (destination / "keep.txt").read_text(encoding="utf-8") == "keep"
 
 

@@ -6,13 +6,19 @@ import hashlib
 import os
 import re
 import tempfile
+import uuid
 from pathlib import Path, PurePosixPath
 
 from chem_mcp_shared import JsonDict, fetch_remote_file_snapshot, run_remote_process
 from daily_execution import submit_daily_script
 
 from servers import gaussian, remote_cluster
-from servers.authorization import parse_walltime_seconds, validate_authorization_ticket_scope
+from servers.authorization import (
+    parse_walltime_seconds,
+    record_project_execution,
+    validate_authorization_ticket_scope,
+    validate_project_lease_scope,
+)
 
 
 def _memory_mb(value: str) -> int:
@@ -186,14 +192,24 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
         return result
     log_name = Path(name).stem + ".log"
     if not dry_run:
-        authorization = validate_authorization_ticket_scope(
-            ticket_path=str(arguments.get("authorization_ticket_path") or ""),
-            command_candidates=["submit_canonical_slurm"],
-            target=target,
-            remote_paths=[workdir],
-            resources=resources,
-            expected_artifacts=[log_name],
-        )
+        if arguments.get("project_lease_path"):
+            authorization = validate_project_lease_scope(
+                arguments,
+                target=target,
+                engine="gaussian",
+                operation="submit",
+                remote_paths=[workdir],
+                resources=resources,
+            )
+        else:
+            authorization = validate_authorization_ticket_scope(
+                ticket_path=str(arguments.get("authorization_ticket_path") or ""),
+                command_candidates=["submit_canonical_slurm"],
+                target=target,
+                remote_paths=[workdir],
+                resources=resources,
+                expected_artifacts=[log_name],
+            )
         result["authorization"] = authorization
         if authorization.get("status") != "authorized":
             blockers.extend(authorization.get("blockers") or ["authorization_ticket_required"])
@@ -278,8 +294,44 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
         }
     )
     if not dry_run:
-        result.update(
-            submit_daily_script(
+        execution_record_args = None
+        if arguments.get("project_lease_path"):
+            authorization = validate_project_lease_scope(
+                arguments,
+                target=target,
+                engine="gaussian",
+                operation="submit",
+                remote_paths=[workdir],
+                resources=resources,
+            )
+            result["authorization"] = authorization
+            if authorization.get("status") != "authorized":
+                blockers.extend(authorization.get("blockers") or ["project_lease_required"])
+                result.update({"status": "BLOCK", "can_submit": False})
+                return result
+            execution_record_args = {
+                "project_lease_path": authorization.get("lease_path"),
+                "lease_id": authorization.get("lease_id"),
+                "project_root": arguments.get("project_root"),
+                "target": target,
+                "engine": "gaussian",
+                "operation": "submit",
+                "action": "submit_canonical_gaussian_task",
+                "task_path": workdir,
+                "remote_paths": [workdir],
+                "resources": resources,
+                "run_id": str(arguments.get("run_id") or f"gaussian.submit.{uuid.uuid4().hex}"),
+            }
+            started = record_project_execution(
+                {**execution_record_args, "event": "started", "status": "started"}
+            )
+            if started.get("status") != "ok":
+                result["authorization"] = started
+                blockers.extend(started.get("blockers") or ["project_lease_required"])
+                result.update({"status": "BLOCK", "can_submit": False})
+                return result
+        try:
+            submission = submit_daily_script(
                 target=target,
                 workdir=workdir,
                 remote_root=root,
@@ -290,5 +342,28 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
                 timeout_seconds=int(arguments.get("timeout_seconds") or 120),
                 executor=run_remote_process,
             )
-        )
+        except Exception as error:
+            if execution_record_args is not None:
+                record_project_execution(
+                    {
+                        **execution_record_args,
+                        "event": "failed",
+                        "status": "failed",
+                        "result_summary": f"submission_error:{type(error).__name__}",
+                    }
+                )
+            raise
+        result.update(submission)
+        if execution_record_args is not None:
+            event = "completed" if submission.get("status") == "completed" else "failed"
+            result["execution_record"] = record_project_execution(
+                {
+                    **execution_record_args,
+                    "event": event,
+                    "status": submission.get("status") or "failed",
+                    "job_id": submission.get("job_id"),
+                    "job_ids": submission.get("job_ids") or [],
+                    "result_summary": submission.get("status"),
+                }
+            )
     return result

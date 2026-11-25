@@ -265,22 +265,37 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
     import project_vasp
     from servers import vasp_daily
 
-    server, args, _ = project
+    server, args, evidence = project
+    from servers import authorization
+
+    lease = authorization.authorization_create_project_lease(
+        {
+            "project_root": args["project_root"],
+            "evidence_root": str(evidence),
+            "target": args["target"],
+            "remote_root": args["remote_root"],
+            "engines": ["vasp"],
+            "allowed_operations": ["prepare"],
+            "resource_budget": "nodes<=1; ntasks<=2",
+            "walltime_budget": "00:02:00",
+            "expected_artifacts": ["POTCAR"],
+            "ttl_seconds": 600,
+        }
+    )
+    assert lease["status"] == "ok", lease
+    args["project_lease_path"] = lease["lease_path"]
     local_bundle = Path(args["project_root"]) / "inputs"
     calls = []
     staged_hashes = {
         name: f"{index:064x}" for index, name in enumerate(("INCAR", "POSCAR", "KPOINTS"), 1)
     }
     potcar_hash = "a" * 64
-    potcar_ticket = Path(args["project_root"]) / "potcar-ticket.yaml"
 
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(
         server,
         "issue_project_operation_ticket",
-        lambda ticket_args, **fields: (
-            calls.append(("ticket", ticket_args, fields))
-            or {"status": "authorized", "ticket_path": str(potcar_ticket)}
+        lambda *_args, **_kwargs: pytest.fail(
+            "project preparation must reuse its lease without deriving a POTCAR ticket"
         ),
     )
 
@@ -304,7 +319,9 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
             return {"call_status": "ok", "result": {"status": "partial"}}
         if tool == "generate_potcar_default":
             assert arguments["write"] is True
-            assert arguments["authorization_ticket_path"] == str(potcar_ticket)
+            assert "authorization_ticket_path" not in arguments
+            assert arguments["project_lease_path"] == lease["lease_path"]
+            assert arguments["project_operation"] == "prepare"
             return {
                 "call_status": "ok",
                 "result": {
@@ -341,6 +358,7 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
             **args,
             "local_bundle_dir": str(local_bundle),
             "input_bundle_arguments": {"task_family": "static"},
+            "project_lease_path": lease["lease_path"],
             "execute": True,
         },
         execution_mode="assist",
@@ -390,8 +408,7 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
         "vasp_input_bundle_compile",
         "generate_potcar_default",
     ]
-    ticket = next(entry[2] for entry in calls if entry[0] == "ticket")
-    assert ticket["expected_artifacts"] == ["POTCAR"]
+    assert not any(entry[0] == "ticket" for entry in calls)
     assert not (local_bundle / "POTCAR").exists()
 
 
@@ -399,13 +416,31 @@ def test_public_prepare_stops_after_remote_potcar_generation_failure(project, mo
     import project_vasp
     from servers import vasp_daily
 
-    server, args, _ = project
+    server, args, evidence = project
+    from servers import authorization
+
+    lease = authorization.authorization_create_project_lease(
+        {
+            "project_root": args["project_root"],
+            "evidence_root": str(evidence),
+            "target": args["target"],
+            "remote_root": args["remote_root"],
+            "engines": ["vasp"],
+            "allowed_operations": ["prepare"],
+            "resource_budget": "nodes<=1; ntasks<=2",
+            "walltime_budget": "00:02:00",
+            "expected_artifacts": ["POTCAR"],
+            "ttl_seconds": 600,
+        }
+    )
+    assert lease["status"] == "ok", lease
     calls = []
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(
         server,
         "issue_project_operation_ticket",
-        lambda *_args, **_kwargs: {"status": "authorized", "ticket_path": "/tmp/ticket.yaml"},
+        lambda *_args, **_kwargs: pytest.fail(
+            "project preparation must reuse its lease without deriving a POTCAR ticket"
+        ),
     )
     monkeypatch.setattr(
         project_vasp,
@@ -425,6 +460,8 @@ def test_public_prepare_stops_after_remote_potcar_generation_failure(project, mo
         if tool == "vasp_input_bundle_compile":
             return {"call_status": "ok", "result": {"status": "partial"}}
         if tool == "generate_potcar_default":
+            assert arguments["project_lease_path"] == lease["lease_path"]
+            assert arguments["project_operation"] == "prepare"
             return {
                 "call_status": "ok",
                 "result": {
@@ -445,6 +482,7 @@ def test_public_prepare_stops_after_remote_potcar_generation_failure(project, mo
             **args,
             "local_bundle_dir": str(Path(args["project_root"]) / "inputs"),
             "input_bundle_arguments": {"task_family": "static"},
+            "project_lease_path": lease["lease_path"],
             "execute": True,
         },
         execution_mode="assist",
@@ -654,40 +692,120 @@ def test_reusing_accepted_terminal_source_does_not_depend_on_retired_slurm_id(pr
 
 
 def test_geometry_recovery_uses_contcar_and_preserves_source(project, monkeypatch):
-    import base64
+    import json
 
     import project_vasp
-    from servers import vasp
+    from project_tasks import save_task_event
 
     _, args, _ = project
     args, path = scientific_source(args)
-    monkeypatch.setattr(
-        vasp, "vasp_validate_input_set", lambda _: {"status": "ok", "snapshot_workdir": str(path)}
-    )
-    staged = []
-    monkeypatch.setattr(
-        project_vasp,
-        "stage_remote_inputs",
-        lambda values, executor: staged.append(values) or {"status": "planned"},
-    )
+    save_task_event(args, action="reconcile", result={
+        "status": "observed", "scheduler_terminal_confirmed": True,
+    })
+    observed_scripts = []
 
     def executor(**kwargs):
+        command = kwargs["remote_command"]
+        observed_scripts.append(command)
+        assert args["remote_workdir"] + "/CONTCAR" not in command
+        assert "base64" not in command
+        assert "recover_on_cluster" in command
+        assert (path / "CONTCAR").read_text() not in command
+        return {"status": "completed", "stdout": json.dumps({
+            "status": "prepared", "readback_verified": True,
+            "potcar": {"action": "reused_parent"},
+        })}
+
+    monkeypatch.setattr(
+        project_vasp, "mutation",
+        lambda arguments, call, script, **kwargs: call(remote_command=script),
+    )
+    request = {
+        **args, "recovery_mode": "final_geometry", "new_task_id": "restart",
+        "new_remote_workdir": "/scratch/project/restart",
+    }
+    preview = tool("recover", executor)(request)
+    assert preview["status"] == "planned", preview
+    assert preview["source_contcar"] == args["remote_workdir"] + "/CONTCAR"
+    assert not observed_scripts
+    result = tool("recover", executor)({**request, "execute": True})
+    assert result["status"] == "prepared", result
+    assert result["potcar"]["action"] == "reused_parent"
+    assert not (Path(args["project_root"]) / "restart" / "POSCAR").exists()
+    assert len(observed_scripts) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Remote command requires Bash")
+@pytest.mark.parametrize("shape", ["valid", "missing", "invalid"])
+def test_project_remote_vaspkit_dos_verifies_derived_tables(project, tmp_path, monkeypatch, shape):
+    import hashlib
+    import os
+
+    server, args, _ = project
+    remote_root = tmp_path / "cluster"
+    source = remote_root / "job"
+    source.mkdir(parents=True)
+    (source / "INCAR").write_text("ISPIN = 1\n")
+    raw = source / "DOSCAR"
+    with raw.open("wb") as file:
+        file.truncate(40 * 1024 * 1024)
+    binary = tmp_path / "vaspkit"
+    standard_table = "# Energy DOS\n-1 0\n0 1\n"
+    tdos = "not a table\n" if shape == "invalid" else standard_table
+    binary.write_text(
+        "#!/bin/sh\n"
+        "test \"$*\" = '-task 111' && test -s DOSCAR || exit 9\n"
+        "printf '%s\\n' 'VASPKIT Version 1.3.0'\n"
+        + f"printf %s {shlex.quote(tdos)} > TDOS.dat\n"
+        + ("" if shape == "missing" else f"printf %s {shlex.quote(standard_table)} > ITDOS.dat\n")
+    )
+    binary.chmod(0o700)
+    remote_calls = []
+
+    def fake_ssh(**kwargs):
+        remote_calls.append(kwargs)
+        assert kwargs["expected_outputs"] == []
+        code = shlex.split(kwargs["remote_command"])[-1]
+        result = subprocess.run(
+            ["bash", "-c", code],
+            env={**os.environ, "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
+            capture_output=True, text=True, check=True,
+        )
         return {
-            "status": "completed",
-            "stdout": base64.b64encode((path / "CONTCAR").read_bytes()).decode(),
+            "status": "completed", "stdout": result.stdout, "exit_code": result.returncode,
+            "execution_location": "remote_target",
         }
 
-    result = tool("recover", executor)(
+    monkeypatch.setattr(server, "run_remote_process", fake_ssh)
+    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    result = server.invoke_mcp_tool(
+        "compute", "chem_compute_project_analyze", server.build_tools("compute"),
         {
-            **args,
-            "recovery_mode": "final_geometry",
-            "new_task_id": "restart",
-            "new_remote_workdir": "/scratch/project/restart",
-        }
-    )
-    assert result["status"] == "planned", result
-    assert staged[0]["remote_input_sources"]["POSCAR"] == args["remote_workdir"] + "/CONTCAR"
-    assert staged[0]["expected_remote_hashes"]["POSCAR"]
+            "project_root": args["project_root"], "task_id": args["task_id"],
+            "engine": "vasp", "backend": "remote", "target": args["target"],
+            "remote_root": str(remote_root), "remote_workdir": str(source),
+            "parser": "vaspkit", "analysis_kind": "dos", "execute": True,
+        },
+        execution_mode="assist",
+    )["payload"]
+    assert len(remote_calls) == 1
+    assert raw.stat().st_size == 40 * 1024 * 1024
+    assert not (Path(args["project_root"]) / args["task_id"]).exists()
+    if shape == "valid":
+        assert result["status"] == "ok", result["blockers"]
+        analysis = result["analysis_result"]
+        assert analysis["execution_location"] == "remote_target"
+        tdos = analysis["artifacts"]["TDOS.dat"]
+        assert tdos["sha256"] == hashlib.sha256(standard_table.encode()).hexdigest()
+        assert tdos["summary"]["rows"] == 2
+        assert sorted(p.name for p in Path(tdos["path"]).parent.iterdir()) == ["ITDOS.dat", "TDOS.dat"]
+    else:
+        assert result["status"] == "blocked", result
+        assert result["blockers"] == [
+            "remote_vaspkit_output_missing:ITDOS.dat" if shape == "missing"
+            else "vaspkit_table_unparseable:TDOS.dat"
+        ]
+        assert not list(source.glob("vaspkit-*"))
 
 
 def test_electronic_recovery_requires_reasons_for_inherited_incar_tags(project, monkeypatch):
@@ -765,6 +883,73 @@ def test_electronic_recovery_requires_reasons_for_inherited_incar_tags(project, 
     incar = (destination / "INCAR").read_text(encoding="utf-8")
     assert "ICHARG = 1  # 从已校验的 CHGCAR 读取初始电荷密度。" in incar
     assert "NSW = 800  # 延用父任务的上限" in incar
+
+
+def test_final_geometry_recovery_executes_remote_script_and_records_receipt(project, monkeypatch):
+    import json
+
+    import project_tasks
+    import project_vasp
+
+    _, source, _ = project
+    new_task_id = "daily-1-geometry-v1"
+    new_remote_workdir = f"{source['remote_root']}/{new_task_id}"
+    request = {
+        **source,
+        "recovery_mode": "final_geometry",
+        "new_task_id": new_task_id,
+        "new_remote_workdir": new_remote_workdir,
+        "execute": True,
+    }
+    record = {"task_id": source["task_id"], "scheduler_terminal_confirmed": True}
+    receipt = {
+        "status": "prepared",
+        "task_id": new_task_id,
+        "remote_workdir": new_remote_workdir,
+        "execution_location": "remote_target",
+        "readback_verified": True,
+        "source_contcar_sha256": "a" * 64,
+        "potcar": {"action": "reused_parent", "sha256": "b" * 64, "content_redacted": True},
+    }
+    execution_calls = []
+
+    def fake_executor(**kwargs):
+        execution_calls.append(kwargs)
+        return {
+            "status": "completed",
+            "stdout": json.dumps(receipt),
+            "exit_code": 0,
+            "execution_location": "remote_target",
+        }
+
+    def fake_mutation(arguments, executor, script, *, paths, action):
+        assert paths == [source["remote_workdir"], new_remote_workdir]
+        assert action == "daily_vasp_prepare"
+        return executor(
+            target=arguments["target"],
+            remote_command="bash -lc " + project_vasp.quote_linux(script),
+            timeout_seconds=120,
+            tool_id=action,
+            side_effect_level="P4_remote_write",
+            expected_outputs=[],
+        )
+
+    monkeypatch.setattr(project_vasp, "mutation", fake_mutation)
+    monkeypatch.setattr(project_tasks, "save_task_event", lambda *_args, **_kwargs: "event.json")
+
+    result = project_vasp.recover_remote_geometry(request, source, record, fake_executor)
+
+    assert result["status"] == "prepared", result
+    assert result["execution_location"] == "remote_target"
+    assert result["readback_verified"] is True
+    assert result["potcar"]["action"] == "reused_parent"
+    assert result["task_record_path"] == "event.json"
+    assert len(execution_calls) == 1
+    assert execution_calls[0]["tool_id"] == "daily_vasp_prepare"
+    remote_script = shlex.split(execution_calls[0]["remote_command"])[-1]
+    assert "def recover_on_cluster(config)" in remote_script
+    assert "CONTCAR" in remote_script
+    assert not (Path(source["project_root"]) / new_task_id / "CONTCAR").exists()
 
 
 def test_project_concurrency_limit_comes_from_lease_not_call(project):

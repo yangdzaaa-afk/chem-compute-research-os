@@ -60,10 +60,13 @@ def compare_geometry_text(reference: str, current: str, spec: dict[str, Any]) ->
     if frozen_motion > float(spec.get("frozen_tolerance_ang", 1e-8)):
         blockers.append("frozen_parent_coordinates_changed")
     parent_mapping = spec.get("frozen_parent_map") or []
-    if spec.get("frozen_parent_path"):
+    if spec.get("frozen_parent_path") or spec.get("frozen_parent_text"):
         if not parent_mapping:
             raise ValueError("explicit_frozen_parent_atom_mapping_required")
-        mother = _read_single_vasp(spec["frozen_parent_path"])
+        mother = _read_single_vasp(
+            io.StringIO(spec["frozen_parent_text"])
+            if spec.get("frozen_parent_text") else spec["frozen_parent_path"]
+        )
         if not np.allclose(
             mother.cell, atoms.cell, atol=float(spec.get("cell_tolerance_ang", 1e-8)), rtol=0
         ):

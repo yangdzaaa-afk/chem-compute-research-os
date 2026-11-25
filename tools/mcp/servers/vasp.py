@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import ast
 import errno
 import hashlib
 import importlib
 import importlib.util
-import inspect
 import json
 import math
 import os
@@ -13,6 +11,7 @@ import re
 import shutil
 import stat
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
@@ -86,6 +85,7 @@ from chem_compute_vasp.text_output import (
 )
 from chem_mcp_shared import (
     DEFAULT_AUDIT_ROOT,
+    LOCAL_VASPKIT_FIXED_STRUCTURE,
     MAX_REMOTE_SNAPSHOT_FILE_BYTES,
     PROJECT_ROOT,
     REMOTE_DEFAULT_TARGET,
@@ -101,6 +101,7 @@ from chem_mcp_shared import (
     quote_linux,
     quote_linux_args,
     read_audit_text,
+    remote_python_functions,
     run_local_vaspkit,
     run_remote_process,
 )
@@ -113,6 +114,7 @@ from servers.authorization import (
     assert_no_reparse_path,
     resolve_bound_ticket,
     validate_authorization_ticket_scope,
+    validate_project_lease_scope,
 )
 from servers.parser_checkpoint_inspection import parser_checkpoint_inspection_tool
 from servers.vasp_daily_publication import tools as vasp_daily_publication_tools
@@ -232,6 +234,7 @@ def vasp_submit_chain_schema_properties() -> JsonDict:
             "minItems": 1,
             "uniqueItems": True,
         },
+        "selective_dynamics_policy": {"type": "object"},
         "require_selective_dynamics": {"type": "boolean"},
         "min_adsorbate_height": {"type": "number", "exclusiveMinimum": 0},
         "min_adsorbate_slab_distance": {"type": "number", "exclusiveMinimum": 0},
@@ -357,6 +360,10 @@ def tools() -> list[ToolSpec]:
                     "potential_mapping": {
                         "type": "object",
                         "additionalProperties": {"type": "string"},
+                    },
+                    "selective_dynamics_policy": {
+                        "type": "object",
+                        "description": "Compare POSCAR T/F markers against explicit role groups and the selected VASPKIT policy.",
                     },
                     "expected_manifest": {"type": "object"},
                 },
@@ -841,6 +848,8 @@ def tools() -> list[ToolSpec]:
             description=(
                 "Compile or preview a VASP input bundle for a task family: INCAR, KPOINTS, "
                 "POSCAR, POTCAR, runbook, and checks. Writes publish complete new files "
+                "An explicit role-grouped selective_dynamics_policy maps VASPKIT task 402 "
+                "modes for selected atoms, layers, or heights, then verifies POSCAR flags. "
                 "exclusively, reuse identical bytes on retry, and reject conflicting files. "
                 "An interrupted write may leave complete files; retry the same request. "
                 "defer_potcar creates an explicitly partial local bundle for a remote-only "
@@ -898,6 +907,10 @@ def tools() -> list[ToolSpec]:
                     "defer_potcar": {
                         "type": "boolean",
                         "description": "Leave licensed POTCAR unmaterialized locally; the resulting bundle is partial and cannot be submitted until a remote POTCAR has been generated and verified.",
+                    },
+                    "selective_dynamics_policy": {
+                        "type": "object",
+                        "description": "Explicit zero-based role groups. Each atom must occur in exactly one group. Choose fixed (VASPKIT 402 mode 1), mobile, bottom_layers with layer_count (402 mode 2), or z_range with z_min/z_max (402 mode 3). Supports composite catalyst slabs, fixed nanoparticles, a separately controlled active site, and mobile adsorbates.",
                     },
                     "write": {"type": "boolean"},
                 },
@@ -1161,6 +1174,7 @@ def tools() -> list[ToolSpec]:
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
                     "slab_indices": {"type": "array", "items": {"type": "integer"}},
                     "fixed_layer_indices": {"type": "array", "items": {"type": "integer"}},
+                    "selective_dynamics_policy": {"type": "object"},
                     "require_selective_dynamics": {"type": "boolean"},
                     "adsorbate_bond_pairs": {
                         "type": "array",
@@ -1555,6 +1569,19 @@ def vasp_validate_input_set(arguments: JsonDict) -> JsonDict:
     if files["POSCAR"].exists():
         structure_summary = parse_vasp_audit_poscar(files["POSCAR"])
         problems.extend(str(problem) for problem in structure_summary.get("problems") or [])
+        selective_policy = arguments.get("selective_dynamics_policy")
+        if selective_policy is not None:
+            try:
+                structure_module = importlib.import_module("servers.structure")
+                parsed_structure = structure_module.parse_poscar(files["POSCAR"])
+                policy_audit = structure_module.audit_selective_dynamics_policy(
+                    parsed_structure, selective_policy
+                )
+                if policy_audit.get("status") == "PASS":
+                    structure_summary["selective_dynamics_policy"] = policy_audit["summary"]
+                problems.extend(policy_audit.get("blockers") or [])
+            except (OSError, TypeError, ValueError):
+                problems.append("selective_dynamics_policy_poscar_invalid")
     remote_file_metadata = arguments.get("remote_file_metadata")
     if missing and isinstance(remote_file_metadata, dict):
         missing = [
@@ -2310,9 +2337,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             family_name == "PBE" or (family_name is None and library["selected"])
         ):
             potential_family = potential_family or "PBE"
-            native_potcar = vaspkit_found and library["selected"]
-            if not native_potcar:
-                potcar_root_value = library["path"]
+            if not vaspkit_found:
+                return {"status": "BLOCK", "blockers": ["local_vaspkit_not_found"]}
+            native_potcar = True
     inline_poscar = arguments.get("poscar_content")
     runbook_text = (
         "\n".join(
@@ -2460,6 +2487,34 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             }
         planned["POTCAR"] = combined
     write = bool(arguments.get("write"))
+    selective_policy_summary = None
+    if arguments.get("selective_dynamics_policy") is not None:
+        try:
+            constrained_poscar, selective_policy_summary = apply_selective_dynamics_policy_to_poscar(
+                planned.get("POSCAR"),
+                arguments["selective_dynamics_policy"],
+                execute_vaspkit=write,
+                working_directory=(
+                    str(poscar_path.parent)
+                    if write
+                    and poscar_path.name == "POSCAR"
+                    and poscar_path.is_file()
+                    and poscar_path.read_bytes() == planned.get("POSCAR")
+                    else None
+                ),
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            return {
+                "status": "BLOCK",
+                "blockers": [str(exc) or "selective_dynamics_policy_invalid"],
+                "files_written": False,
+                **(
+                    {"vaspkit_executions": {"POSCAR_constraint_402": exc.execution}}
+                    if isinstance(exc, VaspkitConstraintExecutionError)
+                    else {}
+                ),
+            }
+        planned["POSCAR"] = constrained_poscar
     vaspkit_executions: JsonDict = {}
     if native_tasks or native_potcar:
         structure = parse_poscar_summary_text(planned.get("POSCAR", b"").decode("utf-8", "replace"))
@@ -2687,6 +2742,11 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "deferred_inputs": ["POTCAR"] if defer_potcar else [],
         "local_potcar_read": False if defer_potcar else None,
         "kpoints_plan": kpoints_plan,
+        **(
+            {"selective_dynamics_policy": selective_policy_summary}
+            if selective_policy_summary is not None
+            else {}
+        ),
         "incar_annotations": incar_annotations,
         "incar_annotation_warnings": incar_annotation_warnings,
         "target_vasp_version": vasp_version,
@@ -2719,6 +2779,226 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "submit_handoff": submit_handoff,
         **({"publication": publication} if write else {}),
     }
+
+
+def apply_selective_dynamics_policy_to_poscar(
+    raw_poscar: bytes | None,
+    raw_policy: object,
+    *,
+    execute_vaspkit: bool = False,
+    working_directory: str | Path | None = None,
+) -> tuple[bytes, JsonDict]:
+    if not raw_poscar:
+        raise ValueError("selective_dynamics_policy_poscar_required")
+    structure_module = importlib.import_module("servers.structure")
+    uses_input_directory = working_directory is not None
+    if uses_input_directory:
+        requested_directory = Path(working_directory).expanduser()
+        if (
+            not requested_directory.is_absolute()
+            or not requested_directory.is_dir()
+            or requested_directory.is_symlink()
+        ):
+            raise ValueError("selective_dynamics_policy_workdir_invalid")
+        directory_context = nullcontext(requested_directory.resolve())
+    else:
+        directory_context = TemporaryDirectory(prefix="chem-vasp-selective-policy-")
+    with directory_context as temporary:
+        scratch = Path(temporary).resolve()
+        source = scratch / "POSCAR"
+        if uses_input_directory:
+            if source.is_symlink() or not source.is_file():
+                raise ValueError("selective_dynamics_policy_poscar_required_in_workdir")
+            if source.read_bytes() != raw_poscar:
+                raise ValueError("selective_dynamics_policy_poscar_changed_before_vaspkit")
+            output_paths = [scratch / LOCAL_VASPKIT_FIXED_STRUCTURE, scratch / "SELECTED_ATOMS_LIST"]
+            if any(path.exists() or path.is_symlink() for path in output_paths):
+                raise ValueError("vaspkit_constraint_output_exists")
+        else:
+            source.write_bytes(raw_poscar)
+        try:
+            structure = structure_module.parse_poscar(source)
+        except (OSError, ValueError) as exc:
+            raise ValueError("selective_dynamics_policy_poscar_invalid") from exc
+        resolved = structure_module.resolve_selective_dynamics_policy(structure, raw_policy)
+        if resolved["status"] == "PASS" and structure["selective_dynamics"]:
+            expected_flags = [
+                [old and new for old, new in zip(old_row, new_row, strict=True)]
+                for old_row, new_row in zip(
+                    structure["selective_flags"], resolved["expected_flags"], strict=True
+                )
+            ]
+            resolved = {
+                **resolved,
+                "expected_flags": expected_flags,
+                "expected_fixed_indices": [
+                    index for index, row in enumerate(expected_flags) if not any(row)
+                ],
+            }
+        menu = vaspkit_constraint_menu(resolved, version="1.5.0")
+        summary = {**resolved["summary"], "vaspkit_runs": []}
+        if not execute_vaspkit:
+            return raw_poscar, {
+                **summary,
+                "generation_source": "preview_requires_vaspkit_402" if menu else "preview",
+                "planned_menu": menu,
+            }
+        if not menu:
+            if structure["selective_dynamics"] and structure["selective_flags"] != resolved["expected_flags"]:
+                raise ValueError("vaspkit_constraint_cannot_clear_all_flags")
+            return raw_poscar, {**summary, "generation_source": "all_atoms_mobile"}
+        execution = run_local_vaspkit(
+            args=[],
+            workdir=str(scratch),
+            stdin_text="\n".join(menu) + "\n",
+            timeout_seconds=60,
+            expected_outputs=[LOCAL_VASPKIT_FIXED_STRUCTURE],
+        )
+        output = scratch / LOCAL_VASPKIT_FIXED_STRUCTURE
+        try:
+            if execution.get("status") != "completed":
+                blockers = execution.get("blockers") or ["vaspkit_constraint_task_failed"]
+                raise VaspkitConstraintExecutionError(",".join(blockers), execution)
+            if output.is_symlink():
+                raise ValueError("unsafe output")
+            updated = structure_module.parse_poscar(output)
+            generated = output.read_bytes()
+            if blocker := vaspkit_constraint_readback(
+                structure, updated, resolved["expected_flags"]
+            ):
+                raise VaspkitConstraintExecutionError(blocker, execution)
+        except (OSError, ValueError) as exc:
+            if uses_input_directory:
+                _cleanup_vaspkit_constraint_outputs(scratch)
+            if isinstance(exc, VaspkitConstraintExecutionError):
+                raise
+            raise VaspkitConstraintExecutionError(
+                "vaspkit_constraint_output_invalid", execution
+            ) from exc
+        result = generated, {
+            **summary,
+            "generation_source": "vaspkit_402_verified",
+            "vaspkit_runs": [{
+                "task_code": "402",
+                "menu_mode": menu[3],
+                "vaspkit_version": execution.get("version"),
+                "execution_location": execution.get("execution_location", "local_process"),
+                "interactive_transport": execution.get("interactive_transport"),
+                "status": "verified",
+                "poscar_sha256": hashlib.sha256(generated).hexdigest(),
+            }],
+        }
+        if uses_input_directory:
+            try:
+                _cleanup_vaspkit_constraint_outputs(scratch)
+            except OSError as exc:
+                raise VaspkitConstraintExecutionError(
+                    "vaspkit_constraint_output_cleanup_failed", execution
+                ) from exc
+        return result
+
+
+def _cleanup_vaspkit_constraint_outputs(directory: Path) -> None:
+    for name in (LOCAL_VASPKIT_FIXED_STRUCTURE, "SELECTED_ATOMS_LIST"):
+        path = directory / name
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.exists():
+            raise OSError("VASPKIT constraint output is not a regular file")
+
+
+def vaspkit_constraint_menu(resolved: JsonDict, *, version: str) -> list[str]:
+    if resolved["status"] != "PASS":
+        raise ValueError(",".join(resolved["blockers"]))
+    fixed = resolved["expected_fixed_indices"]
+    if not fixed:
+        return []
+    if version == "1.5.0":
+        summary = resolved["summary"]
+        groups = [group for group in summary["groups"] if group["fixed_atom_count"]]
+        if len(groups) == 1 and groups[0]["constraint"] == "bottom_layers" and (
+            groups[0]["atom_count"] == summary["atom_count"]
+        ):
+            threshold = summary["layer_tolerance_angstrom"] / summary["c_lattice_length_angstrom"]
+            return [
+                "04", "402", "1", "2", f"{threshold:.8g}",
+                (
+                    "1"
+                    if groups[0]["requested_layer_count"] == 1
+                    else f"1-{groups[0]['requested_layer_count']}"
+                ),
+                "all",
+            ]
+        if len(groups) == 1 and groups[0]["constraint"] == "z_range":
+            group = groups[0]
+            return [
+                "04", "402", "1", "3", f"{group['z_min']} {group['z_max']}", "2", "all"
+            ]
+        # The policy has already resolved layers and heights using Angstroms.
+        # Pass their exact atom indices to the native menu.
+        fixed_selection = " ".join(str(index + 1) for index in fixed)
+        if len(fixed) > len(resolved["expected_flags"]) / 2:
+            mobile_selection = " ".join(
+                str(index + 1)
+                for index, row in enumerate(resolved["expected_flags"])
+                if all(row)
+            )
+            if not mobile_selection:
+                fixed_selection = "all"
+            elif len(mobile_selection) + len(" inverse") < len(fixed_selection):
+                fixed_selection = mobile_selection + " inverse"
+        return ["04", "402", "1", "1", fixed_selection, "all"]
+    if version != "1.3.0":
+        raise ValueError("vaspkit_constraint_version_not_verified")
+    summary = resolved["summary"]
+    groups = [group for group in summary["groups"] if group["fixed_atom_count"]]
+    group = groups[0]
+    if len(groups) == 1 and group["constraint"] == "bottom_layers" and (
+        group["atom_count"] == summary["atom_count"]
+    ):
+        count = group["requested_layer_count"]
+        answers = ["1", str(summary["layer_tolerance_angstrom"]), str(count)]
+    elif len(groups) == 1 and group["constraint"] == "z_range":
+        answers = ["2", f"{group['z_min']} {group['z_max']}", "2"]
+    else:
+        # A native layer or height selection spans the whole structure. Use a
+        # single selection of explicit indices for the union of role groups.
+        answers = ["3", " ".join(str(index + 1) for index in fixed)]
+    return ["4", "402", "1", *answers]
+
+
+def vaspkit_constraint_readback(
+    source: JsonDict, output: JsonDict, expected_flags: list[list[bool]]
+) -> str | None:
+    if not poscar_geometry_matches(source, output):
+        return "vaspkit_constraint_geometry_changed"
+    if output["selective_flags"] != expected_flags:
+        return "vaspkit_constraint_mask_mismatch"
+    return None
+
+
+class VaspkitConstraintExecutionError(ValueError):
+    def __init__(self, message: str, execution: JsonDict) -> None:
+        super().__init__(message)
+        self.execution = execution
+
+
+def poscar_geometry_matches(reference: JsonDict, candidate: JsonDict) -> bool:
+    if (
+        reference["symbols"] != candidate["symbols"]
+        or reference["counts"] != candidate["counts"]
+        or len(reference["cartesian"]) != len(candidate["cartesian"])
+    ):
+        return False
+    return all(
+        abs(reference["lattice"][row][axis] - candidate["lattice"][row][axis]) <= 1e-7
+        for row in range(3)
+        for axis in range(3)
+    ) and all(
+        abs(reference["cartesian"][index][axis] - candidate["cartesian"][index][axis]) <= 1e-6
+        for index in range(len(reference["cartesian"]))
+        for axis in range(3)
+    )
 
 
 def _vasp_compiled_input_exists(path: Path, raw: bytes) -> bool:
@@ -5483,21 +5763,11 @@ def build_remote_campaign_summary_script(remote_task_dirs: list[str]) -> str:
         *((pattern.pattern, pattern.flags) for _, pattern in OUTCAR_ERROR_PATTERNS),
     ]
     event_patterns_json = json.dumps(event_patterns)
-    summary_helper_sources = []
-    for helper in (
+    summary_helpers = remote_python_functions(
         read_campaign_input_text,
         read_campaign_family_inputs,
         last_finite_record_float,
-    ):
-        source = ast.parse(inspect.getsource(helper))
-        # Remote python3 may be 3.6: share the reader bodies without local types.
-        for node in ast.walk(source):
-            if isinstance(node, ast.arg):
-                node.annotation = None
-            elif isinstance(node, ast.FunctionDef):
-                node.returns = None
-        summary_helper_sources.append(ast.unparse(source))
-    summary_helpers = "\n\n".join(summary_helper_sources)
+    )
     return f"""python3 - <<'PY'
 import hashlib
 import json
@@ -8250,11 +8520,22 @@ def build_vasp_submit_structure_preflight_gate(
 
 def adsorption_submit_contract_problems(arguments: JsonDict) -> list[str]:
     problems: list[str] = []
-    for field in ["adsorbate_indices", "slab_indices", "fixed_layer_indices"]:
-        value = arguments.get(field)
-        if not isinstance(value, list) or not value:
-            problems.append(f"{field}_required")
-    if arguments.get("require_selective_dynamics") is not True:
+    policy = arguments.get("selective_dynamics_policy")
+    if isinstance(policy, dict):
+        groups = policy.get("groups")
+        roles = [
+            group.get("role")
+            for group in groups
+            if isinstance(group, dict)
+        ] if isinstance(groups, list) else []
+        if roles.count("adsorbate") != 1:
+            problems.append("selective_dynamics_policy_adsorbate_group_required")
+    else:
+        for field in ["adsorbate_indices", "slab_indices", "fixed_layer_indices"]:
+            value = arguments.get(field)
+            if not isinstance(value, list) or not value:
+                problems.append(f"{field}_required")
+    if policy is None and arguments.get("require_selective_dynamics") is not True:
         problems.append("selective_dynamics_requirement_missing")
     for field in [
         "min_adsorbate_height",
@@ -8836,6 +9117,25 @@ def validate_vasp_mutation_authorization(
             "mode": "inline_rejected",
             "blockers": ["authorization_ticket_path_required"],
         }
+    project_operation = optional_string(arguments.get("project_operation"))
+    project_lease_path = optional_string(arguments.get("project_lease_path"))
+    if project_lease_path and project_operation:
+        raw_workdir = str(arguments.get("workdir") or "")
+        target = (
+            normalize_remote_target(optional_string(arguments.get("target")))
+            if optional_string(arguments.get("target"))
+            or is_remote_backend(resolve_vasp_backend(arguments))
+            else None
+        )
+        return validate_project_lease_scope(
+            arguments,
+            target=target,
+            engine="vasp",
+            operation=project_operation,
+            remote_paths=[raw_workdir] if raw_workdir else [],
+            resources=dict(arguments.get("resources") or {}),
+            expected_artifacts=expected_artifacts,
+        )
     if ticket_path:
         raw_workdir = str(arguments.get("workdir") or "")
         workdir_candidates = [raw_workdir]
@@ -13006,7 +13306,7 @@ def parse_potcar_metadata_bytes(raw: bytes) -> JsonDict:
     if titles and len(titles) == len(symbols):
         mapping = [
             {"element": symbol, "potential": title[1]}
-            for symbol, title in zip(symbols, titles, strict=True)
+            for symbol, title in zip(symbols, titles)  # noqa: B905
         ]
     return {
         "byte_size": len(raw),

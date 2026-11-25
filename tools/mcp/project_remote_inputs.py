@@ -13,6 +13,8 @@ from servers.authorization import (
     authorization_record_execution,
     issue_project_operation_ticket,
     project_authorization_scope,
+    record_project_execution,
+    validate_project_lease_scope,
 )
 
 
@@ -43,7 +45,74 @@ def mutation(
     engine="vasp",
     action="daily_vasp_prepare",
 ):
-    """Reuse project permission and log before calling the existing transport."""
+    """Validate the project lease and append correlated events around transport."""
+    resources = arguments.get("resources")
+    if resources is not None and not isinstance(resources, dict):
+        return {
+            "status": "blocked",
+            "blockers": ["authorization_resource_scope_invalid"],
+        }
+    run_id = str(arguments.get("run_id") or ("prepare." + uuid.uuid4().hex))
+    # Explicit project leases use the immutable project authorization and
+    # correlated execution log. Direct legacy callers retain ticket support.
+    if arguments.get("project_lease_path") or arguments.get("lease_id"):
+        lease = validate_project_lease_scope(
+            arguments,
+            target=arguments["target"],
+            engine=engine,
+            operation=operation,
+            remote_paths=list(paths),
+            resources=resources or {},
+        )
+        if lease.get("status") != "authorized":
+            return lease
+        record_arguments = {
+            **arguments,
+            "project_lease_path": lease.get("lease_path")
+            or arguments.get("project_lease_path"),
+            "lease_id": lease.get("lease_id") or arguments.get("lease_id"),
+            "run_id": run_id,
+            "operation": operation,
+            "action": action,
+            "engine": engine,
+            "target": arguments["target"],
+            "remote_paths": list(paths),
+            "resources": resources or {},
+            "task_path": arguments.get("remote_workdir")
+            or arguments.get("workdir")
+            or arguments.get("task_path"),
+        }
+        started = record_project_execution({**record_arguments, "event": "started"})
+        if started.get("status") != "ok":
+            return started
+        try:
+            result = executor(
+                target=arguments["target"],
+                remote_command="bash -lc " + quote_linux(command),
+                timeout_seconds=120,
+                tool_id=action,
+                side_effect_level="P4_remote_write",
+                expected_outputs=[],
+            )
+        except Exception as error:
+            result = {
+                "status": "failed",
+                "blockers": ["remote_execution_failed"],
+                "error_type": type(error).__name__,
+            }
+        event = "completed" if result.get("status") == "completed" else "failed"
+        result["execution_record"] = record_project_execution(
+            {
+                **record_arguments,
+                "event": event,
+                "status": result.get("status"),
+                "result_summary": str(
+                    result.get("stderr") or result.get("error_type") or ""
+                )[-1000:]
+                or None,
+            }
+        )
+        return result
     with project_authorization_scope(arguments.get("project_root")):
         ticket = issue_project_operation_ticket(
             arguments,
@@ -59,7 +128,7 @@ def mutation(
         record = dict(
             ticket_path=ticket["ticket_path"],
             target=arguments["target"],
-            run_id="prepare." + uuid.uuid4().hex,
+            run_id=run_id,
             command=action,
         )
         started = authorization_record_execution({**record, "status": "started"})
@@ -74,17 +143,18 @@ def mutation(
             expected_outputs=[],
         )
         result["execution_record"] = authorization_record_execution(
-            {**record, "status": result["status"]}
+            {**record, "status": result.get("status")}
         )
         return result
 
 
 def stage_new_remote_files(arguments, executor, files, *, engine, action):
-    """Write bounded local bytes into a fresh remote directory and verify identity."""
+    """Stage bounded inputs or safely reuse an exact existing input directory."""
     workdir = str(arguments.get("remote_workdir") or "")
     root = scoped_paths(arguments, workdir)
     project = Path(arguments["project_root"]).resolve()
     writes, expected = [], {}
+    local_cache = {}
     if not files:
         raise ValueError("local_input_files_required")
     for name, source in files.items():
@@ -95,31 +165,91 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
             raise ValueError("local_input_outside_project")
         if not path.is_file() or not 0 < path.stat().st_size <= 2_000_000:
             raise ValueError("local_input_missing_or_unsafe")
-        data = path.read_bytes()
-        digest = hashlib.sha256(data).hexdigest()
-        expected[name] = digest
+        resolved = path.resolve()
+        cached = local_cache.get(resolved)
+        if cached is None:
+            data = path.read_bytes()
+            cached = (data, hashlib.sha256(data).hexdigest(), len(data))
+            local_cache[resolved] = cached
+        data, digest, size = cached
+        expected[name] = {"sha256": digest, "size": size}
         destination = quote_linux(workdir + "/" + name)
         encoded = quote_linux(base64.b64encode(data).decode("ascii"))
-        writes.extend(
+        writes.append(f"printf %s {encoded} | base64 --decode > {destination}")
+
+    expected_paths = "|".join(
+        quote_linux(workdir + "/" + name) for name in expected
+    )
+    existing_checks = [
+        (
+            f"if [ -L {quote_linux(workdir + '/' + name)} ] || "
+            f"[ ! -f {quote_linux(workdir + '/' + name)} ]; then exit 67; fi"
+        )
+        for name in expected
+    ]
+    existing_summaries, new_summaries = [], []
+    for name, identity in expected.items():
+        path = quote_linux(workdir + "/" + name)
+        expected_size = quote_linux(str(identity["size"]))
+        expected_digest = quote_linux(identity["sha256"])
+        summary = [
+            f"size=$(wc -c < {path})",
+            "size=${size//[[:space:]]/}",
+            f"digest=$(sha256sum -- {path})",
+            "digest=${digest%% *}",
+            (
+                "printf '__CHEM_INPUT__\\t%s\\t%s\\t%s\\n' "
+                f"{quote_linux(name)} \"$size\" \"$digest\""
+            ),
+        ]
+        existing_summaries.extend(
             [
-                f"printf %s {encoded} | base64 --decode > {destination}",
-                f"printf '%s  %s\\n' {quote_linux(digest)} {destination} | sha256sum --status -c -",
+                *summary[:4],
+                (
+                    f"[ \"$size\" = {expected_size} ] && "
+                    f"[ \"$digest\" = {expected_digest} ] || exit 68"
+                ),
+                summary[4],
             ]
         )
+        new_summaries.extend(summary)
+
     command = "\n".join(
         [
             "set -euo pipefail",
-            # A new project's root may not exist yet; create only the declared
-            # root. The task workdir below stays a fresh, non-overwriting mkdir.
+            "unset GLOBIGNORE",
+            # Resolve the declared root before writing and require the canonical
+            # workdir to remain below it. The file guards reject symlink swaps.
+            f"candidate={quote_linux(workdir)}",
+            'while [ "$candidate" != / ]; do',
+            '  [ -L "$candidate" ] && exit 65',
+            '  candidate=${candidate%/*}',
+            '  [ -n "$candidate" ] || candidate=/',
+            "done",
             f"mkdir -p -- {quote_linux(root)}",
             f"root=$(readlink -f -- {quote_linux(root)})",
             f"path=$(readlink -m -- {quote_linux(workdir)})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
-            f"mkdir -- {quote_linux(workdir)}",
-            "set -o noclobber",
-            *writes,
-            f"cd -- {quote_linux(workdir)}",
-            "sha256sum -- " + " ".join(quote_linux(name) for name in files),
+            f"[ \"$path\" = {quote_linux(workdir)} ] || exit 68",
+            f"if [ -L {quote_linux(workdir)} ]; then exit 65; fi",
+            f"if [ -e {quote_linux(workdir)} ]; then",
+            *(["  exit 63"] if engine != "gaussian" else []),
+            f"  [ -d {quote_linux(workdir)} ] || exit 65",
+            (
+                f"  for entry in {quote_linux(workdir)}/* "
+                f"{quote_linux(workdir)}/.[!.]* {quote_linux(workdir)}/..?*; do"
+            ),
+            '    [ -e "$entry" ] || [ -L "$entry" ] || continue',
+            f'    case "$entry" in {expected_paths}) ;; *) exit 66;; esac',
+            "  done",
+            *["  " + check for check in existing_checks],
+            *["  " + line for line in existing_summaries],
+            "else",
+            f"  mkdir -- {quote_linux(workdir)}",
+            "  set -o noclobber",
+            *["  " + write for write in writes],
+            *new_summaries,
+            "fi",
         ]
     )
     if arguments.get("execute") is not True:
@@ -128,17 +258,42 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
         arguments, executor, command, paths=[workdir], engine=engine, action=action
     )
     actual = {}
+    malformed = False
     for line in str(execution.get("stdout") or "").splitlines():
-        digest, sep, name = line.partition("  ")
-        if sep and name in expected and re.fullmatch(r"[a-f0-9]{64}", digest):
-            actual[name] = digest
-    verified = execution.get("status") == "completed" and actual == expected
+        if not line.startswith("__CHEM_INPUT__"):
+            continue
+        prefix, sep, payload = line.partition("\t")
+        fields = payload.split("\t") if sep else []
+        if prefix != "__CHEM_INPUT__" or len(fields) != 3:
+            malformed = True
+            continue
+        name, size_text, digest = fields
+        if (
+            name not in expected
+            or name in actual
+            or not size_text.isdigit()
+            or not re.fullmatch(r"[a-f0-9]{64}", digest)
+        ):
+            malformed = True
+            continue
+        actual[name] = {"sha256": digest, "size": int(size_text)}
+    record = execution.get("execution_record") or {}
+    verified = (
+        execution.get("status") == "completed"
+        and record.get("status") == "ok"
+        and not malformed
+        and actual == expected
+    )
     return {
         "status": "prepared" if verified else "blocked",
         "readback_verified": verified,
         "input_identity": {
-            name: {"sha256": digest, "snapshot_path": str(files[name])}
-            for name, digest in expected.items()
+            name: {
+                "sha256": identity["sha256"],
+                "size": identity["size"],
+                "snapshot_path": str(files[name]),
+            }
+            for name, identity in expected.items()
         }
         if verified
         else {},

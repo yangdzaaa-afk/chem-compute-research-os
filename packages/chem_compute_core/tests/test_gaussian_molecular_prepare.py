@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib
-import json
 import shlex
 import subprocess
 import sys
@@ -96,18 +95,28 @@ def test_smiles_prepares_real_geometry_and_verified_gaussian_input(
     setup, monkeypatch, linux_executor, explicit_name
 ):
     server, args = setup
+    args["project_lease_path"] = "fixture"
     name = args["input_file"] if explicit_name else "input.gjf"
     if not explicit_name:
         args.pop("input_file")
     from servers import gaussian_daily
 
     stage = importlib.import_module("project_remote_inputs")
+    execution_events = []
     monkeypatch.setattr(
         stage,
-        "issue_project_operation_ticket",
-        lambda *a, **k: {"status": "authorized", "ticket_path": "fixture"},
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "/fixture/lease.yaml",
+        },
     )
-    monkeypatch.setattr(stage, "authorization_record_execution", lambda *a, **k: {"status": "ok"})
+    monkeypatch.setattr(
+        stage,
+        "record_project_execution",
+        lambda values: execution_events.append(dict(values)) or {"status": "ok"},
+    )
 
     monkeypatch.setattr(server, "run_remote_process", linux_executor)
     monkeypatch.setattr(
@@ -131,15 +140,31 @@ def test_smiles_prepares_real_geometry_and_verified_gaussian_input(
     info = result["details"]["preparation"]
     assert info["readback_verified"]
     assert result["side_effects_executed"]
-    structures = json.loads(
-        (Path(args["project_root"]) / ".chem-compute/workbench/projection.json").read_text()
-    )["structures"]
-    assert structures[0]["geometry_role"] == "initial"
+    local = Path(info["input_path"])
+    before = local.read_bytes()
+    local_stat = local.stat()
+    remote_input = Path(args["remote_workdir"]) / name
+    remote_stat = remote_input.stat()
+    retry = server.chem_compute_project_prepare(args)
+    assert not retry["blockers"], retry
+    assert local.read_bytes() == before
+    assert local.stat().st_ino == local_stat.st_ino
+    assert local.stat().st_mtime_ns == local_stat.st_mtime_ns
+    assert remote_input.stat().st_ino == remote_stat.st_ino
+    assert remote_input.stat().st_mtime_ns == remote_stat.st_mtime_ns
+    assert retry["details"]["preparation"]["local_input_bundle_reused"]
+    assert [entry["event"] for entry in execution_events] == [
+        "started",
+        "completed",
+        "started",
+        "completed",
+    ]
+    assert len({entry["run_id"] for entry in execution_events}) == 2
+    assert {entry["lease_id"] for entry in execution_events} == {"lease-test"}
+    structures = result["visualization_structures"]
+    assert structures[0]["role"] == "initial"
+    assert structures[0]["source_name"] == name
     assert structures[0]["data"].splitlines()[0] == "3"
-    assert (
-        structures[0]["source_ref"]["ref_id"]
-        == "sha256:" + result["input_identity"][name]["sha256"]
-    )
     local = Path(info["input_path"])
     assert "%mem=1024MB" in local.read_text()
     assert local.read_bytes() == (Path(args["remote_workdir"]) / name).read_bytes()
@@ -151,20 +176,9 @@ def test_smiles_prepares_real_geometry_and_verified_gaussian_input(
     assert config.get_parameters()["charge"] == 0
     assert config.get_parameters()["mult"] == 1
     assert not result["can_promote_to_success"]
-    from project_tasks import hydrate_task
-
-    restored, record = hydrate_task(
-        {"project_root": args["project_root"], "task_id": args["task_id"]}
-    )
-    assert restored["input_file"] == name
-    assert restored["scientific_spec"] == args["scientific_spec"]
-    assert (
-        record["input_identity"][name]["sha256"] == hashlib.sha256(local.read_bytes()).hexdigest()
-    )
-    before = local.read_bytes()
-    retry = server.chem_compute_project_prepare(args)
-    assert retry["blockers"]
-    assert local.read_bytes() == before
+    assert result["input_identity"][name]["sha256"] == hashlib.sha256(
+        local.read_bytes()
+    ).hexdigest()
 
 
 @pytest.mark.parametrize("field", ["charge", "multiplicity", "method", "basis"])
@@ -211,7 +225,17 @@ def test_existing_geometry_is_preserved_without_force_field_reoptimization(
     setup, monkeypatch, format
 ):
     server, args = setup
+    args["project_lease_path"] = "fixture"
     module = importlib.import_module("project_gaussian")
+    monkeypatch.setattr(
+        module.project_remote_inputs,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "fixture",
+        },
+    )
     root = Path(args["project_root"]).parent / "user-sources"
     root.mkdir()
     if format == "xyz":
@@ -260,6 +284,7 @@ def test_staging_refuses_overwrite_scope_denial_and_false_readback(
     setup, monkeypatch, linux_executor, damage
 ):
     _, args = setup
+    args["project_lease_path"] = "fixture"
     stage = importlib.import_module("project_remote_inputs")
     source = Path(args["project_root"]) / "water.gjf"
     source.write_text("immutable local input\n")
@@ -276,14 +301,14 @@ def test_staging_refuses_overwrite_scope_denial_and_false_readback(
         args["remote_workdir"] = str(link / "escape")
     monkeypatch.setattr(
         stage,
-        "issue_project_operation_ticket",
+        "validate_project_lease_scope",
         lambda *a, **k: (
             {"status": "denied", "blockers": ["lease_scope_denied"]}
             if damage == "denied"
-            else {"status": "authorized", "ticket_path": "fixture"}
+            else {"status": "authorized", "lease_id": "lease-test", "lease_path": "fixture"}
         ),
     )
-    monkeypatch.setattr(stage, "authorization_record_execution", lambda *a, **k: {"status": "ok"})
+    monkeypatch.setattr(stage, "record_project_execution", lambda *a, **k: {"status": "ok"})
 
     def execute(**kwargs):
         calls.append(kwargs)
@@ -304,6 +329,240 @@ def test_staging_refuses_overwrite_scope_denial_and_false_readback(
         assert (remote / "water.gjf").read_text() == "keep previous input\n"
     if damage == "symlink_parent":
         assert not (outside / "escape").exists()
+
+
+@pytest.mark.parametrize("damage", ["extra_file", "changed_file", "symlink_file"])
+def test_gaussian_remote_retry_blocks_changed_tree_without_overwrite(
+    setup, monkeypatch, linux_executor, damage
+):
+    _, args = setup
+    args["project_lease_path"] = "fixture"
+    stage = importlib.import_module("project_remote_inputs")
+    source = Path(args["project_root"]) / "water.gjf"
+    source.write_bytes(b"expected gaussian input\n")
+    remote = Path(args["remote_workdir"])
+    remote.mkdir()
+    staged = remote / source.name
+    staged.write_bytes(b"changed gaussian input\n" if damage == "changed_file" else source.read_bytes())
+    if damage == "extra_file":
+        (remote / "extra.log").write_text("preserve me\n")
+    if damage == "symlink_file":
+        staged.unlink()
+        staged.symlink_to(source)
+    before = {
+        entry.name: (entry.is_symlink(), entry.read_bytes() if entry.is_file() and not entry.is_symlink() else None)
+        for entry in remote.iterdir()
+    }
+    monkeypatch.setattr(
+        stage,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "fixture",
+        },
+    )
+    monkeypatch.setattr(stage, "record_project_execution", lambda values: {"status": "ok"})
+    result = stage.stage_new_remote_files(
+        args,
+        linux_executor,
+        {source.name: source},
+        engine="gaussian",
+        action="daily_gaussian_prepare",
+    )
+    assert not result["readback_verified"], result
+    assert not result["input_identity"]
+    after = {
+        entry.name: (entry.is_symlink(), entry.read_bytes() if entry.is_file() and not entry.is_symlink() else None)
+        for entry in remote.iterdir()
+    }
+    assert after == before
+
+
+def test_gaussian_remote_retry_reuses_exact_tree_without_rewriting(setup, monkeypatch, linux_executor):
+    _, args = setup
+    args["project_lease_path"] = "fixture"
+    stage = importlib.import_module("project_remote_inputs")
+    source = Path(args["project_root"]) / "water.gjf"
+    source.write_bytes(b"expected gaussian input\n")
+    remote = Path(args["remote_workdir"])
+    remote.mkdir()
+    staged = remote / source.name
+    staged.write_bytes(source.read_bytes())
+    before = (staged.stat().st_ino, staged.stat().st_mtime_ns)
+    events = []
+    monkeypatch.setattr(
+        stage,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "fixture",
+        },
+    )
+    monkeypatch.setattr(
+        stage,
+        "record_project_execution",
+        lambda values: events.append(dict(values)) or {"status": "ok"},
+    )
+    result = stage.stage_new_remote_files(
+        args,
+        linux_executor,
+        {source.name: source},
+        engine="gaussian",
+        action="daily_gaussian_prepare",
+    )
+    assert result["readback_verified"], result
+    assert result["input_identity"][source.name]["size"] == len(source.read_bytes())
+    assert (staged.stat().st_ino, staged.stat().st_mtime_ns) == before
+    assert [event["event"] for event in events] == ["started", "completed"]
+
+
+def test_remote_staging_hashes_reused_local_bytes_once(setup, monkeypatch, linux_executor):
+    _, args = setup
+    args["project_lease_path"] = "fixture"
+    stage = importlib.import_module("project_remote_inputs")
+    source = Path(args["project_root"]) / "water.gjf"
+    source.write_bytes(b"same staged bytes\n")
+    real_sha256 = hashlib.sha256
+    hashes = []
+
+    def count_hash(data=b""):
+        hashes.append(data)
+        return real_sha256(data)
+
+    monkeypatch.setattr(stage.hashlib, "sha256", count_hash)
+    monkeypatch.setattr(
+        stage,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "fixture",
+        },
+    )
+    monkeypatch.setattr(stage, "record_project_execution", lambda values: {"status": "ok"})
+    result = stage.stage_new_remote_files(
+        args,
+        linux_executor,
+        {"water.gjf": source, "water-copy.gjf": source},
+        engine="gaussian",
+        action="daily_gaussian_prepare",
+    )
+    assert result["readback_verified"], result
+    assert len(hashes) == 1
+    assert set(result["input_identity"]) == {"water.gjf", "water-copy.gjf"}
+    assert {item["size"] for item in result["input_identity"].values()} == {len(source.read_bytes())}
+
+
+def test_remote_staging_executor_exception_records_failed_event(setup, monkeypatch):
+    _, args = setup
+    args["project_lease_path"] = "fixture"
+    stage = importlib.import_module("project_remote_inputs")
+    source = Path(args["project_root"]) / "water.gjf"
+    source.write_bytes(b"gaussian input\n")
+    events = []
+    monkeypatch.setattr(
+        stage,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "fixture",
+        },
+    )
+    monkeypatch.setattr(
+        stage,
+        "record_project_execution",
+        lambda values: events.append(dict(values)) or {"status": "ok"},
+    )
+
+    def fail_executor(**kwargs):
+        raise OSError("fixture transport failure")
+
+    result = stage.stage_new_remote_files(
+        args,
+        fail_executor,
+        {source.name: source},
+        engine="gaussian",
+        action="daily_gaussian_prepare",
+    )
+    assert not result["readback_verified"], result
+    assert result["execution"]["blockers"] == ["remote_execution_failed"]
+    assert [event["event"] for event in events] == ["started", "failed"]
+    assert events[-1]["result_summary"] == "OSError"
+
+
+@pytest.mark.parametrize("damage", ["extra_file", "changed_file", "symlink_file"])
+def test_local_gaussian_bundle_retry_blocks_changed_tree_before_staging(
+    setup, monkeypatch, damage
+):
+    server, args = setup
+    args["local_bundle_dir"] = str(Path(args["project_root"]) / "input-bundle")
+    args["project_lease_path"] = "fixture"
+    module = importlib.import_module("project_gaussian")
+    monkeypatch.setattr(
+        module.project_remote_inputs,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "fixture",
+        },
+    )
+    stage_calls = []
+
+    def stop_after_bundle(*values, **kwargs):
+        stage_calls.append(values)
+        return {
+            "status": "blocked",
+            "readback_verified": False,
+            "blockers": ["fixture_stop_after_bundle"],
+        }
+
+    monkeypatch.setattr(module, "stage_new_remote_files", stop_after_bundle)
+    first = server.chem_compute_project_prepare(args)
+    assert "fixture_stop_after_bundle" in first["blockers"], first
+    local = Path(args["local_bundle_dir"])
+    before_names = {entry.name for entry in local.iterdir()}
+    if damage == "extra_file":
+        (local / "extra.txt").write_text("preserve me\n")
+    elif damage == "changed_file":
+        input_file = local / args["input_file"]
+        input_file.write_text(input_file.read_text() + "changed\n")
+    else:
+        input_file = local / args["input_file"]
+        contents = input_file.read_bytes()
+        target = local.parent / "outside.gjf"
+        target.write_bytes(contents)
+        input_file.unlink()
+        input_file.symlink_to(target)
+    second = server.chem_compute_project_prepare(args)
+    assert second["blockers"], second
+    assert len(stage_calls) == 1
+    if damage == "extra_file":
+        assert (local / "extra.txt").read_text() == "preserve me\n"
+        assert {entry.name for entry in local.iterdir()} == before_names | {"extra.txt"}
+
+
+def test_gaussian_prepare_denied_lease_does_not_write_local_bundle(setup, monkeypatch):
+    server, args = setup
+    local = Path(args["project_root"]) / "input-bundle"
+    args["local_bundle_dir"] = str(local)
+    args["project_lease_path"] = "fixture"
+    module = importlib.import_module("project_gaussian")
+    monkeypatch.setattr(
+        module.project_remote_inputs,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "denied",
+            "blockers": ["lease_scope_denied"],
+        },
+    )
+    monkeypatch.setattr(server, "run_remote_process", lambda **kwargs: pytest.fail("remote"))
+    result = server.chem_compute_project_prepare(args)
+    assert "lease_scope_denied" in result["blockers"], result
+    assert not local.exists()
 
 
 @pytest.mark.parametrize(
@@ -341,6 +600,7 @@ def test_thermochemistry_requires_explicit_conditions_before_geometry(
 
 def test_explicit_route_keeps_extra_options_in_rendered_input(setup, monkeypatch):
     server, args = setup
+    args["project_lease_path"] = "fixture"
     source = Path(args["project_root"]) / "h2.xyz"
     source.write_text("2\nAngstrom\nH 0.0 0.0 0.0\nH 0.0 0.0 0.74\n")
     args["input_bundle_arguments"] = {"structure_path": str(source)}
@@ -351,6 +611,15 @@ def test_explicit_route_keeps_extra_options_in_rendered_input(setup, monkeypatch
         "multiplicity": 1,
     }
     module = importlib.import_module("project_gaussian")
+    monkeypatch.setattr(
+        module.project_remote_inputs,
+        "validate_project_lease_scope",
+        lambda *a, **k: {
+            "status": "authorized",
+            "lease_id": "lease-test",
+            "lease_path": "fixture",
+        },
+    )
     observed = []
     monkeypatch.setattr(
         module,

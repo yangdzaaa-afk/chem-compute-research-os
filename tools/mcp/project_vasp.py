@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import posixpath
 import re
 from pathlib import Path, PurePosixPath
@@ -209,6 +210,7 @@ def stage_remote_inputs(arguments, executor):
     execution = mutation(arguments, executor, command, paths=[workdir, *sources.values()])
     hashes = {}
     sizes = {}
+    staging_reused = None
     expected_names = set(staged_names)
     for line in str(execution.get("stdout") or "").splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  ([A-Za-z0-9_./-]+)", line)
@@ -217,6 +219,9 @@ def stage_remote_inputs(arguments, executor):
         size = re.fullmatch(r"__CHEM_INPUT_SIZE__ ([0-9]+) ([A-Za-z0-9_./-]+)", line)
         if size and size[2] in expected_names and int(size[1]) > 0:
             sizes[size[2]] = int(size[1])
+        reuse = re.fullmatch(r"__CHEM_INPUT_REUSED__ ([01])", line)
+        if reuse:
+            staging_reused = reuse[1] == "1"
     for name, identity in hashes.items():
         if name in sizes:
             identity["bytes"] = sizes[name]
@@ -230,7 +235,8 @@ def stage_remote_inputs(arguments, executor):
         "execution": execution,
         "input_identity": hashes,
         "readback_verified": verified,
-        "reused_existing_inputs": verified and "__CHEM_INPUT_REUSED__ 1" in str(execution.get("stdout") or "").splitlines(),
+        "files_written": staging_reused is False,
+        "reused_existing_inputs": verified and staging_reused is True,
         "blockers": [] if verified else ["remote_input_staging_not_verified"],
         "workdir": str(local),
         "remote_workdir": workdir,
@@ -257,6 +263,56 @@ def recover_remote_geometry(arguments, source, record, executor):
         raise ValueError("electronic_restart_requires_confirmed_terminal_source")
     if new == old:
         raise ValueError("new_remote_workdir_required")
+    if not electronic:
+        from vaspkit_remote import recovery_script
+
+        if arguments.get("execute") is True and not record.get("scheduler_terminal_confirmed"):
+            raise ValueError("geometry_restart_requires_confirmed_terminal_source")
+        next_args = {
+            **source,
+            **arguments,
+            "task_id": new_id,
+            "remote_workdir": new,
+            "workdir": str(Path(source["project_root"]) / new_id),
+        }
+        for key in ("job_id", "job_ids", "scheduler_workdir", "array_task_index",
+                    "expected_remote_hashes", "remote_input_sources", "restart_identity"):
+            next_args.pop(key, None)
+        result = {
+            "status": "planned",
+            "task_id": new_id,
+            "workdir": next_args["workdir"],
+            "remote_workdir": new,
+            "execution_location": "remote_target",
+            "source_contcar": old + "/CONTCAR",
+            "submission_performed": False,
+            "readback_verified": False,
+        }
+        script = recovery_script(source, arguments, record, old=old, new=new)
+        if arguments.get("execute") is not True:
+            return result
+        execution = mutation(
+            next_args, executor, script, paths=[old, new], action="daily_vasp_prepare"
+        )
+        try:
+            observed = json.loads(str(execution.get("stdout") or ""))
+        except (ValueError, TypeError):
+            observed = {}
+        if execution.get("status") == "completed" and isinstance(observed, dict):
+            result.update(observed)
+        else:
+            result.update(
+                status="blocked",
+                blockers=execution.get("blockers") or ["remote_geometry_recovery_execution_failed"],
+            )
+        if result.get("status") == "planned":
+            result.update(status="blocked", blockers=["remote_geometry_recovery_receipt_invalid"])
+        result["execution"] = execution
+        if result.get("readback_verified"):
+            result["task_record_path"] = save_task_event(
+                next_args, action="recover_inputs", result={**result, "job_ids": []}
+            )
+        return result
     # Source geometry must be parsed and species/count/cell compared before copy.
     from servers import vasp
 
@@ -295,8 +351,6 @@ def recover_remote_geometry(arguments, source, record, executor):
     from chem_compute_vasp.daily_science import incar_values
 
     incar = incar_values((Path(snapshot["snapshot_workdir"]) / "INCAR").read_text())
-    if not electronic and (incar.get("ISTART", "0") != "0" or incar.get("ICHARG", "2") != "2"):
-        raise ValueError("geometry_restart_requires_explicit_fresh_electronic_start")
     geometry = compare_geometry_text(
         reference, data.decode("utf-8"), source.get("scientific_spec") or {}
     )
@@ -324,8 +378,6 @@ def recover_remote_geometry(arguments, source, record, executor):
     ):
         next_args.pop(key, None)
     if electronic:
-        import json
-
         from chem_compute_vasp.daily_science import render_incar_stage
         from chem_compute_vasp.electronic_restart import validate_restart
 

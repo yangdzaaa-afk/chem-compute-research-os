@@ -93,7 +93,16 @@ from chem_mcp_shared import (
     B_DRIVE_PYPROCAR_PYTHON,
     LOCAL_VASPKIT_ANALYSIS_INPUTS,
     LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
+    LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
+    LOCAL_VASPKIT_FIXED_STRUCTURE,
+    LOCAL_VASPKIT_INTERACTIVE_TASKS,
+    LOCAL_VASPKIT_PREPARE_INPUTS,
     LOCAL_VASPKIT_PREPARE_TASKS,
+    LOCAL_VASPKIT_SPIN_OUTPUTS,
+    LOCAL_VASPKIT_STRUCTURE_INPUTS,
+    LOCAL_VASPKIT_STRUCTURE_OUTPUTS,
+    LOCAL_VASPKIT_SUMMARY_TASKS,
+    LOCAL_VASPKIT_UNVERIFIED_TASKS,
     REMOTE_DEFAULT_TARGET,
     REMOTE_PROFILE_ID,
     REMOTE_PROJECT_ROOT,
@@ -106,6 +115,7 @@ from chem_mcp_shared import (
     gaussian_module_probe_command,
     is_remote_sensitive_content_name,
     is_transient_ssh_disconnect,
+    local_vaspkit_402_filenames,
     local_vaspkit_pbe_library,
     local_vaspkit_task_id,
     parse_gaussian_module_probe,
@@ -154,13 +164,16 @@ from servers.authorization import (
     authorization_root_error_payload,
     configured_authorization_context,
     execution_source_schema,
-    issue_project_operation_ticket,
     path_in_scope,
     project_authorization_call,
     project_authorization_scope,
+    record_project_execution,
     resolve_project_root,
     validate_authorization_ticket_scope,
     validate_project_lease_scope,
+)
+from servers.authorization import (
+    issue_project_operation_ticket as issue_project_operation_ticket,
 )
 from servers.remote_monitor_snapshot import MONITOR_MAX_JOB_IDS, MONITOR_MAX_WORKDIRS
 
@@ -828,7 +841,9 @@ async def _handle_sdk_call_tool(
             )
     if outcome["call_status"] == "error":
         return mcp_error_call_result(outcome)
-    return mcp_success_call_result(outcome["payload"])
+    return mcp_success_call_result(
+        outcome["payload"], full_receipt=call_arguments.get("receipt_detail") == "full"
+    )
 
 
 async def run_sdk_mcp_server(server: str) -> None:
@@ -2473,8 +2488,85 @@ def mcp_error_call_result(outcome: JsonDict) -> mcp_types.CallToolResult:
     )
 
 
-def mcp_success_call_result(payload: JsonDict) -> mcp_types.CallToolResult:
+def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
+    inputs = submission.get("input_set") or {}
+    structure = inputs.get("structure") or {}
+    authorization = submission.get("authorization") or {}
+    receipt = {
+        key: submission[key]
+        for key in (
+            "status", "blockers", "warnings", "can_submit", "target", "workdir",
+            "task_family", "job_id", "job_name", "selected_nodes", "eligible_nodes",
+            "selected_partition", "resources", "partition_limits", "input_identity",
+            "submission_attempted", "submission_performed", "retry_permitted",
+            "recording_error", "reviewed_slurm_script_sha256",
+        )
+        if key in submission
+    }
+    if structure:
+        receipt["structure"] = {
+            key: structure[key]
+            for key in (
+                "symbols", "elements", "counts", "atom_count", "num_atoms", "selective_dynamics",
+                "selective_dynamics_policy", "problems",
+            )
+            if key in structure
+        }
+        flags = structure.get("selective_flags")
+        if isinstance(flags, list) and flags and structure.get("selective_flags_ok"):
+            receipt["structure"]["fixed_atom_count"] = sum(not any(row) for row in flags)
+    if authorization:
+        receipt["authorization"] = {
+            key: authorization[key] for key in ("status", "lease_id", "blockers")
+            if key in authorization
+        }
+    return receipt
+
+
+def mcp_success_call_result(
+    payload: JsonDict, *, full_receipt: bool = False
+) -> mcp_types.CallToolResult:
     structured_content = dict(payload)
+    if (
+        not full_receipt
+        and payload.get("contract_version") == PROJECT_FACADE_CONTRACT_VERSION
+        and payload.get("engine") == "vasp"
+        and payload.get("execution_mode") == "assist"
+    ):
+        details = payload.get("details") or {}
+        if payload.get("action") == "submit" and isinstance(details.get("submission"), dict):
+            structured_content["details"] = {
+                **details, "submission": _daily_vasp_submission_receipt(details["submission"]),
+            }
+        if payload.get("action") == "status" and details:
+            structured_content["details"] = _daily_vasp_status_receipt(details)
+        stages = payload.get("prepare_stages")
+        if payload.get("action") == "prepare" and isinstance(stages, dict):
+            summary = {
+                key: stages[key]
+                for key in (
+                    "local_bundle_dir", "remote_workdir", "readback_verified", "candidate_source",
+                    "local_potcar_source", "remote_potcar_source", "local_potcar_identity",
+                )
+                if key in stages
+            }
+            for key in ("remote_staging", "remote_potcar_generation", "local_generation", "local_check"):
+                stage = stages.get(key)
+                if isinstance(stage, dict):
+                    summary[key] = {
+                        field: stage[field]
+                        for field in (
+                            "status", "blockers", "problems", "readback_verified",
+                            "files_written", "reused_existing_inputs", "selective_dynamics_policy",
+                            "potcar_sha256", "potential_family", "potential_mapping",
+                        )
+                        if field in stage
+                    }
+            if isinstance(stages.get("submission_preflight"), dict):
+                summary["submission_preflight"] = _daily_vasp_submission_receipt(
+                    stages["submission_preflight"]
+                )
+            structured_content["prepare_stages"] = summary
     stage_fields = {
         "stage_response",
         "source_mode",
@@ -2521,6 +2613,34 @@ def mcp_success_call_result(payload: JsonDict) -> mcp_types.CallToolResult:
         structuredContent=structured_content,
         isError=False,
     )
+
+
+def _daily_vasp_status_receipt(details: JsonDict) -> JsonDict:
+    summary = {
+        key: value for key, value in details.items()
+        if key not in {"scheduler", "monitor_snapshot", "progress"}
+    }
+    progress = details.get("progress")
+    if isinstance(progress, dict):
+        observed = progress.get("result")
+        observed = observed if isinstance(observed, dict) else progress
+        summary["progress"] = {
+            key: observed[key] for key in (
+                "status", "snapshot_id", "ionic_steps", "electronic_steps", "blockers",
+            ) if key in observed
+        }
+        tasks = observed.get("tasks")
+        if isinstance(tasks, list):
+            summary["progress"]["tasks"] = [
+                {
+                    key: task[key] for key in (
+                        "workdir", "status", "path_status", "progress", "fatal_markers",
+                        "warning_classes", "error",
+                    ) if key in task
+                }
+                for task in tasks if isinstance(task, dict)
+            ]
+    return summary
 
 
 def stage_response_projection(payload: object) -> JsonDict:
@@ -2971,6 +3091,7 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "run_id": {"type": "string"},
+                    "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
@@ -3006,7 +3127,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "lease_id": {"type": "string"},
                     "input_bundle_arguments": {
                         "type": "object",
-                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options. Set parameter_reasons to record why chosen INCAR values apply and vasp_version when the target executable version is known. For native KPOINTS set vaspkit_kspacing (2*pi/Angstrom) and kpoints_strategy, omitting a fixed kpoints mesh. A named vaspkit_incar_template selects native INCAR. Local preparation can use PBE_PATH in ~/.vaspkit to generate missing POTCAR with VASPKIT. Remote preparation can defer POTCAR to cluster VASPKIT. POTCAR receipts contain redacted metadata.",
+                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options. Set parameter_reasons to record why chosen INCAR values apply and vasp_version when the target executable version is known. For native KPOINTS set vaspkit_kspacing (2*pi/Angstrom) and kpoints_strategy, omitting a fixed kpoints mesh. A named vaspkit_incar_template selects native INCAR. selective_dynamics_policy assigns every zero-based POSCAR atom index to one role group and selects fixed, mobile, bottom_layers, or z_range constraints; bottom_layers uses only the selected group, so fixed catalyst particles and mobile adsorbates are handled independently. Resulting POSCAR T/F markers are audited against the exact policy. Local preparation can use PBE_PATH in ~/.vaspkit to generate missing POTCAR with VASPKIT. Remote preparation can defer POTCAR to cluster VASPKIT. POTCAR receipts contain redacted metadata.",
                     },
                     "candidate_source": {
                         "type": "object",
@@ -3081,6 +3202,7 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "run_id": {"type": "string"},
+                    "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
@@ -3130,6 +3252,7 @@ def compute_router_tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "run_id": {"type": "string"},
+                    "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
@@ -3310,7 +3433,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "runtime_prefix": {"type": "string", "minLength": 1},
                     "analysis_kind": {
                         "type": "string",
-                        "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos", "neb"],
+                        "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos", "neb", "band", "band_gap"],
                     },
                     **GromacsRdfParameters.model_json_schema()["properties"],
                     **GromacsMsdParameters.model_json_schema()["properties"],
@@ -3327,7 +3450,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "task_family": {"type": "string"},
                     "parser": {
                         "type": "string",
-                        "description": "For local VASP total DOS from DOSCAR, set parser=vaspkit and analysis_kind=dos. execute=true writes TDOS.dat and ITDOS.dat under local_dir or workdir/vaspkit-dos.",
+                        "description": "VASPKIT supports total DOS, element-resolved DOS, bands (task_family=hybrid for task 252), and band_gap. Remote execution uses the job directory and returns derived artifact metadata and summaries.",
                     },
                     "local_dir": {"type": "string"},
                     "project_lease_path": {"type": "string"},
@@ -5273,6 +5396,15 @@ def _project_facade_nested_arguments(
     for field in ("parameters", "resources", "task_id"):
         if field in arguments and field not in nested:
             nested[field] = arguments[field]
+    top_resources = arguments.get("resources")
+    nested_resources = nested.get("resources")
+    if isinstance(top_resources, dict) and isinstance(nested_resources, dict):
+        # Keep an explicitly selected walltime when a nested lifecycle payload
+        # carries only the remaining scheduler fields. Other nested resource
+        # values retain their existing override semantics.
+        for field in ("walltime", "walltime_seconds", "walltime_minutes", "time_limit_minutes"):
+            if field in top_resources and field not in nested_resources:
+                nested_resources[field] = top_resources[field]
     # The facade owns the project task identity.  A nested payload may carry
     # engine-specific values, but it must not redirect the lifecycle record to
     # another task.
@@ -5352,6 +5484,7 @@ def _project_facade_remote_lease_block(
         engine=engine,
         operation=operation,
         remote_paths=remote_paths,
+        resources=dict(arguments.get("resources") or {}),
     )
     if checked.get("status") == "authorized":
         return None
@@ -5570,6 +5703,9 @@ def _project_facade_engine_call(
             for key in ("parameters", "resources", "task_id"):
                 if arguments.get(key) is not None:
                     call_arguments[key] = arguments[key]
+            for key in ("project_lease_path", "lease_id", "project_operation", "project_root"):
+                if arguments.get(key) is not None:
+                    call_arguments[key] = arguments[key]
             for key in ("authorization_ticket", "authorization_ticket_path", "timeout_seconds"):
                 if arguments.get(key) is not None:
                     call_arguments[key] = arguments[key]
@@ -5619,6 +5755,10 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "resources": value("resources", {}),
         "artifact_names": value("artifact_names", []),
         "authorization_ticket_path": value("authorization_ticket_path"),
+        "project_lease_path": arguments.get("project_lease_path"),
+        "lease_id": arguments.get("lease_id"),
+        "project_operation": arguments.get("project_operation"),
+        "project_root": arguments.get("project_root"),
         "execute": bool(arguments.get("execute", False)),
         "run_id": value("run_id"),
         "timeout_seconds": value("timeout_seconds"),
@@ -5902,6 +6042,7 @@ def _project_facade_vasp_prepare(
         "vaspkit_kspacing",
         "expected_kpoints",
         "vaspkit_incar_template",
+        "selective_dynamics_policy",
     }
     if not input_bundle_arguments and (set(nested_preflight) & compile_fields) - {
         "potential_family", "potential_mapping"
@@ -5909,6 +6050,10 @@ def _project_facade_vasp_prepare(
         input_bundle_arguments = {
             key: nested_preflight[key] for key in compile_fields if key in nested_preflight
         }
+    if input_bundle_arguments.get("selective_dynamics_policy") is not None:
+        nested_preflight["selective_dynamics_policy"] = input_bundle_arguments[
+            "selective_dynamics_policy"
+        ]
 
     local_bundle_value = optional_string(arguments.get("local_bundle_dir"))
     if not local_bundle_value:
@@ -6022,6 +6167,9 @@ def _project_facade_vasp_prepare(
             "remote_staging": staged,
             "readback_verified": staged.get("readback_verified", False),
             "input_identity": staged.get("input_identity", {}),
+            "remote_potcar_source": (
+                "existing_remote_input" if "POTCAR" in remote_input_sources else "local_input"
+            ),
         }
         if arguments.get("execute") is not True or not staged.get("readback_verified"):
             return staged, info, None
@@ -6045,11 +6193,47 @@ def _project_facade_vasp_prepare(
     local_potcar = (
         Path(explicit_local_potcar) if explicit_local_potcar else local_bundle_path / "POTCAR"
     )
+    local_poscar_source = bool(
+        explicit_local_poscar or inline_poscar is not None or local_poscar_exists
+    )
+    local_pbe_library = local_vaspkit_pbe_library()
+    requested_potential_family = next(
+        (
+            optional_string(source.get("potential_family"))
+            for source in (input_bundle_arguments, nested_preflight, arguments)
+            if optional_string(source.get("potential_family"))
+        ),
+        None,
+    )
+    normalized_potential_family = (requested_potential_family or "PBE").upper().replace("-", "_")
+    if normalized_potential_family.startswith("PAW_"):
+        normalized_potential_family = normalized_potential_family.removeprefix("PAW_")
+    potcar_needed = (
+        "POTCAR" not in remote_input_sources
+        and not explicit_local_potcar
+        and not local_potcar.exists()
+        and not local_potcar.is_symlink()
+        and not optional_string(input_bundle_arguments.get("potcar_root"))
+    )
+    local_potcar_generation = local_poscar_source and potcar_needed
+    if local_potcar_generation and (
+        normalized_potential_family != "PBE"
+        or not local_pbe_library.get("available")
+        or (not requested_potential_family and not local_pbe_library.get("selected"))
+    ):
+        return (
+            {"status": "blocked", "blockers": [
+                "vaspkit_local_potential_family_unsupported"
+                if normalized_potential_family != "PBE"
+                else "vaspkit_local_pbe_library_unavailable"
+            ]},
+            {"poscar_source": "local", "potcar_execution_location": "local_process"},
+            None,
+        )
     remote_potcar_generation = (
         backend != "local"
-        and "POTCAR" not in remote_input_sources
-        and not explicit_local_potcar
-        and not (local_potcar.is_file() and not local_potcar.is_symlink())
+        and not local_poscar_source
+        and potcar_needed
     )
     if remote_potcar_generation and execute and not remote_workdir:
         return (
@@ -6104,6 +6288,7 @@ def _project_facade_vasp_prepare(
     stage_info: JsonDict = {
         "execution_order": [
             "local_input_generation",
+            *(["local_potcar_generation"] if local_potcar_generation else []),
             "local_input_check" if not remote_potcar_generation else "remote_input_check_deferred",
             "remote_input_staging",
             "remote_readback_verification",
@@ -6133,9 +6318,22 @@ def _project_facade_vasp_prepare(
             if remote_potcar_generation
             else {}
         ),
+        **(
+            {
+                "local_potcar_source": "configured_pbe_library",
+                "local_potcar_materialized": False,
+                "local_potcar_library": {
+                    key: value
+                    for key, value in local_pbe_library.items()
+                    if key in {"config_path", "path", "available", "selected"}
+                },
+            }
+            if local_potcar_generation
+            else {}
+        ),
     }
     compile_result: JsonDict | None = None
-    if input_bundle_arguments:
+    if input_bundle_arguments or local_potcar_generation:
         compile_arguments = dict(input_bundle_arguments)
         compile_arguments["workdir"] = str(local_bundle_path)
         compile_arguments.setdefault(
@@ -6145,13 +6343,35 @@ def _project_facade_vasp_prepare(
             compile_arguments["defer_potcar"] = True
         if backend == "local":
             compile_arguments.setdefault("prefer_vaspkit", True)
+        if local_potcar_generation:
+            compile_arguments["prefer_vaspkit"] = True
+            compile_arguments["potential_family"] = requested_potential_family or "PBE"
+            if explicit_local_poscar:
+                compile_arguments.setdefault("poscar_path", explicit_local_poscar)
+        for key in ("potential_family", "potential_mapping"):
+            if nested_preflight.get(key) is not None:
+                compile_arguments.setdefault(key, nested_preflight[key])
         compile_arguments["write"] = execute
         compile_result = lifecycle_delegate_tool(
             server="vasp",
             tool="vasp_input_bundle_compile",
             arguments=compile_arguments,
         )
-        stage_info["local_generation"] = _project_facade_result_payload(compile_result)
+        local_generation = _project_facade_result_payload(compile_result)
+        generated_files = local_generation.get("files")
+        if isinstance(generated_files, dict):
+            local_generation = dict(local_generation)
+            local_generation["files"] = {
+                name: {
+                    key: value
+                    for key, value in details.items()
+                    if key != "content"
+                }
+                if isinstance(details, dict)
+                else details
+                for name, details in generated_files.items()
+            }
+        stage_info["local_generation"] = local_generation
         if _project_facade_delegated_blocked(compile_result):
             return compile_result, stage_info, None
     if neb_contents and execute:
@@ -6214,12 +6434,48 @@ def _project_facade_vasp_prepare(
         else lifecycle_delegate_tool(
             server="vasp",
             tool="vasp_validate_input_set",
-            arguments={"backend": "local", "workdir": str(local_bundle_path)},
+            arguments={
+                "backend": "local",
+                "workdir": str(local_bundle_path),
+                **(
+                    {"selective_dynamics_policy": nested_preflight["selective_dynamics_policy"]}
+                    if nested_preflight.get("selective_dynamics_policy") is not None
+                    else {}
+                ),
+            },
         )
     )
     stage_info["local_check"] = _project_facade_result_payload(local_check)
     if _project_facade_delegated_blocked(local_check):
         return local_check, stage_info, None
+    if execute and local_poscar_source and not remote_potcar_generation:
+        from servers.vasp import vasp_potcar_verify_order
+
+        verification = vasp_potcar_verify_order({
+            "poscar_path": str(local_bundle_path / "POSCAR"),
+            "potcar_path": str(local_bundle_path / "POTCAR"),
+            "potential_family": requested_potential_family,
+            "potential_mapping": input_bundle_arguments.get(
+                "potential_mapping", nested_preflight.get("potential_mapping")
+            ),
+            "require_complete": local_potcar_generation,
+        })
+        if verification["status"] != "ok":
+            return (
+                {"status": "blocked", "blockers": verification["problems"]},
+                stage_info,
+                None,
+            )
+        stage_info["local_potcar_materialized"] = local_potcar_generation
+        stage_info["local_potcar_identity"] = {
+            "sha256": verification["potcar_sha256"].removeprefix("sha256:"),
+            "bytes": verification["potcar_byte_size"],
+            "potential_family": verification["potential_family"],
+            "potential_mapping": verification["potential_mapping"],
+            "execution_location": "local_process",
+            "source": "local_vaspkit_104" if local_potcar_generation else "local_input",
+            "content_redacted": True,
+        }
 
     handoff = _project_facade_result_payload(compile_result or {}).get("submit_handoff")
     handoff = handoff if isinstance(handoff, dict) else {}
@@ -6256,28 +6512,6 @@ def _project_facade_vasp_prepare(
             if lease_block is not None:
                 return lease_block, stage_info, None
             if remote_potcar_generation:
-                potcar_ticket = issue_project_operation_ticket(
-                    {**arguments, "project_root": str(project_root)},
-                    action="generate_potcar_default",
-                    engine="vasp",
-                    operation="prepare",
-                    target=target,
-                    remote_paths=[remote_workdir],
-                    expected_artifacts=["POTCAR"],
-                    command_candidates=[f"generate_potcar_default workdir={remote_workdir}"],
-                )
-                if potcar_ticket.get("status") != "authorized":
-                    return (
-                        {
-                            "status": "blocked",
-                            "blockers": list(
-                                potcar_ticket.get("blockers") or ["project_lease_required"]
-                            ),
-                            "authorization": potcar_ticket,
-                        },
-                        stage_info,
-                        None,
-                    )
                 from project_vasp import stage_remote_inputs
 
                 staged = stage_remote_inputs(
@@ -6316,7 +6550,9 @@ def _project_facade_vasp_prepare(
                     or REMOTE_PROJECT_ROOT,
                     "profile": "vaspkit_default",
                     "write": True,
-                    "authorization_ticket_path": potcar_ticket["ticket_path"],
+                    "project_lease_path": arguments.get("project_lease_path"),
+                    "lease_id": arguments.get("lease_id"),
+                    "project_operation": "prepare",
                     "timeout_seconds": int(arguments.get("timeout_seconds") or 600),
                 }
                 for source in (input_bundle_arguments, nested_preflight, arguments):
@@ -7026,7 +7262,11 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
 
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
-    backend = optional_string(arguments.get("backend")) or "local"
+    backend = optional_string(arguments.get("backend")) or (
+        "remote"
+        if engine == "vasp" and optional_string(arguments.get("remote_workdir"))
+        else "local"
+    )
     if error is not None or project_root is None or task_id is None or workdir is None:
         return {
             "contract_version": PROJECT_FACADE_CONTRACT_VERSION,
@@ -7163,6 +7403,7 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
         files_written = bool(
             local_files_written
             or remote_staging.get("materialization_performed") is True
+            or remote_staging.get("files_written") is True
             or remote_potcar_generation.get("files_written") is True
         )
         input_identity = prepare_stages.get("input_identity")
@@ -7523,11 +7764,6 @@ def _project_facade_daily_submit(
 
     submit = daily_vasp_submit if engine == "vasp" else daily_gaussian_submit
     action = "submit_canonical_vasp_task" if engine == "vasp" else "submit_canonical_slurm"
-    artifacts = (
-        ["OUTCAR", "OSZICAR", "vasprun.xml", "CONTCAR"]
-        if engine == "vasp"
-        else [Path(str(arguments.get("input_file") or "input.gjf")).stem + ".log"]
-    )
     remote_workdir = optional_string(arguments.get("remote_workdir"))
     if not remote_workdir:
         return _project_facade_projection(
@@ -7546,39 +7782,64 @@ def _project_facade_daily_submit(
         "dry_run": arguments.get("execute") is not True,
     }
     ticket: JsonDict | None = None
+    project_authorization: JsonDict | None = None
     run_id = "daily." + uuid.uuid4().hex
     record_args: JsonDict = {}
     if arguments.get("execute") is True:
-        ticket = issue_project_operation_ticket(
-            arguments,
-            action=action,
-            engine=engine,
-            operation="submit",
-            target=optional_string(arguments.get("target")),
-            remote_paths=[remote_workdir],
-            expected_artifacts=artifacts,
-        )
-        if ticket.get("status") != "authorized":
-            return _project_facade_projection(
-                action="submit",
-                project_root=project_root,
-                task_id=task_id,
+        legacy_ticket = optional_string(arguments.get("authorization_ticket_path"))
+        if not legacy_ticket:
+            project_authorization = validate_project_lease_scope(
+                {**arguments, "project_root": str(project_root)},
+                target=optional_string(arguments.get("target")),
                 engine=engine,
-                workdir=workdir,
-                backend=backend,
-                delegated=ticket,
-                execution_allowed=False,
+                operation="submit",
+                remote_paths=[remote_workdir],
+                resources=dict(arguments.get("resources") or {}),
             )
-        daily_arguments["authorization_ticket_path"] = ticket["ticket_path"]
-        daily_arguments.setdefault("remote_root", ticket.get("remote_root"))
-        record_args = {
-            "ticket_path": ticket["ticket_path"],
-            "target": arguments.get("target"),
-            "run_id": run_id,
-            "command": action,
-            "outcome_summary": f"{runtime_server_version()} task={task_id} workdir={remote_workdir}",
-        }
-        started = authorization_record_execution({**record_args, "status": "started"})
+            if project_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="submit",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated=project_authorization,
+                    execution_allowed=False,
+                )
+            daily_arguments["project_lease_path"] = project_authorization["lease_path"]
+            daily_arguments["lease_id"] = project_authorization["lease_id"]
+            daily_arguments["project_operation"] = "submit"
+            daily_arguments.setdefault("remote_root", project_authorization.get("remote_root"))
+            record_args = {
+                "project_lease_path": project_authorization["lease_path"],
+                "lease_id": project_authorization["lease_id"],
+                "project_root": str(project_root),
+                "target": arguments.get("target"),
+                "run_id": run_id,
+                "action": action,
+                "operation": "submit",
+                "engine": engine,
+                "task_path": remote_workdir,
+                "remote_paths": [remote_workdir],
+                "resources": dict(arguments.get("resources") or {}),
+                "result_summary": f"{runtime_server_version()} task={task_id} workdir={remote_workdir}",
+            }
+            started = record_project_execution({**record_args, "event": "started", "status": "started"})
+        else:
+            ticket = {
+                "status": "authorized",
+                "ticket_path": legacy_ticket,
+            }
+            daily_arguments["authorization_ticket_path"] = legacy_ticket
+            record_args = {
+                "ticket_path": legacy_ticket,
+                "target": arguments.get("target"),
+                "run_id": run_id,
+                "command": action,
+                "outcome_summary": f"{runtime_server_version()} task={task_id} workdir={remote_workdir}",
+            }
+            started = authorization_record_execution({**record_args, "status": "started"})
         if started.get("status") != "ok":
             return _project_facade_projection(
                 action="submit",
@@ -7596,12 +7857,29 @@ def _project_facade_daily_submit(
         result = {
             "status": "BLOCK",
             "blockers": ["daily_execution_error_check_remote_before_retry"],
-            "submission_attempted": ticket is not None,
+            "submission_attempted": ticket is not None or project_authorization is not None,
             "submission_performed": False,
             "exception_type": type(exc).__name__,
             "retry_permitted": False,
         }
-    if ticket is not None:
+    if project_authorization is not None:
+        try:
+            result["execution_record"] = record_project_execution(
+                {
+                    **record_args,
+                    "event": "completed" if result.get("submission_performed") else "failed",
+                    "status": result["status"],
+                    "job_id": result.get("job_id"),
+                    "job_ids": [result["job_id"]] if result.get("job_id") else [],
+                }
+            )
+            if result["execution_record"].get("status") != "ok":
+                result["recording_error"] = "project_execution_record_not_saved"
+                result["retry_permitted"] = False
+        except Exception as exc:
+            result["recording_error"] = type(exc).__name__
+            result["retry_permitted"] = False
+    elif ticket is not None:
         try:
             result["execution_record"] = authorization_record_execution(
                 {**record_args, "status": result["status"], "job_id": result.get("job_id")}
@@ -7770,64 +8048,46 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
         )
     internal_authorization: JsonDict | None = None
-    if (
-        engine in {"ml", "md"}
-        and backend != "local"
-        and arguments.get("execute") is True
-        and not daily_bounded_md_submit
-        and not optional_string(arguments.get("authorization_ticket_path"))
-    ):
-        md_artifacts = [str(item) for item in arguments.get("artifact_names") or []]
-        internal_authorization = issue_project_operation_ticket(
-            arguments,
-            action="md_engine_gromacs_run" if engine == "md" else "mlip_submit_batch",
-            engine=engine,
-            operation="submit",
-            target=optional_string(arguments.get("target")),
-            remote_paths=(
-                [
-                    str(value)
-                    for value in (
-                        arguments.get("remote_workdir"),
-                        (
-                            posixpath.join(
-                                str(arguments.get("remote_workdir") or ""),
-                                str(arguments.get("tpr_path")),
-                            )
-                            if engine == "md" and arguments.get("tpr_path")
-                            else arguments.get("tpr_path")
-                        ),
-                        arguments.get("manifest_path"),
-                    )
-                    if optional_string(value)
-                ]
-            ),
-            expected_artifacts=md_artifacts,
-            command_candidates=[
-                "md_engine_gromacs_run" if engine == "md" else "mlip_submit_batch",
-                "sbatch" if engine == "md" else "",
-            ],
-        )
-        if internal_authorization.get("status") != "authorized":
-            return _project_facade_projection(
-                action="submit",
-                project_root=project_root,
-                task_id=task_id,
-                engine=engine,
-                workdir=workdir,
-                backend=backend,
-                delegated={
-                    "status": "blocked",
-                    "blockers": list(
-                        internal_authorization.get("blockers") or ["project_lease_required"]
-                    ),
-                    "authorization": internal_authorization,
-                },
-                execution_allowed=False,
-                extra={"internal_authorization": internal_authorization},
-            )
-        arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
     if engine not in {"vasp", "gaussian"}:
+        project_authorization: JsonDict | None = None
+        if backend != "local" and arguments.get("execute") is True and (
+            optional_string(arguments.get("project_lease_path"))
+            or optional_string(arguments.get("lease_id"))
+            or not daily_bounded_md_submit
+        ):
+            project_authorization = validate_project_lease_scope(
+                {**arguments, "project_root": str(project_root)},
+                target=optional_string(arguments.get("target")),
+                engine=engine,
+                operation="submit",
+                remote_paths=submit_remote_paths,
+                resources=dict(arguments.get("resources") or {}),
+            )
+            if project_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="submit",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated={
+                        "status": "blocked",
+                        "blockers": list(project_authorization.get("blockers") or ["project_lease_required"]),
+                        "authorization": project_authorization,
+                    },
+                    execution_allowed=False,
+                    execute_requested=True,
+                    extra={"project_authorization": project_authorization},
+                )
+            arguments.update(
+                {
+                    "project_lease_path": project_authorization["lease_path"],
+                    "lease_id": project_authorization["lease_id"],
+                    "project_operation": "submit",
+                    "project_root": str(project_root),
+                }
+            )
         engine_result = _project_facade_engine_call(
             engine=engine,
             action="submit",
@@ -7845,6 +8105,7 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
             extra={
                 **({"scheduler": "slurm"} if engine == "md" and backend != "local" else {}),
+                **({"project_authorization": project_authorization} if project_authorization else {}),
                 **(
                     {"internal_authorization": internal_authorization}
                     if internal_authorization
@@ -8196,6 +8457,7 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
             },
         )
     internal_authorization: JsonDict | None = None
+    project_authorization: JsonDict | None = None
     execution_mode = normalize_execution_mode(
         arguments.get("execution_mode"),
         default=active_execution_mode() or configured_execution_mode(),
@@ -8248,23 +8510,15 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                     execute_requested=arguments.get("execute") is True,
                 )
             if not optional_string(arguments.get("authorization_ticket_path")):
-                internal_authorization = issue_project_operation_ticket(
-                    arguments,
-                    action=(
-                        "md_engine_gromacs_run" if engine == "md" else "mlip_collect_batch_results"
-                    ),
+                project_authorization = validate_project_lease_scope(
+                    {**arguments, "project_root": str(project_root)},
+                    target=optional_string(arguments.get("target")),
                     engine=engine,
                     operation="collect",
-                    target=optional_string(arguments.get("target")),
                     remote_paths=remote_paths,
-                    expected_artifacts=[
-                        str(item) for item in arguments.get("artifact_names") or []
-                    ],
-                    command_candidates=[
-                        "md_engine_gromacs_run" if engine == "md" else "mlip_collect_batch_results",
-                    ],
+                    resources=dict(arguments.get("resources") or {}),
                 )
-                if internal_authorization.get("status") != "authorized":
+                if project_authorization.get("status") != "authorized":
                     return _project_facade_projection(
                         action="collect",
                         project_root=project_root,
@@ -8275,15 +8529,22 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                         delegated={
                             "status": "blocked",
                             "blockers": list(
-                                internal_authorization.get("blockers") or ["project_lease_required"]
+                                project_authorization.get("blockers") or ["project_lease_required"]
                             ),
-                            "authorization": internal_authorization,
+                            "authorization": project_authorization,
                         },
                         execution_allowed=False,
                         execute_requested=arguments.get("execute") is True,
-                        extra={"internal_authorization": internal_authorization},
+                        extra={"project_authorization": project_authorization},
                     )
-                arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+                arguments.update(
+                    {
+                        "project_lease_path": project_authorization["lease_path"],
+                        "lease_id": project_authorization["lease_id"],
+                        "project_operation": "collect",
+                        "project_root": str(project_root),
+                    }
+                )
         md_local_dir: Path | None = None
         md_remote_workdir = optional_string(arguments.get("remote_workdir"))
         if engine == "md":
@@ -8350,6 +8611,8 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
                     "collect_executed": bool(engine_result.get("side_effects_executed")),
                 }
             )
+        if project_authorization:
+            extra["project_authorization"] = project_authorization
         if internal_authorization:
             extra["internal_authorization"] = internal_authorization
         return _project_facade_projection(
@@ -8542,9 +8805,10 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
         "dry_run": _project_facade_dry_run(arguments),
         "execute": bool(arguments.get("execute", False)),
     }
-    for key in ("project_lease_path", "lease_id"):
+    for key in ("project_lease_path", "lease_id", "project_operation"):
         if arguments.get(key) is not None:
             collect_arguments[key] = arguments[key]
+    collect_arguments["project_root"] = str(project_root)
     if arguments.get("manifest_path") is not None:
         collect_arguments["manifest_path"] = arguments["manifest_path"]
     for key in ("parameters", "resources", "task_id", "logical_task_id"):
@@ -8764,42 +9028,75 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
         )
 
     internal_authorization: JsonDict | None = None
+    project_authorization: JsonDict | None = None
     if (
         execute_requested
         and backend != "local"
         and not read_only_remote_analysis
         and not optional_string(arguments.get("authorization_ticket_path"))
     ):
-        internal_authorization = issue_project_operation_ticket(
-            arguments,
-            action="md_engine_gromacs_run",
-            engine="md",
-            operation="analyze",
-            target=optional_string(arguments.get("target")),
-            remote_paths=remote_paths,
-            expected_artifacts=[output_name] if output_name else [],
-            command_candidates=["md_engine_gromacs_run", "analyze", "gmx"],
-        )
-        if internal_authorization.get("status") != "authorized":
-            return _project_facade_projection(
-                action="analyze",
-                project_root=project_root,
-                task_id=task_id,
-                engine=engine,
-                workdir=workdir,
-                backend=backend,
-                delegated={
-                    "status": "blocked",
-                    "blockers": list(
-                        internal_authorization.get("blockers") or ["project_lease_required"]
-                    ),
-                    "authorization": internal_authorization,
-                },
-                execution_allowed=False,
-                execute_requested=execute_requested,
-                extra={"internal_authorization": internal_authorization},
+        if optional_string(arguments.get("project_lease_path")) or optional_string(
+            arguments.get("lease_id")
+        ):
+            project_authorization = validate_project_lease_scope(
+                {**arguments, "project_root": str(project_root)},
+                target=optional_string(arguments.get("target")),
+                engine="md",
+                operation="analyze",
+                remote_paths=remote_paths,
+                resources=dict(arguments.get("resources") or {}),
             )
-        arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+            if project_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="analyze",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated={
+                        "status": "blocked",
+                        "blockers": list(
+                            project_authorization.get("blockers") or ["project_lease_required"]
+                        ),
+                        "authorization": project_authorization,
+                    },
+                    execution_allowed=False,
+                    execute_requested=execute_requested,
+                    extra={"project_authorization": project_authorization},
+                )
+            arguments.update(
+                {
+                    "project_lease_path": project_authorization["lease_path"],
+                    "lease_id": project_authorization["lease_id"],
+                    "project_operation": "analyze",
+                }
+            )
+        else:
+            internal_authorization = issue_project_operation_ticket(
+                arguments,
+                action="md_engine_gromacs_run",
+                engine="md",
+                operation="analyze",
+                target=optional_string(arguments.get("target")),
+                remote_paths=remote_paths,
+                expected_artifacts=[output_name] if output_name else [],
+                command_candidates=["md_engine_gromacs_run", "analyze", "gmx"],
+            )
+            if internal_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="analyze",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine=engine,
+                    workdir=workdir,
+                    backend=backend,
+                    delegated=internal_authorization,
+                    execution_allowed=False,
+                    execute_requested=execute_requested,
+                    extra={"internal_authorization": internal_authorization},
+                )
+            arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
 
     engine_result = _project_facade_engine_call(
         engine=engine,
@@ -8807,6 +9104,10 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
         arguments=arguments,
     )
     extra: JsonDict = {}
+    if project_authorization:
+        extra["project_authorization"] = project_authorization
+    elif internal_authorization:
+        extra["internal_authorization"] = internal_authorization
     result_payload = _project_facade_result_payload(engine_result)
     execution = result_payload.get("execution")
     if isinstance(execution, dict) and execution.get("status") == "failed":
@@ -8972,6 +9273,16 @@ def _project_facade_vasp_analyze(
         ExecutionMode.REPRODUCIBLE,
     }
     analysis_kind = optional_string(arguments.get("analysis_kind")) or "output"
+    normalized_backend = str(backend or "local").strip().lower()
+    if optional_string(arguments.get("parser")) == "vaspkit":
+        return _project_facade_vaspkit_analysis(
+            arguments,
+            project_root=project_root,
+            task_id=task_id,
+            workdir=workdir,
+            backend=normalized_backend,
+            execute_requested=execute_requested,
+        )
     if analysis_kind not in {"output", "convergence", "dos", "neb"}:
         return _project_facade_projection(
             action="analyze",
@@ -8989,16 +9300,6 @@ def _project_facade_vasp_analyze(
             execute_requested=execute_requested,
         )
 
-    normalized_backend = str(backend or "local").strip().lower()
-    if optional_string(arguments.get("parser")) == "vaspkit":
-        return _project_facade_vaspkit_dos(
-            arguments,
-            project_root=project_root,
-            task_id=task_id,
-            workdir=workdir,
-            backend=normalized_backend,
-            execute_requested=execute_requested,
-        )
     if (
         execute_requested
         and read_only_remote_collection
@@ -9192,41 +9493,72 @@ def _project_facade_vasp_analyze(
         "execute": execute_requested,
     }
     internal_authorization: JsonDict | None = None
+    project_authorization: JsonDict | None = None
     if (
         execute_requested
         and not read_only_remote_collection
         and not optional_string(arguments.get("authorization_ticket_path"))
     ):
-        internal_authorization = issue_project_operation_ticket(
-            arguments,
-            action="remote_collect_vasp_artifacts",
-            engine="vasp",
-            operation="analyze",
-            target=optional_string(arguments.get("target")),
-            remote_paths=[remote_workdir],
-            expected_artifacts=artifact_names,
-            command_candidates=["remote_collect_vasp_artifacts", "vasp_diagnose_convergence"],
-        )
-        if internal_authorization.get("status") != "authorized":
-            return _project_facade_projection(
-                action="analyze",
-                project_root=project_root,
-                task_id=task_id,
+        if optional_string(arguments.get("project_lease_path")) or optional_string(
+            arguments.get("lease_id")
+        ):
+            project_authorization = validate_project_lease_scope(
+                {**arguments, "project_root": str(project_root)},
+                target=optional_string(arguments.get("target")),
                 engine="vasp",
-                workdir=workdir,
-                backend=backend,
-                delegated={
-                    "status": "blocked",
-                    "blockers": list(
-                        internal_authorization.get("blockers") or ["project_lease_required"]
-                    ),
-                    "authorization": internal_authorization,
-                },
-                execution_allowed=False,
-                execute_requested=execute_requested,
-                extra={"internal_authorization": internal_authorization},
+                operation="analyze",
+                remote_paths=[remote_workdir],
+                resources=dict(arguments.get("resources") or {}),
             )
-        collect_arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+            if project_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="analyze",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine="vasp",
+                    workdir=workdir,
+                    backend=backend,
+                    delegated={
+                        "status": "blocked",
+                        "blockers": list(
+                            project_authorization.get("blockers") or ["project_lease_required"]
+                        ),
+                        "authorization": project_authorization,
+                    },
+                    execution_allowed=False,
+                    execute_requested=execute_requested,
+                    extra={"project_authorization": project_authorization},
+                )
+            collect_arguments["project_lease_path"] = project_authorization["lease_path"]
+            collect_arguments["lease_id"] = project_authorization["lease_id"]
+            collect_arguments["project_operation"] = "analyze"
+            collect_arguments["project_engine"] = "vasp"
+            collect_arguments["project_root"] = str(project_root)
+        else:
+            internal_authorization = issue_project_operation_ticket(
+                arguments,
+                action="remote_collect_vasp_artifacts",
+                engine="vasp",
+                operation="analyze",
+                target=optional_string(arguments.get("target")),
+                remote_paths=[remote_workdir],
+                expected_artifacts=artifact_names,
+                command_candidates=["remote_collect_vasp_artifacts"],
+            )
+            if internal_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="analyze",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine="vasp",
+                    workdir=workdir,
+                    backend=backend,
+                    delegated=internal_authorization,
+                    execution_allowed=False,
+                    execute_requested=execute_requested,
+                    extra={"internal_authorization": internal_authorization},
+                )
+            collect_arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
     elif optional_string(arguments.get("authorization_ticket_path")):
         collect_arguments["authorization_ticket_path"] = arguments["authorization_ticket_path"]
     if not execute_requested:
@@ -9345,7 +9677,7 @@ def _project_facade_vasp_analyze(
         backend=backend,
         execute_requested=execute_requested,
         collection=collection,
-        internal_authorization=internal_authorization,
+        internal_authorization=project_authorization or internal_authorization,
     )
 
 
@@ -9363,7 +9695,29 @@ def _run_small_local_vaspkit_analysis(
     from output_identity import verified_output_snapshot
     from servers.vasp import _publish_vasp_compiled_inputs
 
-    names = LOCAL_VASPKIT_ANALYSIS_INPUTS[task_id]
+    names = (
+        LOCAL_VASPKIT_ANALYSIS_INPUTS.get(task_id)
+        or LOCAL_VASPKIT_STRUCTURE_INPUTS.get(task_id)
+    )
+    output_contract = {
+        **LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
+        **LOCAL_VASPKIT_STRUCTURE_OUTPUTS,
+        **{task: () for task in LOCAL_VASPKIT_SUMMARY_TASKS},
+    }
+    if task_id in LOCAL_VASPKIT_SPIN_OUTPUTS:
+        output_contract[task_id] = local_vaspkit_spin_output_names(task_id, source)
+    required_outputs = output_contract.get(task_id)
+    if names is None or required_outputs is None:
+        return {
+            "task_id": task_id,
+            "status": "blocked",
+            "blockers": ["vaspkit_local_task_not_registered"],
+            "recommended_backend": "remote",
+            "exit_code": None,
+            "artifacts": [],
+        }
+    if not expected_outputs:
+        expected_outputs = list(required_outputs)
     details: JsonDict = {
         "task_id": task_id,
         "workdir": str(source),
@@ -9377,6 +9731,13 @@ def _run_small_local_vaspkit_analysis(
     }
     if not source.is_absolute() or not source.is_dir():
         return {**details, "status": "blocked", "blockers": ["vaspkit_local_source_dir_required"]}
+    if tuple(expected_outputs) != tuple(required_outputs):
+        return {
+            **details,
+            "status": "blocked",
+            "blockers": ["vaspkit_local_task_output_contract_mismatch"],
+            "required_outputs": list(required_outputs),
+        }
     if any(arg.lower() == "-file" for arg in args) or any(
         Path(name).name != name or name in {*names, "", ".", ".."}
         for name in expected_outputs
@@ -9406,7 +9767,36 @@ def _run_small_local_vaspkit_analysis(
             details.update(execution, workdir=str(source), scratch_dir=execution["workdir"])
             if execution["status"] != "completed":
                 return details
+            if task_id in LOCAL_VASPKIT_SUMMARY_TASKS:
+                from vaspkit_remote import vaspkit_band_gap_summary
+
+                summary = vaspkit_band_gap_summary(str(execution.get("stdout") or ""))
+                if summary is None:
+                    return {
+                        **details,
+                        **execution,
+                        "status": "failed",
+                        "blockers": ["vaspkit_band_gap_summary_not_parseable"],
+                        "files_written": False,
+                        "artifacts": [],
+                    }
+                details["analysis_summary"] = summary
             generated = {name: (snapshot.directory / name).read_bytes() for name in expected_outputs}
+            validation_error = validate_local_vaspkit_artifacts(
+                task_id=task_id,
+                input_dir=snapshot.directory,
+                generated=generated,
+                input_identity=snapshot.identity,
+            )
+            if validation_error:
+                return {
+                    **details,
+                    **execution,
+                    "status": "failed",
+                    "blockers": [validation_error],
+                    "files_written": False,
+                    "artifacts": [],
+                }
         if generated:
             publication = _publish_vasp_compiled_inputs(destination, generated)
             details["files_written"] = bool(publication["written_files"])
@@ -9436,7 +9826,160 @@ def _run_small_local_vaspkit_analysis(
     }
 
 
-def _project_facade_vaspkit_dos(
+def parse_local_vaspkit_band_gap_summary(output: str) -> JsonDict | None:
+    patterns = {
+        "band_character": r"(?im)^\s*Band Character:\s*(.+?)\s*$",
+        "band_gap_ev": r"(?im)^\s*Band Gap \(eV\):\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
+        "vbm_ev": r"(?im)^\s*Eigenvalue of VBM \(eV\):\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
+        "cbm_ev": r"(?im)^\s*Eigenvalue of CBM \(eV\):\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
+        "fermi_energy_ev": r"(?im)^\s*Fermi Energy \(eV\):\s*([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
+    }
+    matches: dict[str, str] = {}
+    for name, pattern in patterns.items():
+        match = re.search(pattern, output)
+        if match is None:
+            return None
+        matches[name] = match.group(1).strip()
+    try:
+        summary: JsonDict = {
+            "band_character": matches["band_character"],
+            "band_gap_ev": float(matches["band_gap_ev"]),
+            "vbm_ev": float(matches["vbm_ev"]),
+            "cbm_ev": float(matches["cbm_ev"]),
+            "fermi_energy_ev": float(matches["fermi_energy_ev"]),
+        }
+    except ValueError:
+        return None
+    indexes = re.search(
+        r"(?im)^\s*Band Indexes of VBM & CBM:\s*(\d+)\s+(\d+)", output
+    )
+    kpoint_indexes = re.search(
+        r"(?im)^\s*Kpt Indexes of VBM & CBM:\s*(\d+)\s+(\d+)", output
+    )
+    if indexes:
+        summary["vbm_cbm_band_indexes"] = [int(indexes.group(1)), int(indexes.group(2))]
+    if kpoint_indexes:
+        summary["vbm_cbm_kpoint_indexes"] = [
+            int(kpoint_indexes.group(1)),
+            int(kpoint_indexes.group(2)),
+        ]
+    return summary
+
+
+def local_vaspkit_spin_output_names(task_id: str, workdir: Path) -> tuple[str, ...]:
+    spin_contract = LOCAL_VASPKIT_SPIN_OUTPUTS.get(task_id)
+    if not spin_contract:
+        return ()
+    ispin = "1"
+    try:
+        for line in (workdir / "INCAR").read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines():
+            assignment = line.split("#", 1)[0].split("!", 1)[0]
+            match = re.match(r"^\s*ISPIN\s*=\s*([12])(?:\s|$)", assignment, re.IGNORECASE)
+            if match:
+                ispin = match.group(1)
+    except OSError:
+        pass
+    return spin_contract.get(ispin, spin_contract["1"])
+
+
+def validate_local_vaspkit_artifacts(
+    *, task_id: str, input_dir: Path, generated: dict[str, bytes], input_identity: JsonDict
+) -> str | None:
+    if any(not data or len(data) > LOCAL_VASPKIT_ANALYSIS_MAX_BYTES for data in generated.values()):
+        return "vaspkit_local_output_empty_or_oversized"
+    if task_id == "111":
+        for name in ("TDOS.dat", "ITDOS.dat"):
+            rows = [
+                parse_float_values(line.decode("utf-8", errors="replace"))
+                for line in generated.get(name, b"").splitlines()
+            ]
+            if not any(len(row) >= 2 for row in rows):
+                return "vaspkit_dos_output_not_parseable"
+        return None
+    if task_id == "116":
+        for name in local_vaspkit_spin_output_names(task_id, input_dir):
+            rows = [
+                parse_float_values(line.decode("utf-8", errors="replace"))
+                for line in generated.get(name, b"").splitlines()
+            ]
+            if not any(len(row) >= 2 for row in rows):
+                return "vaspkit_pdos_output_not_parseable"
+        return None
+    if task_id in {"211", "252"}:
+        for name in ("BAND.dat", "REFORMATTED_BAND.dat"):
+            rows = [
+                parse_float_values(line.decode("utf-8", errors="replace"))
+                for line in generated.get(name, b"").splitlines()
+            ]
+            if sum(len(row) >= 2 for row in rows) < 2:
+                return "vaspkit_band_output_not_parseable"
+        if b"K-Label" not in generated.get("KLABELS", b""):
+            return "vaspkit_band_labels_not_parseable"
+        if not any(
+            len(parse_float_values(line.decode("utf-8", errors="replace"))) >= 2
+            for line in generated.get("KLINES.dat", b"").splitlines()
+        ):
+            return "vaspkit_band_path_not_parseable"
+        return None
+    if task_id in {"608", "609"}:
+        summary = generated.get("SYMMETRY", b"").decode("utf-8", errors="replace")
+        if task_id == "609":
+            total_atoms = re.search(r"(?im)^\s*Total Atoms:\s*(\d+)", summary)
+            valid_output = "ATOM GROUP" in summary and "CELL" in summary
+            return (
+                None
+                if valid_output and total_atoms and int(total_atoms.group(1)) > 0
+                else "vaspkit_symmetry_output_not_parseable"
+            )
+        operation_count = re.search(
+            r"(?im)^\s*Symmetry Operation:\s*(\d+)", summary
+        )
+        total_atoms = re.search(r"(?im)^\s*Total Atoms:\s*(\d+)", summary)
+        return (
+            None
+            if operation_count
+            and int(operation_count.group(1)) > 0
+            and total_atoms
+            and int(total_atoms.group(1)) > 0
+            else "vaspkit_symmetry_output_not_parseable"
+        )
+    if task_id not in LOCAL_VASPKIT_STRUCTURE_INPUTS:
+        return None
+    output = next(iter(generated.values()))
+    with tempfile.TemporaryDirectory(prefix="chem-vaspkit-output-parse-") as temporary:
+        path = Path(temporary) / "POSCAR"
+        path.write_bytes(output)
+        try:
+            from servers.structure import parse_poscar
+
+            parsed = parse_poscar(path)
+        except (ImportError, OSError, ValueError):
+            return "vaspkit_structure_output_not_parseable"
+    source_path = input_dir / "POSCAR"
+    try:
+        with tempfile.TemporaryDirectory(prefix="chem-vaspkit-input-parse-") as temporary:
+            path = Path(temporary) / "POSCAR"
+            path.write_bytes(source_path.read_bytes())
+            source = parse_poscar(path)
+    except (ImportError, OSError, ValueError):
+        return "vaspkit_structure_source_not_parseable"
+    source_counts = {symbol: count for symbol, count in zip(source["symbols"], source["counts"], strict=True)}
+    output_counts = {symbol: count for symbol, count in zip(parsed["symbols"], parsed["counts"], strict=True)}
+    if task_id in {"107", "920", "921", "922"} and source_counts != output_counts:
+        return "vaspkit_structure_output_species_mismatch"
+    if task_id == "602" and (
+        set(source_counts) != set(output_counts)
+        or any(output_counts[symbol] > source_counts[symbol] for symbol in source_counts)
+    ):
+        return "vaspkit_primitive_cell_species_mismatch"
+    if task_id in {"107", "920", "921", "922", "602"} and not parsed["cartesian"]:
+        return "vaspkit_structure_output_empty"
+    return None
+
+
+def _project_facade_vaspkit_analysis(
     arguments: JsonDict,
     *,
     project_root: Path,
@@ -9445,43 +9988,81 @@ def _project_facade_vaspkit_dos(
     backend: str,
     execute_requested: bool,
 ) -> JsonDict:
-    source = Path(str(arguments.get("vasp_output_dir") or workdir))
-    output = Path(str(arguments.get("local_dir") or workdir / "vaspkit-dos"))
-    input_names = LOCAL_VASPKIT_ANALYSIS_INPUTS["111"]
-    output_names = ["TDOS.dat", "ITDOS.dat"]
-    artifacts: JsonDict = {}
-    execution: JsonDict | None = None
+    kind = optional_string(arguments.get("analysis_kind")) or "output"
+    remote = backend in {"remote", "vasp", "vasp-slurm", "vasp_slurm"}
+    projection = arguments.get("dos_projection", "total")
+    code = {
+        "dos": {"total": "111", "element_spd": "116"}.get(projection),
+        "band": "252" if arguments.get("task_family") == "hybrid" else "211",
+        "band_gap": "911",
+    }.get(kind)
     blockers: list[str] = []
-    if backend != "local" or arguments.get("analysis_kind") != "dos":
-        blockers.append("vaspkit_requires_local_dos_analysis")
-    elif arguments.get("dos_projection", "total") != "total" or arguments.get("dos_elements"):
-        blockers.append("vaspkit_project_analysis_requires_total_dos")
-    else:
-        try:
-            assert_no_reparse_path(project_root, output)
-            if execute_requested:
-                execution = _run_small_local_vaspkit_analysis(
-                    task_id="111",
-                    source=source,
-                    destination=output,
-                    args=["-task", "111"],
-                    timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-                    expected_outputs=output_names,
-                )
-                if execution["status"] != "completed":
-                    blockers.extend(execution.get("blockers") or ["vaspkit_dos_failed"])
-                else:
-                    artifacts = {
-                        item["name"]: {**item, "bytes": item["size"]}
-                        for item in execution["artifacts"]
-                    }
-        except (OSError, ValueError) as exc:
-            blockers.append(
-                getattr(exc, "code", f"vaspkit_dos_{type(exc).__name__}")
-            )
-    performed = bool(
-        execution and (execution.get("exit_code") is not None or execution.get("failure_class") == "timeout")
+    execution: JsonDict = {}
+    source = (
+        optional_string(arguments.get("remote_workdir")) or ""
+        if remote else str(Path(str(arguments.get("vasp_output_dir") or workdir)))
     )
+    destination = None if remote else Path(str(arguments.get("local_dir") or workdir / f"vaspkit-{kind}"))
+    output_names = list(LOCAL_VASPKIT_ANALYSIS_OUTPUTS.get(code or "", ()))
+    target = optional_string(arguments.get("target"))
+    remote_root = optional_string(arguments.get("remote_root"))
+    if remote and not remote_root:
+        remote_root, root_error = remote_project_root_for_target(normalize_remote_target(target))
+        if root_error:
+            blockers.append(root_error)
+    if not code or arguments.get("dos_elements"):
+        blockers.append("vaspkit_project_analysis_selection_unsupported")
+    elif backend != "local" and not remote:
+        blockers.append("vaspkit_analysis_backend_unsupported")
+    elif remote and (not source or not remote_root):
+        blockers.append("vaspkit_remote_workdir_and_root_required")
+    elif remote and arguments.get("vasp_output_dir"):
+        blockers.append("vaspkit_remote_analysis_requires_remote_workdir")
+    elif remote and remote_read_path_blocker(source, remote_root=remote_root):
+        blockers.append("vaspkit_remote_workdir_outside_project")
+    if not blockers and execute_requested:
+        timeout = int(arguments.get("timeout_seconds") or 600)
+        try:
+            if remote:
+                lease_block = _project_facade_remote_lease_block(
+                    arguments, project_root=project_root, engine="vasp",
+                    operation="analyze", remote_paths=[source],
+                )
+                if lease_block:
+                    blockers.extend(lease_block["blockers"])
+                else:
+                    result = lifecycle_delegate_tool(
+                        server="vaspkit-vtst",
+                        tool="vaspkit_run_task",
+                        arguments={
+                            "task_lines": [code], "backend": "remote",
+                            "target": target or normalize_remote_target(None),
+                            "workdir": source, "remote_root": remote_root,
+                            "verify_analysis": True, "timeout_seconds": timeout,
+                        },
+                    )
+                    execution = _project_facade_result_payload(result)
+                    if not execution:
+                        blockers.append("remote_vaspkit_dispatch_failed")
+            else:
+                assert destination is not None
+                assert_no_reparse_path(project_root, destination)
+                execution = _run_small_local_vaspkit_analysis(
+                    task_id=code, source=Path(source), destination=destination,
+                    args=["-task", code], timeout_seconds=timeout, expected_outputs=[],
+                )
+        except (OSError, ValueError) as exc:
+            blockers.append(getattr(exc, "code", f"vaspkit_analysis_{type(exc).__name__}"))
+        if execution and execution.get("status") != "completed":
+            blockers.extend(execution.get("blockers") or ["vaspkit_analysis_failed"])
+    performed = bool(
+        execution.get("exit_code") is not None or execution.get("failure_class") == "timeout"
+        or execution.get("execution_performed")
+    )
+    artifacts = {
+        item["name"]: {**item, "bytes": item["size"]}
+        for item in execution.get("artifacts", []) if execution.get("status") == "completed"
+    }
     return _project_facade_projection(
         action="analyze",
         project_root=project_root,
@@ -9498,19 +10079,23 @@ def _project_facade_vaspkit_dos(
         execute_requested=execute_requested,
         extra={
             "source_mode": (
-                "real.local" if performed else "mcp.handler" if execute_requested else "preview"
+                ("real.remote" if remote else "real.local") if performed
+                else "mcp.handler" if execute_requested else "preview"
             ),
-            "files_written": bool((execution or {}).get("files_written")),
-            "output_identity": (execution or {}).get("input_identity", {}),
+            "files_written": bool(execution.get("files_written")),
+            "output_identity": execution.get("input_identity", {}),
             "analysis_result": {
-                "analysis_kind": "dos",
+                "analysis_kind": kind,
                 "parser": "vaspkit",
-                "source_dir": str(source),
-                "required_inputs": list(input_names),
-                "max_total_input_bytes": LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
-                "planned_outputs": [str(output / name) for name in output_names],
+                "task_code": code,
+                "source_dir": source,
+                "execution_location": "remote_target" if remote else "local_process",
+                "required_inputs": list(LOCAL_VASPKIT_ANALYSIS_INPUTS.get(code or "", ())),
+                "max_total_input_bytes": None if remote else LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
+                "planned_outputs": [str(destination / name) for name in output_names] if destination else output_names,
                 "artifacts": artifacts,
-                "execution": execution,
+                "summary": execution.get("analysis_summary"),
+                "execution": execution or None,
             },
         },
     )
@@ -9891,7 +10476,11 @@ def _project_facade_vasp_parse_snapshot(
     if collection is not None:
         extra["vasp_collection"] = collection
     if internal_authorization is not None:
-        extra["internal_authorization"] = internal_authorization
+        extra[
+            "project_authorization"
+            if internal_authorization.get("mode") == "project_lease"
+            else "internal_authorization"
+        ] = internal_authorization
     return _project_facade_projection(
         action="analyze",
         project_root=project_root,
@@ -10703,41 +11292,76 @@ def _project_facade_gaussian_analyze(
         "execute": execute_requested,
     }
     internal_authorization: JsonDict | None = None
+    project_authorization: JsonDict | None = None
     if (
         execute_requested
         and not read_only_remote_collection
         and not optional_string(arguments.get("authorization_ticket_path"))
     ):
-        internal_authorization = issue_project_operation_ticket(
-            arguments,
-            action="remote_collect_gaussian_outputs",
-            engine="gaussian",
-            operation="analyze",
-            target=optional_string(arguments.get("target")),
-            remote_paths=remote_paths,
-            expected_artifacts=[log_name],
-            command_candidates=["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"],
-        )
-        if internal_authorization.get("status") != "authorized":
-            return _project_facade_projection(
-                action="analyze",
-                project_root=project_root,
-                task_id=task_id,
+        if optional_string(arguments.get("project_lease_path")) or optional_string(
+            arguments.get("lease_id")
+        ):
+            project_authorization = validate_project_lease_scope(
+                {**arguments, "project_root": str(project_root)},
+                target=optional_string(arguments.get("target")),
                 engine="gaussian",
-                workdir=workdir,
-                backend=backend,
-                delegated={
-                    "status": "blocked",
-                    "blockers": list(
-                        internal_authorization.get("blockers") or ["project_lease_required"]
-                    ),
-                    "authorization": internal_authorization,
-                },
-                execution_allowed=False,
-                execute_requested=execute_requested,
-                extra={"internal_authorization": internal_authorization},
+                operation="analyze",
+                remote_paths=remote_paths,
+                resources=dict(arguments.get("resources") or {}),
             )
-        collect_arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
+            if project_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="analyze",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine="gaussian",
+                    workdir=workdir,
+                    backend=backend,
+                    delegated={
+                        "status": "blocked",
+                        "blockers": list(
+                            project_authorization.get("blockers") or ["project_lease_required"]
+                        ),
+                        "authorization": project_authorization,
+                    },
+                    execution_allowed=False,
+                    execute_requested=execute_requested,
+                    extra={"project_authorization": project_authorization},
+                )
+            collect_arguments.update(
+                {
+                    "project_lease_path": project_authorization["lease_path"],
+                    "lease_id": project_authorization["lease_id"],
+                    "project_operation": "analyze",
+                    "project_engine": "gaussian",
+                    "project_root": str(project_root),
+                }
+            )
+        else:
+            internal_authorization = issue_project_operation_ticket(
+                arguments,
+                action="remote_collect_gaussian_outputs",
+                engine="gaussian",
+                operation="analyze",
+                target=optional_string(arguments.get("target")),
+                remote_paths=remote_paths,
+                expected_artifacts=[log_name],
+                command_candidates=["remote_collect_gaussian_outputs"],
+            )
+            if internal_authorization.get("status") != "authorized":
+                return _project_facade_projection(
+                    action="analyze",
+                    project_root=project_root,
+                    task_id=task_id,
+                    engine="gaussian",
+                    workdir=workdir,
+                    backend=backend,
+                    delegated=internal_authorization,
+                    execution_allowed=False,
+                    execute_requested=execute_requested,
+                    extra={"internal_authorization": internal_authorization},
+                )
+            collect_arguments["authorization_ticket_path"] = internal_authorization["ticket_path"]
     elif optional_string(arguments.get("authorization_ticket_path")):
         collect_arguments["authorization_ticket_path"] = arguments["authorization_ticket_path"]
 
@@ -10775,7 +11399,11 @@ def _project_facade_gaussian_analyze(
             },
         }
         extra = (
-            {"internal_authorization": internal_authorization} if internal_authorization else None
+            {"project_authorization": project_authorization}
+            if project_authorization
+            else {"internal_authorization": internal_authorization}
+            if internal_authorization
+            else None
         )
         return _project_facade_projection(
             action="analyze",
@@ -10836,7 +11464,9 @@ def _project_facade_gaussian_analyze(
             extra={
                 "gaussian_collection": collection,
                 **(
-                    {"internal_authorization": internal_authorization}
+                    {"project_authorization": project_authorization}
+                    if project_authorization
+                    else {"internal_authorization": internal_authorization}
                     if internal_authorization
                     else {}
                 ),
@@ -10864,7 +11494,9 @@ def _project_facade_gaussian_analyze(
             extra={
                 "gaussian_collection": collection,
                 **(
-                    {"internal_authorization": internal_authorization}
+                    {"project_authorization": project_authorization}
+                    if project_authorization
+                    else {"internal_authorization": internal_authorization}
                     if internal_authorization
                     else {}
                 ),
@@ -10903,7 +11535,11 @@ def _project_facade_gaussian_analyze(
             ),
             "parser_backend": parser_detail or "text log summary",
             **(
-                {"internal_authorization": internal_authorization} if internal_authorization else {}
+                {"project_authorization": project_authorization}
+                if project_authorization
+                else {"internal_authorization": internal_authorization}
+                if internal_authorization
+                else {}
             ),
         },
     )
@@ -11482,6 +12118,7 @@ _LIFECYCLE_PROTECTED_CONTEXT_FIELDS = frozenset(
         "input_file",
         "structure_path",
         "campaign_root",
+        "remote_root",
         "remote_workdir",
         "local_dir",
         "backend",
@@ -11865,6 +12502,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
     server, tool, target_args = real_run_submit_target(engine, arguments)
     target_tool = lifecycle_target_tool(server, tool, target_args)
     internal_ticket: JsonDict | None = None
+    project_authorization: JsonDict | None = None
     if (
         engine == "gaussian"
         and str(arguments.get("backend") or "remote").lower() != "local"
@@ -11872,39 +12510,45 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         and not optional_string(target_args.get("authorization_ticket_path"))
         and optional_string(arguments.get("project_root"))
     ):
-        internal_ticket = issue_project_operation_ticket(
-            arguments,
-            action="submit_canonical_slurm",
-            engine=engine,
-            operation="submit",
+        submit_remote_paths = [
+            str(value)
+            for value in [
+                target_args.get("remote_workdir"),
+                target_args.get("workdir"),
+                target_args.get("submission_locator"),
+            ]
+            if optional_string(value)
+        ]
+        project_authorization = validate_project_lease_scope(
+            {**arguments, "project_root": arguments.get("project_root")},
             target=optional_string(arguments.get("target")),
-            remote_paths=[
-                str(value)
-                for value in [
-                    target_args.get("remote_workdir"),
-                    target_args.get("workdir"),
-                    target_args.get("submission_locator"),
-                ]
-                if optional_string(value)
-            ],
+            engine="gaussian",
+            operation="submit",
+            remote_paths=submit_remote_paths,
+            resources=dict(arguments.get("resources") or {}),
         )
-        if internal_ticket.get("status") == "authorized":
-            target_args["authorization_ticket_path"] = internal_ticket["ticket_path"]
-            target_tool = lifecycle_target_tool(server, tool, target_args)
-        else:
+        if project_authorization.get("status") != "authorized":
             return lifecycle_planned_response(
                 engine=engine,
                 action="submit",
                 target_tool=target_tool,
                 status="BLOCK",
                 extra={
-                    "blockers": list(internal_ticket.get("blockers") or ["project_lease_required"]),
-                    "authorization": internal_ticket,
+                    "blockers": list(project_authorization.get("blockers") or ["project_lease_required"]),
+                    "authorization": project_authorization,
                     "authorization_required": True,
                     "scheduler_submit_executed": False,
                     "final_input_approval_performed": False,
                 },
             )
+        target_args.update(
+            {
+                "project_lease_path": project_authorization["lease_path"],
+                "lease_id": project_authorization["lease_id"],
+                "project_operation": "submit",
+            }
+        )
+        target_tool = lifecycle_target_tool(server, tool, target_args)
     missing = lifecycle_required_fields_missing(server=server, tool=tool, arguments=target_args)
     if missing:
         return lifecycle_planned_response(
@@ -11933,7 +12577,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
                 "final_input_approval_performed": False,
             },
         )
-    if engine != "vasp":
+    if engine != "vasp" and project_authorization is None:
         ticket_path_value = optional_string(target_args.get("authorization_ticket_path"))
         if ticket_path_value and not Path(ticket_path_value).expanduser().is_file():
             return lifecycle_planned_response(
@@ -12013,6 +12657,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
         "scheduler_submit_outcome_known": not submission_result_unknown,
         "resubmission_permitted": result.get("resubmission_permitted"),
         "authorization_preserved": True,
+        **({"project_authorization": project_authorization} if project_authorization else {}),
         **({"internal_authorization": internal_ticket} if internal_ticket else {}),
         "final_input_approval_performed": False,
         "claim_release_performed": False,
@@ -12748,6 +13393,9 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
     for optional_key in ["authorization_ticket", "authorization_ticket_path"]:
         if optional_key in arguments and arguments[optional_key] is not None:
             target_args[optional_key] = arguments[optional_key]
+    for project_key in ("project_lease_path", "lease_id", "project_operation", "project_root", "project_engine"):
+        if arguments.get(project_key) is not None:
+            target_args[project_key] = arguments[project_key]
     target_args = {key: value for key, value in target_args.items() if value is not None}
     if arguments.get("dry_run") is True:
         return lifecycle_planned_response(
@@ -12763,70 +13411,44 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
             },
         )
     internal_ticket: JsonDict | None = None
+    project_authorization: JsonDict | None = None
     if (
         backend != "local"
         and arguments.get("execute") is True
         and not optional_string(target_args.get("authorization_ticket_path"))
         and optional_string(arguments.get("project_root"))
     ):
-        command_candidates: list[str] = []
-        if (
-            engine == "gaussian"
-            and target_args.get("remote_workdir")
-            and target_args.get("local_dir")
-        ):
-            artifact_names = target_args.get("artifact_names") or GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS
-            timeout_seconds = int(target_args.get("timeout_seconds") or 600)
-            command_candidates.append(
-                canonical_remote_mutation_command(
-                    "remote_collect_gaussian_outputs",
-                    backend=backend,
-                    target=normalize_remote_target(target_args.get("target")),
-                    remote_workdir=str(target_args["remote_workdir"]),
-                    local_dir=str(Path(str(target_args["local_dir"])).resolve()),
-                    artifact_names=artifact_names,
-                    recursive=bool(target_args.get("recursive")),
-                    timeout_seconds=timeout_seconds,
-                    resources=dict(target_args.get("resources") or {}),
-                    expected_artifacts=artifact_names,
-                )
-            )
-        internal_ticket = issue_project_operation_ticket(
-            arguments,
-            action=authorization_action,
+        collect_remote_workdir = optional_string(target_args.get("remote_workdir"))
+        project_authorization = validate_project_lease_scope(
+            {**arguments, "project_root": arguments.get("project_root")},
+            target=optional_string(arguments.get("target")),
             engine=engine,
             operation="collect",
-            target=optional_string(arguments.get("target")),
-            remote_paths=[
-                str(value)
-                for value in [target_args.get("remote_workdir")]
-                if optional_string(value)
-            ],
-            expected_artifacts=[
-                str(item)
-                for item in (
-                    target_args.get("artifact_names")
-                    or (GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS if engine == "gaussian" else [])
-                )
-            ],
-            command_candidates=command_candidates,
+            remote_paths=[collect_remote_workdir] if collect_remote_workdir else [],
+            resources=dict(arguments.get("resources") or {}),
         )
-        if internal_ticket.get("status") == "authorized":
-            target_args["authorization_ticket_path"] = internal_ticket["ticket_path"]
-        else:
+        if project_authorization.get("status") != "authorized":
             return lifecycle_planned_response(
                 engine=engine,
                 action="collect",
                 target_tool=lifecycle_target_tool("remote-transfer", tool, target_args),
                 status="BLOCK",
                 extra={
-                    "blockers": list(internal_ticket.get("blockers") or ["project_lease_required"]),
-                    "authorization": internal_ticket,
+                    "blockers": list(project_authorization.get("blockers") or ["project_lease_required"]),
+                    "authorization": project_authorization,
                     "authorization_required": True,
                     "transfer_execution_required": True,
                     "remote_artifact_transfer_executed": False,
                 },
             )
+        target_args.update(
+            {
+                "project_lease_path": project_authorization["lease_path"],
+                "lease_id": project_authorization["lease_id"],
+                "project_operation": "collect",
+                "project_root": str(arguments["project_root"]),
+            }
+        )
     target_tool = lifecycle_target_tool("remote-transfer", tool, target_args)
     if arguments.get("execute") is False:
         return lifecycle_planned_response(
@@ -12862,18 +13484,50 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
                     "can_promote_to_success": False,
                 },
             )
-        authorization = validate_remote_authorization(target_args, action=authorization_action)
-        if authorization.get("status") != "authorized":
+        if project_authorization is None:
+            authorization = validate_remote_authorization(target_args, action=authorization_action)
+            if authorization.get("status") != "authorized":
+                return lifecycle_planned_response(
+                    engine=engine,
+                    action="collect",
+                    target_tool=target_tool,
+                    status="BLOCK",
+                    extra={
+                        "blockers": list(
+                            authorization.get("blockers") or ["authorization_ticket_required"]
+                        ),
+                        "authorization": authorization,
+                        "transfer_execution_required": True,
+                        "remote_artifact_transfer_executed": False,
+                    },
+                )
+    project_record_args: JsonDict | None = None
+    if project_authorization is not None:
+        project_record_args = {
+            "project_lease_path": project_authorization["lease_path"],
+            "lease_id": project_authorization["lease_id"],
+            "project_root": str(arguments["project_root"]),
+            "run_id": str(arguments.get("run_id") or f"collect.{uuid.uuid4().hex}"),
+            "operation": "collect",
+            "action": authorization_action,
+            "engine": engine,
+            "target": optional_string(arguments.get("target")),
+            "task_path": target_args.get("remote_workdir"),
+            "remote_paths": [str(target_args["remote_workdir"])],
+            "resources": dict(arguments.get("resources") or {}),
+        }
+        started = record_project_execution(
+            {**project_record_args, "event": "started", "status": "started"}
+        )
+        if started.get("status") != "ok":
             return lifecycle_planned_response(
                 engine=engine,
                 action="collect",
                 target_tool=target_tool,
                 status="BLOCK",
                 extra={
-                    "blockers": list(
-                        authorization.get("blockers") or ["authorization_ticket_required"]
-                    ),
-                    "authorization": authorization,
+                    "blockers": started.get("blockers") or ["execution_record_not_saved"],
+                    "project_authorization": started,
                     "transfer_execution_required": True,
                     "remote_artifact_transfer_executed": False,
                 },
@@ -12896,6 +13550,17 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
         and collect_succeeded
         and result_status_text not in {"dry_run", "planned"}
     )
+    if project_record_args is not None:
+        execution_record = record_project_execution(
+            {
+                **project_record_args,
+                "event": "completed" if transfer_executed else "failed",
+                "status": result.get("status") or delegated.get("call_status") or "failed",
+                "result_summary": result_status_text,
+            }
+        )
+    else:
+        execution_record = None
     return lifecycle_result_response(
         engine=engine,
         action="collect",
@@ -12905,6 +13570,8 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
             "artifact_promotion_performed": False,
             "collection_origin": "generic_remote_transfer",
             "source_issuance_authenticated": False,
+            **({"project_authorization": project_authorization} if project_authorization else {}),
+            **({"execution_record": execution_record} if execution_record else {}),
             **({"internal_authorization": internal_ticket} if internal_ticket else {}),
             "remote_artifact_transfer_executed": transfer_executed,
         },
@@ -16936,6 +17603,10 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "naming_policy": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "project_root": {"type": "string"},
                     "authorized_nodes": {"type": "array", "items": {"type": "string"}},
                     "partition_candidates": {"type": "array", "items": {"type": "string"}},
                     "resources": gaussian_submit_resources_schema(),
@@ -17135,6 +17806,10 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "dry_run": {"type": "boolean"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "project_root": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["remote_workdir", "local_dir"],
@@ -17296,6 +17971,11 @@ def remote_transfer_tools() -> list[ToolSpec]:
                     "dry_run": {"type": "boolean"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "resources": {"type": "object"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["remote_workdir", "local_dir"],
@@ -17355,6 +18035,10 @@ def remote_transfer_tools() -> list[ToolSpec]:
                     "resources": {"type": "object"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "project_root": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                 },
                 required=["remote_workdir", "local_dir"],
@@ -17386,10 +18070,14 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
     return [
         ToolSpec(
             name="vaspkit_vtst_profile",
-            description="Discover local VASPKIT, its configured PBE library and its lightweight tasks with required files and size limit. Use probe_local or probe_remote to read the executable version.",
+            description="Discover the installed local VASPKIT version, configured PBE library and actual menu catalog. The catalog separates output-verified local tasks, terminal-only tasks, tasks with observed invalid output and tasks routed to remote processing.",
             input_schema=object_schema(
                 {
                     "probe_local": {"type": "boolean"},
+                    "include_local_menu_catalog": {
+                        "type": "boolean",
+                        "description": "Walk the actual installed top-level menus and return every discovered task with its current local/remote route status.",
+                    },
                     "probe_remote": {"type": "boolean"},
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
@@ -17399,13 +18087,21 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vaspkit_run_task",
-            description="Run VASPKIT menu tasks. Use local-wrapper for the lightweight tasks listed by vaspkit_vtst_profile, and remote for wavefunctions, charge densities, or other large calculation files. Specify expected outputs for file-producing tasks.",
+            description="Run VASPKIT menu tasks. Local-wrapper supports bounded preparations and output-verified DOS, band and band-gap analyses listed by vaspkit_vtst_profile, plus task 402 through a local PTY with POSCAR readback verification. For local 402, workdir must be the absolute directory containing POSCAR. Use remote TTY for remote 402 and remote VASPKIT beside large files such as CHGCAR/WAVECAR.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
                     "task_lines": {"type": "array", "items": {"type": "string"}},
+                    "remote_root": {"type": "string"},
+                    "verify_analysis": {
+                        "type": "boolean",
+                        "description": "For remote 111, 116, 211, 252, or 911, parse fresh results in the job directory and return derived summaries.",
+                    },
                     "expected_kpoints": {"type": "object", "description": "Validate generated KPOINTS against mesh, centering (Gamma or Monkhorst-Pack) and shift. Nonmatching output is failed even with exit_code=0."},
-                    "workdir": {"type": "string"},
+                    "workdir": {
+                        "type": "string",
+                        "description": "For local task 402, the absolute directory containing the input POSCAR. VASPKIT runs in this directory and POSCAR_FIX.vasp is read back for verification.",
+                    },
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "expected_outputs": {"type": "array", "items": {"type": "string"}},
@@ -17421,7 +18117,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vaspkit_run_command",
-            description="Run VASPKIT CLI with optional stdin. local-wrapper supports the lightweight tasks in vaspkit_vtst_profile and reads only their named local inputs. Use remote for large calculation files and report the derived outputs.",
+            description="Run VASPKIT CLI with optional stdin. local-wrapper supports the lightweight tasks in vaspkit_vtst_profile and reads only their named local inputs. Local task 402 requires workdir to be the absolute directory containing POSCAR. Use remote for large calculation files and report the derived outputs.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
@@ -17429,7 +18125,10 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
                     "args": {"type": "array", "items": {"type": "string"}},
                     "stdin_lines": {"type": "array", "items": {"type": "string"}},
                     "expected_kpoints": {"type": "object", "description": "Validate generated KPOINTS against mesh, centering and shift, independently of process exit code."},
-                    "workdir": {"type": "string"},
+                    "workdir": {
+                        "type": "string",
+                        "description": "For local task 402, the absolute directory containing the input POSCAR. VASPKIT runs in this directory and POSCAR_FIX.vasp is read back for verification.",
+                    },
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "expected_outputs": {"type": "array", "items": {"type": "string"}},
@@ -18163,34 +18862,61 @@ def admit_remote_mutation(
             "can_promote_to_success": False,
         }
         return blocked, {"status": "denied", "blockers": blocked["blockers"]}
-    token = optional_string(arguments.get("authorization_ticket"))
-    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
-    if token:
-        authorization: JsonDict = {
-            "status": "missing",
-            "mode": "inline_rejected",
-            "blockers": ["authorization_ticket_path_required"],
-        }
-    elif not ticket_path:
-        authorization = {
-            "status": "missing",
-            "mode": "file",
-            "blockers": ["authorization_ticket_required"],
-        }
-    else:
+    project_operation = optional_string(arguments.get("project_operation"))
+    project_lease_path = optional_string(arguments.get("project_lease_path"))
+    project_engine = optional_string(arguments.get("project_engine"))
+    project_lease_actions = {
+        "remote_pack",
+        "remote_collect_vasp_artifacts",
+        "remote_collect_gaussian_outputs",
+        "remote_scheduler:scancel",
+        "remote_scheduler:qdel",
+    }
+    if project_lease_path and project_operation and action in project_lease_actions:
         raw_resources = arguments.get("resources")
         resources = dict(raw_resources) if isinstance(raw_resources, dict) else {}
-        resources["walltime"] = seconds_to_walltime(timeout_seconds)
-        authorization = validate_authorization_ticket_scope(
-            ticket_path=ticket_path,
-            command_candidates=[command_candidate],
+        authorization = validate_project_lease_scope(
+            arguments,
             target=target,
+            engine=project_engine or (
+                "gaussian" if "gaussian" in action else "vasp" if "vasp" in action else "md"
+            ),
+            operation=project_operation,
             remote_paths=remote_paths,
             resources=resources,
-            expected_artifacts=expected_artifacts or [],
-            require_exact_command=True,
-            require_remote_namespace=True,
         )
+        requested_lease_id = optional_string(arguments.get("lease_id"))
+        if requested_lease_id and requested_lease_id != optional_string(authorization.get("lease_id")):
+            authorization = {**authorization, "status": "denied", "blockers": ["project_lease_identity_mismatch"]}
+    else:
+        token = optional_string(arguments.get("authorization_ticket"))
+        ticket_path = optional_string(arguments.get("authorization_ticket_path"))
+        if token:
+            authorization = {
+                "status": "missing",
+                "mode": "inline_rejected",
+                "blockers": ["authorization_ticket_path_required"],
+            }
+        elif not ticket_path:
+            authorization = {
+                "status": "missing",
+                "mode": "file",
+                "blockers": ["authorization_ticket_required"],
+            }
+        else:
+            raw_resources = arguments.get("resources")
+            resources = dict(raw_resources) if isinstance(raw_resources, dict) else {}
+            resources["walltime"] = seconds_to_walltime(timeout_seconds)
+            authorization = validate_authorization_ticket_scope(
+                ticket_path=ticket_path,
+                command_candidates=[command_candidate],
+                target=target,
+                remote_paths=remote_paths,
+                resources=resources,
+                expected_artifacts=expected_artifacts or [],
+                require_exact_command=True,
+                require_remote_namespace=True,
+            )
     if authorization.get("status") == "authorized":
         return None, authorization
     return {
@@ -19683,6 +20409,34 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         )
     remote_script_path = f"{preflight['resolved_workdir'].rstrip('/')}/{script_name}"
     remote_provenance_path = f"{preflight['resolved_workdir'].rstrip('/')}/{provenance_name}"
+    project_execution_record: JsonDict | None = None
+    if arguments.get("project_lease_path") and arguments.get("project_operation"):
+        project_execution_record = {
+            "project_lease_path": arguments["project_lease_path"],
+            "lease_id": arguments.get("lease_id"),
+            "project_root": arguments.get("project_root"),
+            "run_id": str(arguments.get("run_id") or f"gaussian.submit.{uuid.uuid4().hex}"),
+            "operation": str(arguments["project_operation"]),
+            "action": "submit_canonical_gaussian_task",
+            "engine": "gaussian",
+            "target": target,
+            "task_path": str(preflight["resolved_workdir"]),
+            "remote_paths": [str(preflight["resolved_workdir"])],
+            "resources": dict(arguments.get("resources") or {}),
+        }
+        started = record_project_execution(
+            {**project_execution_record, "event": "started", "status": "started"}
+        )
+        if started.get("status") != "ok":
+            return gaussian_remote_boundary(
+                {
+                    "authorization": started,
+                    "blockers": started.get("blockers") or ["execution_record_not_saved"],
+                    "remote_mutation_performed": False,
+                },
+                status="BLOCK",
+                side_effect_level="P5_remote_scheduler_write",
+            )
     submit_command = build_gaussian_sbatch_command(
         workdir=str(preflight["resolved_workdir"]),
         script_path=remote_script_path,
@@ -19788,6 +20542,18 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
     if job_id and lineage_execution.get("status") not in {"ok", "SKIP"}:
         status = "REVIEW"
         post_submit_blockers.append("recovery_lineage_write_failed")
+    if project_execution_record is not None:
+        execution_record = record_project_execution(
+            {
+                **project_execution_record,
+                "event": "completed" if status in {"submitted", "REVIEW"} else "failed",
+                "status": status,
+                "job_id": job_id,
+                "result_summary": status,
+            }
+        )
+    else:
+        execution_record = None
     response_payload = compact_gaussian_submit_payload(
         arguments,
         {
@@ -19839,6 +20605,7 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
                 if job_id
                 else ["scheduler_submit_failed"]
             ),
+            **({"execution_record": execution_record} if execution_record else {}),
         },
     )
     return gaussian_remote_boundary(
@@ -20092,6 +20859,11 @@ def remote_cancel_own_gaussian_job(arguments: JsonDict) -> JsonDict:
             "resources": resources,
             "authorization_ticket": arguments.get("authorization_ticket"),
             "authorization_ticket_path": arguments.get("authorization_ticket_path"),
+            "project_lease_path": arguments.get("project_lease_path"),
+            "lease_id": arguments.get("lease_id"),
+            "project_operation": arguments.get("project_operation"),
+            "project_engine": "gaussian",
+            "project_root": arguments.get("project_root"),
         }
     )
     return gaussian_remote_boundary(
@@ -21977,6 +22749,26 @@ def validate_gaussian_authorization(arguments: JsonDict, *, action: str) -> Json
             "action": action,
             "blockers": ["authorization_ticket_path_required"],
         }
+    project_lease_path = optional_string(arguments.get("project_lease_path"))
+    project_operation = optional_string(arguments.get("project_operation"))
+    if project_lease_path and project_operation:
+        remote_paths = [
+            path
+            for path in [
+                optional_string(arguments.get("remote_workdir")),
+                optional_string(arguments.get("scratch_path")),
+                optional_string(arguments.get("workdir")),
+            ]
+            if path
+        ]
+        return validate_project_lease_scope(
+            arguments,
+            target=normalize_remote_target(optional_string(arguments.get("target"))),
+            engine="gaussian",
+            operation=project_operation,
+            remote_paths=remote_paths,
+            resources=dict(arguments.get("resources") or {}),
+        )
     if ticket_path:
         if str(arguments.get("backend") or "remote").lower() == "local" and bool(
             arguments.get("render_only") or arguments.get("dry_run")
@@ -22220,6 +23012,23 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
             "side_effect_level": "P0_readonly",
         }
     args = [str(arg) for arg in arguments.get("args") or []]
+    if scheduler_command == "scontrol" and (
+        not args
+        or args[0].lower() != "show"
+        or any(
+            item.lower() in {"update", "requeue", "hold", "release", "notify"}
+            for item in args
+        )
+    ):
+        return {
+            "status": "BLOCK",
+            "failure_class": "unsupported_scheduler_query",
+            "scheduler_command": scheduler_command,
+            "blockers": ["scontrol_read_only_show_required"],
+            "message": "Only scontrol show queries are available through remote_scheduler.",
+            "remote_scheduler_mutation_executed": False,
+            "side_effect_level": "P0_readonly",
+        }
     if scheduler_command == "sstat":
         job_id, error = _remote_scheduler_sstat_job_id(args)
         if error:
@@ -23868,10 +24677,8 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
         "resolved_archive_path": resolved_archive_path,
         "resolved_source_paths": resolved_source_paths,
         "remote_destination_guard": "PASS",
+        **({"authorization": _authorization} if _authorization else {}),
     }
-
-
-_VASP_COLLECT_AUTHORIZATION_CAPABILITY = object()
 
 
 def _collect_vasp_artifacts_after_authorization(
@@ -23954,7 +24761,96 @@ def _copy_local_collection_entries(
         _copy_new_download_file(str(source), str(target))
 
 
+_VASP_COLLECT_AUTHORIZATION_CAPABILITY = object()
+_PROJECT_LEASE_AUTHORIZATION_CAPABILITY = object()
+
+
 def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
+    lease_path = optional_string(arguments.get("project_lease_path"))
+    operation = optional_string(arguments.get("project_operation"))
+    backend = str(arguments.get("backend") or "remote").lower()
+    if backend == "local" or bool(arguments.get("dry_run")) or not (lease_path and operation):
+        return _remote_collect_vasp_artifacts_impl(arguments)
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    authorization = validate_project_lease_scope(
+        arguments,
+        target=optional_string(arguments.get("target")),
+        engine="vasp",
+        operation=operation,
+        remote_paths=[remote_workdir] if remote_workdir else [],
+        resources=dict(arguments.get("resources") or {}),
+    )
+    requested_lease_id = optional_string(arguments.get("lease_id"))
+    if requested_lease_id and requested_lease_id != optional_string(authorization.get("lease_id")):
+        authorization = {
+            **authorization,
+            "status": "denied",
+            "blockers": ["project_lease_identity_mismatch"],
+        }
+    if authorization.get("status") != "authorized":
+        return {
+            "status": "BLOCK",
+            "backend": backend,
+            "remote_workdir": remote_workdir,
+            "blockers": authorization.get("blockers") or ["project_lease_required"],
+            "authorization": authorization,
+            "side_effect_level": "P4_remote_file_write",
+            "can_promote_to_success": False,
+        }
+    record_arguments = {
+        "project_lease_path": authorization["lease_path"],
+        "lease_id": authorization["lease_id"],
+        "project_root": arguments.get("project_root"),
+        "run_id": str(arguments.get("run_id") or f"vasp.collect.{uuid.uuid4().hex}"),
+        "operation": operation,
+        "action": "remote_collect_vasp_artifacts",
+        "engine": "vasp",
+        "target": optional_string(arguments.get("target")),
+        "task_path": remote_workdir,
+        "remote_paths": [remote_workdir] if remote_workdir else [],
+        "resources": dict(arguments.get("resources") or {}),
+    }
+    started = record_project_execution(
+        {**record_arguments, "event": "started", "status": "started"}
+    )
+    if started.get("status") != "ok":
+        return {
+            "status": "BLOCK",
+            "blockers": started.get("blockers") or ["execution_record_not_saved"],
+            "authorization": started,
+            "side_effect_level": "P4_remote_file_write",
+            "can_promote_to_success": False,
+        }
+    try:
+        result = _remote_collect_vasp_artifacts_impl(
+            {
+                **arguments,
+                "_authorization_capability": _PROJECT_LEASE_AUTHORIZATION_CAPABILITY,
+                "_project_lease_authorization": authorization,
+            }
+        )
+    except Exception as exc:
+        result = {
+            "status": "failed",
+            "blockers": ["remote_collection_failed"],
+            "collection_error": type(exc).__name__,
+        }
+    execution_status = str(result.get("status") or "failed")
+    result["execution_record"] = record_project_execution(
+        {
+            **record_arguments,
+            "event": "completed" if execution_status in {"ok", "collected"} else "failed",
+            "status": execution_status,
+            "result_summary": execution_status,
+        }
+    )
+    if result["execution_record"].get("status") != "ok":
+        result["recording_error"] = "project_execution_record_not_saved"
+        result["retry_permitted"] = False
+    return result
+
+
+def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
     backend = str(arguments.get("backend") or "remote").lower()
     remote_workdir = str(arguments["remote_workdir"])
     local_dir = Path(str(arguments["local_dir"])).resolve()
@@ -23988,7 +24884,29 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
     if backend != "local" and not bool(arguments.get("dry_run")):
         capability = arguments.get("_authorization_capability")
         capability_authorization = arguments.get("_authorization_receipt")
-        if capability is _VASP_COLLECT_AUTHORIZATION_CAPABILITY and isinstance(
+        project_lease_authorization = arguments.get("_project_lease_authorization")
+        if (
+            capability is _PROJECT_LEASE_AUTHORIZATION_CAPABILITY
+            and isinstance(project_lease_authorization, dict)
+        ):
+            authorization = dict(project_lease_authorization)
+            authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
+            authorization["artifact_request"] = artifact_names
+        elif optional_string(arguments.get("project_lease_path")) and optional_string(
+            arguments.get("project_operation")
+        ):
+            authorization = validate_project_lease_scope(
+                arguments,
+                target=optional_string(arguments.get("target")),
+                engine=optional_string(arguments.get("project_engine")) or "vasp",
+                operation=str(arguments["project_operation"]),
+                remote_paths=[remote_workdir],
+                resources=dict(arguments.get("resources") or {}),
+                expected_artifacts=artifact_names,
+            )
+            authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
+            authorization["artifact_request"] = artifact_names
+        elif capability is _VASP_COLLECT_AUTHORIZATION_CAPABILITY and isinstance(
             capability_authorization, dict
         ):
             authorization = dict(capability_authorization)
@@ -24231,6 +25149,29 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
             'printf "%s\\n" "$archive"',
         ]
     )
+    if optional_string(arguments.get("project_lease_path")) and optional_string(
+        arguments.get("project_operation")
+    ):
+        pack_block, _pack_authorization = admit_remote_mutation(
+            arguments,
+            action="remote_collect_vasp_artifacts",
+            command_candidate=canonical_remote_mutation_command(
+                "remote_collect_vasp_artifacts",
+                target=optional_string(arguments.get("target")),
+                remote_workdir=remote_workdir,
+                artifacts=existing_remote_artifacts,
+                operation=optional_string(arguments.get("project_operation")),
+            ),
+            target=normalize_remote_target(optional_string(arguments.get("target"))),
+            remote_paths=[remote_workdir, *resolved_artifact_paths],
+            timeout_seconds=int(arguments.get("timeout_seconds") or 600),
+            expected_artifacts=artifact_names,
+            side_effect_level="P4_remote_file_write",
+        )
+    else:
+        pack_block = None
+    if pack_block:
+        return pack_block
     pack_result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command="bash -lc " + quote_linux(pack_command),
@@ -24314,6 +25255,25 @@ def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
             "timeout_seconds": arguments.get("timeout_seconds") or 600,
         }
     )
+    if optional_string(arguments.get("project_lease_path")) and optional_string(
+        arguments.get("project_operation")
+    ):
+        cleanup_block, _cleanup_authorization = admit_remote_mutation(
+            arguments,
+            action="remote_collect_vasp_artifacts",
+            command_candidate=canonical_remote_mutation_command(
+                "remote_collect_vasp_artifacts_cleanup", remote_archive=remote_archive
+            ),
+            target=normalize_remote_target(optional_string(arguments.get("target"))),
+            remote_paths=[remote_archive],
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            expected_artifacts=[],
+            side_effect_level="P4_remote_file_write",
+        )
+    else:
+        cleanup_block = None
+    if cleanup_block:
+        return cleanup_block
     cleanup_result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command="bash -lc " + quote_linux(f"rm -f {quote_linux(remote_archive)}"),
@@ -25265,11 +26225,88 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
 
 
 def remote_collect_gaussian_outputs(arguments: JsonDict) -> JsonDict:
-    return collect_named_or_glob_artifacts(
+    backend = str(arguments.get("backend") or "remote").lower()
+    lease_path = optional_string(arguments.get("project_lease_path"))
+    operation = optional_string(arguments.get("project_operation"))
+    if backend == "local" or not lease_path or not operation or arguments.get("dry_run") is True:
+        return collect_named_or_glob_artifacts(
+            arguments,
+            default_artifacts=GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS,
+            manifest_name="gaussian_collect_manifest.json",
+        )
+    remote_workdir = optional_string(arguments.get("remote_workdir"))
+    authorization = validate_project_lease_scope(
+        arguments,
+        target=optional_string(arguments.get("target")),
+        engine="gaussian",
+        operation=operation,
+        remote_paths=[remote_workdir] if remote_workdir else [],
+        resources=dict(arguments.get("resources") or {}),
+    )
+    requested_lease_id = optional_string(arguments.get("lease_id"))
+    if requested_lease_id and requested_lease_id != optional_string(authorization.get("lease_id")):
+        authorization = {
+            **authorization,
+            "status": "denied",
+            "blockers": ["project_lease_identity_mismatch"],
+        }
+    if authorization.get("status") != "authorized":
+        return {
+            "status": "BLOCK",
+            "blockers": authorization.get("blockers") or ["project_lease_required"],
+            "authorization": authorization,
+            "side_effect_level": "P4_remote_file_write",
+            "can_promote_to_success": False,
+        }
+    record_arguments = {
+        "project_lease_path": authorization["lease_path"],
+        "lease_id": authorization["lease_id"],
+        "project_root": arguments.get("project_root"),
+        "run_id": str(arguments.get("run_id") or f"gaussian.collect.{uuid.uuid4().hex}"),
+        "operation": operation,
+        "action": "remote_collect_gaussian_outputs",
+        "engine": "gaussian",
+        "target": optional_string(arguments.get("target")),
+        "task_path": remote_workdir,
+        "remote_paths": [remote_workdir] if remote_workdir else [],
+        "resources": dict(arguments.get("resources") or {}),
+    }
+    started = record_project_execution(
+        {**record_arguments, "event": "started", "status": "started"}
+    )
+    if started.get("status") != "ok":
+        return {
+            "status": "BLOCK",
+            "blockers": started.get("blockers") or ["execution_record_not_saved"],
+            "authorization": started,
+            "side_effect_level": "P4_remote_file_write",
+            "can_promote_to_success": False,
+        }
+    try:
+        result = collect_named_or_glob_artifacts(
         arguments,
         default_artifacts=GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS,
         manifest_name="gaussian_collect_manifest.json",
+        )
+    except Exception as exc:
+        result = {
+            "status": "BLOCK",
+            "blockers": ["remote_collection_failed"],
+            "collection_error": type(exc).__name__,
+        }
+    execution_status = str(result.get("status") or "failed")
+    result["execution_record"] = record_project_execution(
+        {
+            **record_arguments,
+            "event": "completed" if execution_status in {"ok", "completed"} else "failed",
+            "status": execution_status,
+            "result_summary": execution_status,
+        }
     )
+    if result["execution_record"].get("status") != "ok":
+        result["recording_error"] = "project_execution_record_not_saved"
+        result["retry_permitted"] = False
+    return result
 
 
 def gaussian_bundle_stage_files(source: Path, *, recursive: bool) -> list[JsonDict]:
@@ -25670,6 +26707,11 @@ def collect_named_or_glob_artifacts(
             "resources": resources,
             "authorization_ticket": arguments.get("authorization_ticket"),
             "authorization_ticket_path": arguments.get("authorization_ticket_path"),
+            "project_lease_path": arguments.get("project_lease_path"),
+            "lease_id": arguments.get("lease_id"),
+            "project_operation": arguments.get("project_operation"),
+            "project_engine": "gaussian",
+            "project_root": arguments.get("project_root"),
         }
     )
     if pack_result.get("status") not in {"completed", "ok"}:
@@ -25812,8 +26854,27 @@ def _local_vaspkit_profile(arguments: JsonDict) -> JsonDict:
         "version": None,
         "pbe_library": local_vaspkit_pbe_library(),
         "prepare_tasks": list(LOCAL_VASPKIT_PREPARE_TASKS),
+        "prepare_inputs": LOCAL_VASPKIT_PREPARE_INPUTS,
+        "interactive_tasks_local_pty_or_remote_tty": list(LOCAL_VASPKIT_INTERACTIVE_TASKS),
+        "interactive_modes": {
+            "402": {
+                "1": "Fix atoms by atomic indexes or labels",
+                "2": "Fix atoms by layers",
+                "3": "Fix atoms by heights",
+                "4": "Fix atoms from SELECTED_ATOMS_LIST",
+            }
+        },
         "analysis_inputs": LOCAL_VASPKIT_ANALYSIS_INPUTS,
+        "analysis_outputs": LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
+        "spin_output_variants": LOCAL_VASPKIT_SPIN_OUTPUTS,
+        "summary_tasks": list(LOCAL_VASPKIT_SUMMARY_TASKS),
         "analysis_max_total_input_bytes": LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
+        "structure_inputs": LOCAL_VASPKIT_STRUCTURE_INPUTS,
+        "structure_outputs": LOCAL_VASPKIT_STRUCTURE_OUTPUTS,
+        "unverified_local_tasks": LOCAL_VASPKIT_UNVERIFIED_TASKS,
+        "remote_interactive_tasks": {
+            "402": "The menu reads from /dev/tty. Local execution uses the PTY executor and remote execution uses the existing TTY route. Generated POSCAR markers must be read back and match the requested mask.",
+        },
     }
     try:
         path = shutil.which(local_command_path("vaspkit"))
@@ -25837,7 +26898,7 @@ def _local_vaspkit_profile(arguments: JsonDict) -> JsonDict:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {**probe, "available": False, "probe_status": type(exc).__name__}
     version = vaspkit_version_from_output(completed.stdout + completed.stderr)
-    return {
+    result = {
         **probe,
         "available": completed.returncode == 0,
         "version": version,
@@ -25845,6 +26906,87 @@ def _local_vaspkit_profile(arguments: JsonDict) -> JsonDict:
         "probe_status": (
             "failed" if completed.returncode else "observed" if version else "version_unrecognized"
         ),
+    }
+    if arguments.get("include_local_menu_catalog") is True and completed.returncode == 0:
+        result["menu_catalog"] = probe_local_vaspkit_menu_catalog(
+            path, int(arguments.get("timeout_seconds") or 10)
+        )
+    return result
+
+
+_LOCAL_VASPKIT_MENU_SECTIONS = (
+    "1", "2", "3", "4", "5", "6", "7", "8", "11", "21", "23", "25",
+    "26", "28", "31", "42", "44", "51", "62", "65", "68", "71", "72",
+    "74", "78", "84", "91", "92", "95",
+)
+
+
+def probe_local_vaspkit_menu_catalog(executable: str, timeout_seconds: int) -> JsonDict:
+    sections = []
+    task_pattern = re.compile(r"^\s*(\d{3,4})\)\s+(.+?)\s{2,}.*$")
+    for section in _LOCAL_VASPKIT_MENU_SECTIONS:
+        try:
+            result = subprocess.run(
+                [executable],
+                input=f"{section}\n0\n",
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {
+                "status": "incomplete",
+                "failed_section": section,
+                "reason": type(exc).__name__,
+                "sections": sections,
+            }
+        tasks = [
+            {"task_id": match[1], "name": match[2].strip()}
+            for line in result.stdout.splitlines()
+            if (match := task_pattern.match(line)) is not None
+            and len(match[1]) >= 3
+            and match[1].startswith(section.lstrip("0"))
+        ]
+        if result.returncode != 0:
+            return {
+                "status": "incomplete",
+                "failed_section": section,
+                "exit_code": result.returncode,
+                "sections": sections,
+            }
+        sections.append({"section_id": section, "tasks": tasks})
+    registered_ids = {
+        *LOCAL_VASPKIT_PREPARE_TASKS,
+        *LOCAL_VASPKIT_ANALYSIS_INPUTS,
+        *LOCAL_VASPKIT_SUMMARY_TASKS,
+        *LOCAL_VASPKIT_STRUCTURE_INPUTS,
+    }
+    total = sum(len(section["tasks"]) for section in sections)
+    for section in sections:
+        for task in section["tasks"]:
+            if task["task_id"] in registered_ids:
+                route = "bounded_validated"
+            elif task["task_id"] in LOCAL_VASPKIT_INTERACTIVE_TASKS:
+                route = "local_pty_runtime_unverified"
+            elif task["task_id"] in LOCAL_VASPKIT_UNVERIFIED_TASKS:
+                route = "runtime_output_invalid"
+            else:
+                route = "not_registered_locally"
+            if task["task_id"] in LOCAL_VASPKIT_UNVERIFIED_TASKS:
+                task["local_blocker"] = LOCAL_VASPKIT_UNVERIFIED_TASKS[task["task_id"]]
+            task["local_route"] = route
+            task["remote_route"] = "vaspkit_run_task"
+    return {
+        "status": "complete",
+        "section_count": len(sections),
+        "task_count": total,
+        "registered_local_task_count": sum(
+            task["task_id"] in registered_ids
+            for section in sections for task in section["tasks"]
+        ),
+        "sections": sections,
     }
 
 
@@ -25953,41 +27095,347 @@ def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
     }
 
 
+def _local_vaspkit_402_workdir_blocker(
+    *, backend: str, task_id: str | None, task_lines: list[str], workdir_value: object
+) -> JsonDict | None:
+    if backend != "local-wrapper" or task_id != "402":
+        return None
+    workdir_text = optional_string(workdir_value)
+    if not workdir_text:
+        return {"status": "blocked", "blockers": ["vaspkit_402_workdir_required"]}
+    workdir = Path(workdir_text).expanduser()
+    if not workdir.is_absolute() or not workdir.is_dir() or workdir.is_symlink():
+        return {
+            "status": "blocked",
+            "blockers": ["vaspkit_402_workdir_invalid"],
+            "workdir": str(workdir),
+        }
+    filenames = local_vaspkit_402_filenames("\n".join(task_lines))
+    source_name = filenames[0] if filenames else "POSCAR"
+    source = workdir / source_name
+    if source.is_symlink() or not source.is_file() or source.stat().st_size == 0:
+        return {
+            "status": "blocked",
+            "blockers": [
+                "vaspkit_402_poscar_required"
+                if source_name == "POSCAR"
+                else "vaspkit_402_structure_required"
+            ],
+            "missing_inputs": [source_name],
+            "workdir": str(workdir),
+        }
+    return None
+
+
 def vaspkit_run_task(arguments: JsonDict) -> JsonDict:
     task_lines = [str(line) for line in arguments["task_lines"]]
     if not task_lines:
         raise ValueError("task_lines must not be empty")
+    expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
+    backend = str(arguments["backend"]).lower()
+    task_id = next((line.strip() for line in task_lines if line.strip()), None)
+    if backend == "local-wrapper":
+        task_id = local_vaspkit_task_id([], "\n".join(task_lines)) or task_id
+        if blocker := _local_vaspkit_402_workdir_blocker(
+            backend=backend,
+            task_id=task_id,
+            task_lines=task_lines,
+            workdir_value=arguments.get("workdir"),
+        ):
+            return blocker
+    if arguments.get("verify_analysis"):
+        if backend != "remote" or len(task_lines) != 1 or task_id not in LOCAL_VASPKIT_ANALYSIS_INPUTS:
+            return {"status": "blocked", "blockers": ["remote_vaspkit_analysis_task_unsupported"]}
+        return _run_verified_remote_vaspkit_analysis(task_id, arguments)
+    direct_local_task = (
+        backend == "local-wrapper"
+        and task_id in {
+            *LOCAL_VASPKIT_ANALYSIS_INPUTS,
+            *LOCAL_VASPKIT_STRUCTURE_INPUTS,
+            *LOCAL_VASPKIT_SUMMARY_TASKS,
+        }
+        and len(task_lines) == 1
+    )
+    if direct_local_task:
+        args = ["-task", task_id]
+        stdin_text = None
+    else:
+        args = []
+        stdin_text = "\n".join(task_lines) + "\n"
+    if backend == "local-wrapper":
+        expected_outputs = local_vaspkit_default_outputs(
+            task_id,
+            expected_outputs,
+            workdir=optional_string(arguments.get("workdir")),
+            stdin_text=stdin_text,
+        )
     result = run_backend_command_with_input(
-        backend=str(arguments["backend"]),
+        backend=backend,
         executable="vaspkit",
-        args=[],
-        stdin_text="\n".join(task_lines) + "\n",
+        args=args,
+        stdin_text=stdin_text,
         workdir=optional_string(arguments.get("workdir")),
         target=optional_string(arguments.get("target")),
         timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        expected_outputs=expected_outputs,
         tool_id="vaspkit",
         tty=bool(arguments.get("tty")),
     )
+    result = verify_local_vaspkit_preparation(task_id, arguments, result)
+    if backend == "local-wrapper" and task_id == "104" and result.get("status") == "completed":
+        result = verify_local_vaspkit_potcar(result, arguments)
     return _verify_vaspkit_generated_kpoints(arguments, result)
+
+
+def _run_verified_remote_vaspkit_analysis(task_id: str, arguments: JsonDict) -> JsonDict:
+    from vaspkit_remote import analysis_script
+
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    configured_root, root_error = remote_project_root_for_target(target)
+    root = optional_string(arguments.get("remote_root")) or configured_root
+    workdir = optional_string(arguments.get("workdir"))
+    if not root or not workdir:
+        return {
+            "status": "blocked",
+            "blockers": [root_error or "vaspkit_remote_workdir_and_root_required"],
+        }
+    blocker = remote_read_path_blocker(workdir, remote_root=root)
+    if blocker or posixpath.normpath(workdir) == posixpath.normpath(root):
+        return {"status": "blocked", "blockers": [blocker or "vaspkit_remote_workdir_required"]}
+    timeout = int(arguments.get("timeout_seconds") or 600)
+    inputs = list(LOCAL_VASPKIT_ANALYSIS_INPUTS[task_id])
+    if task_id == "116":
+        # 1.3.0 reads DOSCAR by element. Later releases also check PROCAR.
+        inputs.remove("PROCAR")
+    script = analysis_script(
+        root=posixpath.normpath(root), workdir=posixpath.normpath(workdir), task=task_id,
+        inputs=inputs, outputs=list(LOCAL_VASPKIT_ANALYSIS_OUTPUTS.get(task_id, ())),
+        timeout=timeout,
+    )
+    transport = run_remote_process(
+        target=target, remote_command="bash -lc " + quote_linux(script),
+        timeout_seconds=timeout + 10, expected_outputs=[], tool_id="vaspkit",
+        side_effect_level="P4_remote_write",
+    )
+    try:
+        result = json.loads(str(transport.get("stdout") or ""))
+    except ValueError:
+        result = None
+    transport_info = {
+        key: transport[key]
+        for key in ("target", "execution_location", "transport", "transport_receipt", "duration_seconds")
+        if key in transport
+    }
+    if transport.get("status") != "completed" or not isinstance(result, dict) or result.get("status") not in {"completed", "failed"}:
+        result = {
+            "status": "failed",
+            "blockers": [transport.get("failure_class") or "remote_vaspkit_analysis_receipt_invalid"],
+            "artifacts": [],
+        }
+    return {
+        **transport_info,
+        **result,
+        "task_id": task_id, "workdir": workdir, "required_inputs": inputs,
+        "execution_performed": transport.get("exit_code") is not None or transport.get("failure_class") == "timeout",
+    }
+
+
+def verify_local_vaspkit_preparation(
+    task_id: str | None, arguments: JsonDict, result: JsonDict
+) -> JsonDict:
+    if (
+        str(arguments.get("backend") or "").lower() != "local-wrapper"
+        or task_id not in {"101", "102", "402"}
+        or result.get("status") != "completed"
+    ):
+        return result
+    output_name = {"101": "INCAR", "102": "KPOINTS", "402": LOCAL_VASPKIT_FIXED_STRUCTURE}[task_id]
+    source_name = "POSCAR"
+    if task_id == "402":
+        menu_lines = arguments.get("task_lines") or arguments.get("stdin_lines") or []
+        filenames = local_vaspkit_402_filenames("\n".join(str(line) for line in menu_lines))
+        if filenames is not None:
+            source_name, output_name = filenames
+    path = Path(str(arguments.get("workdir") or "")) / output_name
+    try:
+        raw = path.read_bytes()
+        if not raw or len(raw) > LOCAL_VASPKIT_ANALYSIS_MAX_BYTES:
+            raise ValueError("vaspkit_output_empty_or_oversized")
+        if task_id == "402":
+            from servers.structure import parse_poscar
+            from servers.vasp import poscar_geometry_matches
+
+            source = parse_poscar(path.parent / source_name)
+            candidate = parse_poscar(path)
+            if not poscar_geometry_matches(source, candidate):
+                raise ValueError("vaspkit_constraint_geometry_changed")
+            flags = candidate["selective_flags"]
+            if not candidate["selective_dynamics"] or not any(not all(row) for row in flags):
+                raise ValueError("vaspkit_no_fixed_atoms_in_readback")
+            if source["selective_dynamics"] and any(
+                not before and after
+                for old_row, new_row in zip(source["selective_flags"], flags, strict=True)
+                for before, after in zip(old_row, new_row, strict=True)
+            ):
+                raise ValueError("vaspkit_existing_constraint_cleared")
+            result["vaspkit_output_verification"] = {
+                "status": "observed", "output": output_name,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "fixed_atom_count": sum(not all(row) for row in flags),
+            }
+            return result
+        if task_id == "101":
+            from servers.vasp import parse_incar_text
+
+            settings = parse_incar_text(raw.decode("utf-8"))
+            if not settings:
+                raise ValueError("vaspkit_incar_output_not_parseable")
+            result["vaspkit_output_verification"] = {
+                "status": "verified",
+                "output": output_name,
+                "active_tag_count": len(settings),
+            }
+            return result
+        lines = raw.decode("utf-8").splitlines()
+        if len(lines) < 5:
+            raise ValueError("vaspkit_kpoints_output_not_parseable")
+        scheme = "Gamma" if lines[2].strip().lower().startswith("g") else "Monkhorst-Pack"
+        from servers.vasp import _vaspkit_grid_mesh
+
+        mesh = _vaspkit_grid_mesh(raw, scheme)
+        if not mesh:
+            raise ValueError("vaspkit_kpoints_output_not_parseable")
+        result["vaspkit_output_verification"] = {
+            "status": "verified",
+            "output": output_name,
+            "centering": scheme,
+            "mesh": mesh,
+            "shift": [0.0, 0.0, 0.0],
+        }
+        return result
+    except (OSError, UnicodeError, ValueError) as exc:
+        return {
+            **result,
+            "status": "failed",
+            "blockers": [str(exc)],
+            "vaspkit_output_verification": {"status": "failed", "output": output_name},
+        }
+
+
+def verify_local_vaspkit_potcar(result: JsonDict, arguments: JsonDict) -> JsonDict:
+    from servers.structure import parse_poscar
+    from servers.vasp import parse_potcar_metadata_bytes
+
+    workdir = Path(str(arguments.get("workdir") or "")).expanduser()
+    poscar_path = workdir / "POSCAR"
+    potcar_path = workdir / "POTCAR"
+    try:
+        if (
+            not workdir.is_absolute()
+            or not poscar_path.is_file()
+            or not potcar_path.is_file()
+            or potcar_path.is_symlink()
+            or potcar_path.stat().st_size > LOCAL_VASPKIT_ANALYSIS_MAX_BYTES
+        ):
+            raise ValueError("vaspkit_potcar_readback_unavailable")
+        structure = parse_poscar(poscar_path)
+        metadata = parse_potcar_metadata_bytes(potcar_path.read_bytes())
+    except (OSError, ValueError) as exc:
+        return {
+            **result,
+            "status": "failed",
+            "blockers": [str(exc) if str(exc).startswith("vaspkit_") else "vaspkit_potcar_readback_invalid"],
+        }
+    expected_symbols = structure.get("symbols") or []
+    if (
+        metadata.get("symbols") != expected_symbols
+        or metadata.get("dataset_end_count") != len(expected_symbols)
+        or not metadata.get("potential_family")
+    ):
+        return {
+            **result,
+            "status": "failed",
+            "blockers": ["vaspkit_potcar_element_order_or_metadata_mismatch"],
+        }
+    result["potcar_readback"] = {
+        "status": "verified",
+        "symbols": metadata["symbols"],
+        "dataset_end_count": metadata["dataset_end_count"],
+        "potential_family": metadata["potential_family"],
+        "potential_mapping": metadata["potential_mapping"],
+        "byte_size": metadata["byte_size"],
+        "sha256": metadata["sha256"],
+        "content_redacted": True,
+    }
+    return result
 
 
 def vaspkit_run_command(arguments: JsonDict) -> JsonDict:
     stdin_lines = [str(line) for line in arguments.get("stdin_lines") or []]
     executable = str(arguments.get("executable") or "vaspkit")
+    args = [str(arg) for arg in arguments.get("args") or []]
+    expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
+    task_id = None
+    if str(arguments["backend"]).lower() == "local-wrapper" and Path(executable).name == "vaspkit":
+        task_id = local_vaspkit_task_id(args, "\n".join(stdin_lines) if stdin_lines else None)
+        if blocker := _local_vaspkit_402_workdir_blocker(
+            backend="local-wrapper",
+            task_id=task_id,
+            task_lines=stdin_lines,
+            workdir_value=arguments.get("workdir"),
+        ):
+            return blocker
+        expected_outputs = local_vaspkit_default_outputs(
+            task_id,
+            expected_outputs,
+            workdir=optional_string(arguments.get("workdir")),
+            stdin_text="\n".join(stdin_lines),
+        )
     result = run_backend_command_with_input(
         backend=str(arguments["backend"]),
         executable=executable,
-        args=[str(arg) for arg in arguments.get("args") or []],
+        args=args,
         stdin_text=("\n".join(stdin_lines) + "\n") if stdin_lines else None,
         workdir=optional_string(arguments.get("workdir")),
         target=optional_string(arguments.get("target")),
         timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
+        expected_outputs=expected_outputs,
         tool_id="vaspkit" if str(arguments["backend"]).lower() == "local-wrapper" else Path(executable).name,
         tty=bool(arguments.get("tty")),
     )
+    result = verify_local_vaspkit_preparation(task_id, arguments, result)
+    if task_id == "104" and result.get("status") == "completed":
+        result = verify_local_vaspkit_potcar(result, arguments)
     return _verify_vaspkit_generated_kpoints(arguments, result)
+
+
+def local_vaspkit_default_outputs(
+    task_id: str | None,
+    supplied: list[str],
+    *,
+    workdir: str | None = None,
+    stdin_text: str | None = None,
+) -> list[str]:
+    if supplied:
+        return supplied
+    if task_id == "101":
+        return ["INCAR"]
+    if task_id == "102":
+        return ["KPOINTS"]
+    if task_id == "104":
+        return ["POTCAR"]
+    if task_id in LOCAL_VASPKIT_INTERACTIVE_TASKS:
+        filenames = local_vaspkit_402_filenames(stdin_text)
+        if filenames is not None:
+            return [filenames[1]]
+        return [LOCAL_VASPKIT_FIXED_STRUCTURE]
+    if task_id in {"111"}:
+        return ["TDOS.dat", "ITDOS.dat"]
+    if task_id == "116":
+        return list(local_vaspkit_spin_output_names(task_id, Path(workdir or ".")))
+    if task_id in LOCAL_VASPKIT_ANALYSIS_OUTPUTS:
+        return list(LOCAL_VASPKIT_ANALYSIS_OUTPUTS[task_id])
+    return list(LOCAL_VASPKIT_STRUCTURE_OUTPUTS.get(task_id or "", ()))
 
 
 def _verify_vaspkit_generated_kpoints(arguments: JsonDict, result: JsonDict) -> JsonDict:
@@ -26583,8 +28031,11 @@ def run_backend_command_with_input(
     tty: bool = False,
 ) -> JsonDict:
     normalized = backend.lower()
-    if tty and normalized != "remote":
-        raise ValueError("tty requires backend=remote")
+    if tty and normalized != "remote" and (
+        normalized != "local-wrapper" or tool_id != "vaspkit"
+        or local_vaspkit_task_id(args, stdin_text) not in LOCAL_VASPKIT_INTERACTIVE_TASKS
+    ):
+        raise ValueError("tty requires remote execution or a local VASPKIT interactive task")
     if normalized == "wsl":
         command = wsl_command_line(executable=executable, args=args, workdir=workdir)
         return run_process(
@@ -26619,7 +28070,8 @@ def run_backend_command_with_input(
                     '  if [ -f "$output" ]; then',
                     '    size=$(stat -Lc %s -- "$output" 2>/dev/null || '
                     'stat -Lf %z -- "$output" 2>/dev/null) || size=present',
-                    '    printf "%s\\n" "$size" >&2',
+                    '    digest=$(sha256sum -- "$output" 2>/dev/null | cut -d " " -f 1 || true)',
+                    '    printf "%s|%s\\n" "$size" "$digest" >&2',
                     '  elif [ -e "$output" ]; then',
                     '    printf "present\\n" >&2',
                     "  else",
@@ -26649,7 +28101,8 @@ def run_backend_command_with_input(
                 and len(rows) == 1 + len(expected_outputs)
                 and posixpath.isabs(rows[0])
                 and all(
-                    value in {"missing", "present"} or (value.isascii() and value.isdigit())
+                    value in {"missing", "present"}
+                    or (value.split("|", 1)[0].isascii() and value.split("|", 1)[0].isdigit())
                     for value in rows[1:]
                 )
             ):
@@ -26659,7 +28112,14 @@ def run_backend_command_with_input(
                     {
                         "path": posixpath.normpath(posixpath.join(remote_workdir, output)),
                         "exists": value != "missing",
-                        "size": int(value) if value.isascii() and value.isdigit() else None,
+                        "size": int(value.split("|", 1)[0])
+                        if value.split("|", 1)[0].isascii() and value.split("|", 1)[0].isdigit()
+                        else None,
+                        **(
+                            {"sha256": value.split("|", 1)[1]}
+                            if "|" in value and re.fullmatch(r"[a-f0-9]{64}", value.split("|", 1)[1])
+                            else {}
+                        ),
                     }
                     for output, value in zip(expected_outputs, observed, strict=True)
                 ]
@@ -26672,7 +28132,11 @@ def run_backend_command_with_input(
     if normalized == "local-wrapper":
         if tool_id == "vaspkit":
             task_id = local_vaspkit_task_id(args, stdin_text)
-            if task_id in LOCAL_VASPKIT_ANALYSIS_INPUTS:
+            if (
+                task_id in LOCAL_VASPKIT_ANALYSIS_INPUTS
+                or task_id in LOCAL_VASPKIT_STRUCTURE_INPUTS
+                or task_id in LOCAL_VASPKIT_SUMMARY_TASKS
+            ):
                 source = Path(workdir or "").expanduser()
                 if source.is_absolute():
                     source = source.resolve()

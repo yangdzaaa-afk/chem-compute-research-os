@@ -144,7 +144,8 @@ def test_generic_remote_mutations_require_authorization(monkeypatch: Any) -> Non
         {"target": "default", "scheduler_command": "scancel", "args": ["12345"]}
     )
     assert scheduler_payload["status"] == "BLOCK"
-    assert scheduler_payload["failure_class"] == "authorization_required"
+    assert scheduler_payload["failure_class"] == "remote_namespace_required"
+    assert "authorization_remote_namespace_required" in scheduler_payload["blockers"]
     assert scheduler_payload["side_effect_level"] == "P4_scheduler_mutation"
     assert calls == []
 

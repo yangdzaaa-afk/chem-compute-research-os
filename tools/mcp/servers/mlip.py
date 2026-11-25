@@ -5,6 +5,7 @@ import json
 import math
 import os
 import posixpath
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,11 @@ from chem_mcp_shared import (
     run_remote_process,
 )
 
-from servers.authorization import validate_authorization_ticket_scope
+from servers.authorization import (
+    record_project_execution,
+    validate_authorization_ticket_scope,
+    validate_project_lease_scope,
+)
 
 REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "").strip()
 REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "").strip()
@@ -211,6 +216,10 @@ def tools() -> list[ToolSpec]:
                     "task_id": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                 }
             ),
             handler=mlip_runtime_profile,
@@ -248,6 +257,10 @@ def tools() -> list[ToolSpec]:
                     "dry_run": {"type": "boolean"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                 },
                 required=["structure"],
             ),
@@ -270,6 +283,10 @@ def tools() -> list[ToolSpec]:
                     "dry_run": {"type": "boolean"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                 },
                 required=["structure", "output"],
             ),
@@ -293,6 +310,10 @@ def tools() -> list[ToolSpec]:
                     "dry_run": {"type": "boolean"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                 },
                 required=["structures", "manifest_path"],
             ),
@@ -312,6 +333,10 @@ def tools() -> list[ToolSpec]:
                     "task_id": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                 },
                 required=["manifest_path"],
             ),
@@ -331,6 +356,10 @@ def tools() -> list[ToolSpec]:
                     "task_id": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                 },
                 required=["manifest_path"],
             ),
@@ -350,6 +379,10 @@ def tools() -> list[ToolSpec]:
                     "task_id": {"type": "string"},
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                 },
                 required=["manifest_path"],
             ),
@@ -929,6 +962,17 @@ def _validate_mlip_authorization(
             "action": action,
             "blockers": ["authorization_ticket_path_required"],
         }
+    project_lease_path = optional_string(arguments.get("project_lease_path"))
+    project_operation = optional_string(arguments.get("project_operation"))
+    if project_lease_path and project_operation:
+        return validate_project_lease_scope(
+            arguments,
+            target=optional_string(arguments.get("target")),
+            engine="ml",
+            operation=project_operation,
+            remote_paths=remote_paths or [],
+            resources=(arguments.get("resources") if isinstance(arguments.get("resources"), dict) else None),
+        )
     if ticket_path:
         path = Path(ticket_path).resolve()
         if path.exists():
@@ -1074,6 +1118,37 @@ def _run_mlip_remote_command(
             }
         )
         return path_check
+    project_record_args = None
+    if arguments.get("project_lease_path") and arguments.get("project_operation"):
+        authorization = _validate_mlip_authorization(
+            arguments, action=tool_id, remote_paths=remote_paths
+        )
+        if authorization.get("status") != "authorized":
+            return {
+                "status": "BLOCK",
+                "failure_class": "authorization_required",
+                "blockers": list(authorization.get("blockers") or ["project_lease_required"]),
+                "authorization": authorization,
+                "tool_id": tool_id,
+                "side_effect_level": side_effect_level,
+                "command_preview": guarded_command,
+                "selection": selection,
+                "evidence_boundary": EVIDENCE_BOUNDARY,
+                "can_promote_to_success": False,
+            }
+        project_record_args = {
+            "project_lease_path": authorization.get("lease_path"),
+            "lease_id": authorization.get("lease_id"),
+            "project_root": arguments.get("project_root"),
+            "run_id": str(arguments.get("run_id") or f"{tool_id}.{uuid.uuid4().hex}"),
+            "operation": str(arguments["project_operation"]),
+            "action": tool_id,
+            "engine": "ml",
+            "target": normalize_remote_target(optional_string(arguments.get("target"))),
+            "task_path": remote_paths[0] if remote_paths else None,
+            "remote_paths": remote_paths,
+            "resources": dict(arguments.get("resources") or {}),
+        }
     if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
         assist_check = _validate_assist_remote_score_request(
             arguments=arguments, tool_id=tool_id, side_effect_level=side_effect_level
@@ -1109,6 +1184,23 @@ def _run_mlip_remote_command(
         block["target"] = normalize_remote_target(optional_string(arguments.get("target")))
         block["selection"] = selection
         return block
+    if project_record_args is not None:
+        started = record_project_execution(
+            {**project_record_args, "event": "started", "status": "started"}
+        )
+        if started.get("status") != "ok":
+            return {
+                "status": "BLOCK",
+                "failure_class": "authorization_required",
+                "blockers": list(started.get("blockers") or ["project_lease_required"]),
+                "authorization": started,
+                "tool_id": tool_id,
+                "side_effect_level": side_effect_level,
+                "command_preview": guarded_command,
+                "selection": selection,
+                "evidence_boundary": EVIDENCE_BOUNDARY,
+                "can_promote_to_success": False,
+            }
     result = run_remote_process(
         target=optional_string(arguments.get("target")),
         remote_command=guarded_command,
@@ -1116,7 +1208,18 @@ def _run_mlip_remote_command(
         tool_id=tool_id,
         side_effect_level=side_effect_level,
     )
-    return _wrap_remote_result(result, selection)
+    wrapped = _wrap_remote_result(result, selection)
+    if project_record_args is not None:
+        status = str(result.get("status") or "failed")
+        wrapped["execution_record"] = record_project_execution(
+            {
+                **project_record_args,
+                "event": "completed" if status == "completed" else "failed",
+                "status": status,
+                "result_summary": status,
+            }
+        )
+    return wrapped
 
 
 def _validate_assist_remote_score_request(

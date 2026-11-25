@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 
+import pytest
 from _mcp_test_helpers import (
     call_mcp_tool,
+    import_structure_server,
     import_vasp_server,
     initialize_mcp,
     mcp_request,
@@ -185,6 +188,7 @@ def test_vasp_adsorption_submit_preflight_accepts_exact_explicit_constraint_cont
             "min_adsorbate_slab_distance": 1.0,
             "min_lateral_image_distance": 6.0,
             "min_vacuum_thickness": 12.0,
+            "adsorbate_bond_pairs": [],
         },
         family="adsorption",
         family_workdir=workdir,
@@ -1559,3 +1563,243 @@ Direct
         assert (workdir / "POSCAR").read_text() == poscar
     finally:
         process.kill()
+
+
+def test_composite_catalyst_constraint_policy_keeps_adsorbate_mobile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    structure = import_structure_server()
+    vasp = import_vasp_server()
+    workdir = tmp_path / "composite"
+    workdir.mkdir()
+    poscar = "\n".join(
+        [
+            "Interleaved composite catalyst fixture",
+            "1.0",
+            "10 0 0",
+            "0 10 0",
+            "0 0 20",
+            "Cu",
+            "8",
+            "Cartesian",
+            "0 0 4",
+            "2 2 10",
+            "0 0 6",
+            "2 2 12",
+            "1 1 4",
+            "3 3 10",
+            "3 3 15",
+            "1 1 6",
+        ]
+    ) + "\n"
+    policy = {
+        "layer_tolerance_angstrom": 0.35,
+        "groups": [
+            {
+                "name": "tio2_support",
+                "role": "support",
+                "indices": [0, 2, 4, 7],
+                "constraint": "bottom_layers",
+                "layer_count": 1,
+            },
+            {
+                "name": "silver_nanoparticle",
+                "role": "catalyst_particle",
+                "indices": [1, 3],
+                "constraint": "fixed",
+            },
+            {
+                "name": "cu_active_site",
+                "role": "active_site",
+                "indices": [5],
+                "constraint": "mobile",
+            },
+            {
+                "name": "adsorbate",
+                "role": "adsorbate",
+                "indices": [6],
+                "constraint": "mobile",
+            },
+        ],
+    }
+    source = workdir / "POSCAR.source"
+    source.write_text(poscar, encoding="utf-8")
+    parsed = structure.parse_poscar(source)
+
+    resolved = structure.resolve_selective_dynamics_policy(parsed, policy)
+
+    assert resolved["status"] == "PASS", resolved
+    assert resolved["expected_fixed_indices"] == [0, 1, 3, 4]
+    assert resolved["summary"]["adsorbate_fixed_atom_count"] == 0
+    assert resolved["summary"]["groups"][0]["detected_layer_count"] == 2
+    preview, summary = vasp.apply_selective_dynamics_policy_to_poscar(
+        poscar.encode("utf-8"), policy
+    )
+    assert preview == poscar.encode("utf-8")
+    assert summary["vaspkit_runs"] == []
+    assert summary["planned_menu"] == ["04", "402", "1", "1", "1 2 4 5", "all"]
+
+    def native_output(*, workdir, stdin_text, expected_outputs, **kwargs):
+        assert stdin_text.splitlines() == summary["planned_menu"]
+        assert expected_outputs == ["POSCAR_FIX.vasp"]
+        fixture = Path(workdir) / "POSCAR"
+        assert fixture.read_text() == poscar
+        rows = poscar.splitlines()
+        rows.insert(7, "Selective dynamics")
+        for index, line in enumerate(rows[9:]):
+            rows[9 + index] = line + (" F F F" if index in {0, 1, 3, 4} else " T T T")
+        (fixture.parent / "POSCAR_FIX.vasp").write_text("\n".join(rows) + "\n")
+        return {"status": "completed", "version": "1.5.0", "interactive_transport": "local_pty"}
+
+    monkeypatch.setattr(vasp, "run_local_vaspkit", native_output)
+    constrained, summary = vasp.apply_selective_dynamics_policy_to_poscar(
+        poscar.encode("utf-8"), policy, execute_vaspkit=True,
+    )
+    generated = workdir / "POSCAR"
+    generated.write_bytes(constrained)
+    audited = structure.audit_selective_dynamics_policy(
+        structure.parse_poscar(generated), policy
+    )
+    assert audited["status"] == "PASS", audited
+    assert audited["summary"]["actual_fixed_atom_count"] == 4
+    assert audited["summary"]["adsorbate_fixed_atom_count"] == 0
+    assert summary["vaspkit_runs"][0]["status"] == "verified"
+    assert summary["vaspkit_runs"][0]["interactive_transport"] == "local_pty"
+
+    rows = constrained.decode("utf-8").splitlines()
+    coordinate_start = 9
+    rows[coordinate_start + 6] = "3 3 15 F F F"
+    generated.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    mismatch = structure.audit_selective_dynamics_policy(
+        structure.parse_poscar(generated), policy
+    )
+    assert mismatch["status"] == "BLOCK"
+    assert "selective_dynamics_policy_mask_mismatch" in mismatch["blockers"]
+    assert mismatch["summary"]["adsorbate_fixed_atom_count"] == 0
+
+    def unchanged_output(*, workdir, **kwargs):
+        source = Path(workdir) / "POSCAR"
+        (source.parent / "POSCAR_FIX.vasp").write_bytes(source.read_bytes())
+        return {"status": "completed", "exit_code": 0, "interactive_transport": "local_pty"}
+
+    monkeypatch.setattr(vasp, "run_local_vaspkit", unchanged_output)
+    with pytest.raises(vasp.VaspkitConstraintExecutionError, match="vaspkit_constraint_mask_mismatch"):
+        vasp.apply_selective_dynamics_policy_to_poscar(poscar.encode(), policy, execute_vaspkit=True)
+
+
+def test_local_vaspkit_constraint_runs_in_existing_poscar_directory_and_cleans_sidecars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    vasp = import_vasp_server()
+    workdir = tmp_path / "existing-poscar-folder"
+    workdir.mkdir()
+    poscar = (
+        "Local VASPKIT directory fixture\n1.0\n10 0 0\n0 10 0\n0 0 10\nSi\n2\n"
+        "Direct\n0 0 0\n0.5 0.5 0.5\n"
+    )
+    source = workdir / "POSCAR"
+    source.write_text(poscar, encoding="utf-8")
+    policy = {
+        "groups": [
+            {"name": "support", "role": "support", "indices": [0], "constraint": "fixed"},
+            {"name": "adsorbate", "role": "adsorbate", "indices": [1], "constraint": "mobile"},
+        ]
+    }
+    observed: dict[str, object] = {}
+
+    def native_output(*, workdir, stdin_text, expected_outputs, **kwargs):
+        observed.update(
+            workdir=workdir,
+            stdin_text=stdin_text,
+            expected_outputs=expected_outputs,
+            original_poscar=Path(workdir, "POSCAR").read_text(encoding="utf-8"),
+        )
+        output = (
+            "Local VASPKIT directory fixture\n1.0\n10 0 0\n0 10 0\n0 0 10\nSi\n2\n"
+            "Selective dynamics\nDirect\n0 0 0 F F F\n0.5 0.5 0.5 T T T\n"
+        )
+        Path(workdir, "POSCAR_FIX.vasp").write_text(output, encoding="utf-8")
+        Path(workdir, "SELECTED_ATOMS_LIST").write_text("1\n", encoding="utf-8")
+        return {"status": "completed", "version": "1.5.0", "interactive_transport": "local_pty"}
+
+    monkeypatch.setattr(vasp, "run_local_vaspkit", native_output)
+    generated, summary = vasp.apply_selective_dynamics_policy_to_poscar(
+        poscar.encode("utf-8"),
+        policy,
+        execute_vaspkit=True,
+        working_directory=str(workdir),
+    )
+
+    assert observed["workdir"] == str(workdir)
+    assert observed["expected_outputs"] == ["POSCAR_FIX.vasp"]
+    assert observed["stdin_text"] == "04\n402\n1\n1\n1\nall\n"
+    assert observed["original_poscar"] == poscar
+    assert generated.decode("utf-8").count("F F F") == 1
+    assert not (workdir / "POSCAR_FIX.vasp").exists()
+    assert not (workdir / "SELECTED_ATOMS_LIST").exists()
+    assert source.read_text(encoding="utf-8") == poscar
+    assert summary["generation_source"] == "vaspkit_402_verified"
+
+
+def test_selective_dynamics_policy_supports_vaspkit_z_range_and_mobile_active_site() -> None:
+    structure = import_structure_server()
+    poscar = "\n".join(
+        [
+            "Z range fixture",
+            "1.0",
+            "10 0 0",
+            "0 10 0",
+            "0 0 20",
+            "Cu",
+            "8",
+            "Cartesian",
+            "0 0 4",
+            "2 2 10",
+            "0 0 6",
+            "2 2 12",
+            "1 1 4",
+            "3 3 8",
+            "3 3 15",
+            "1 1 6",
+        ]
+    ) + "\n"
+    with tempfile.TemporaryDirectory(prefix="chem-constraint-test-") as temporary:
+        source = Path(temporary) / "POSCAR"
+        source.write_text(poscar, encoding="utf-8")
+        parsed = structure.parse_poscar(source)
+        policy = {
+            "groups": [
+                {
+                    "name": "support",
+                    "role": "support",
+                    "indices": [0, 2, 4, 7],
+                    "constraint": "mobile",
+                },
+                {
+                    "name": "particle-height-window",
+                    "role": "catalyst_particle",
+                    "indices": [1, 3],
+                    "constraint": "z_range",
+                    "z_min": 9.0,
+                    "z_max": 13.0,
+                },
+                {
+                    "name": "active-site",
+                    "role": "active_site",
+                    "indices": [5],
+                    "constraint": "mobile",
+                },
+                {
+                    "name": "adsorbate",
+                    "role": "adsorbate",
+                    "indices": [6],
+                    "constraint": "mobile",
+                },
+            ]
+        }
+        resolved = structure.resolve_selective_dynamics_policy(parsed, policy)
+        assert resolved["status"] == "PASS", resolved
+        assert resolved["expected_fixed_indices"] == [1, 3]
+        assert next(
+            group for group in resolved["summary"]["groups"] if group["name"] == "adsorbate"
+        )["fixed_atom_count"] == 0

@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 import stat
+import tempfile
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
@@ -291,7 +292,23 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="authorization_check_project_lease",
             description="Check whether a project lease covers an operation.",
-            input_schema=object_schema(project_lease_schema()),
+            input_schema=object_schema(
+                {
+                    **project_lease_schema(),
+                    "resources": object_schema({
+                        "nodes": {"type": "integer", "minimum": 1},
+                        "ntasks": {"type": "integer", "minimum": 1},
+                        "cores": {"type": "integer", "minimum": 1},
+                        "gpus": {"type": "integer", "minimum": 0},
+                        "ngpus": {"type": "integer", "minimum": 0},
+                        "walltime": {"type": "string"},
+                        "mem": {"type": "string"},
+                        "partition": {"type": "string"},
+                        "exclude_nodes": {"type": "array", "items": {"type": "string"}},
+                        "whole_node": {"type": "boolean"},
+                    }),
+                }
+            ),
             handler=authorization_check_project_lease,
         ),
         ToolSpec(
@@ -573,7 +590,20 @@ def authorization_create_project_lease(arguments: JsonDict) -> JsonDict:
     path = assert_confined_ticket_path(
         root / f"{safe_filename(lease_id)}.lease.yaml", approved_root=root
     )
-    path.write_text(yaml.safe_dump(lease, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    payload = yaml.safe_dump(lease, allow_unicode=True, sort_keys=False).encode("utf-8")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=root, prefix=".lease-", delete=False) as handle:
+            temporary_path = Path(handle.name)
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temporary_path, path, follow_symlinks=False)
+    except FileExistsError as error:
+        raise AuthorizationTicketRootPolicyError("project_lease_id_already_exists") from error
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
     return {
         "status": "ok",
         "lease_id": lease_id,
@@ -586,7 +616,9 @@ def authorization_create_project_lease(arguments: JsonDict) -> JsonDict:
 
 def _resolve_project_lease(arguments: JsonDict) -> tuple[Path, Path, str, JsonDict]:
     approved_root, ticket_root_policy_id = configured_approved_ticket_root(arguments)
-    lease_path_value = optional_string(arguments.get("lease_path"))
+    lease_path_value = optional_string(arguments.get("project_lease_path")) or optional_string(
+        arguments.get("lease_path")
+    )
     if lease_path_value:
         candidate = assert_confined_ticket_path(Path(lease_path_value), approved_root=approved_root)
     else:
@@ -611,10 +643,29 @@ def _resolve_project_lease(arguments: JsonDict) -> tuple[Path, Path, str, JsonDi
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_policy_mismatch")
     if not candidate.is_relative_to(root):
         raise AuthorizationTicketRootPolicyError("authorization_ticket_root_binding_mismatch")
+    revocation_path = _project_lease_revocation_path(candidate, root=root)
+    if revocation_path.exists():
+        if revocation_path.is_symlink() or not revocation_path.is_file():
+            raise AuthorizationTicketRootPolicyError("project_lease_revocation_record_invalid")
+        try:
+            revocation = json.loads(revocation_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise AuthorizationTicketRootPolicyError("project_lease_revocation_record_invalid") from error
+        if not isinstance(revocation, dict) or revocation.get("lease_id") != lease.get("authorization_id"):
+            raise AuthorizationTicketRootPolicyError("project_lease_revocation_record_invalid")
+        lease["revoked_at"] = revocation.get("revoked_at")
+        lease["revocation_reason"] = revocation.get("reason")
     current_project_root = resolve_project_root(optional_string(arguments.get("project_root")))
     if Path(str(lease.get("project_root") or "")).resolve() != current_project_root:
         raise AuthorizationTicketRootPolicyError("project_lease_project_mismatch")
     return candidate, root, ticket_root_policy_id, lease
+
+
+def _project_lease_revocation_path(lease_path: Path, *, root: Path) -> Path:
+    lease_id = lease_path.name.removesuffix(".lease.yaml")
+    return assert_confined_ticket_path(
+        root / f"{safe_filename(lease_id)}.revocation.json", approved_root=root
+    )
 
 
 def authorization_check_project_lease(arguments: JsonDict) -> JsonDict:
@@ -649,6 +700,19 @@ def authorization_check_project_lease(arguments: JsonDict) -> JsonDict:
         blockers.append("project_lease_operation_not_allowed")
     remote_root = optional_string(lease.get("remote_root"))
     remote_path_allowed = True
+    if any(
+        not normalize_path_text(value).startswith("/")
+        or ".." in PurePosixPath(normalize_path_text(value)).parts
+        for value in remote_paths
+    ):
+        remote_path_allowed = False
+        blockers.append("project_lease_remote_path_invalid")
+    if remote_paths and remote_root and (
+        not normalize_path_text(remote_root).startswith("/")
+        or ".." in PurePosixPath(normalize_path_text(remote_root)).parts
+    ):
+        remote_path_allowed = False
+        blockers.append("project_lease_remote_root_invalid")
     if remote_paths and not remote_root:
         remote_path_allowed = False
         blockers.append("project_lease_remote_root_missing")
@@ -659,6 +723,25 @@ def authorization_check_project_lease(arguments: JsonDict) -> JsonDict:
         )
         if not remote_path_allowed:
             blockers.append("project_lease_remote_path_out_of_scope")
+    resources = arguments.get("resources")
+    resource_scope = {"request": {}, "limits": {}, "blockers": []}
+    if isinstance(resources, dict):
+        resource_scope = evaluate_resource_scope(lease, resources)
+        blockers.extend(resource_scope["blockers"])
+    expected_artifacts = arguments.get("expected_artifacts")
+    artifact_scope = {"request": [], "allowed": lease.get("expected_artifacts") or [], "blockers": []}
+    if expected_artifacts is not None:
+        if not isinstance(expected_artifacts, list) or any(
+            not isinstance(item, str) or not item.strip() for item in expected_artifacts
+        ):
+            artifact_scope = {
+                "request": [],
+                "allowed": lease.get("expected_artifacts") or [],
+                "blockers": ["authorization_artifact_scope_invalid"],
+            }
+        else:
+            artifact_scope = evaluate_artifact_scope(lease, expected_artifacts)
+        blockers.extend(artifact_scope["blockers"])
     return {
         "status": "authorized" if not blockers else "denied",
         "lease_id": lease.get("authorization_id"),
@@ -668,6 +751,11 @@ def authorization_check_project_lease(arguments: JsonDict) -> JsonDict:
         "project_root": lease.get("project_root"),
         "target": lease.get("target"),
         "engines": lease.get("engines") or [],
+        "resource_limits": {
+            **(lease.get("resource_limits") or {}),
+            "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
+        },
+        "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
         "allowed_operations": lease.get("allowed_operations") or [],
         "expired": expired,
         "revoked": revoked,
@@ -677,6 +765,8 @@ def authorization_check_project_lease(arguments: JsonDict) -> JsonDict:
         "remote_root": remote_root,
         "remote_paths": remote_paths,
         "remote_path_allowed": remote_path_allowed,
+        "resource_scope": resource_scope,
+        "artifact_scope": artifact_scope,
         "blockers": blockers,
     }
 
@@ -717,8 +807,19 @@ def validate_project_lease_scope(
     engine: str | None = None,
     operation: str = "prepare",
     remote_paths: list[str] | None = None,
+    resources: JsonDict | None = None,
+    expected_artifacts: list[str] | None = None,
 ) -> JsonDict:
     """Validate a project lease without exposing its internal file format to callers."""
+
+    requested_resources = resources if resources is not None else arguments.get("resources")
+    if requested_resources is not None and not isinstance(requested_resources, dict):
+        return {
+            "status": "denied",
+            "mode": "project_lease",
+            "action": operation,
+            "blockers": ["authorization_resource_scope_invalid"],
+        }
 
     lease_path = optional_string(arguments.get("project_lease_path")) or optional_string(
         arguments.get("lease_path")
@@ -748,6 +849,10 @@ def validate_project_lease_scope(
         "engine": engine,
         "operation": operation,
         "remote_paths": remote_paths or [],
+        "resources": requested_resources,
+        "expected_artifacts": expected_artifacts
+        if expected_artifacts is not None
+        else arguments.get("expected_artifacts"),
     }
     try:
         result = authorization_check_project_lease(check_arguments)
@@ -773,6 +878,146 @@ def validate_project_lease_scope(
         "action": operation,
         # A lease_id-only call resolves the path inside the check; keep it.
         "lease_path": lease_path or result.get("lease_path"),
+    }
+
+
+def record_project_execution(arguments: JsonDict) -> JsonDict:
+    """Validate a project lease and append one immutable execution-log event."""
+    event = optional_string(arguments.get("event"))
+    if event not in {"started", "completed", "failed"}:
+        return {"status": "denied", "blockers": ["project_execution_event_invalid"]}
+    required = ("run_id", "operation", "engine", "target")
+    if any(not optional_string(arguments.get(name)) for name in required):
+        return {"status": "denied", "blockers": ["project_execution_identity_required"]}
+    resources = arguments.get("resources")
+    if resources is not None and not isinstance(resources, dict):
+        return {"status": "denied", "blockers": ["authorization_resource_scope_invalid"]}
+    remote_paths = arguments.get("remote_paths") or []
+    if not isinstance(remote_paths, list) or any(not optional_string(path) for path in remote_paths):
+        return {"status": "denied", "blockers": ["project_execution_remote_paths_invalid"]}
+    if event == "started":
+        checked = validate_project_lease_scope(
+            arguments,
+            target=str(arguments["target"]),
+            engine=str(arguments["engine"]),
+            operation=str(arguments["operation"]),
+            remote_paths=[str(path) for path in remote_paths],
+            resources=resources,
+            expected_artifacts=arguments.get("expected_artifacts"),
+        )
+        if checked.get("status") != "authorized":
+            return {**checked, "status": "denied"}
+    else:
+        try:
+            lease_path_value, ticket_root, _policy_id, lease = _resolve_project_lease(arguments)
+        except (AuthorizationTicketRootPolicyError, FileNotFoundError) as error:
+            code = error.code if isinstance(error, AuthorizationTicketRootPolicyError) else "project_lease_path_missing"
+            return {"status": "denied", "blockers": [code]}
+        requested_lease_id = optional_string(arguments.get("lease_id"))
+        if requested_lease_id and requested_lease_id != lease.get("authorization_id"):
+            return {"status": "denied", "blockers": ["project_lease_identity_mismatch"]}
+        checked = {
+            "status": "authorized",
+            "lease_id": lease.get("authorization_id"),
+            "lease_path": str(lease_path_value),
+            "ticket_root": str(ticket_root),
+            "target": lease.get("target"),
+            "project_root": lease.get("project_root"),
+        }
+    lease_id = str(checked.get("lease_id") or "")
+    lease_path = Path(str(checked.get("lease_path") or ""))
+    ticket_root = Path(str(checked.get("ticket_root") or ""))
+    if not lease_id or not lease_path.is_file() or not ticket_root.is_dir():
+        return {"status": "denied", "blockers": ["project_lease_path_missing"]}
+    record_path = assert_confined_ticket_path(
+        lease_path.parent / f"{safe_filename(lease_id)}.project-execution.jsonl",
+        approved_root=ticket_root,
+    )
+    record = {
+        "lease_id": lease_id,
+        "run_id": str(arguments["run_id"]),
+        "event": event,
+        "status": optional_string(arguments.get("status")) or event,
+        "operation": str(arguments["operation"]),
+        "action": optional_string(arguments.get("action")),
+        "engine": str(arguments["engine"]),
+        "target": str(arguments["target"]),
+        "task_path": optional_string(arguments.get("task_path")),
+        "remote_paths": list(dict.fromkeys(str(path) for path in remote_paths)),
+        "resources": dict(resources or {}),
+        "job_id": optional_string(arguments.get("job_id")),
+        "job_ids": [str(item) for item in arguments.get("job_ids") or []],
+        "result_summary": optional_string(arguments.get("result_summary")),
+        "recorded_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "execution_source": "mcp",
+    }
+    try:
+        serialized_record_line = json.dumps(record, ensure_ascii=False, allow_nan=False) + "\n"
+    except (TypeError, ValueError):
+        return {"status": "denied", "blockers": ["project_execution_record_invalid"]}
+    try:
+        from chem_compute_ops._file_lock import project_file_lock
+
+        with project_file_lock(record_path):
+            if record_path.is_symlink():
+                return {"status": "denied", "blockers": ["project_execution_log_symlink"]}
+            if event != "started":
+                if not record_path.exists() or not record_path.is_file():
+                    return {"status": "denied", "blockers": ["project_execution_started_event_required"]}
+                started_record = None
+                terminal_found = False
+                with record_path.open(encoding="utf-8") as handle:
+                    for existing_line in handle:
+                        try:
+                            existing = json.loads(existing_line)
+                        except json.JSONDecodeError:
+                            return {"status": "denied", "blockers": ["project_execution_log_invalid"]}
+                        if not isinstance(existing, dict) or existing.get("run_id") != record["run_id"]:
+                            continue
+                        if existing.get("event") == "started":
+                            started_record = existing
+                        if existing.get("event") in {"completed", "failed"}:
+                            terminal_found = True
+                if started_record is None:
+                    return {"status": "denied", "blockers": ["project_execution_started_event_required"]}
+                if terminal_found:
+                    return {"status": "denied", "blockers": ["project_execution_terminal_event_exists"]}
+                identity_fields = (
+                    "lease_id",
+                    "run_id",
+                    "operation",
+                    "engine",
+                    "target",
+                    "task_path",
+                    "remote_paths",
+                    "resources",
+                )
+                if any(started_record.get(name) != record.get(name) for name in identity_fields):
+                    return {"status": "denied", "blockers": ["project_execution_identity_mismatch"]}
+            flags = os.O_CREAT | os.O_APPEND | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+            descriptor = os.open(record_path, flags, 0o600)
+            try:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    return {"status": "denied", "blockers": ["project_execution_log_not_regular"]}
+                with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
+                    descriptor = -1
+                    handle.write(serialized_record_line)
+                    handle.flush()
+            finally:
+                if descriptor >= 0:
+                    os.close(descriptor)
+    except (OSError, ValueError) as error:
+        return {
+            "status": "denied",
+            "blockers": ["project_execution_log_write_failed"],
+            "error_type": type(error).__name__,
+        }
+    return {
+        "status": "ok",
+        "lease_id": lease_id,
+        "record_path": str(record_path),
+        "record": record,
+        "authorization": checked,
     }
 
 
@@ -945,16 +1190,50 @@ def authorization_revoke_project_lease(arguments: JsonDict) -> JsonDict:
             "already_revoked": True,
             "lease_path": str(path),
         }
-    lease["revoked_at"] = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-    lease["revocation_reason"] = str(arguments["reason"])
-    path.write_text(yaml.safe_dump(lease, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    revoked_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    revocation_path = _project_lease_revocation_path(path, root=root)
+    revocation = {
+        "schema_version": "chem.compute.project-lease-revocation.v1",
+        "lease_id": lease.get("authorization_id"),
+        "revoked_at": revoked_at,
+        "reason": str(arguments["reason"]),
+    }
+    payload = json.dumps(revocation, ensure_ascii=False, sort_keys=True) + "\n"
+    temporary_path: Path | None = None
+    try:
+        if revocation_path.exists() or revocation_path.is_symlink():
+            if revocation_path.is_symlink() or not revocation_path.is_file():
+                raise AuthorizationTicketRootPolicyError("project_lease_revocation_record_invalid")
+            return {
+                "status": "ok",
+                "lease_id": lease.get("authorization_id"),
+                "already_revoked": True,
+                "lease_path": str(path),
+            }
+        with tempfile.NamedTemporaryFile(dir=root, prefix=".revocation-", delete=False) as handle:
+            temporary_path = Path(handle.name)
+            handle.write(payload.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temporary_path, revocation_path, follow_symlinks=False)
+    except FileExistsError:
+        return {
+            "status": "ok",
+            "lease_id": lease.get("authorization_id"),
+            "already_revoked": True,
+            "lease_path": str(path),
+        }
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
     return {
         "status": "ok",
         "lease_id": lease.get("authorization_id"),
         "lease_path": str(path),
         "ticket_root": str(root),
         "ticket_root_policy_id": ticket_root_policy_id,
-        "revoked_at": lease["revoked_at"],
+        "revoked_at": revoked_at,
+        "revocation_path": str(revocation_path),
     }
 
 
@@ -2021,9 +2300,13 @@ def path_in_scope(path_value: str, scope: str) -> bool:
 
 
 def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
-    request = {
+    gpu_key = "gpus" if "gpus" in resources else "ngpus"
+    gpu_value = resources.get(gpu_key)
+    gpu_valid = gpu_key not in resources or (type(gpu_value) is int and gpu_value >= 0)
+    request: JsonDict = {
         "nodes": positive_int(resources.get("nodes")),
         "ntasks": positive_int(resources.get("ntasks") or resources.get("cores")),
+        "gpus": gpu_value if gpu_valid and gpu_key in resources else None,
         "walltime_seconds": parse_walltime_seconds(optional_string(resources.get("walltime"))),
     }
     budget_text = " ".join(
@@ -2037,9 +2320,12 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
     structured = structured if isinstance(structured, dict) else {}
     structured_nodes = positive_int(structured.get("max_nodes"))
     structured_cpus = positive_int(structured.get("max_cpus"))
+    structured_gpus = structured.get("max_gpus")
+    structured_gpus = structured_gpus if type(structured_gpus) is int and structured_gpus >= 0 else None
     structured_walltime = positive_int(structured.get("max_walltime_minutes"))
     text_nodes = parse_int_limit(budget_text, ["max_nodes", "nodes"])
     text_tasks = parse_int_limit(budget_text, ["max_ntasks", "ntasks", "tasks", "cores", "cpus"])
+    text_gpus = parse_int_limit(budget_text, ["max_gpus", "gpus", "gpu"])
     text_walltime = (
         parse_walltime_seconds(optional_string(ticket.get("walltime_budget")))
         or parse_walltime_limit_seconds(budget_text)
@@ -2049,12 +2335,13 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
         present = [value for value in values if value is not None]
         return min(present) if present else None
 
-    limits = {
+    limits: JsonDict = {
         "max_concurrent_nodes": positive_int(ticket.get("max_concurrent_nodes"))
         or parse_int_limit(budget_text, ["max_concurrent_nodes", "max_project_nodes"])
         or tighter_limit(structured_nodes, text_nodes),
         "nodes": tighter_limit(structured_nodes, text_nodes),
         "ntasks": tighter_limit(structured_cpus, text_tasks),
+        "gpus": tighter_limit(structured_gpus, text_gpus),
         "walltime_seconds": tighter_limit(
             structured_walltime * 60 if structured_walltime is not None else None,
             text_walltime,
@@ -2069,10 +2356,25 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
         blockers.append("authorization_resource_scope_missing")
     elif request["ntasks"] is not None and request["ntasks"] > limits["ntasks"]:
         blockers.append("authorization_resource_budget_exceeded")
-    if request["walltime_seconds"] is not None and limits["walltime_seconds"] is None:
+    if request["gpus"] is not None and limits["gpus"] is None:
+        blockers.append("authorization_gpu_scope_missing")
+    elif request["gpus"] is not None and request["gpus"] > limits["gpus"]:
+        blockers.append("authorization_gpu_budget_exceeded")
+    if not gpu_valid:
+        blockers.append("authorization_gpu_scope_invalid")
+    unlimited_requested = str(resources.get("walltime") or "").strip().upper() == "UNLIMITED"
+    unlimited_authorized = str(ticket.get("walltime_budget") or "").strip().upper() == "UNLIMITED"
+    if unlimited_requested and limits["walltime_seconds"] is not None:
+        blockers.append("authorization_walltime_budget_exceeded")
+    elif (
+        not unlimited_authorized
+        and limits["walltime_seconds"] is None
+        and (unlimited_requested or request["walltime_seconds"] is not None)
+    ):
         blockers.append("authorization_walltime_scope_missing")
     elif (
         request["walltime_seconds"] is not None
+        and limits["walltime_seconds"] is not None
         and request["walltime_seconds"] > limits["walltime_seconds"]
     ):
         blockers.append("authorization_walltime_budget_exceeded")

@@ -36,7 +36,9 @@ from remote_log_tail import build_remote_log_tail_command, decode_remote_log_tai
 
 from servers.authorization import (
     authorization_record_execution,
+    record_project_execution,
     validate_authorization_ticket_scope,
+    validate_project_lease_scope,
 )
 from servers.remote_cluster import parse_sacct_jobs
 
@@ -117,6 +119,10 @@ def tools() -> list[ToolSpec]:
                     "analysis_selection": {"type": "string", "minLength": 1, "maxLength": 120},
                     "analysis_index_path": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_root": {"type": "string"},
                     "execute": {"type": "boolean"},
                     "run_id": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
@@ -267,6 +273,58 @@ def _gromacs_execution_mode(arguments: JsonDict) -> ExecutionMode:
     )
 
 
+def _gromacs_project_log_arguments(
+    arguments: JsonDict, *, plan: JsonDict, run_id: str
+) -> JsonDict | None:
+    lease_path = optional_string(arguments.get("project_lease_path"))
+    operation = optional_string(arguments.get("project_operation"))
+    if not lease_path or not operation:
+        return None
+    remote_paths = [str(plan["remote_workdir"])]
+    if plan.get("operation") != "analyze" or plan.get("analysis_kind") in {"msd", "rdf"}:
+        remote_paths.append(str(plan["tpr_path"]))
+    if plan.get("analysis_source_path"):
+        remote_paths.append(str(plan["analysis_source_path"]))
+    if plan.get("analysis_index_path"):
+        remote_paths.append(str(plan["analysis_index_path"]))
+    return {
+        "project_lease_path": lease_path,
+        "lease_id": arguments.get("lease_id"),
+        "project_root": arguments.get("project_root"),
+        "run_id": run_id,
+        "operation": operation,
+        "action": str(plan.get("operation") or "md_engine_gromacs_run"),
+        "engine": "md",
+        "target": str(plan["target"]),
+        "task_path": str(plan["remote_workdir"]),
+        "remote_paths": list(dict.fromkeys(remote_paths)),
+        "resources": dict(plan.get("resources") or {}),
+        "job_id": plan.get("job_id"),
+    }
+
+
+def _record_gromacs_project_event(
+    arguments: JsonDict,
+    *,
+    plan: JsonDict,
+    run_id: str,
+    event: str,
+    status: str,
+    result_summary: str | None = None,
+) -> JsonDict | None:
+    record_arguments = _gromacs_project_log_arguments(arguments, plan=plan, run_id=run_id)
+    if record_arguments is None:
+        return None
+    return record_project_execution(
+        {
+            **record_arguments,
+            "event": event,
+            "status": status,
+            "result_summary": result_summary or status,
+        }
+    )
+
+
 def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
     """Run a bounded GROMACS request through the cluster-provided executable.
 
@@ -367,6 +425,7 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
 
     mode = _gromacs_execution_mode(arguments)
     daily_bounded_submit = authorization.get("status") == "not_required"
+    project_record = _gromacs_project_log_arguments(arguments, plan=plan, run_id=run_id)
     record_arguments = {
         "ticket_path": optional_string(arguments.get("authorization_ticket_path")),
         "command": "md_engine_gromacs_run",
@@ -374,7 +433,11 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
         "run_id": run_id,
     }
     try:
-        if daily_bounded_submit:
+        if project_record is not None:
+            started = _record_gromacs_project_event(
+                arguments, plan=plan, run_id=run_id, event="started", status="started"
+            )
+        elif daily_bounded_submit:
             started = record_daily_execution(
                 arguments,
                 run_id=run_id,
@@ -410,7 +473,16 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
         [] if status == "submitted" else ["gromacs_scheduler_submit_failed_check_lock_before_retry"]
     )
     try:
-        if daily_bounded_submit:
+        if project_record is not None:
+            record = _record_gromacs_project_event(
+                arguments,
+                plan=plan,
+                run_id=run_id,
+                event="completed" if status == "submitted" else "failed",
+                status=status,
+                result_summary=status,
+            )
+        elif daily_bounded_submit:
             record = record_daily_execution(
                 arguments,
                 run_id=run_id,
@@ -854,6 +926,22 @@ def _gromacs_submit_command(plan: JsonDict) -> str:
 
 def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: str) -> JsonDict:
     mode = _gromacs_execution_mode(arguments)
+    remote_paths = [str(plan["remote_workdir"])]
+    if operation != "analyze" or plan.get("analysis_kind") in {"msd", "rdf"}:
+        remote_paths.append(str(plan["tpr_path"]))
+    if plan.get("analysis_source_path"):
+        remote_paths.append(str(plan["analysis_source_path"]))
+    if plan.get("analysis_index_path"):
+        remote_paths.append(str(plan["analysis_index_path"]))
+    if arguments.get("project_lease_path") and arguments.get("project_operation"):
+        return validate_project_lease_scope(
+            arguments,
+            target=str(plan["target"]),
+            engine="md",
+            operation=str(arguments["project_operation"]),
+            remote_paths=remote_paths,
+            resources=dict(plan["resources"]),
+        )
     if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE} and operation == "submit":
         return {
             "status": "not_required",
@@ -872,13 +960,6 @@ def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: st
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     if not ticket_path:
         return {"status": "missing", "blockers": ["authorization_ticket_path_required"]}
-    remote_paths = [str(plan["remote_workdir"])]
-    if operation != "analyze" or plan.get("analysis_kind") in {"msd", "rdf"}:
-        remote_paths.append(str(plan["tpr_path"]))
-    if plan.get("analysis_source_path"):
-        remote_paths.append(str(plan["analysis_source_path"]))
-    if plan.get("analysis_index_path"):
-        remote_paths.append(str(plan["analysis_index_path"]))
     return validate_authorization_ticket_scope(
         ticket_path=ticket_path,
         command_candidates=[
@@ -1069,6 +1150,23 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
             + quote_linux(name)
             + "; fi"
         )
+    project_record = _gromacs_project_log_arguments(arguments, plan=plan, run_id=run_id)
+    if project_record is not None:
+        started = _record_gromacs_project_event(
+            arguments, plan=plan, run_id=run_id, event="started", status="started"
+        )
+        if started and started.get("status") != "ok":
+            return md_engine_boundary_payload(
+                {
+                    "status": "BLOCK",
+                    "operation": "collect",
+                    "run_id": run_id,
+                    "authorization": started,
+                    "blockers": started.get("blockers") or ["execution_record_not_saved"],
+                    "collection_performed": False,
+                },
+                evidence_ceiling="developer_tool_md_gromacs_boundary_only",
+            )
     execution = run_remote_process(
         target=plan["target"],
         remote_command="bash -lc " + quote_linux("\n".join(lines)),
@@ -1086,6 +1184,15 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         remote_workdir=str(plan["remote_workdir"]),
     )
     status = "BLOCK" if missing else ("ok" if execution.get("status") == "completed" else "failed")
+    if project_record is not None:
+        _record_gromacs_project_event(
+            arguments,
+            plan=plan,
+            run_id=run_id,
+            event="completed" if status == "ok" else "failed",
+            status=status,
+            result_summary=status,
+        )
     return md_engine_boundary_payload(
         {
             "status": status,
@@ -1145,6 +1252,23 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         )
 
     command = _gromacs_analysis_command(plan)
+    project_record = _gromacs_project_log_arguments(arguments, plan=plan, run_id=run_id)
+    if project_record is not None:
+        started = _record_gromacs_project_event(
+            arguments, plan=plan, run_id=run_id, event="started", status="started"
+        )
+        if started and started.get("status") != "ok":
+            return md_engine_boundary_payload(
+                {
+                    "status": "BLOCK",
+                    "operation": "analyze",
+                    "run_id": run_id,
+                    "authorization": started,
+                    "blockers": started.get("blockers") or ["execution_record_not_saved"],
+                    "analysis_performed": False,
+                },
+                evidence_ceiling="developer_tool_md_gromacs_boundary_only",
+            )
     execution = run_remote_process(
         target=plan["target"],
         remote_command=command,
@@ -1181,6 +1305,15 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
     if not msd_version_ok:
         blockers = ["gromacs_msd_requires_stable_2025_or_newer"]
     status = "ok" if completed else "failed"
+    if project_record is not None:
+        _record_gromacs_project_event(
+            arguments,
+            plan=plan,
+            run_id=run_id,
+            event="completed" if status == "ok" else "failed",
+            status=status,
+            result_summary=status,
+        )
     analysis_kind = str(plan.get("analysis_kind") or "")
     energy_window = (
         {field: plan[field] for field in ("analysis_start_ps", "analysis_end_ps") if field in plan}

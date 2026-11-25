@@ -8,7 +8,8 @@ import re
 import tempfile
 from pathlib import Path
 
-from chem_compute_core.file_output import write_new_bytes, write_new_text
+import project_remote_inputs
+from chem_compute_core.file_output import write_new_bytes
 from project_remote_inputs import scoped_paths, stage_new_remote_files
 from servers import gaussian, structure
 from servers.gaussian_daily import _input_checks, _memory_mb, daily_gaussian_request_blockers
@@ -122,11 +123,17 @@ def prepare_molecular_input(arguments, executor):
     if request_blockers:
         return {"status": "blocked", "blockers": request_blockers}, info
     project = Path(arguments["project_root"]).resolve()
-    local = Path(
+    local_source = Path(
         arguments.get("local_bundle_dir") or Path(arguments["workdir"]) / "input-bundle"
-    ).resolve()
-    if not local.is_relative_to(project):
+    )
+    local = local_source.resolve()
+    if local_source.is_symlink() or not local.is_relative_to(project):
         return blocked("local_input_outside_project")
+    parent = local_source
+    while parent != project and parent != parent.parent:
+        if parent.is_symlink():
+            return blocked("local_input_bundle_symlink")
+        parent = parent.parent
     try:
         scoped_paths(arguments, str(arguments.get("remote_workdir") or ""))
         path = Path(source) if source else None
@@ -140,8 +147,6 @@ def prepare_molecular_input(arguments, executor):
         if arguments.get("execute") is not True:
             return {"status": "planned", "can_submit": False, "blockers": []}, info
         with tempfile.TemporaryDirectory(prefix=".molecular-prepare-", dir=project) as temporary:
-            if local.exists() or local.is_symlink():
-                return blocked("local_input_bundle_already_exists")
             xyz = Path(temporary) / "geometry.xyz"
             if path:
                 raw = path.read_bytes()
@@ -200,17 +205,62 @@ def prepare_molecular_input(arguments, executor):
             info["local_check"] = audit
             if blockers:
                 return {"status": "blocked", "blockers": blockers}, info
-            local.mkdir(parents=True, exist_ok=False)
+            local_contents = {}
+            if xyz.exists():
+                local_contents["geometry.xyz"] = xyz.read_bytes()
+            if path:
+                local_contents[path.name] = path.read_bytes()
+            local_contents[name] = rendered.text.encode("utf-8")
+            local_hashes = {
+                filename: hashlib.sha256(contents).digest()
+                for filename, contents in local_contents.items()
+            }
+            if arguments.get("project_lease_path") or arguments.get("lease_id"):
+                lease = project_remote_inputs.validate_project_lease_scope(
+                    arguments,
+                    target=arguments.get("target"),
+                    engine="gaussian",
+                    operation="prepare",
+                    remote_paths=[str(arguments.get("remote_workdir") or "")],
+                    resources=resources,
+                )
+                if lease.get("status") != "authorized":
+                    return {
+                        "status": "blocked",
+                        "blockers": lease.get("blockers") or ["project_lease_required"],
+                        "can_submit": False,
+                    }, info
+                arguments = {
+                    **arguments,
+                    "project_lease_path": lease.get("lease_path")
+                    or arguments.get("project_lease_path"),
+                    "lease_id": lease.get("lease_id") or arguments.get("lease_id"),
+                }
+            if local_source.is_symlink():
+                return blocked("local_input_bundle_symlink")
+            if local.exists():
+                if not local.is_dir():
+                    return blocked("local_input_bundle_not_directory")
+                entries = list(local.iterdir())
+                if any(entry.is_symlink() or not entry.is_file() for entry in entries):
+                    return blocked("local_input_bundle_unsafe_entry")
+                if {entry.name for entry in entries} != set(local_contents):
+                    return blocked("local_input_bundle_file_set_mismatch")
+                for filename in local_contents:
+                    existing_bytes = (local / filename).read_bytes()
+                    if hashlib.sha256(existing_bytes).digest() != local_hashes[filename]:
+                        return blocked("local_input_bundle_content_mismatch")
+                info["local_input_bundle_reused"] = True
+            else:
+                local.mkdir(parents=True, exist_ok=False)
+                for filename, contents in local_contents.items():
+                    write_new_bytes(local / filename, contents)
+            output = local / name
             if xyz.exists():
                 retained = local / "geometry.xyz"
-                write_new_bytes(retained, xyz.read_bytes())
                 info["initial_geometry"]["output_path"] = str(retained)
                 info["initial_geometry"]["output_refs"] = [str(retained)]
                 info["initial_geometry"]["input_refs"] = [source] if source else []
-            if path:
-                write_new_bytes(local / path.name, path.read_bytes())
-            output = local / name
-            write_new_text(output, rendered.text, encoding="utf-8")
         info["input_path"] = str(output)
         staged = stage_new_remote_files(
             arguments, executor, {name: output}, engine="gaussian", action="daily_gaussian_prepare"

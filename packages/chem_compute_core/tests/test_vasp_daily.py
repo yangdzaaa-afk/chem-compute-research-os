@@ -364,13 +364,102 @@ def test_daily_vasp_rejects_missing_prepared_identity_entry_before_scheduler(
     assert f"prepared_input_identity_missing:{missing_name}" in result["blockers"]
 
 
-def test_daily_vasp_missing_budget_stops_before_remote_read(daily, monkeypatch) -> None:
+def test_daily_vasp_missing_budget_requires_partition_query(daily, monkeypatch) -> None:
     module, arguments, _, _ = daily
     arguments["resources"].pop("walltime")
     monkeypatch.setattr(
         module.vasp, "vasp_validate_input_set", lambda _: pytest.fail("remote read")
     )
-    assert "explicit_walltime_required" in module.daily_vasp_submit(arguments)["blockers"]
+    monkeypatch.setattr(
+        module,
+        "run_remote_process",
+        lambda **_: {"status": "failed", "stderr": "scontrol unavailable"},
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert "partition_limits_unavailable" in result["blockers"]
+
+
+def test_daily_vasp_omitted_walltime_uses_unlimited_partition_default(daily) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"].pop("walltime")
+    arguments["fixture_partition_stdout"] = (
+        "PartitionName=short DefaultTime=NONE MaxTime=UNLIMITED Nodes=node-a\n"
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert result["status"] == "planned", result
+    assert result["resources"]["walltime"] == "UNLIMITED"
+    assert "#SBATCH --time=" not in result["slurm_script"]
+    assert result["partition_limits"]["effective_walltime"] == "UNLIMITED"
+
+
+@pytest.mark.parametrize(
+    ("default", "maximum", "effective"),
+    [("01:30:00", "04:00:00", "01:30:00"), ("NONE", "2-00:00:00", "48:00:00")],
+)
+def test_daily_vasp_omitted_walltime_uses_partition_default(daily, default, maximum, effective) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"].pop("walltime")
+    arguments["fixture_partition_stdout"] = (
+        f"PartitionName=short MaxTime={maximum} DefaultTime={default} Nodes=node-a\n"
+    )
+    result = module.daily_vasp_submit(arguments)
+    assert result["status"] == "planned", result
+    assert result["resources"]["walltime"] == effective
+    assert f"#SBATCH --time={effective}" in result["slurm_script"]
+
+
+def test_daily_vasp_omitted_walltime_checks_effective_lease_limit(daily, monkeypatch) -> None:
+    from servers.authorization import evaluate_resource_scope
+
+    module, arguments, _, _ = daily
+    arguments["resources"].pop("walltime")
+    arguments.update(dry_run=False, project_lease_path="lease.yaml")
+    monkeypatch.setattr(
+        module, "run_remote_process",
+        lambda **_: {"status": "completed", "stdout": "PartitionName=short DefaultTime=NONE MaxTime=UNLIMITED"},
+    )
+
+    def check_lease(*_, resources, **_kwargs):
+        checked = evaluate_resource_scope(
+            {"resource_budget": "nodes<=1; ntasks<=2", "walltime_budget": "00:05:00"},
+            resources,
+        )
+        return {"status": "denied", "blockers": checked["blockers"]}
+
+    monkeypatch.setattr(module, "validate_project_lease_scope", check_lease)
+    monkeypatch.setattr(module.vasp, "vasp_validate_input_set", lambda _: pytest.fail("remote input read"))
+    result = module.daily_vasp_submit(arguments)
+    assert result["blockers"] == ["authorization_walltime_budget_exceeded"]
+    assert result["submission_performed"] is False
+
+
+def test_daily_vasp_unlimited_walltime_omits_scheduler_time(daily, monkeypatch) -> None:
+    module, arguments, _, _ = daily
+    arguments["resources"]["walltime"] = "UNLIMITED"
+    result = module.daily_vasp_submit(arguments)
+    assert result["status"] == "planned", result
+    assert "#SBATCH --time=" not in result["slurm_script"]
+    assert result["resources"]["walltime"] == "UNLIMITED"
+
+
+def test_reviewed_script_requires_no_time_for_unlimited_walltime(daily) -> None:
+    module, arguments, _, _ = daily
+    resources = {**arguments["resources"], "walltime": "UNLIMITED"}
+    script = (
+        "#!/bin/bash\n#SBATCH --job-name=daily-relax\n#SBATCH --partition=short\n"
+        "#SBATCH --nodelist=node-a\n#SBATCH --nodes=1\n#SBATCH --ntasks=2\n"
+        "set -euo pipefail\n"
+    )
+    digest = hashlib.sha256(script.encode()).hexdigest()
+    assert module.validate_reviewed_slurm_script(script, digest, resources, "daily-relax") == ["node-a"]
+    finite_script = script.replace("#SBATCH --ntasks=2\n", "#SBATCH --ntasks=2\n#SBATCH --time=01:00:00\n")
+    with pytest.raises(ValueError, match="resource_mismatch:time"):
+        module.validate_reviewed_slurm_script(
+            finite_script,
+            hashlib.sha256(finite_script.encode()).hexdigest(),
+            resources,
+            "daily-relax",
+        )
 
 
 def test_daily_vasp_memory_reaches_scheduler_and_authorization(daily, monkeypatch) -> None:

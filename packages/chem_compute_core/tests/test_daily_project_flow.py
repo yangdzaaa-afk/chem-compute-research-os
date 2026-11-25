@@ -33,6 +33,68 @@ def project(monkeypatch, tmp_path):
     return server, args, evidence
 
 
+@pytest.mark.parametrize(("backend", "expected"), [(None, "remote"), ("local", "local")])
+def test_vasp_prepare_infers_remote_path_domain_only_when_backend_omitted(project, monkeypatch, backend, expected):
+    server, args, _ = project
+    args.pop("backend")
+    if backend is not None:
+        args["backend"] = backend
+    workdir = args["remote_root"] + "/formal/daily-1"
+    args["remote_workdir"] = workdir
+
+    def prepare(values, **kwargs):
+        assert kwargs["backend"] == "remote"
+        assert values["remote_workdir"] == workdir
+        return {"status": "planned"}, {}, None
+
+    monkeypatch.setattr(server, "_project_facade_vasp_prepare", prepare)
+    response = server.chem_compute_project_prepare(args)
+    assert response["backend"] == expected
+    if backend is None:
+        assert response["status"] == "planned", response
+    else:
+        assert response["blockers"] == ["remote_workdir_outside_project"]
+
+
+def test_assist_vasp_mcp_receipt_preserves_decision_fields_and_hashes(project):
+    server, _, _ = project
+    identity = {"POSCAR": {"sha256": "c" * 64}}
+    preflight = {
+        "status": "planned", "resources": {"nodes": 1, "ntasks": 2},
+        "input_identity": identity, "slurm_script": "scheduler script",
+        "authorization": {"lease_id": "demo", "status": "authorized", "ticket": "internal"},
+        "input_set": {"structure": {"atom_count": 64, "coordinates": [[0, 0, 0]]}},
+    }
+    payload = {
+        "contract_version": server.PROJECT_FACADE_CONTRACT_VERSION,
+        "action": "prepare", "engine": "vasp", "execution_mode": "assist",
+        "input_identity": identity, "prepare_stages": {
+            "submission_preflight": preflight, "remote_potcar_source": "vaspkit_default",
+        },
+    }
+    result = server.mcp_success_call_result(payload)
+    summary = result.structuredContent["prepare_stages"]
+    assert result.structuredContent["input_identity"] == identity
+    assert summary["remote_potcar_source"] == "vaspkit_default"
+    assert summary["submission_preflight"]["resources"] == preflight["resources"]
+    assert summary["submission_preflight"]["structure"] == {"atom_count": 64}
+    assert summary["submission_preflight"]["authorization"] == {"lease_id": "demo", "status": "authorized"}
+    assert "coordinates" not in result.content[0].text
+    assert server.mcp_success_call_result(payload, full_receipt=True).structuredContent == payload
+
+    scheduler = {"status": "running", "source_observations": [{"source": "squeue"}]}
+    status_payload = {
+        **payload, "action": "status", "details": {
+            "scheduler_observation": scheduler, "monitor_snapshot": {"nodes": ["node-a"]},
+            "progress": {"result": {"tasks": [{"workdir": "/scratch/task", "outcar_tail": "raw"}]}},
+        },
+    }
+    status = server.mcp_success_call_result(status_payload).structuredContent
+    assert status["details"]["scheduler_observation"] == scheduler
+    assert status["details"]["progress"]["tasks"] == [{"workdir": "/scratch/task"}]
+    assert "monitor_snapshot" not in status["details"]
+
+
 @pytest.mark.parametrize("engine", ["vasp", "gaussian"])
 def test_daily_analysis_public_dispatch_accepts_minimal_real_outputs(project, engine):
     server, args, _ = project
@@ -157,7 +219,7 @@ def test_gaussian_daily_observations_are_hash_bound_and_task_appropriate(project
     "engine,action",
     [("vasp", "submit_canonical_vasp_task"), ("gaussian", "submit_canonical_slurm")],
 )
-def test_daily_submit_uses_real_scoped_ticket_and_automatic_records(
+def test_daily_submit_reuses_project_lease_and_records_execution(
     project, monkeypatch, engine, action
 ):
     server, args, evidence = project
@@ -178,15 +240,17 @@ def test_daily_submit_uses_real_scoped_ticket_and_automatic_records(
     calls = []
 
     def submit(values):
-        checked = authorization.validate_authorization_ticket_scope(
-            ticket_path=values["authorization_ticket_path"],
-            command_candidates=[action],
+        checked = authorization.validate_project_lease_scope(
+            values,
             target=values["target"],
+            engine=engine,
+            operation="submit",
             remote_paths=[values["workdir"]],
             resources=values["resources"],
-            expected_artifacts=["OUTCAR"] if engine == "vasp" else ["input.log"],
         )
         assert checked["status"] == "authorized", checked
+        assert values["project_lease_path"] == lease["lease_path"]
+        assert "authorization_ticket_path" not in values
         assert values["dry_run"] is False
         assert "decision_context" not in values
         calls.append(values)
@@ -232,6 +296,59 @@ def test_daily_submit_missing_lease_never_calls_engine(project, monkeypatch):
     result = server.chem_compute_project_submit({**args, "execute": True})
     assert result["status"] == "blocked"
     assert result["execution_performed"] is False
+
+
+def test_vasp_daily_submit_keeps_unlimited_walltime_when_nested_resources_are_partial(
+    project, monkeypatch
+):
+    server, args, _ = project
+    from servers import authorization, vasp_daily
+
+    lease = authorization.authorization_create_project_lease(
+        {
+            **args,
+            "resource_budget": "nodes<=1; ntasks<=2",
+            "walltime_budget": "UNLIMITED",
+            "ttl_seconds": 600,
+            "engines": ["vasp"],
+            "allowed_operations": ["submit"],
+        }
+    )
+    captured = []
+
+    def submit(values):
+        captured.append(values)
+        return {
+            "status": "submitted",
+            "job_id": "unlimited-123",
+            "can_submit": True,
+            "submission_attempted": True,
+            "submission_performed": True,
+        }
+
+    monkeypatch.setattr(vasp_daily, "daily_vasp_submit", submit)
+    result = server.chem_compute_project_submit(
+        {
+            **args,
+            "resources": {
+                **args["resources"],
+                "walltime": "UNLIMITED",
+            },
+            "submit_arguments": {
+                "resources": {
+                    "nodes": 1,
+                    "ntasks": 2,
+                    "partition": "compute",
+                }
+            },
+            "project_lease_path": lease["lease_path"],
+            "execute": True,
+            "background_monitor": False,
+        }
+    )
+
+    assert result["status"] == "submitted", result
+    assert captured[0]["resources"]["walltime"] == "UNLIMITED"
 
 
 @pytest.mark.parametrize("parent_change", ["revoke", "delete", "narrow"])
@@ -393,7 +510,7 @@ def test_scoped_controlled_md_submission_cannot_be_downgraded(project, monkeypat
     assert result["status"] == "blocked"
 
 
-def test_controlled_md_submission_reuses_project_lease_and_derives_ticket(project, monkeypatch):
+def test_controlled_md_submission_reuses_project_lease(project, monkeypatch):
     server, args, _ = project
     from servers import authorization
 
@@ -409,20 +526,24 @@ def test_controlled_md_submission_reuses_project_lease_and_derives_ticket(projec
             **args,
             "ttl_seconds": 600,
             "engines": ["md"],
-            "resource_budget": "nodes<=1; cpus_per_task<=2",
+            "resource_budget": "nodes<=1; ntasks<=2",
             "walltime_budget": "00:02:00",
         }
     )
 
     def submit(**values):
         query = values["arguments"]
-        checked = authorization.validate_authorization_ticket_scope(
-            ticket_path=query["authorization_ticket_path"],
-            command_candidates=["md_engine_gromacs_run"],
+        checked = authorization.validate_project_lease_scope(
+            query,
             target=query["target"],
+            engine="md",
+            operation="submit",
             remote_paths=[query["remote_workdir"]],
+            resources=query.get("resources"),
         )
         assert checked["status"] == "authorized", checked
+        assert query["project_lease_path"] == lease["lease_path"]
+        assert "authorization_ticket_path" not in query
         return {"status": "submitted", "job_id": "123"}
 
     monkeypatch.setattr(server, "_project_facade_engine_call", submit)

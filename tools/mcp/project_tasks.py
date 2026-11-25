@@ -1086,7 +1086,9 @@ def project_task_tools(executor, *, facade=None):
         authorization_record_execution,
         issue_project_operation_ticket,
         project_authorization_scope,
+        record_project_execution,
         validate_authorization_ticket_scope,
+        validate_project_lease_scope,
     )
 
     def blocked(code):
@@ -1271,33 +1273,63 @@ def project_task_tools(executor, *, facade=None):
                 "side_effects_executed": False,
             }
         with project_authorization_scope(arguments.get("project_root")):
-            ticket = issue_project_operation_ticket(
-                arguments,
-                action="cancel_own_job",
-                engine=arguments["engine"],
-                operation="cancel",
-                target=arguments.get("target"),
-                remote_paths=list(dict.fromkeys([workdir, scheduler_workdir])),
-                command_candidates=["scancel"],
+            remote_paths = list(dict.fromkeys([workdir, scheduler_workdir]))
+            run_id = "cancel." + uuid.uuid4().hex
+            project_lease = bool(
+                arguments.get("project_lease_path") or arguments.get("lease_id")
             )
-            if ticket.get("status") != "authorized":
-                return ticket
-            checked = validate_authorization_ticket_scope(
-                ticket_path=ticket["ticket_path"],
-                command_candidates=["cancel_own_job"],
-                target=arguments.get("target"),
-                remote_paths=list(dict.fromkeys([workdir, scheduler_workdir])),
-            )
-            if checked.get("status") != "authorized":
-                return checked
-            record_args = {
-                "ticket_path": ticket["ticket_path"],
-                "target": arguments.get("target"),
-                "run_id": "cancel." + uuid.uuid4().hex,
-                "command": "cancel_own_job",
-                "job_id": requested,
-            }
-            started = authorization_record_execution({**record_args, "status": "started"})
+            if project_lease:
+                checked = validate_project_lease_scope(
+                    arguments,
+                    target=arguments.get("target"),
+                    engine=arguments["engine"],
+                    operation="cancel",
+                    remote_paths=remote_paths,
+                    resources=arguments.get("resources"),
+                )
+                if checked.get("status") != "authorized":
+                    return checked
+                record_args = {
+                    "project_lease_path": checked.get("lease_path"),
+                    "lease_id": checked.get("lease_id"),
+                    "target": arguments.get("target"),
+                    "engine": arguments["engine"],
+                    "operation": "cancel",
+                    "action": "cancel_own_job",
+                    "task_path": workdir,
+                    "remote_paths": remote_paths,
+                    "run_id": run_id,
+                    "job_id": requested,
+                }
+                started = record_project_execution({**record_args, "event": "started"})
+            else:
+                ticket = issue_project_operation_ticket(
+                    arguments,
+                    action="cancel_own_job",
+                    engine=arguments["engine"],
+                    operation="cancel",
+                    target=arguments.get("target"),
+                    remote_paths=remote_paths,
+                    command_candidates=["scancel"],
+                )
+                if ticket.get("status") != "authorized":
+                    return ticket
+                checked = validate_authorization_ticket_scope(
+                    ticket_path=ticket["ticket_path"],
+                    command_candidates=["cancel_own_job"],
+                    target=arguments.get("target"),
+                    remote_paths=remote_paths,
+                )
+                if checked.get("status") != "authorized":
+                    return checked
+                record_args = {
+                    "ticket_path": ticket["ticket_path"],
+                    "target": arguments.get("target"),
+                    "run_id": run_id,
+                    "command": "cancel_own_job",
+                    "job_id": requested,
+                }
+                started = authorization_record_execution({**record_args, "status": "started"})
             if started.get("status") != "ok":
                 return started
             execution = executor(
@@ -1317,9 +1349,19 @@ def project_task_tools(executor, *, facade=None):
                 "side_effects_executed": execution.get("status") == "completed",
                 "scheduler_terminal_confirmed": False,
             }
-            result["execution_record"] = authorization_record_execution(
-                {**record_args, "status": result["status"]}
-            )
+            if project_lease:
+                result["execution_record"] = record_project_execution(
+                    {
+                        **record_args,
+                        "event": "completed" if result["status"] == "cancel_requested" else "failed",
+                        "status": result["status"],
+                        "result_summary": result["status"],
+                    }
+                )
+            else:
+                result["execution_record"] = authorization_record_execution(
+                    {**record_args, "status": result["status"]}
+                )
             save_task_event(arguments, action="cancel", result=result)
             return result
 

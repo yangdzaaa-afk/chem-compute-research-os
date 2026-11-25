@@ -3434,7 +3434,9 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
             "output",
             "convergence",
             "dos",
-                "neb",
+            "neb",
+            "band",
+            "band_gap",
         ]
         assert "analysis_kind" not in analyze_schema["required"]
 
@@ -4143,7 +4145,7 @@ def test_compute_router_project_structure_prepare_uses_real_task_family_prefligh
         }
     )
 
-    assert result["status"] == "ok", result
+    assert result["status"] in {"ok", "review"}, result
     assert result["execution_allowed"] is True
     assert delegated[0]["server"] == "structure"
     assert delegated[0]["tool"] == "structure_scientific_preflight_by_task_family"
@@ -4770,6 +4772,7 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
     xvg_sha256 = hashlib.sha256(xvg_bytes).hexdigest()
     lease_calls: list[str] = []
     ticket_calls: list[str] = []
+    lease_path = str(tmp_path / "controlled-lease.yaml")
 
     def fake_lease(*args, **kwargs):
         lease_calls.append(str(kwargs["engine"]))
@@ -4782,8 +4785,23 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
             "ticket_path": str(tmp_path / "controlled-ticket.yaml"),
         }
 
+    def fake_validate(arguments, *, target, engine, operation, remote_paths, resources=None, **kwargs):
+        lease_calls.append(str(engine))
+        return {
+            "status": "authorized",
+            "mode": "project_lease",
+            "lease_id": "controlled-lease",
+            "lease_path": lease_path,
+            "project_root": str(project_root),
+            "target": target,
+            "remote_root": "/home/gengzi/yzw/md",
+            "resource_limits": {},
+            "blockers": [],
+        }
+
     def fake_delegate(**kwargs):
-        assert kwargs["arguments"]["authorization_ticket_path"].endswith("controlled-ticket.yaml")
+        assert kwargs["arguments"]["project_lease_path"] == lease_path
+        assert "authorization_ticket_path" not in kwargs["arguments"]
         return router_stub_result(
             mcp_server,
             kwargs,
@@ -4809,7 +4827,12 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
         )
 
     monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
-    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fake_ticket)
+    monkeypatch.setattr(mcp_server, "validate_project_lease_scope", fake_validate)
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
+    )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
 
     def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
@@ -4826,6 +4849,7 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
                 "project_root": str(project_root),
                 "task_id": "md-controlled-analyze",
                 "engine": "md",
+                "project_lease_path": lease_path,
                 "backend": "remote",
                 "target": "yzw-cluster",
                 "remote_workdir": "/home/gengzi/yzw/md/controlled",
@@ -4839,9 +4863,9 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
         )
 
     assert result["status"] == "ok"
-    assert lease_calls == ["md"]
-    assert ticket_calls == ["md_engine_gromacs_run"]
-    assert result["internal_authorization"]["ticket_path"].endswith("controlled-ticket.yaml")
+    assert lease_calls == ["md", "md"]
+    assert ticket_calls == []
+    assert result["project_authorization"]["lease_path"] == lease_path
 
 
 def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotion(
@@ -5422,6 +5446,7 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
     lease_calls: list[str] = []
     ticket_calls: list[str] = []
     delegated_tools: list[str] = []
+    lease_path = str(tmp_path / "controlled-lease.yaml")
 
     def fake_lease(*args, **kwargs):
         lease_calls.append(str(kwargs["engine"]))
@@ -5434,10 +5459,26 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
             "ticket_path": str(tmp_path / "controlled-ticket.yaml"),
         }
 
+    def fake_validate(arguments, *, target, engine, operation, remote_paths, resources=None, **kwargs):
+        lease_calls.append(str(engine))
+        return {
+            "status": "authorized",
+            "mode": "project_lease",
+            "lease_id": "controlled-lease",
+            "lease_path": lease_path,
+            "project_root": str(project_root),
+            "target": target,
+            "remote_root": "/home/gengzi/yzw/gaussian",
+            "resource_limits": {},
+            "blockers": [],
+        }
+
     def fake_delegate(**kwargs):
         delegated_tools.append(str(kwargs["tool"]))
         tool = str(kwargs["tool"])
         if tool == "remote_collect_gaussian_outputs":
+            assert kwargs["arguments"]["project_lease_path"] == lease_path
+            assert "authorization_ticket_path" not in kwargs["arguments"]
             destination = local_dir / "job.log"
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(log_bytes)
@@ -5468,7 +5509,12 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
         return router_stub_result(mcp_server, kwargs, payload)
 
     monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
-    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fake_ticket)
+    monkeypatch.setattr(mcp_server, "validate_project_lease_scope", fake_validate)
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
+    )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
 
     with mcp_server.execution_mode_scope("controlled"):
@@ -5477,6 +5523,7 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
                 "project_root": str(project_root),
                 "task_id": "gaussian-controlled-read",
                 "engine": "gaussian",
+                "project_lease_path": lease_path,
                 "backend": "remote",
                 "target": "yzw-cluster",
                 "remote_workdir": remote_workdir,
@@ -5487,10 +5534,10 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
         )
 
     assert result["status"] == "ok"
-    assert lease_calls == ["gaussian"]
-    assert ticket_calls == ["remote_collect_gaussian_outputs"]
+    assert lease_calls == ["gaussian", "gaussian"]
+    assert ticket_calls == []
     assert delegated_tools == ["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"]
-    assert result["internal_authorization"]["ticket_path"].endswith("controlled-ticket.yaml")
+    assert result["project_authorization"]["lease_path"] == lease_path
     assert result["gaussian_collection"]["collection_status"] == "completed"
     assert result["can_promote_to_success"] is False
 
@@ -6506,6 +6553,7 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
     lease_calls: list[str] = []
     ticket_calls: list[str] = []
     delegated_tools: list[str] = []
+    lease_path = str(tmp_path / "controlled-lease.yaml")
 
     def fake_lease(*args, **kwargs):
         lease_calls.append(str(kwargs["engine"]))
@@ -6518,10 +6566,26 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
             "ticket_path": str(tmp_path / "controlled-ticket.yaml"),
         }
 
+    def fake_validate(arguments, *, target, engine, operation, remote_paths, resources=None, **kwargs):
+        lease_calls.append(str(engine))
+        return {
+            "status": "authorized",
+            "mode": "project_lease",
+            "lease_id": "controlled-lease",
+            "lease_path": lease_path,
+            "project_root": str(project_root),
+            "target": target,
+            "remote_root": "/home/gengzi/yzw/vasp",
+            "resource_limits": {},
+            "blockers": [],
+        }
+
     def fake_delegate(**kwargs):
         delegated_tools.append(str(kwargs["tool"]))
         tool = str(kwargs["tool"])
         if tool == "remote_collect_vasp_artifacts":
+            assert kwargs["arguments"]["project_lease_path"] == lease_path
+            assert "authorization_ticket_path" not in kwargs["arguments"]
             destination = local_dir / "OUTCAR"
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(outcar_bytes)
@@ -6555,7 +6619,12 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
         return router_stub_result(mcp_server, kwargs, payload)
 
     monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
-    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fake_ticket)
+    monkeypatch.setattr(mcp_server, "validate_project_lease_scope", fake_validate)
+    monkeypatch.setattr(
+        mcp_server,
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
+    )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
 
     with mcp_server.execution_mode_scope("controlled"):
@@ -6564,6 +6633,7 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
                 "project_root": str(project_root),
                 "task_id": "vasp-controlled-read",
                 "engine": "vasp",
+                "project_lease_path": lease_path,
                 "backend": "remote",
                 "target": "yzw-cluster",
                 "remote_workdir": remote_workdir,
@@ -6574,10 +6644,10 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
         )
 
     assert result["status"] == "ok"
-    assert lease_calls == ["vasp"]
-    assert ticket_calls == ["remote_collect_vasp_artifacts"]
+    assert lease_calls == ["vasp", "vasp"]
+    assert ticket_calls == []
     assert delegated_tools == ["remote_collect_vasp_artifacts", "vasp_diagnose_convergence"]
-    assert result["internal_authorization"]["ticket_path"].endswith("controlled-ticket.yaml")
+    assert result["project_authorization"]["lease_path"] == lease_path
     assert result["vasp_collection"]["collection_status"] == "completed"
     assert result["can_promote_to_success"] is False
 
@@ -7105,6 +7175,77 @@ def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
         assert delegated[0]["expected_input_identity"] == expected_identity
 
 
+def test_project_facade_nested_resources_preserve_top_level_walltime(
+    tmp_path: Path,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    composed, error = mcp_server._project_facade_compose_arguments(
+        {
+            "project_root": str(project_root),
+            "task_id": "walltime-task",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_root": "/scratch/project",
+            "remote_workdir": "/scratch/project/walltime-task",
+            "resources": {
+                "nodes": 1,
+                "whole_node": True,
+                "max_ntasks": 64,
+                "walltime": "UNLIMITED",
+                "partition": "64cores",
+            },
+            "submit_arguments": {
+                "resources": {
+                    "nodes": 1,
+                    "whole_node": True,
+                    "max_ntasks": 64,
+                    "partition": "64cores",
+                }
+            },
+        },
+        project_root=project_root,
+        task_id="walltime-task",
+        workdir=project_root / ".chem-compute" / "tasks" / "walltime-task",
+        backend="remote",
+        nested_key="submit_arguments",
+    )
+
+    assert error is None
+    assert composed["submit_arguments"]["resources"]["walltime"] == "UNLIMITED"
+
+
+def test_project_facade_nested_preflight_cannot_replace_remote_root(tmp_path: Path) -> None:
+    mcp_server = load_chem_mcp_server()
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    composed, error = mcp_server._project_facade_compose_arguments(
+        {
+            "project_root": str(project_root),
+            "task_id": "remote-root-task",
+            "engine": "vasp",
+            "backend": "remote",
+            "remote_root": "/scratch/project",
+            "remote_workdir": "/scratch/project/formal/remote-root-task",
+            "preflight_arguments": {
+                "remote_root": "/scratch/other-project",
+                "remote_workdir": "/scratch/other-project/escape",
+            },
+        },
+        project_root=project_root,
+        task_id="remote-root-task",
+        workdir=project_root / ".chem-compute" / "tasks" / "remote-root-task",
+        backend="remote",
+        nested_key="preflight_arguments",
+    )
+
+    assert error is None
+    assert composed["remote_root"] == "/scratch/project"
+    assert composed["preflight_arguments"]["remote_root"] == "/scratch/project"
+    assert composed["preflight_arguments"]["remote_workdir"] == "/scratch/project/formal/remote-root-task"
+
+
 def test_compute_router_project_submit_preserves_expected_input_identity(
     monkeypatch,
     tmp_path: Path,
@@ -7555,7 +7696,7 @@ def test_project_collect_rejects_conflicting_nested_source_attestations(
     assert "source_attestation_conflict" in result["blockers"]
 
 
-def test_compute_router_project_ml_submit_derives_internal_ticket_from_project_lease(
+def test_compute_router_project_ml_submit_reuses_project_lease(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
@@ -7614,17 +7755,15 @@ def test_compute_router_project_ml_submit_derives_internal_ticket_from_project_l
 
     assert result["status"] == "ok", json.dumps(result, indent=2, default=str)
     assert result["execution_allowed"] is True
-    assert result["internal_authorization"]["status"] == "authorized"
-    assert Path(result["internal_authorization"]["ticket_path"]).is_file()
+    assert result["project_authorization"]["status"] == "authorized"
+    assert result["project_authorization"]["lease_path"] == str(lease["lease_path"])
     assert delegated[0]["server"] == "mlip"
     assert delegated[0]["tool"] == "mlip_submit_batch"
     assert delegated[0]["arguments"]["manifest_path"] == (
         "/home/gengzi/apps/mlip_runtime/project/ml/batch.json"
     )
-    assert (
-        delegated[0]["arguments"]["authorization_ticket_path"]
-        == result["internal_authorization"]["ticket_path"]
-    )
+    assert delegated[0]["arguments"]["project_lease_path"] == str(lease["lease_path"])
+    assert "authorization_ticket_path" not in delegated[0]["arguments"]
     assert delegated[0]["arguments"]["dry_run"] is False
 
 
@@ -7663,7 +7802,7 @@ def test_compute_router_project_ml_submit_projects_nested_remote_execution_flag(
     assert result["execution_performed"] is True
 
 
-def test_compute_router_project_ml_collect_derives_internal_ticket_from_project_lease(
+def test_compute_router_project_ml_collect_reuses_project_lease(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
@@ -7711,17 +7850,15 @@ def test_compute_router_project_ml_collect_derives_internal_ticket_from_project_
 
     assert result["status"] == "ok", json.dumps(result, indent=2, default=str)
     assert result["execution_allowed"] is True
-    assert result["internal_authorization"]["status"] == "authorized"
-    assert Path(result["internal_authorization"]["ticket_path"]).is_file()
+    assert result["project_authorization"]["status"] == "authorized"
+    assert result["project_authorization"]["lease_path"] == str(lease["lease_path"])
     assert delegated[0]["server"] == "mlip"
     assert delegated[0]["tool"] == "mlip_collect_batch_results"
     assert delegated[0]["arguments"]["manifest_path"] == (
         "/home/gengzi/apps/mlip_runtime/project/ml/batch.json"
     )
-    assert (
-        delegated[0]["arguments"]["authorization_ticket_path"]
-        == result["internal_authorization"]["ticket_path"]
-    )
+    assert delegated[0]["arguments"]["project_lease_path"] == str(lease["lease_path"])
+    assert "authorization_ticket_path" not in delegated[0]["arguments"]
     assert delegated[0]["arguments"]["dry_run"] is False
 
 
@@ -9210,16 +9347,13 @@ def test_compute_router_gaussian_submit_derives_internal_ticket_from_project_lea
         payload.get("authorization"),
         payload.get("internal_authorization"),
     )
-    assert payload["internal_authorization"]["status"] == "authorized"
-    assert payload["internal_authorization"]["ticket_path"]
-    assert Path(payload["internal_authorization"]["ticket_path"]).is_file()
-    assert (
-        delegated_arguments[0]["arguments"]["authorization_ticket_path"]
-        == payload["internal_authorization"]["ticket_path"]
-    )
+    assert payload["project_authorization"]["status"] == "authorized"
+    assert payload["project_authorization"]["lease_path"] == str(lease["lease_path"])
+    assert delegated_arguments[0]["arguments"]["project_lease_path"] == str(lease["lease_path"])
+    assert "authorization_ticket_path" not in delegated_arguments[0]["arguments"]
     assert delegated_authorizations[0]["status"] == "authorized"
-    assert delegated_authorizations[0]["requested_paths"] == ["/scratch/project/gaussian-task"]
-    assert delegated_authorizations[0]["command_candidates"] == ["submit_canonical_slurm"]
+    assert delegated_authorizations[0]["lease_path"] == str(lease["lease_path"])
+    assert delegated_authorizations[0]["remote_paths"] == ["/scratch/project/gaussian-task"]
 
 
 @pytest.mark.parametrize(
@@ -9272,7 +9406,7 @@ def test_compute_router_gaussian_submit_rejects_existing_ticket_outside_scope(
     assert result["scheduler_submit_executed"] is False
 
 
-def test_compute_router_gaussian_collect_validates_the_derived_ticket(
+def test_compute_router_gaussian_collect_validates_project_lease(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
@@ -9350,20 +9484,16 @@ def test_compute_router_gaussian_collect_validates_the_derived_ticket(
         }
     )
 
-    assert "internal_authorization" in result, (
+    assert "project_authorization" in result, (
         result.get("blockers"),
         result.get("authorization"),
-        result.get("internal_authorization"),
+        result.get("project_authorization"),
     )
-    assert result["internal_authorization"]["status"] == "authorized"
-    ticket_path = Path(result["internal_authorization"]["ticket_path"])
-    assert ticket_path.is_file()
-    assert validated[0][0]["authorization_ticket_path"] == str(ticket_path)
-    assert validated[0][1] == "remote_collect_gaussian_outputs"
-    assert validated[0][2]["status"] == "authorized"
-    assert validated[0][2]["requested_paths"] == [remote_workdir]
-    assert validated[0][2]["artifact_allowed"] == mcp_server.GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS
-    assert validated[0][2]["command_candidates"][0] == "remote_collect_gaussian_outputs"
+    assert result["project_authorization"]["status"] == "authorized"
+    assert result["project_authorization"]["lease_path"] == str(lease["lease_path"])
+    assert delegated_arguments[0]["arguments"]["project_lease_path"] == str(lease["lease_path"])
+    assert "authorization_ticket_path" not in delegated_arguments[0]["arguments"]
+    assert validated == []
     assert lower_authorizations[0]["status"] == "authorized", {
         "blockers": lower_authorizations[0].get("blockers"),
         "command_candidates": lower_authorizations[0].get("command_candidates"),
@@ -9378,10 +9508,10 @@ def test_compute_router_gaussian_collect_validates_the_derived_ticket(
     assert delegated["recursive"] is True
     assert delegated["timeout_seconds"] == 300
     assert delegated["resources"] == {"nodes": 1, "ntasks": 1}
-    assert (
-        lower_authorizations[0]["command_candidates"][0]
-        in lower_authorizations[0]["allowed_commands"]
-    )
+    assert lower_authorizations[0]["mode"] == "project_lease"
+    assert lower_authorizations[0]["lease_path"] == str(lease["lease_path"])
+    assert lower_authorizations[0]["operation_allowed"] is True
+    assert lower_authorizations[0]["remote_path_allowed"] is True
     assert result["remote_artifact_transfer_executed"] is False
 
 

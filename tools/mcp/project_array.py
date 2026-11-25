@@ -10,6 +10,8 @@ from servers.authorization import (
     authorization_record_execution,
     issue_project_operation_ticket,
     project_authorization_scope,
+    record_project_execution,
+    validate_project_lease_scope,
 )
 
 
@@ -119,7 +121,41 @@ def _submit_project_array(arguments, executor, facade):
         values, _ = hydrate_task(values)
         with project_authorization_scope(values["project_root"]):
             daily = {**values, "workdir": values["remote_workdir"], "dry_run": not execute}
-            if execute:
+            project_lease = bool(
+                values.get("project_lease_path") or values.get("lease_id")
+            )
+            array_remote_paths = [values["remote_workdir"]]
+            if control:
+                array_remote_paths.append(control)
+            if execute and project_lease:
+                checked = validate_project_lease_scope(
+                    values,
+                    target=values["target"],
+                    engine="vasp",
+                    operation="submit",
+                    remote_paths=array_remote_paths,
+                    resources=values.get("resources"),
+                )
+                if checked.get("status") != "authorized":
+                    return checked
+                daily["project_lease_path"] = checked["lease_path"]
+                daily["lease_id"] = checked["lease_id"]
+                records.append(
+                    {
+                        "project_lease_path": checked["lease_path"],
+                        "lease_id": checked["lease_id"],
+                        "project_root": values["project_root"],
+                        "target": values["target"],
+                        "engine": "vasp",
+                        "operation": "submit",
+                        "action": "submit_canonical_vasp_task",
+                        "task_path": values["remote_workdir"],
+                        "remote_paths": array_remote_paths,
+                        "resources": values.get("resources"),
+                        "run_id": "array." + values["task_id"],
+                    }
+                )
+            elif execute:
                 ticket = issue_project_operation_ticket(
                     values,
                     action="submit_canonical_vasp_task",
@@ -175,7 +211,11 @@ def _submit_project_array(arguments, executor, facade):
             },
         )
     for record in records:
-        if authorization_record_execution({**record, "status": "started"}).get("status") != "ok":
+        if record.get("project_lease_path"):
+            started = record_project_execution({**record, "event": "started", "status": "started"})
+        else:
+            started = authorization_record_execution({**record, "status": "started"})
+        if started.get("status") != "ok":
             return {"status": "blocked", "blockers": ["array_execution_record_failed"]}
     # Control directory creation is itself recorded with the existing prepare operation.
     from project_vasp import mutation
@@ -217,7 +257,19 @@ def _submit_project_array(arguments, executor, facade):
             "submission_uncertain": not bool(child),
         }
         task_record_paths.append(save_task_event(values, action="submit", result=event))
-        authorization_record_execution({**record, "status": result["status"], "job_id": child})
+        if record.get("project_lease_path"):
+            record_project_execution(
+                {
+                    **record,
+                    "event": "completed" if result.get("status") == "completed" else "failed",
+                    "status": result["status"],
+                    "job_id": child,
+                    "job_ids": [child] if child else [],
+                    "result_summary": result.get("status"),
+                }
+            )
+        else:
+            authorization_record_execution({**record, "status": result["status"], "job_id": child})
         children.append(
             {
                 "task_id": values["task_id"],
