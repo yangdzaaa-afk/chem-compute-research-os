@@ -38,7 +38,9 @@ from chem_compute_vasp.analyze import (
     VaspRealAdsorptionAnalysisRequest,
     analyze_vasp_real_adsorption_outputs,
 )
+from chem_compute_vasp.charge_difference import planar_charge_difference
 from chem_compute_vasp.daily_science import incar_values
+from chem_compute_vasp.diagnostic_trends import summarize_output_trends
 from chem_compute_vasp.dos import parse_vasp_dos
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.incar_annotations import (
@@ -47,6 +49,8 @@ from chem_compute_vasp.incar_annotations import (
     render_annotated_incar,
 )
 from chem_compute_vasp.incar_catalog import DEFAULT_VASP_VERSION, TAG_CATALOG_SOURCE
+from chem_compute_vasp.magnetic_seeds import element_table_magmom
+from chem_compute_vasp.modeling.adsorbate_vibration import adsorbate_vibration_policy
 from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebBarrierQualificationRequest,
     qualify_vasp_neb_barrier,
@@ -421,7 +425,10 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_diagnose_convergence",
-            description="Classify VASP convergence or runtime failure from output files.",
+            description=(
+                "Classify VASP convergence or runtime failure from output files, including "
+                "force, energy, and timing trends."
+            ),
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
@@ -670,11 +677,24 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_charge_post_check",
-            description="Check Bader/ELF/LOCPOT charge-density post-processing artifact readiness.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=lambda arguments: vasp_family_result(
-                Path(str(arguments["workdir"])).resolve(), "charge_post", "acceptance"
+            description="Check charge post-processing artifacts or compute a planar charge difference from three CHGCAR files.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "charge_difference": {
+                        "type": "object",
+                        "properties": {
+                            "system": {"type": "string"},
+                            "slab": {"type": "string"},
+                            "adsorbate": {"type": "string"},
+                        },
+                        "required": ["system", "slab", "adsorbate"],
+                        "additionalProperties": False,
+                    },
+                },
+                required=["workdir"],
             ),
+            handler=vasp_charge_post_check,
         ),
         ToolSpec(
             name="vasp_defect_check",
@@ -821,6 +841,15 @@ def tools() -> list[ToolSpec]:
                     "atom_indices_index_base": {"type": "integer", "enum": [0, 1]},
                     "fixed_layer_count": {"type": "integer", "minimum": 1},
                     "evidence_mode": {"type": "string"},
+                    "include_element_magmom": {
+                        "type": "boolean",
+                        "description": "Include a collinear MAGMOM candidate using the element table.",
+                    },
+                    "bare_slab_workdir": {
+                        "type": "string",
+                        "description": "For phonon, compare the bare slab POSCAR with the adsorbate system.",
+                    },
+                    "slab_match_distance_angstrom": {"type": "number", "exclusiveMinimum": 0},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
                 },
@@ -1698,7 +1727,27 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
         local_arguments["backend"] = "local"
         local_arguments["workdir"] = str(snapshot["local_workdir"])
         local_arguments.pop("structure_path", None)
+        bare_snapshot = None
+        if (
+            normalize_task_family(str(arguments.get("task_family") or "relax")) == "phonon"
+            and (bare_workdir := optional_string(arguments.get("bare_slab_workdir")))
+        ):
+            bare_snapshot = snapshot_remote_single_vasp_workdir(
+                source_workdir=bare_workdir,
+                target=target,
+                fixture_mode=optional_string(arguments.get("remote_fixture_mode")),
+                max_file_bytes=int(arguments.get("remote_max_file_bytes") or 2_000_000),
+                prefix="chem_compute_vasp_bare_slab_",
+            )
+            local_arguments["bare_slab_workdir"] = (
+                bare_snapshot.get("local_workdir") if bare_snapshot.get("status") == "ok" else None
+            )
         result = vasp_recommend_task_settings(local_arguments)
+        if bare_snapshot is not None and not local_arguments["bare_slab_workdir"]:
+            result.setdefault("recommendation", {})["adsorbate_vibration"] = {
+                "status": "unavailable",
+                "reason": "remote_bare_slab_snapshot_failed",
+            }
         result["backend"] = "remote"
         result["target"] = target
         result["workdir"] = source_workdir
@@ -1762,6 +1811,20 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
         "incar": vasp_recommend_incar_settings(family, method_profile, system_type),
         "kpoints": vasp_recommend_kpoints_settings(family, system_type),
     }
+    if arguments.get("include_element_magmom") is True and poscar.get("parseable"):
+        seed = element_table_magmom(structure_summary["symbols"], structure_summary["counts"])
+        if seed["status"] == "candidate" and family != "soc_magnetism":
+            recommendation["incar"]["MAGMOM"] = seed
+        else:
+            if family == "soc_magnetism" and seed["status"] == "candidate":
+                seed = {**seed, "status": "collinear_candidate_only"}
+            recommendation["element_magmom"] = seed
+    if family == "phonon" and (bare_workdir := optional_string(arguments.get("bare_slab_workdir"))):
+        recommendation["adsorbate_vibration"] = _recommend_adsorbate_vibration(
+            structure_path,
+            Path(bare_workdir).resolve() / "POSCAR",
+            max_distance=float(arguments.get("slab_match_distance_angstrom") or 0.5),
+        )
     status = "BLOCK" if blockers else "REVIEW"
     return {
         "status": status,
@@ -1791,6 +1854,22 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
         "can_apply_automatically": False,
         "can_promote_to_success": False,
     }
+
+
+def _recommend_adsorbate_vibration(
+    structure_path: Path, bare_path: Path, *, max_distance: float
+) -> JsonDict:
+    from servers.structure import parse_poscar
+
+    try:
+        return adsorbate_vibration_policy(
+            parse_poscar(bare_path), parse_poscar(structure_path),
+            max_match_distance_angstrom=max_distance,
+        )
+    except ImportError:
+        return {"status": "unavailable", "reason": "ase_distance_backend_unavailable"}
+    except (OSError, ValueError, IndexError) as exc:
+        return {"status": "unavailable", "reason": str(exc)}
 
 
 def infer_vasp_recommend_system_type(family: str) -> str:
@@ -11331,6 +11410,7 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
         "contcar_summary": contcar_summary,
         "runbook_summary": runbook_summary,
         "frequency_review": frequency_review,
+        "output_trends": summarize_output_trends(outcar, oszicar),
     }
 
 
@@ -11966,6 +12046,24 @@ def check_soc_magnetism(
             "magmom_present": "MAGMOM" in incar,
         },
     }
+
+
+def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
+    workdir = Path(str(arguments["workdir"])).resolve()
+    sources = arguments.get("charge_difference")
+    if sources is None:
+        return vasp_family_result(workdir, "charge_post", "acceptance")
+    paths = [(workdir / sources[role]).resolve() for role in ("system", "slab", "adsorbate")]
+    if any(not path.is_relative_to(workdir) or not path.is_file() for path in paths):
+        return {"status": "BLOCK", "blockers": ["charge_grid_files_required_under_workdir"]}
+    if len(set(paths)) != len(paths):
+        return {"status": "BLOCK", "blockers": ["distinct_charge_grid_files_required"]}
+    try:
+        return planar_charge_difference(*paths)
+    except ImportError:
+        return {"status": "BLOCK", "blockers": ["pymatgen_charge_parser_unavailable"]}
+    except (OSError, ValueError, IndexError, KeyError) as exc:
+        return {"status": "BLOCK", "blockers": ["charge_grid_analysis_failed"], "reason": str(exc)}
 
 
 def check_charge_post(

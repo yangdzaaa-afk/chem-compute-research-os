@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import math
 import re
+from collections import deque
 from pathlib import Path
+from statistics import median
 from typing import Any
 from xml.parsers import expat
 
 from chem_compute_core.log_stream import scan_text_log
 
 from chem_compute_vasp.force_metrics import ForceMetrics, poscar_free_mask
+from chem_compute_vasp.walltime_monitor import parse_outcar_loop_seconds
 
 JsonDict = dict[str, Any]
 
@@ -30,6 +33,11 @@ _XML_ENERGIES = {
 }
 _OUTCAR_ENERGY_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 _OUTCAR_NIONS_RECORD = re.compile(r"\bNIONS\s*=\s*(\d+)", re.IGNORECASE)
+_OUTCAR_TIMING_RECORD = re.compile(r"(Total CPU time used|Elapsed time) \(sec\):\s*(\S+)")
+_OUTCAR_TIMING_FIELDS = {
+    "Total CPU time used": "cpu_seconds",
+    "Elapsed time": "elapsed_seconds",
+}
 _VASP_FREQUENCY_MODE_RECORD = re.compile(
     r"^\s*(\d+)\s+f\s*=\s*"
     r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?)\s+THz\b"
@@ -106,6 +114,10 @@ def stream_outcar_summary(
         "frequency_imaginary_mode_count": 0,
         "frequency_imaginary_modes_cm1": [],
     }
+    timing: JsonDict = dict.fromkeys(_OUTCAR_TIMING_FIELDS.values())
+    recent_electronic_seconds: deque[float] = deque(maxlen=20)
+    loop_counts = {"LOOP": 0, "LOOP+": 0}
+    loop_totals = {"LOOP": 0.0, "LOOP+": 0.0}
     frequency_modes: dict[int, float] = {}
     tail = ""
     structure = poscar_path or path.parent / "POSCAR"
@@ -133,6 +145,14 @@ def stream_outcar_summary(
         if summary["version_line"] is None:
             summary["version_line"] = first_matching_line(text, "vasp.")
         for line in text.splitlines():
+            if (sample := parse_outcar_loop_seconds(line)) is not None:
+                tag, seconds = sample
+                loop_counts[tag] += 1
+                loop_totals[tag] += seconds
+                if tag == "LOOP":
+                    recent_electronic_seconds.append(seconds)
+            if (record := _OUTCAR_TIMING_RECORD.search(line)) is not None:
+                timing[_OUTCAR_TIMING_FIELDS[record[1]]] = _finite_outcar_energy_number(record[2])
             nions_match = _OUTCAR_NIONS_RECORD.search(line)
             if nions_match:
                 summary["nions"] = int(nions_match[1])
@@ -180,6 +200,19 @@ def stream_outcar_summary(
 
     summary.update(scan_text_log(path, consume, buffer_bytes=buffer_bytes))
     summary.update(forces.result())
+    if any(loop_counts.values()) or any(value is not None for value in timing.values()):
+        timing.update(
+            electronic_samples=loop_counts["LOOP"],
+            ionic_samples=loop_counts["LOOP+"],
+            median_electronic_step_seconds=(
+                median(recent_electronic_seconds) if recent_electronic_seconds else None
+            ),
+        )
+        if loop_counts["LOOP"] and loop_totals["LOOP+"] > 1e-6:
+            ratio = loop_totals["LOOP"] / loop_totals["LOOP+"]
+            timing["loop_to_ionic_time_ratio"] = ratio
+            timing["loop_time_cross_check"] = 0.7 <= ratio <= 1.3
+        summary["timing"] = timing
     frequencies = [frequency_modes[index] for index in sorted(frequency_modes)]
     imaginary = [value for value in frequencies if value < 0]
     summary["frequency_mode_count"] = len(frequencies)

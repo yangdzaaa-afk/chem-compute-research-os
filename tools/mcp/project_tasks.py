@@ -1365,6 +1365,120 @@ def project_task_tools(executor, *, facade=None):
             save_task_event(arguments, action="cancel", result=result)
             return result
 
+    def adjust_queue(arguments):
+        arguments, record = hydrate_task(arguments)
+        if not record:
+            return blocked("task_record_missing")
+        context = record.get("context", {})
+        target = context.get("target")
+        engine = context.get("engine")
+        workdir = context.get("remote_workdir") or ""
+        scheduler_workdir = context.get("scheduler_workdir") or workdir
+        remote_root = context.get("remote_root") or ""
+        if not target or not engine or not all(
+            path.startswith("/") for path in (remote_root, workdir, scheduler_workdir)
+        ):
+            return blocked("indexed_remote_task_scope_required")
+        jobs = record.get("job_ids") or []
+        job_id = str(arguments.get("job_id") or (jobs[0] if len(jobs) == 1 else ""))
+        if job_id not in jobs or not re.fullmatch(r"[0-9]+(?:_[0-9]+)?", job_id):
+            return blocked("indexed_job_id_required")
+
+        priority = arguments.get("priority")
+        nice = arguments.get("nice")
+        partition = arguments.get("partition")
+        if priority is None and nice is None and partition is None:
+            return blocked("queue_setting_required")
+        if priority is not None and nice is not None:
+            return blocked("priority_and_nice_are_mutually_exclusive")
+        if priority is not None and (type(priority) is not int or not 1 <= priority <= 4294967293):
+            return blocked("invalid_slurm_priority")
+        if nice is not None and (type(nice) is not int or not 0 <= nice <= 2147483645):
+            return blocked("invalid_slurm_nice")
+        if partition is not None and (
+            not isinstance(partition, str)
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", partition)
+        ):
+            return blocked("invalid_slurm_partition")
+        settings = {
+            key: value
+            for key, value in (("Priority", priority), ("Nice", nice), ("Partition", partition))
+            if value is not None
+        }
+        update = " ".join(
+            quote_linux(value)
+            for value in [
+                "scontrol",
+                "update",
+                f"JobId={job_id}",
+                *(f"{key}={value}" for key, value in settings.items()),
+            ]
+        )
+        result = {"status": "planned", "job_id": job_id, "settings": settings}
+        if arguments.get("execute") is not True:
+            return {**result, "side_effects_executed": False}
+
+        command = "\n".join(
+            [
+                "set -euo pipefail",
+                f"root=$(readlink -f -- {quote_linux(remote_root)})",
+                f"path=$(readlink -f -- {quote_linux(workdir)})",
+                'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+                f"scheduler_path=$(readlink -f -- {quote_linux(scheduler_workdir)})",
+                'case "$scheduler_path" in "$root"/*) ;; *) exit 64;; esac',
+                f"job={quote_linux(job_id)}",
+                'actual=$(squeue --noheader --jobs="$job" --format="%i|%u|%Z|%T")',
+                'test "$actual" = "$job|$(id -un)|$scheduler_path|PENDING" || '
+                '{ echo JOB_NOT_PENDING_OR_IDENTITY_MISMATCH >&2; exit 65; }',
+                update,
+            ]
+        )
+        resources = dict(context.get("resources") or {})
+        if partition is not None:
+            resources["partition"] = partition
+        operation = {
+            **arguments,
+            "action": "adjust_own_job_queue",
+            "operation": "adjust_queue",
+            "target": target,
+            "engine": engine,
+            "remote_paths": list(dict.fromkeys((workdir, scheduler_workdir))),
+            "task_path": workdir,
+            "resources": resources,
+            "job_id": job_id,
+            "run_id": "adjust_queue." + uuid.uuid4().hex,
+        }
+        with project_authorization_scope(arguments.get("project_root")):
+            started = record_project_execution({**operation, "event": "started"})
+            if started.get("status") != "ok":
+                return started
+            execution = executor(
+                target=target,
+                remote_command="bash -lc " + quote_linux(command),
+                timeout_seconds=30,
+                tool_id="scontrol",
+                side_effect_level="P5_remote_scheduler_write",
+                expected_outputs=[],
+            )
+            updated = execution.get("status") == "completed"
+            result["status"] = "queue_update_accepted" if updated else "queue_update_unconfirmed"
+            execution_record = record_project_execution(
+                {
+                    **operation,
+                    "project_lease_path": started["authorization"]["lease_path"],
+                    "lease_id": started["lease_id"],
+                    "event": "completed" if updated else "failed",
+                    "status": result["status"],
+                    "result_summary": f"{result['status']} {json.dumps(settings, sort_keys=True)}",
+                }
+            )
+        return {
+            **result,
+            "execution": execution,
+            "execution_record": execution_record,
+            "side_effects_executed": True if updated else None,
+        }
+
     def recover(arguments):
         source, record = hydrate_task(arguments)
         if not record:
@@ -1539,6 +1653,25 @@ def project_task_tools(executor, *, facade=None):
             "Request cancellation of an indexed own job after current project lease, owner and exact workdir checks.",
             object_schema(common, required=["task_id"]),
             guarded(cancel),
+        ),
+        ToolSpec(
+            "chem_compute_project_adjust_queue",
+            "Set priority, nice, or partition on an indexed pending Slurm job owned by the project user.",
+            object_schema(
+                {
+                    "project_root": {"type": "string"},
+                    "task_id": {"type": "string"},
+                    "job_id": {"type": "string"},
+                    "priority": {"type": "integer", "minimum": 1, "maximum": 4294967293},
+                    "nice": {"type": "integer", "minimum": 0, "maximum": 2147483645},
+                    "partition": {"type": "string"},
+                    "execute": {"type": "boolean"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                },
+                required=["task_id"],
+            ),
+            guarded(adjust_queue),
         ),
         ToolSpec(
             "chem_compute_project_recover",

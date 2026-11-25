@@ -7,6 +7,9 @@
 # Preserve the byte hashes of the unmodified official browser distribution.
 apps/research_workbench/vendor/3dmol/* -text whitespace=-trailing-space,-blank-at-eof
 
+# Preserve the original bytes of the VASP magnetic-moment lookup table.
+packages/chem_compute_vasp/src/chem_compute_vasp/DFT+U-5-7.csv -text !eol whitespace=cr-at-eol,-blank-at-eof
+
 *.gjf whitespace=-blank-at-eof
 packages/chem_compute_core/tests/fixtures/reference_state_calibration/*.log whitespace=-blank-at-eof,-trailing-space
 

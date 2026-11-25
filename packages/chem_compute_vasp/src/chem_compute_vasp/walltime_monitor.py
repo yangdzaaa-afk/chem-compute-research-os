@@ -17,8 +17,8 @@ WALLTIME_RULE_ID = "vasp.loop-walltime-budget"
 WALLTIME_RULE_VERSION = "1.0.0"
 _MINUTES_SECONDS_RE = re.compile(r"^(?P<minutes>\d+):(?P<seconds>[0-5]?\d)$")
 _LOOP_RE = re.compile(
-    r"\bLOOP:\s*cpu\s+time\s+[-+0-9.eE]+\s*:\s*real\s+time\s+"
-    r"(?P<seconds>[-+0-9.eE]+)",
+    r"\b(?P<tag>LOOP\+?):\s*cpu\s+time\s+[-+0-9.eE]+\s*:\s*real\s+time\s+"
+    r"(?P<seconds>\S+)",
     re.IGNORECASE,
 )
 
@@ -48,20 +48,25 @@ def parse_slurm_duration(value: object) -> int | None:
     return None
 
 
+def parse_outcar_loop_seconds(line: str) -> tuple[str, float] | None:
+    """Parse a finite positive LOOP or LOOP+ wall-clock sample."""
+    match = _LOOP_RE.search(line)
+    if not match:
+        return None
+    try:
+        value = float(match["seconds"])
+    except ValueError:
+        return None
+    return (match["tag"].upper(), value) if value > 0 and math.isfinite(value) else None
+
+
 def last_electronic_loop_seconds(outcar_tail: str) -> float | None:
     """Extract the last finite positive VASP LOOP real-time value."""
 
     last: float | None = None
     for line in outcar_tail.splitlines():
-        match = _LOOP_RE.search(line)
-        if not match:
-            continue
-        try:
-            value = float(match.group("seconds"))
-        except ValueError:
-            continue
-        if value > 0 and math.isfinite(value):
-            last = value
+        if (sample := parse_outcar_loop_seconds(line)) and sample[0] == "LOOP":
+            last = sample[1]
     return last
 
 
