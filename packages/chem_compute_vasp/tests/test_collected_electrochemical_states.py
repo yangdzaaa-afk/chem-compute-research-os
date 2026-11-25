@@ -42,7 +42,8 @@ def _request(tmp_path, *, state="reactant", energy=-20.0, kind="free_energy"):
         '<modeling><calculation><energy><i name="e_fr_energy">'
         f'{energy}</i><i name="e_0_energy">{energy + 0.1}</i>'
         f'<i name="e_wo_entrp">{energy + 0.2}</i></energy>'
-        '<varray name="forces"><v>0.01 -0.02 0.03</v></varray></calculation></modeling>'
+        '<varray name="forces"><v>0.01 -0.02 0.03</v><v>0 0 0</v><v>0 0 0</v>'
+        '</varray></calculation></modeling>'
     )
     for name in ("CONTCAR", "POSCAR"):
         (root / name).write_bytes((FIXTURES / "contcar_minimal_converged.txt").read_bytes())

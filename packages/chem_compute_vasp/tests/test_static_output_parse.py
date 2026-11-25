@@ -263,6 +263,7 @@ def test_unknown_invalid_or_conflicting_modes_do_not_waive_ionic_marker(
             '<varray name="forces">\n'
             "      <v>0.01000 -0.02000 0.03000</v>\n"
             "      <v>-0.01000 0.00000 0.02000</v>\n"
+            "      <v>0.00000 0.00000 0.00000</v>\n"
             "    </varray>",
             "",
             "vasprun_force_missing",

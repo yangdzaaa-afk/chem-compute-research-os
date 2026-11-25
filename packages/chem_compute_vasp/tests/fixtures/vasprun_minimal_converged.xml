@@ -8,6 +8,7 @@
     <varray name="forces">
       <v>0.01000 -0.02000 0.03000</v>
       <v>-0.01000 0.00000 0.02000</v>
+      <v>0.00000 0.00000 0.00000</v>
     </varray>
   </calculation>
 </modeling>

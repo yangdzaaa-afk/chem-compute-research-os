@@ -75,18 +75,18 @@ def test_real_parser_preserves_exact_collected_receipts_and_original_structure_h
     )
 
 
-def test_unbound_parser_retains_independent_previous_source_digest(collected_case):
+def test_unbound_parser_receipt_is_stable_for_complete_force_fixture(collected_case):
     request, _ = collected_case
     package = parse_vasp_real_output_directory(request)
-    # Independent original parser at ac7316d8855f282d0833f5868e18793586949b2e.
+    assert package.parser_quality_gate.status is GateStatus.PASS
     digest = sha256(
         json.dumps(
             package.parsed_result.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
         ).encode()
     ).hexdigest()
-    assert digest == "f5dc3317ff44e547552f7fbc1d19485c461c4896635689945a7002f5d7132a87"
+    assert digest == "0601ddd743ee385b7e9beae69a25dabd7c888b5c499485ea46836faf9e362fcd"
     assert package.parser_receipt.ref().ref_id == (
-        "parser-receipt.1824b771b0e251585d65efb917816ea644377f5fdc2c8870a7daaf9ee9a01b00"
+        "parser-receipt.74170f83e5bca9f36fc2f6e5cb15f6178d42488ad4cd38cb12a52879f6467093"
     )
 
 
