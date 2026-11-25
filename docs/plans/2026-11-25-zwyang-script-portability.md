@@ -300,13 +300,13 @@ MCP 需要把站点经验拆成四层。
 | 范围 | 生产入口和剩余事项 |
 | --- | --- |
 | `VASP_check.py` | `vasp_diagnose_convergence` 使用已有耗时、受力和收敛解析。站点的 MD 温度窗口统计接入 `vasp_parse_aimd`。站点终端输出和文件活性启发式未移植。 |
-| `check` | `vasp_compute_task_audit` 原有综合审计。本地目录或已回收目录可在同一报告查看 `vib/OUTCAR` 或 `vib/OUTCAR-` 的频率。远端审计的现有快照覆盖取决于采集文件清单。 |
+| `check` | `vasp_compute_task_audit` 在本地和远端审计中查看 `vib/OUTCAR` 或 `vib/OUTCAR-`。远端大文件可读有界尾部，报告标记为部分观测。 |
 | 磁矩 | `magnetic_order.mode=distance_afm` 接入最短反号对距离和逐邻居传播，显式给定目标锚点及需排除的原子，传播冲突和未覆盖位点进入回执。`MAGMOM.py` 只改 MAGMOM。其他 DFT+U 参数继续使用显式 INCAR 设置。 |
 | 振动 | 项目日常推进已有 `static → frequency`、`IBRION=5` 和 KPOINTS/POTCAR 继承。频率入口支持单个 OUTCAR 的谐振修正，并可用 `frequency_outcars` 汇总显式指定的多个频率文件。 |
-| NEB | 已有续算暂存、图像来源清单和续算提交链。TS 频率任务仍需显式准备，热修正通过调用者绑定的三份频率文件评估。 |
-| 差分电荷 | 已有固定几何准备和三份密度相减。`verify_reference_inputs` 选项核对三个配套 INCAR 的 ENCUT 和偶极设置。母体系输入来源由调用者绑定，自动识别真空和选择 NBANDS、自动推进三份作业尚未接入。 |
-| DOS / PDOS | 指定文件与轨道后可导出求和 DAT，保留原数据符号。站点的单图/分图 PNG 导出未移植。 |
-| 带隙 | `vasp_parse_dos_band(occupancy_cutoff=...)` 提供可选的站点占据判据，报告 EIGENVAL 表的完整性。旧 OUTCAR 文本入口和 k 点位置输出未移植。 |
-| ELF / COHP | `vasp_charge_post_check` 覆盖电荷类产物检查，`lobster_run_and_parse` 覆盖 LOBSTER 运行和输出摘要。站点专用输入生成和 ELF/COHP 结果流程未完成。 |
-| 批量 / 轨迹 | `structure_convert_with_ase(frame=...)` 支持显式抽取一帧。站点批量目录扫描、轨迹拼接及其他批量操作未逐项接入。 |
-| AIMD / MLIP / 电化学 | 已有独立 AIMD 检查和 MLIP 路径。站点的跨引擎串联脚本、GPU 配置和恒电势专用流程尚未逐个做完整源码对照。 |
+| NEB | 已有续算暂存、图像来源清单和续算提交链。`vasp_neb_qualify_barrier(prepare_ts_frequency=...)` 按通过复核的过渡图像、匹配的 CONTCAR 和 INCAR 生成独立频率输入。热修正通过调用者绑定的三份频率文件评估。 |
+| 差分电荷 | 可从母体系 POSCAR/CONTCAR 和显式 FFT 网格一次准备 system、slab、adsorbate 三套输入。审阅结果包含真空间隙和可选的 NBANDS 估算。密度相减前可核对三个 INCAR 的 ENCUT 和偶极设置。提交与回收通过现有项目工具逐任务执行。 |
+| DOS / PDOS | 指定文件与轨道后可导出求和 DAT 和 PNG。DAT 保留原数据符号，PNG 将自旋向下绘在负半轴。一次调用输出一张图。 |
+| 带隙 | `vasp_parse_dos_band(occupancy_cutoff=...)` 提供可选的站点占据判据，报告 EIGENVAL 表的完整性和各自旋带边的分数 k 点。旧 OUTCAR 文本入口未移植。 |
+| ELF / COHP | `vasp_charge_post_check` 可生成 ELF 和 LOBSTER 所需的 VASP 参考输入，并读取 ELFCAR 网格。LOBSTER 输入和 NBANDS 由调用者指定。`lobster_run_and_parse(cohp_label=...)` 使用 pymatgen 返回分自旋的键合和反键合曲线。第三方署名的 `getCOHP.py` 不随包分发。 |
+| 批量 / 轨迹 | `vasp_compute_task_audit(task_directories=...)` 审计显式列出的本地任务。`structure_convert_with_ase` 支持按索引抽帧和按输入顺序拼接轨迹。 |
+| AIMD / MLIP / 电化学 | `aimd_temperature_schedule` 返回纯 DFT 退火和恒温输入候选。`vasp_parse_aimd(slow_growth=...)` 选择并积分 REPORT 的 Blue Moon 坐标。CHGNet 预优化由已有 MLIP 路径覆盖。`fixed_charge_series` 从 OUTCAR 或显式 LOCPOT 真空窗口和费米能拟合固定电荷功函数。站点的 MLFF 训练和重拟合、Slow Growth 的 ICONST 准备及自动电荷调度仍未迁移。 |

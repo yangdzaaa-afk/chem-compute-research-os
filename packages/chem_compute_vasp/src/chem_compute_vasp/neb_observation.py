@@ -508,13 +508,13 @@ def _select_structure(
         item = files.get(name)
         if item is None or not item.exists or item.truncated:
             continue
-        parsed = _parse_structure(item.text, source_file=name)
+        parsed = parse_neb_structure_fingerprint(item.text, source_file=name)
         if parsed is not None:
             return parsed
     return None
 
 
-def _parse_structure(
+def parse_neb_structure_fingerprint(
     text: str,
     *,
     source_file: Literal["POSCAR", "CONTCAR"],

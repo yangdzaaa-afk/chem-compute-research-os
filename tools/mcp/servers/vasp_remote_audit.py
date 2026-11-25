@@ -7,6 +7,7 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from posixpath import join as remote_join
 
 from chem_compute_core.transport_observation import (
     TransportExecutionLocation,
@@ -27,6 +28,7 @@ from chem_mcp_shared import (
     RemoteSnapshotDecodeError,
     decode_remote_snapshot_stdout,
     extract_remote_path_probe_marker,
+    fetch_remote_file_snapshot,
     is_remote_sensitive_content_name,
     normalize_remote_target,
     optional_string,
@@ -103,6 +105,8 @@ def run_remote_compute_task_audit(
             for item in snapshot.get("files", [])
             if isinstance(item, dict) and item.get("name")
         }
+        if vibration := snapshot["execution"].get("vibration_snapshot"):
+            local_arguments["vibration_snapshot"] = vibration
         if arguments.get("campaign_root"):
             local_arguments["campaign_root"] = str(snapshot["local_campaign_root"])
         if local_arguments.get("metadata_path"):
@@ -121,6 +125,8 @@ def run_remote_compute_task_audit(
             "files": snapshot["files"],
             "execution": snapshot["execution"],
         }
+        if (section := result["sections"].get("vibration")) and (name := section.get("source_name")):
+            section["source"] = remote_join(source_workdir, "vib", name)
         return result
 
 
@@ -213,6 +219,43 @@ def snapshot_remote_vasp_workdir(
             read_metadata=read_metadata,
             arguments=arguments or {},
         )
+    if arguments and arguments.get("include_vibration_snapshot") and execution.get("status") in {
+        "fixture", "completed",
+    }:
+        destination = local_workdir / "vib"
+        names = ("OUTCAR", "OUTCAR-")
+        if fixture_mode == "local_snapshot":
+            source_vib = source / "vib"
+            metadata = {}
+            for name in names:
+                path = (source_vib / name).resolve()
+                if not path.is_relative_to(source) or not path.is_file():
+                    continue
+                size = path.stat().st_size
+                metadata[name] = {"exists": True, "fetched": size <= max_file_bytes}
+                if size <= max_file_bytes:
+                    destination.mkdir(exist_ok=True)
+                    shutil.copy2(path, destination / name)
+                else:
+                    destination.mkdir(exist_ok=True)
+                    with path.open("rb") as stream:
+                        stream.seek(-min(size, 200_000), 2)
+                        (destination / f"{name}.tail").write_bytes(stream.read(200_000))
+            vibration = {"status": "fixture", "file_metadata": metadata}
+        else:
+            vibration = fetch_remote_file_snapshot(
+                source_workdir=remote_join(source_workdir, "vib"),
+                filenames=list(names),
+                target=target,
+                destination=destination,
+                max_file_bytes=max_file_bytes,
+                remote_root=remote_root,
+                tool_id="remote-vasp-audit-vibration-snapshot",
+            )
+        execution["vibration_snapshot"] = {
+            key: vibration[key] for key in ("status", "failure_class", "file_metadata")
+            if key in vibration
+        }
     rewrite_snapshot_metadata(local_workdir, source_workdir)
     result: JsonDict = {
         "status": "ok" if execution.get("status") in {"fixture", "completed"} else "failed",

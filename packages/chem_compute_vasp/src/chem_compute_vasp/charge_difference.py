@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -97,13 +98,21 @@ def planar_charge_difference(
 def charge_difference_fragment_plan(
     system_path: Path,
     adsorbate_indices: list[int],
+    *,
+    fft_grid: tuple[int, int, int] | None = None,
 ) -> dict[str, Any]:
     """Split the exact density-reference structure without relaxing either fragment."""
     from pymatgen.io.vasp.inputs import Poscar
     from pymatgen.io.vasp.outputs import Chgcar
 
-    parent = Chgcar.from_file(system_path)
-    structure = parent.structure
+    if fft_grid is None:
+        parent = Chgcar.from_file(system_path)
+        poscar = parent.poscar
+        mesh = tuple(map(int, parent.data["total"].shape))
+    else:
+        poscar = Poscar.from_file(system_path, check_for_potcar=False)
+        mesh = fft_grid
+    structure = poscar.structure
     selected = set(adsorbate_indices)
     n_atoms = len(structure)
     if (
@@ -111,7 +120,6 @@ def charge_difference_fragment_plan(
         or min(selected) < 0 or max(selected) >= n_atoms
     ):
         raise ValueError("charge_fragment_requires_unique_zero_based_adsorbate_indices")
-    mesh = tuple(map(int, parent.data["total"].shape))
     if len(mesh) != 3 or min(mesh) <= 0:
         raise ValueError("invalid_charge_grid")
     settings = {
@@ -119,26 +127,78 @@ def charge_difference_fragment_plan(
         **dict(zip(("NGXF", "NGYF", "NGZF"), mesh, strict=True)),
     }
     fragments = {}
-    for role, keep in (
+    partitions = (
         ("slab", sorted(set(range(n_atoms)) - selected)),
         ("adsorbate", sorted(selected)),
-    ):
+    )
+    if fft_grid is not None:
+        partitions = (("system", list(range(n_atoms))), *partitions)
+    for role, keep in partitions:
         subset = type(structure).from_sites([structure[index] for index in keep])
-        poscar = Poscar(subset, comment=f"CHGDIFF {role} in the parent cell")
+        fragment_poscar = Poscar(subset, comment=f"CHGDIFF {role} in the parent cell")
         fragments[role] = {
             "source_atom_indices": keep,
-            "species_order": poscar.site_symbols,
-            "poscar": poscar.get_str(),
+            "species_order": fragment_poscar.site_symbols,
+            "poscar": fragment_poscar.get_str(),
         }
     return {
         "status": "planned",
         "method": "chgdiff_auto.fixed_parent_geometry.v1",
-        "parent_chgcar": str(system_path),
-        "parent_species_order": parent.poscar.site_symbols,
-        "parent_species_counts": parent.poscar.natoms,
+        "parent_structure_file" if fft_grid is not None else "parent_chgcar": str(system_path),
+        "parent_species_order": poscar.site_symbols,
+        "parent_species_counts": poscar.natoms,
         "index_base": 0,
         "incar_overrides": settings,
+        "vacuum_review": charge_difference_vacuum_review(structure),
         "fragments": fragments,
+    }
+
+
+def charge_difference_vacuum_review(structure: Any) -> dict[str, Any]:
+    """Use the site script's maximum periodic gap rule for a geometry review."""
+    import numpy as np
+
+    widths = {}
+    for axis, label in enumerate("abc"):
+        fractional = np.sort(structure.frac_coords[:, axis] % 1.0)
+        gaps = np.diff(np.r_[fractional, fractional[0] + 1.0])
+        widths[label] = float(gaps.max() * structure.lattice.abc[axis])
+    candidates = [axis for axis, width in widths.items() if width > 10.0]
+    return {
+        "method": "chgdiff_auto.periodic_axis_gap.v1",
+        "threshold_angstrom": 10.0,
+        "axis_gaps_angstrom": widths,
+        "candidate_axes": candidates,
+        "unique_candidate_idipol": "abc".index(candidates[0]) + 1 if len(candidates) == 1 else None,
+        "status": "review",
+    }
+
+
+def charge_difference_nbands_review(outcar: Path, *, explicit_nbands: bool) -> dict[str, Any]:
+    """Apply the site NBANDS heuristic when the referenced OUTCAR supplies its inputs."""
+    patterns = {
+        "NBANDS": re.compile(r"\bNBANDS\s*=\s*(\d+)"),
+        "NELECT": re.compile(r"\bNELECT\s*=\s*(\d+(?:\.\d*)?)"),
+        "NIONS": re.compile(r"\bNIONS\s*=\s*(\d+)"),
+    }
+    observed: dict[str, str] = {}
+    with outcar.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            for key, pattern in patterns.items():
+                if key not in observed and (match := pattern.search(line)):
+                    observed[key] = match[1]
+            if len(observed) == len(patterns):
+                break
+    if len(observed) != len(patterns):
+        return {"status": "insufficient_evidence", "observed": observed}
+    base = (
+        math.ceil(float(observed["NELECT"]) / 2 + int(observed["NIONS"]) / 2)
+        if explicit_nbands else int(observed["NBANDS"])
+    )
+    return {
+        "status": "review", "method": "chgdiff_auto.nbands_multiplier.v1",
+        "observed": observed, "explicit_parent_nbands": explicit_nbands,
+        "baseline": base, "multiplier": 1.6, "recommended_nbands": math.ceil(base * 1.6),
     }
 
 

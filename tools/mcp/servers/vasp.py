@@ -41,11 +41,16 @@ from chem_compute_vasp.analyze import (
 from chem_compute_vasp.charge_difference import (
     charge_difference_fragment_inputs,
     charge_difference_fragment_plan,
+    charge_difference_nbands_review,
     planar_charge_difference,
 )
-from chem_compute_vasp.daily_science import incar_values, outcar_harmonic_thermochemistry
+from chem_compute_vasp.daily_science import (
+    incar_values,
+    outcar_harmonic_thermochemistry,
+    parse_slow_growth_report,
+)
 from chem_compute_vasp.diagnostic_trends import analyze_md_temperature, summarize_output_trends
-from chem_compute_vasp.dos import parse_vasp_dos, vaspkit_projected_dos_sum
+from chem_compute_vasp.dos import parse_vasp_dos, render_vaspkit_pdos_png, vaspkit_projected_dos_sum
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.incar_annotations import (
     RELAXATION_INCAR_TEMPLATE_VERSION,
@@ -61,6 +66,7 @@ from chem_compute_vasp.magnetic_seeds import (
     wyckoff_magnetic_candidates,
 )
 from chem_compute_vasp.modeling.adsorbate_vibration import adsorbate_vibration_policy
+from chem_compute_vasp.modeling.electrochemistry import fixed_charge_work_function_series
 from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebBarrierQualificationRequest,
     qualify_vasp_neb_barrier,
@@ -73,6 +79,7 @@ from chem_compute_vasp.neb_observation import (
     VaspNebObservationRequest,
     VaspNebObservationStatus,
     VaspNebParserFile,
+    parse_neb_structure_fingerprint,
     parse_vasp_neb_observation,
 )
 from chem_compute_vasp.oszicar_electronic import (
@@ -622,11 +629,22 @@ def tools() -> list[ToolSpec]:
             name="vasp_neb_qualify_barrier",
             description=(
                 "Evaluate a preassembled evidence-bound VASP NEB barrier request; "
-                "the result cannot exceed an internal-review candidate and never runs VASP."
+                "optionally prepare local frequency inputs from the reviewed transition image."
             ),
             input_schema=object_schema(
                 {
                     "request": {"type": "object"},
+                    "prepare_ts_frequency": {
+                        "type": "object",
+                        "properties": {
+                            "neb_workdir": {"type": "string"},
+                            "output_directory": {"type": "string", "description": "New local directory under neb_workdir."},
+                            "potim_angstrom": {"type": "number", "exclusiveMinimum": 0},
+                            "selective_dynamics_policy": {"type": "object"},
+                        },
+                        "required": ["neb_workdir", "output_directory", "potim_angstrom"],
+                        "additionalProperties": False,
+                    },
                     "harmonic_correction": {
                         "type": "object",
                         "properties": {
@@ -705,14 +723,75 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_charge_post_check",
-            description="Check charge artifacts, prepare fixed-geometry fragment inputs, or analyze three CHGCAR files with optional total-density export.",
+            description="Prepare or analyze charge-difference, ELF and LOBSTER inputs and results, or fit a fixed-charge work-function series.",
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "inspect_elf": {"type": "boolean", "description": "Inspect a local ELFCAR grid and spin-channel ranges."},
+                    "fixed_charge_series": {
+                        "type": "object",
+                        "properties": {
+                            "vacuum_side": {"type": "string", "enum": ["upper", "lower", "mean"]},
+                            "reference_energy_ev": {"type": "number"},
+                            "locpot_windows": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "properties": {
+                                    side: {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1},
+                                           "minItems": 2, "maxItems": 2}
+                                    for side in ("upper", "lower")
+                                },
+                                "description": "Explicit vacuum windows along the fractional c axis for a supplied LOCPOT fallback.",
+                            },
+                            "points": {
+                                "type": "array", "minItems": 2, "maxItems": 24,
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "charge_e": {"type": "number"},
+                                        "outcar": {"type": "string"},
+                                        "locpot": {"type": "string"},
+                                    },
+                                    "required": ["charge_e", "outcar"],
+                                    "additionalProperties": False,
+                                },
+                            },
+                        },
+                        "required": ["vacuum_side", "reference_energy_ev", "points"],
+                        "additionalProperties": False,
+                    },
+                    "prepare_elf": {
+                        "type": "object",
+                        "properties": {
+                            "structure": {"type": "string", "description": "Final structure file under workdir."},
+                            "output_directory": {"type": "string", "description": "New directory under workdir."},
+                        },
+                        "required": ["structure", "output_directory"],
+                        "additionalProperties": False,
+                    },
+                    "prepare_lobster_reference": {
+                        "type": "object",
+                        "properties": {
+                            "structure": {"type": "string"},
+                            "output_directory": {"type": "string"},
+                            "lobsterin": {"type": "string", "description": "Reviewed LOBSTER input file under workdir."},
+                            "nbands": {"type": "integer", "minimum": 1, "description": "Explicit NBANDS for the chosen LOBSTER basis."},
+                        },
+                        "required": ["structure", "output_directory", "lobsterin", "nbands"],
+                        "additionalProperties": False,
+                    },
                     "prepare_fragments": {
                         "type": "object",
                         "properties": {
                             "system": {"type": "string"},
+                            "system_structure": {
+                                "type": "string",
+                                "description": "Mother POSCAR/CONTCAR under workdir. With fft_grid, prepare system, slab and adsorbate together.",
+                            },
+                            "fft_grid": {
+                                "type": "array", "items": {"type": "integer", "minimum": 1},
+                                "minItems": 3, "maxItems": 3,
+                            },
                             "adsorbate_indices": {
                                 "type": "array", "items": {"type": "integer", "minimum": 0},
                                 "minItems": 1, "uniqueItems": True,
@@ -725,8 +804,13 @@ def tools() -> list[ToolSpec]:
                                 "type": "string",
                                 "description": "Directory under workdir containing the matching INCAR, POTCAR and KPOINTS (or INCAR KSPACING). Requires output_directory.",
                             },
+                            "nbands_reference_outcar": {
+                                "type": "string",
+                                "description": "Optional OUTCAR under workdir for a separate NBANDS recommendation. Written inputs retain the reference INCAR settings.",
+                            },
                         },
-                        "required": ["system", "adsorbate_indices"],
+                        "required": ["adsorbate_indices"],
+                        "oneOf": [{"required": ["system"]}, {"required": ["system_structure", "fft_grid"]}],
                         "additionalProperties": False,
                     },
                     "charge_difference": {
@@ -831,6 +915,10 @@ def tools() -> list[ToolSpec]:
                                 "type": "string",
                                 "description": "Optional new DAT table under workdir. Spin densities retain their stored signs.",
                             },
+                            "output_png": {
+                                "type": "string",
+                                "description": "Optional PNG under workdir. Draw spin-down on the negative half-axis.",
+                            },
                             "orbitals": {
                                 "type": "array", "items": {"type": "string"},
                                 "minItems": 1, "maxItems": 16, "uniqueItems": True,
@@ -846,9 +934,24 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_parse_aimd",
-            description="Parse XDATCAR and OSZICAR for AIMD step count, temperature/energy drift, and trajectory continuity.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=lambda arguments: parse_aimd_result(Path(str(arguments["workdir"])).resolve()),
+            description="Summarize AIMD trajectory and temperature, with optional Slow Growth REPORT integration.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "slow_growth": {
+                        "type": "object",
+                        "properties": {
+                            "report": {"type": "string"},
+                            "coordinate_count": {"type": "integer", "minimum": 1},
+                            "coordinate_index": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["coordinate_count", "coordinate_index"],
+                        "additionalProperties": False,
+                    },
+                },
+                required=["workdir"],
+            ),
+            handler=vasp_parse_aimd,
         ),
         ToolSpec(
             name="vasp_parse_phonon",
@@ -979,6 +1082,19 @@ def tools() -> list[ToolSpec]:
                         "description": "For phonon, compare the bare slab POSCAR with the adsorbate system.",
                     },
                     "slab_match_distance_angstrom": {"type": "number", "exclusiveMinimum": 0},
+                    "aimd_temperature_schedule": {
+                        "type": "object",
+                        "properties": {
+                            "mode": {"type": "string", "enum": ["annealing", "equilibrium"]},
+                            "initial_k": {"type": "number", "exclusiveMinimum": 0},
+                            "final_k": {"type": "number", "exclusiveMinimum": 0},
+                            "steps": {"type": "integer", "minimum": 1},
+                            "time_step_fs": {"type": "number", "exclusiveMinimum": 0},
+                            "output_interval": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["mode", "initial_k", "steps", "time_step_fs", "output_interval"],
+                        "additionalProperties": False,
+                    },
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
                 },
@@ -1302,6 +1418,11 @@ def tools() -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "task_directories": {
+                        "type": "array", "items": {"type": "string"},
+                        "minItems": 1, "maxItems": 32, "uniqueItems": True,
+                        "description": "Audit explicit local task directories under workdir and return one compact row per directory.",
+                    },
                     "backend": {"type": "string"},
                     "target": {"type": "string"},
                     "remote_root": {"type": "string"},
@@ -1950,6 +2071,10 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
             recommendation["element_magmom"] = seed
     if isinstance(magnetic_order := arguments.get("magnetic_order"), dict):
         recommendation["magnetic_order"] = _recommend_magnetic_order(structure_path, magnetic_order)
+    if schedule := arguments.get("aimd_temperature_schedule"):
+        if family != "aimd":
+            raise ValueError("aimd_temperature_schedule_requires_aimd_task_family")
+        recommendation["aimd_temperature_schedule"] = recommend_aimd_temperature_schedule(schedule)
     if family == "phonon" and (bare_workdir := optional_string(arguments.get("bare_slab_workdir"))):
         recommendation["adsorbate_vibration"] = _recommend_adsorbate_vibration(
             structure_path,
@@ -1984,6 +2109,28 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
         "requires_user_review": True,
         "can_apply_automatically": False,
         "can_promote_to_success": False,
+    }
+
+
+def recommend_aimd_temperature_schedule(settings: JsonDict) -> JsonDict:
+    """Translate the pure-DFT branches of the site's AIMD-calculation menu."""
+    mode = settings["mode"]
+    first = settings["initial_k"]
+    last = settings.get("final_k", first if mode == "equilibrium" else None)
+    if last is None or (mode == "equilibrium" and last != first):
+        raise ValueError("annealing_needs_final_temperature_and_equilibrium_needs_equal_temperatures")
+    values = (first, last, settings["time_step_fs"])
+    if not all(math.isfinite(value) and value > 0 for value in values):
+        raise ValueError("positive_finite_aimd_temperatures_and_step_required")
+    overrides = {
+        "IBRION": 0, "ISYM": 0, "NSW": settings["steps"], "POTIM": settings["time_step_fs"],
+        "NBLOCK": settings["output_interval"], "TEBEG": first, "TEEND": last,
+        "ML_LMLFF": ".FALSE.", "SMASS": -1 if mode == "annealing" else 0,
+        "MDALGO": 0 if mode == "annealing" else 2,
+    }
+    return {
+        "status": "candidate", "method": f"AIMD-calculation.pure_dft.{mode}.v1",
+        "incar_overrides": overrides, "requires_review": True,
     }
 
 
@@ -4932,9 +5079,32 @@ def vasp_canonical_directory_check(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_compute_task_audit(arguments: JsonDict) -> JsonDict:
+    if directories := arguments.get("task_directories"):
+        if is_remote_backend(resolve_vasp_backend(arguments)):
+            return {"status": "BLOCK", "blockers": ["batch_audit_requires_local_or_collected_directories"]}
+        return vasp_compute_task_audit_batch(arguments, directories)
     if is_remote_backend(resolve_vasp_backend(arguments)):
         return vasp_compute_task_audit_remote(arguments)
     return vasp_compute_task_audit_local(arguments)
+
+
+def vasp_compute_task_audit_batch(arguments: JsonDict, directories: list[str]) -> JsonDict:
+    root = Path(arguments["workdir"]).resolve()
+    rows = []
+    for name in directories:
+        try:
+            directory = (root / name).resolve()
+            if not directory.is_relative_to(root) or not directory.is_dir():
+                raise ValueError("audit_task_directory_required_under_workdir")
+            result = vasp_compute_task_audit_local({**arguments, "workdir": str(directory)})
+            rows.append({
+                "requested_directory": name, "workdir": str(directory), "status": result["status"],
+                "task_family": result["task_family"], "findings": result["findings"],
+                "vibration": result["sections"].get("vibration"),
+            })
+        except (OSError, ValueError) as exc:
+            rows.append({"requested_directory": name, "status": "unavailable", "reason": str(exc)})
+    return {"status": "observed", "workdir": str(root), "tasks": rows}
 
 
 def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
@@ -5002,6 +5172,21 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
             }
         )
     vibration = None if preflight_mode else observed_vibration_subdirectory(workdir)
+    if not preflight_mode and vibration is None and (snapshot := arguments.get("vibration_snapshot")):
+        metadata = snapshot.get("file_metadata", {})
+        if any(item.get("exists") for item in metadata.values()):
+            vibration = {
+                "status": "REVIEW",
+                "observation": "insufficient_evidence",
+                "reason": "vib_outcar_not_materialized",
+            }
+        elif snapshot.get("status") not in {"completed", "fixture"} and (
+            snapshot.get("failure_class") != "remote_required_workdir_missing"
+        ):
+            vibration = {
+                "status": "REVIEW", "observation": "insufficient_evidence",
+                "reason": snapshot.get("failure_class") or "vib_snapshot_failed",
+            }
     postprocess = build_postprocess_route(workdir, family)
     dag = vasp_task_dependency_dag_check(
         {**arguments, "workdir": str(workdir), "task_family": family, "stage": stage}
@@ -5110,8 +5295,9 @@ def vasp_compute_task_audit_local(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_compute_task_audit_remote(arguments: JsonDict) -> JsonDict:
+    preflight = any(str(arguments.get(key) or "").lower() == "preflight" for key in ("stage", "mode"))
     return vasp_remote_audit.run_remote_compute_task_audit(
-        arguments,
+        {**arguments, "include_vibration_snapshot": not preflight},
         local_audit=vasp_compute_task_audit_local,
         read_metadata=read_vasp_metadata,
         collect_dependencies=collect_task_dependencies,
@@ -5123,7 +5309,9 @@ def observed_vibration_subdirectory(workdir: Path) -> JsonDict | None:
     directory = workdir / "vib"
     if not directory.is_dir() or not directory.resolve().is_relative_to(workdir):
         return None
-    outcar = find_frequency_outcar(workdir, ("vib/OUTCAR", "vib/OUTCAR-"))
+    outcar = find_frequency_outcar(
+        workdir, ("vib/OUTCAR", "vib/OUTCAR-", "vib/OUTCAR.tail", "vib/OUTCAR-.tail"),
+    )
     if outcar is None:
         return {"status": "REVIEW", "observation": "insufficient_evidence", "reason": "vib_outcar_missing"}
     return observe_frequency_outcar(outcar)
@@ -5141,12 +5329,15 @@ def observe_frequency_outcar(outcar: Path) -> JsonDict:
     summary = stream_outcar_summary(outcar, 2_000_000)
     count = summary.get("frequency_mode_count", 0)
     imaginary = summary.get("frequency_imaginary_mode_count", 0)
-    complete = bool(summary.get("completed") and not summary.get("truncated"))
+    tail_only = outcar.name.endswith(".tail")
+    complete = bool(summary.get("completed") and not summary.get("truncated") and not tail_only)
     return {
         "status": "REVIEW" if imaginary or not count or not complete else "PASS",
         "observation": ("imaginary_modes_observed" if imaginary else
                         "no_imaginary_modes_observed" if count else "insufficient_evidence"),
         "source": str(outcar),
+        "source_name": outcar.name.removesuffix(".tail"),
+        "tail_only": tail_only,
         "observed_mode_count": count,
         "completed": complete,
         "imaginary_mode_count": imaginary,
@@ -11384,12 +11575,86 @@ def vasp_neb_check(arguments: JsonDict) -> JsonDict:
 def vasp_neb_qualify_barrier(arguments: JsonDict) -> JsonDict:
     request = VaspNebBarrierQualificationRequest.model_validate(arguments["request"])
     result = qualify_vasp_neb_barrier(request).model_dump(mode="json")
+    if settings := arguments.get("prepare_ts_frequency"):
+        try:
+            result["ts_frequency_input"] = prepare_neb_ts_frequency(request, result, settings)
+        except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
+            result["ts_frequency_input"] = {"status": "unavailable", "reason": str(exc)}
     if corrections := arguments.get("harmonic_correction"):
         try:
             result["harmonic_barriers"] = _neb_harmonic_barriers(result, corrections)
         except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
             result["harmonic_barriers"] = {"status": "unavailable", "reason": str(exc)}
     return result
+
+
+def prepare_neb_ts_frequency(
+    request: VaspNebBarrierQualificationRequest, result: JsonDict, settings: JsonDict,
+) -> JsonDict:
+    from pymatgen.io.vasp.inputs import Incar
+
+    if result["qualification_ceiling"] != "internal_review_candidate":
+        raise ValueError("neb_barrier_review_required_before_ts_frequency")
+    image_id = result["transition_image_id"]
+    image = next((image for image in request.observation.images if image.image_id == image_id), None)
+    if (
+        image is None or image.role != "internal" or image.structure is None
+        or image.structure.source_file != "CONTCAR" or not re.fullmatch(r"\d+", image_id)
+    ):
+        raise ValueError("qualified_internal_contcar_required")
+    root = Path(settings["neb_workdir"]).resolve()
+    source = (root / image_id / "CONTCAR").resolve()
+    if not source.is_relative_to(root):
+        raise ValueError("ts_contcar_required_under_neb_workdir")
+    poscar = source.read_bytes()
+    if parse_neb_structure_fingerprint(poscar.decode(), source_file="CONTCAR") != image.structure:
+        raise ValueError("ts_contcar_differs_from_qualified_image")
+    source_sha256 = hashlib.sha256(poscar).hexdigest()
+    incar_path = (root / "INCAR").resolve()
+    if not incar_path.is_relative_to(root):
+        raise ValueError("neb_incar_required_under_workdir")
+    incar_bytes = incar_path.read_bytes()
+    if hashlib.sha256(incar_bytes).hexdigest() != request.input_evidence.incar_sha256:
+        raise ValueError("neb_incar_differs_from_qualified_input")
+    incar = Incar.from_str(incar_bytes.decode())
+    for tag in ("IMAGES", "SPRING", "LCLIMB", "ICHAIN", "IOPT", "LNEBCELL", "EDIFFG"):
+        incar.pop(tag, None)
+    potim = settings["potim_angstrom"]
+    if not math.isfinite(potim) or potim <= 0:
+        raise ValueError("positive_finite_displacement_required")
+    incar.update(IBRION=5, ISIF=2, NFREE=2, NSW=1, POTIM=potim, ISTART=0, ICHARG=2)
+    if policy := settings.get("selective_dynamics_policy"):
+        poscar, _ = apply_selective_dynamics_policy_to_poscar(poscar, policy)
+    files = {"POSCAR": poscar, "INCAR": str(incar).encode()}
+    for name in ("KPOINTS", "POTCAR"):
+        path = (root / name).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError(f"ts_frequency_reference_input_outside_workdir:{name}")
+        files[name] = path.read_bytes()
+        if not files[name]:
+            raise ValueError(f"ts_frequency_reference_input_empty:{name}")
+    potcar = parse_potcar_metadata_bytes(files["POTCAR"])
+    if (
+        potcar["symbols"] != list(image.structure.species)
+        or potcar["dataset_end_count"] != len(image.structure.species)
+    ):
+        raise ValueError("ts_frequency_potcar_order_mismatch")
+    path = root / settings["output_directory"]
+    destination = path.parent.resolve() / path.name
+    if destination == root or not destination.is_relative_to(root):
+        raise ValueError("ts_frequency_destination_required_under_neb_workdir")
+    publish_new_vasp_bundle(destination, {".": files})
+    return {
+        "status": "inputs_prepared",
+        "task_family": "phonon",
+        "workdir": str(destination),
+        "transition_image_id": image_id,
+        "source_contcar": str(source),
+        "source_contcar_sha256": source_sha256,
+        "input_sha256": {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()},
+        "project_prepare_arguments": {"engine": "vasp", "task_family": "phonon", "workdir": str(destination)},
+        "submission_performed": False,
+    }
 
 
 def _neb_harmonic_barriers(result: JsonDict, settings: JsonDict) -> JsonDict:
@@ -12332,6 +12597,40 @@ def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
     workdir = Path(str(arguments["workdir"])).resolve()
     sources = arguments.get("charge_difference")
     preparation = arguments.get("prepare_fragments")
+    operations = (
+        "fixed_charge_series", "prepare_elf", "prepare_lobster_reference", "inspect_elf",
+        "prepare_fragments", "charge_difference",
+    )
+    if sum(bool(arguments.get(key)) for key in operations) > 1:
+        return {"status": "BLOCK", "blockers": ["choose_one_charge_post_operation"]}
+    if series := arguments.get("fixed_charge_series"):
+        try:
+            points = [
+                (point["charge_e"], (workdir / point["outcar"]).resolve(),
+                 (workdir / point["locpot"]).resolve() if point.get("locpot") else None)
+                for point in series["points"]
+            ]
+            outcars = {outcar for _, outcar, _ in points}
+            if len(outcars) != len(points) or any(
+                path is not None and (not path.is_relative_to(workdir) or not path.is_file())
+                for _, outcar, locpot in points for path in (outcar, locpot)
+            ):
+                raise ValueError("distinct_charge_series_outcars_required_under_workdir")
+            if len({charge for charge, _, _ in points}) != len(points):
+                raise ValueError("distinct_charge_series_charges_required")
+            return fixed_charge_work_function_series(
+                points, vacuum_side=series["vacuum_side"], reference_ev=series["reference_energy_ev"],
+                locpot_windows=series.get("locpot_windows"),
+            )
+        except (ImportError, OSError, ValueError, KeyError) as exc:
+            return {"status": "BLOCK", "blockers": ["fixed_charge_series_analysis_failed"], "reason": str(exc)}
+    elf = arguments.get("prepare_elf")
+    lobster = arguments.get("prepare_lobster_reference")
+    if elf or lobster:
+        try:
+            return prepare_charge_post_inputs(workdir, elf or lobster, lobster=bool(lobster))
+        except (OSError, ValueError, KeyError) as exc:
+            return {"status": "BLOCK", "blockers": ["charge_post_input_preparation_failed"], "reason": str(exc)}
     if preparation is not None:
         if sources is not None:
             return {"status": "BLOCK", "blockers": ["choose_fragment_preparation_or_analysis"]}
@@ -12340,7 +12639,13 @@ def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
         except (ImportError, OSError, ValueError, IndexError, KeyError) as exc:
             return {"status": "BLOCK", "blockers": ["charge_fragment_preparation_failed"], "reason": str(exc)}
     if sources is None:
-        return vasp_family_result(workdir, "charge_post", "acceptance")
+        result = vasp_family_result(workdir, "charge_post", "acceptance")
+        if arguments.get("inspect_elf"):
+            try:
+                result["elf"] = inspect_elf_grid(workdir)
+            except (ImportError, OSError, ValueError, IndexError) as exc:
+                result["elf"] = {"status": "unavailable", "reason": str(exc)}
+        return result
     paths = [(workdir / sources[role]).resolve() for role in ("system", "slab", "adsorbate")]
     if any(not path.is_relative_to(workdir) or not path.is_file() for path in paths):
         return {"status": "BLOCK", "blockers": ["charge_grid_files_required_under_workdir"]}
@@ -12364,6 +12669,67 @@ def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
         return {"status": "BLOCK", "blockers": ["charge_grid_analysis_failed"], "reason": str(exc)}
 
 
+def inspect_elf_grid(workdir: Path) -> JsonDict:
+    import numpy as np
+    from pymatgen.io.vasp.outputs import Elfcar
+
+    path = (workdir / "ELFCAR").resolve()
+    if not path.is_relative_to(workdir) or not path.is_file():
+        raise ValueError("elfcar_required_under_workdir")
+    elf = Elfcar.from_file(path)
+    channels = {}
+    for key, values in elf.data.items():
+        if not values.size or not np.isfinite(values).all():
+            raise ValueError(f"elf_grid_empty_or_nonfinite:{key}")
+        channels[key] = {"minimum": float(values.min()), "maximum": float(values.max())}
+    return {
+        "status": "observed", "source": str(path), "grid_shape": list(elf.dim),
+        "channels": channels, "atom_count": len(elf.structure),
+    }
+
+
+def prepare_charge_post_inputs(workdir: Path, settings: JsonDict, *, lobster: bool) -> JsonDict:
+    source = (workdir / settings["structure"]).resolve()
+    path = workdir / settings["output_directory"]
+    destination = path.parent.resolve() / path.name
+    if not source.is_relative_to(workdir) or not destination.is_relative_to(workdir) or destination == workdir:
+        raise ValueError("charge_post_source_and_destination_required_under_workdir")
+    paths = {name: (workdir / name).resolve() for name in ("INCAR", "KPOINTS", "POTCAR")}
+    if any(not path.is_relative_to(workdir) or not path.is_file() for path in paths.values()):
+        raise ValueError("charge_post_reference_inputs_required_under_workdir")
+    files = {name: path.read_bytes() for name, path in paths.items()}
+    files["POSCAR"] = source.read_bytes()
+    fingerprint = parse_neb_structure_fingerprint(files["POSCAR"].decode(), source_file="POSCAR")
+    if fingerprint is None or not all(files.values()):
+        raise ValueError("charge_post_inputs_or_structure_invalid")
+    potcar = parse_potcar_metadata_bytes(files["POTCAR"])
+    if (
+        potcar["symbols"] != list(fingerprint.species)
+        or potcar["dataset_end_count"] != len(fingerprint.species)
+    ):
+        raise ValueError("charge_post_potcar_order_mismatch")
+    incar = incar_values(files["INCAR"].decode())
+    if int_or_none(incar.get("IMAGES")) or truthy(incar.get("LNONCOLLINEAR")) or truthy(incar.get("LSORBIT")):
+        raise ValueError("charge_post_preparation_requires_collinear_single_structure_reference")
+    incar.update(IBRION="-1", NSW="0", ISTART="0", ICHARG="2", LCHARG=".TRUE.")
+    if lobster:
+        lobsterin = (workdir / settings["lobsterin"]).resolve()
+        if not lobsterin.is_relative_to(workdir) or not lobsterin.is_file() or not lobsterin.stat().st_size:
+            raise ValueError("reviewed_lobsterin_required_under_workdir")
+        incar.update(NBANDS=str(settings["nbands"]), ISYM="-1", LWAVE=".TRUE.")
+        files["lobsterin"] = lobsterin.read_bytes()
+    else:
+        incar["LELF"] = ".TRUE."
+    files["INCAR"] = render_annotated_incar(incar, task_family="charge_post", source="inherited").encode()
+    publish_new_vasp_bundle(destination, {".": files})
+    return {
+        "status": "inputs_prepared", "task_family": "charge_post", "workdir": str(destination),
+        "source_structure": str(source), "submission_performed": False,
+        "mode": "lobster_reference" if lobster else "elf",
+        "input_sha256": {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()},
+    }
+
+
 def verify_charge_difference_incars(workdir: Path, density_paths: list[Path]) -> None:
     from pymatgen.io.vasp.inputs import Incar
 
@@ -12384,12 +12750,29 @@ def verify_charge_difference_incars(workdir: Path, density_paths: list[Path]) ->
 
 
 def _prepare_charge_difference_fragments(workdir: Path, settings: JsonDict) -> JsonDict:
-    source = (workdir / settings["system"]).resolve()
+    explicit_geometry = "system_structure" in settings
+    if (explicit_geometry and "system" in settings) or (not explicit_geometry and "fft_grid" in settings):
+        raise ValueError("choose_chgcar_or_structure_with_explicit_fft_grid")
+    source = (workdir / settings["system_structure" if explicit_geometry else "system"]).resolve()
     if not source.is_relative_to(workdir) or not source.is_file():
         raise ValueError("charge_reference_file_required_under_workdir")
-    plan = charge_difference_fragment_plan(source, settings["adsorbate_indices"])
+    plan = charge_difference_fragment_plan(
+        source, settings["adsorbate_indices"],
+        fft_grid=tuple(settings["fft_grid"]) if explicit_geometry else None,
+    )
     reference_name = settings.get("reference_inputs")
     output_name = settings.get("output_directory")
+    if name := settings.get("nbands_reference_outcar"):
+        outcar = (workdir / name).resolve()
+        reference_incar = (outcar.parent / "INCAR").resolve()
+        if (
+            not outcar.is_relative_to(workdir) or not outcar.is_file()
+            or not reference_incar.is_relative_to(workdir) or not reference_incar.is_file()
+        ):
+            raise ValueError("nbands_reference_outcar_and_incar_required_under_workdir")
+        plan["nbands_review"] = charge_difference_nbands_review(
+            outcar, explicit_nbands="NBANDS" in parse_incar(reference_incar),
+        )
     if not output_name:
         if reference_name is not None:
             raise ValueError("charge_reference_inputs_require_output_directory")
@@ -12416,24 +12799,33 @@ def _prepare_charge_difference_fragments(workdir: Path, settings: JsonDict) -> J
             for role, fragment in plan["fragments"].items()
         }
 
-    with TemporaryDirectory(prefix=".chem-chgdiff-", dir=destination.parent) as temporary:
-        staging = Path(temporary) / "fragments"
+    publish_new_vasp_bundle(destination, bundles)
+    for role, files in bundles.items():
+        fragment = plan["fragments"][role]
+        fragment["structure_path"] = str(destination / role / "POSCAR")
+        fragment["input_files"] = {name: str(destination / role / name) for name in files}
+        if reference_name is not None:
+            fragment["project_prepare_arguments"] = {
+                "engine": "vasp", "task_family": "static", "workdir": str(destination / role),
+            }
+    plan["status"] = "inputs_prepared" if reference_name is not None else "prepared"
+    return plan
+
+
+def publish_new_vasp_bundle(destination: Path, bundles: dict[str, dict[str, bytes]]) -> None:
+    with TemporaryDirectory(prefix=".chem-vasp-bundle-", dir=destination.parent) as temporary:
+        staging = Path(temporary) / "inputs"
         staging.mkdir(mode=0o700)
         for role, files in bundles.items():
             output = staging / role
-            output.mkdir()
+            output.mkdir(exist_ok=True)
             _publish_vasp_compiled_inputs(output, files)
-            fragment = plan["fragments"][role]
-            fragment["structure_path"] = str(destination / role / "POSCAR")
-            fragment["input_files"] = {name: str(destination / role / name) for name in files}
         destination.mkdir(mode=0o700)
         try:
             staging.replace(destination)
         except OSError:
             destination.rmdir()
             raise
-    plan["status"] = "inputs_prepared" if reference_name is not None else "prepared"
-    return plan
 
 
 def check_charge_post(
@@ -12903,7 +13295,8 @@ def parse_dos_band_result(workdir: Path, *, occupancy_cutoff: float | None = Non
         "spin_band_gaps": eigenval.get("spin_band_gaps") if eigenval else None,
         **({"occupancy_analysis": {
             key: eigenval[key] for key in
-            ("occupancy_cutoff", "occupancy_comparison", "band_table_complete", "observed_band_rows")
+            ("occupancy_cutoff", "occupancy_comparison", "band_table_complete", "observed_band_rows",
+             "band_edge_kpoints")
         }} if eigenval and occupancy_cutoff is not None else {}),
         **({"band_centers": band_center} if band_center is not None else {}),
         "spin_channels": eigenval.get("spin_channels") if eigenval else None,
@@ -12964,6 +13357,23 @@ def vasp_parse_dos_band(arguments: JsonDict) -> JsonDict:
                     "path": str(output), "sha256": hashlib.sha256(data).hexdigest(),
                     "publication": publication,
                 }
+            if name := selection.get("output_png"):
+                try:
+                    path = workdir / name
+                    output = path.parent.resolve() / path.name
+                    if (
+                        not output.is_relative_to(workdir) or output.suffix.lower() != ".png"
+                        or not output.parent.is_dir() or output in paths
+                    ):
+                        raise ValueError("pdos_png_requires_new_png_under_workdir")
+                    data = render_vaspkit_pdos_png(projection["channels"])
+                    publication = _publish_vasp_compiled_inputs(output.parent, {output.name: data})
+                    projection["plot_artifact"] = {
+                        "path": str(output), "sha256": hashlib.sha256(data).hexdigest(),
+                        "publication": publication, "spin_down_display": "negative_absolute",
+                    }
+                except (ImportError, OSError, ValueError) as exc:
+                    projection["plot_artifact"] = {"status": "unavailable", "reason": str(exc)}
             result["projected_dos"] = projection
         except (ImportError, OSError, ValueError, KeyError) as exc:
             result["projected_dos"] = {"status": "unavailable", "reason": str(exc)}
@@ -13011,16 +13421,19 @@ def parse_eigenval(path: Path, *, occupancy_cutoff: float | None = None) -> Json
     kpoint_count = int(counts[1]) if len(counts) >= 3 else None
     band_count = int(counts[2]) if len(counts) >= 3 else None
     band_rows: list[list[float]] = []
+    row_kpoints: list[list[float] | None] = []
     valid_kpoint_headers = 0
     if kpoint_count and band_count:
         cursor = 6
         for _ in range(kpoint_count):
+            kpoint = None
             while cursor < len(lines) and not parse_floats(lines[cursor]):
                 cursor += 1
             if cursor < len(lines):
                 coordinates = parse_floats(lines[cursor])
                 if len(coordinates) == 4 and all(map(math.isfinite, coordinates)):
                     valid_kpoint_headers += 1
+                    kpoint = coordinates[:3]
             cursor += 1
             for _ in range(band_count):
                 if cursor >= len(lines):
@@ -13029,6 +13442,7 @@ def parse_eigenval(path: Path, *, occupancy_cutoff: float | None = None) -> Json
                 cursor += 1
                 if len(values) >= 3:
                     band_rows.append(values)
+                    row_kpoints.append(kpoint)
     else:
         band_rows = [values for line in lines[6:] if len(values := parse_floats(line)) >= 3]
     spin_channels = 2 if any(len(values) >= 5 for values in band_rows) else 1
@@ -13047,7 +13461,11 @@ def parse_eigenval(path: Path, *, occupancy_cutoff: float | None = None) -> Json
     channels = ["up", "down"] if spin_channels == 2 else ["total"]
     occupied_by_spin: dict[str, list[float]] = {channel: [] for channel in channels}
     unoccupied_by_spin: dict[str, list[float]] = {channel: [] for channel in channels}
-    for values in band_rows:
+    occupied_kpoints: dict[str, list[list[float]]] = {channel: [] for channel in channels}
+    empty_kpoints: dict[str, list[list[float]]] = {channel: [] for channel in channels}
+    occupied_edges = dict.fromkeys(channels, -math.inf)
+    empty_edges = dict.fromkeys(channels, math.inf)
+    for index, values in enumerate(band_rows):
         if spin_channels == 2 and len(values) >= 5:
             row = {"up": (values[1], values[3]), "down": (values[2], values[4])}
         elif spin_channels == 1:
@@ -13063,6 +13481,17 @@ def parse_eigenval(path: Path, *, occupancy_cutoff: float | None = None) -> Json
                 occupied_by_spin[channel].append(energy)
             else:
                 unoccupied_by_spin[channel].append(energy)
+            if occupancy_cutoff is not None and band_table_complete:
+                kpoint = row_kpoints[index]
+                assert kpoint is not None
+                edges, locations = (
+                    (occupied_edges, occupied_kpoints) if occupied else (empty_edges, empty_kpoints)
+                )
+                if (energy > edges[channel] if occupied else energy < edges[channel]):
+                    edges[channel] = energy
+                    locations[channel] = [kpoint]
+                elif energy == edges[channel] and kpoint not in locations[channel]:
+                    locations[channel].append(kpoint)
     spin_edges = {
         channel: {
             "vbm": max(occupied) if occupied else None,
@@ -13102,6 +13531,13 @@ def parse_eigenval(path: Path, *, occupancy_cutoff: float | None = None) -> Json
         "occupancy_comparison": ">=" if occupancy_cutoff else ">",
         "band_table_complete": band_table_complete,
         "observed_band_rows": len(band_rows),
+        "band_edge_kpoints": {
+            channel: {
+                "vbm_fractional": occupied_kpoints[channel],
+                "cbm_fractional": empty_kpoints[channel],
+            }
+            for channel in channels
+        } if occupancy_cutoff is not None and band_table_complete else None,
     }
 
 
@@ -13126,6 +13562,23 @@ def parse_procar_summary(path: Path) -> JsonDict:
         "has_projection_weights": bool(projection_rows),
         "projection_row_count": len(projection_rows),
     }
+
+
+def vasp_parse_aimd(arguments: JsonDict) -> JsonDict:
+    workdir = Path(arguments["workdir"]).resolve()
+    result = parse_aimd_result(workdir)
+    if settings := arguments.get("slow_growth"):
+        try:
+            report = (workdir / settings.get("report", "REPORT")).resolve()
+            if not report.is_relative_to(workdir) or not report.is_file():
+                raise ValueError("slow_growth_report_required_under_workdir")
+            result["slow_growth"] = parse_slow_growth_report(
+                report, coordinate_count=settings["coordinate_count"],
+                coordinate_index=settings["coordinate_index"],
+            )
+        except (OSError, ValueError, KeyError) as exc:
+            result["slow_growth"] = {"status": "unavailable", "reason": str(exc)}
+    return result
 
 
 def parse_aimd_result(workdir: Path) -> JsonDict:

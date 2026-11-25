@@ -4162,6 +4162,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "magnetic_order": {"type": "object"},
                     "bare_slab_workdir": {"type": "string"},
                     "slab_match_distance_angstrom": {"type": "number", "exclusiveMinimum": 0},
+                    "aimd_temperature_schedule": {"type": "object"},
                     "remote_fixture_mode": {"type": "string"},
                     "remote_max_file_bytes": {"type": "integer"},
                 },
@@ -15949,6 +15950,7 @@ def vasp_recommendation_delegate_arguments(arguments: JsonDict) -> JsonDict:
         "magnetic_order",
         "bare_slab_workdir",
         "slab_match_distance_angstrom",
+        "aimd_temperature_schedule",
         "remote_fixture_mode",
         "remote_max_file_bytes",
     }

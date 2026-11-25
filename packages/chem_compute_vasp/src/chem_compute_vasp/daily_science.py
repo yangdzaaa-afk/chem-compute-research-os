@@ -21,6 +21,50 @@ from chem_compute_vasp.text_output import (
 _SIGMA_ENERGY_RECORD = re.compile(r"energy\(sigma->0\)[ \t]*=[ \t]*")
 
 
+def parse_slow_growth_report(
+    path: Path, *, coordinate_count: int, coordinate_index: int,
+) -> dict[str, Any]:
+    """Integrate the selected REPORT cc>/b_m> series as in AIMD-calculation."""
+    from itertools import pairwise
+
+    if not 1 <= coordinate_index <= coordinate_count:
+        raise ValueError("slow_growth_coordinate_index_out_of_range")
+    coordinates: list[float] = []
+    mean_forces: list[float] = []
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            fields = line.split()
+            if not fields or fields[0] not in {"cc>", "b_m>"}:
+                continue
+            if len(fields) < 2:
+                raise ValueError("slow_growth_malformed_report_row")
+            value = float(fields[1].replace("D", "E").replace("d", "e"))
+            if not math.isfinite(value):
+                raise ValueError("slow_growth_nonfinite_report_row")
+            series = coordinates if fields[0] == "cc>" else mean_forces
+            if len(series) >= 100_000:
+                raise ValueError("slow_growth_report_row_limit")
+            series.append(value)
+    if (
+        len(coordinates) != len(mean_forces)
+        or len(coordinates) % coordinate_count or len(coordinates) < 2 * coordinate_count
+    ):
+        raise ValueError("slow_growth_unpaired_report_records")
+    start = coordinate_index - 1
+    x = coordinates[start::coordinate_count]
+    y = mean_forces[start::coordinate_count]
+    free_energy = [0.0]
+    for (x0, y0), (x1, y1) in pairwise(zip(x, y, strict=True)):
+        free_energy.append(free_energy[-1] + (x1 - x0) * (y1 + y0) / 2)
+    if not all(map(math.isfinite, free_energy)):
+        raise ValueError("slow_growth_nonfinite_integral")
+    return {
+        "status": "review", "method": "AIMD-calculation.blue_moon_trapezoid.v1",
+        "source": str(path), "coordinate_index_1based": coordinate_index,
+        "coordinate": x, "report_mean_force": y, "relative_free_energy_ev": free_energy,
+    }
+
+
 def harmonic_frequency_correction(energies: list[float], temperature: float) -> dict[str, float]:
     from ase.thermochemistry import HarmonicThermo
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import tempfile
 from pathlib import Path
@@ -90,6 +91,10 @@ def tools() -> list[ToolSpec]:
                 {
                     "workdir": {"type": "string"},
                     "parse_only": {"type": "boolean"},
+                    "cohp_label": {
+                        "type": "string",
+                        "description": "Optional COHPCAR.lobster curve label, such as average or 1.",
+                    },
                     "timeout_seconds": {"type": "integer"},
                 },
                 required=["workdir"],
@@ -311,6 +316,11 @@ def lobster_run_and_parse(arguments: JsonDict) -> JsonDict:
             }
         )
     summary = parse_lobster_output(workdir / "lobsterout")
+    if label := arguments.get("cohp_label"):
+        try:
+            summary["cohp"] = parse_lobster_cohp(workdir, label)
+        except (ImportError, OSError, ValueError, KeyError, IndexError) as exc:
+            summary["cohp"] = {"status": "unavailable", "reason": str(exc)}
     return {
         "status": "ok" if summary["exists"] else "missing_output",
         "workdir": str(workdir),
@@ -496,6 +506,33 @@ def parse_lobster_output(path: Path) -> JsonDict:
         "path": str(path),
         "finished": "finished" in text.lower(),
         "total_spilling_percent": spilling,
+    }
+
+
+def parse_lobster_cohp(workdir: Path, label: str) -> JsonDict:
+    from pymatgen.io.lobster import Cohpcar
+
+    path = (workdir / "COHPCAR.lobster").resolve()
+    if not path.is_relative_to(workdir) or not path.is_file() or path.stat().st_size > 32_000_000:
+        raise ValueError("bounded_cohpcar_required_under_workdir")
+    source = Cohpcar(filename=str(path))
+    energies = source.energies.tolist()
+    if not 0 < len(energies) <= 10_000 or not all(map(math.isfinite, energies)):
+        raise ValueError("cohp_energy_grid_invalid")
+    data = source.cohp_data[label]["COHP"]
+    channels = {}
+    for spin, values in data.items():
+        minus_cohp = (-values).tolist()
+        if len(minus_cohp) != len(energies) or not all(map(math.isfinite, minus_cohp)):
+            raise ValueError("cohp_curve_invalid")
+        channels["up" if int(spin) == 1 else "down"] = {
+            "bonding": [max(0.0, value) for value in minus_cohp],
+            "antibonding": [min(0.0, value) for value in minus_cohp],
+        }
+    return {
+        "status": "parsed", "source": str(path), "label": label,
+        "energy_ev": energies, "energy_reference": "as_stored",
+        "convention": "minus_cohp", "channels": channels,
     }
 
 

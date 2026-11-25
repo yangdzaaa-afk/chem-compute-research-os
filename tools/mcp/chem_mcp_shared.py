@@ -1785,7 +1785,7 @@ def build_remote_file_snapshot_script(
             '          base64 -- "$f"',
             "          echo '__CHEM_ENDFILE__'",
             "          ;;",
-            "        OUTCAR|OSZICAR|vasp.err|*.out|*.log)",
+            "        OUTCAR|OUTCAR-|OSZICAR|vasp.err|*.out|*.log)",
             '          tail_size="$size"',
             '          if [ "$tail_size" -gt 200000 ]; then tail_size=200000; fi',
             '          tail_sha256=$(tail -c "$tail_size" -- "$f" | sha256sum | cut -d " " -f 1)',

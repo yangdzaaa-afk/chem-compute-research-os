@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Sequence
+from io import BytesIO
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,29 @@ _VASPKIT_SHELL_COLUMNS = {
     "d": ("dxy", "dyz", "dz2", "dxz", "dx2-y2"),
     "f": ("fz3", "fyz2", "fxz2", "fxyz", "f(x2-y2)z", "f(x3-3xy2)", "f(y3-3yx2)"),
 }
+
+
+def render_vaspkit_pdos_png(channels: dict[str, dict[str, Any]]) -> bytes:
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(7, 4), layout="constrained")
+    FigureCanvasAgg(figure)
+    axes = figure.subplots()
+    for spin, data in channels.items():
+        is_down = spin == "down"
+        density = [-abs(value) if is_down else value for value in data["density"]]
+        axes.plot(
+            data["energy_ev"], density, label=spin, color="tab:blue",
+            linestyle="--" if is_down else "-",
+        )
+    axes.axhline(0, color="0.35", linewidth=0.6)
+    axes.set(xlabel="Energy as stored (eV)", ylabel="Projected DOS")
+    if len(channels) > 1:
+        axes.legend()
+    output = BytesIO()
+    figure.savefig(output, format="png", dpi=160)
+    return output.getvalue()
 
 
 def vaspkit_projected_dos_sum(path: Path, orbitals: Sequence[str]) -> dict[str, Any]:

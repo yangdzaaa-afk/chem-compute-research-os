@@ -10,6 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
+from pathlib import Path
 from typing import Any, Literal, cast
 
 from chem_compute_core.electrochemical_bookkeeping import (
@@ -39,6 +41,80 @@ from pydantic import (
 )
 
 from chem_compute_vasp.modeling.common import ModelingRequestBase
+
+
+def fixed_charge_work_function_series(
+    sources: list[tuple[float, Path, Path | None]], *, vacuum_side: str, reference_ev: float,
+    locpot_windows: dict[str, list[float]] | None = None,
+) -> dict[str, Any]:
+    """Read explicit vacuum levels and fit the charge series used in const_pot.py."""
+    import numpy as np
+
+    if not math.isfinite(reference_ev):
+        raise ValueError("finite_potential_reference_required")
+    number = r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?)"
+    fermi_record = re.compile(rf"E-fermi\s*:\s*{number}", re.I)
+    vacuum_record = re.compile(
+        rf"vacuum level on the upper side and lower side of the slab\s*[:=]?\s*{number}\s+{number}",
+        re.I,
+    )
+    rows = []
+    windows = locpot_windows or {}
+    for start, stop in windows.values():
+        if not 0 <= start < stop <= 1:
+            raise ValueError("invalid_locpot_fractional_window")
+    for charge, path, locpot in sources:
+        if not math.isfinite(charge):
+            raise ValueError("finite_charge_required")
+        fermi = upper = lower = None
+        with path.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if match := fermi_record.search(line):
+                    fermi = float(match[1])
+                if match := vacuum_record.search(line):
+                    upper, lower = float(match[1]), float(match[2])
+        vacuum_source = "OUTCAR"
+        if (upper is None or lower is None) and locpot is not None:
+            from pymatgen.io.vasp.outputs import Locpot
+
+            profile = Locpot.from_file(locpot).get_average_along_axis(2)
+            fractional = np.arange(len(profile)) / len(profile)
+            side_values = {}
+            for side, (start, stop) in windows.items():
+                selected = profile[(start <= fractional) & (fractional < stop)]
+                if not selected.size or not np.isfinite(selected).all():
+                    raise ValueError(f"empty_or_nonfinite_locpot_vacuum_window:{side}")
+                side_values[side] = float(selected.mean())
+            upper, lower = side_values.get("upper"), side_values.get("lower")
+            vacuum_source = str(locpot)
+        needed_sides = {"upper": (upper,), "lower": (lower,), "mean": (upper, lower)}[vacuum_side]
+        if any(value is None or not math.isfinite(value) for value in (fermi, *needed_sides)):
+            raise ValueError(f"outcar_fermi_and_vacuum_levels_required:{path}")
+        vacuum = sum(needed_sides) / len(needed_sides)
+        work_function = vacuum - fermi
+        rows.append({
+            "charge_e": charge, "source_outcar": str(path), "fermi_energy_ev": fermi,
+            "upper_vacuum_ev": upper, "lower_vacuum_ev": lower,
+            "vacuum_source": vacuum_source,
+            "work_function_ev": work_function, "potential_v": work_function - reference_ev,
+        })
+    charges = np.asarray([row["charge_e"] for row in rows])
+    potentials = np.asarray([row["potential_v"] for row in rows])
+    if len(set(charges)) < 2 or not np.isfinite(potentials).all() or np.ptp(potentials) < 1e-10:
+        raise ValueError("distinct_fixed_charge_and_potential_points_required")
+    slope, intercept = np.polyfit(potentials, charges, 1)
+    residual = np.sum((charges - (slope * potentials + intercept)) ** 2)
+    total = np.sum((charges - charges.mean()) ** 2)
+    return {
+        "status": "review", "method": "const_pot.fixed_charge_work_function_series.v1",
+        "vacuum_side": vacuum_side, "reference_energy_ev": reference_ev, "points": rows,
+        "locpot_fractional_c_windows": windows,
+        "fit": {
+            "slope_e_per_v": float(slope), "intercept_e": float(intercept),
+            "zero_charge_potential_v": float(-intercept / slope) if abs(slope) >= 1e-12 else None,
+            "r_squared": float(1 - residual / total),
+        },
+    }
 
 
 class ElectrochemicalCorrection(BaseModel):

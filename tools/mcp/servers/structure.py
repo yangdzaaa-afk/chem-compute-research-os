@@ -328,10 +328,14 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="structure_convert_with_ase",
-            description="Convert a structure or select trajectory frames using ASE in the audited main Python environment.",
+            description="Convert structures, select one frame, or concatenate trajectories using ASE.",
             input_schema=object_schema(
                 {
                     "input_path": {"type": "string"},
+                    "append_input_paths": {
+                        "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 16,
+                        "description": "Additional trajectories of the same format to concatenate in the supplied order. Selects all frames.",
+                    },
                     "output_path": {"type": "string"},
                     "input_format": {"type": "string"},
                     "output_format": {"type": "string"},
@@ -2625,15 +2629,33 @@ def write(filename, atoms, **kwargs):
 
 
 def structure_convert_with_ase(arguments: JsonDict) -> JsonDict:
+    if arguments.get("append_input_paths") and "frame" in arguments:
+        raise ValueError("trajectory_append_and_single_frame_are_mutually_exclusive")
     code = (
         _ASE_EXCLUSIVE_WRITE
         + """
-from ase.io import read, write
+from ase.io import iread, read
 import sys
 input_path, output_path, input_format, output_format, frame = sys.argv[1:6]
-atoms = read(input_path, format=input_format or None, index=int(frame) if frame else None)
+append_paths = sys.argv[6:]
+if append_paths:
+    atoms = []
+    identity = None
+    for source in [input_path, *append_paths]:
+        for snapshot in iread(source, index=":", format=input_format or None):
+            signature = (tuple(snapshot.numbers), tuple(snapshot.pbc))
+            if identity is not None and identity != signature:
+                raise ValueError("trajectory_atoms_or_periodicity_changed")
+            identity = signature
+            atoms.append(snapshot)
+            if len(atoms) > 10000:
+                raise ValueError("trajectory_frame_limit_exceeded")
+    if not atoms:
+        raise ValueError("trajectory_has_no_frames")
+else:
+    atoms = read(input_path, format=input_format or None, index=int(frame) if frame else None)
 write(output_path, atoms, format=output_format or None)
-print(f"converted {len(atoms)} atoms")
+print(f"converted {len(atoms)} frames" if append_paths else f"converted {len(atoms)} atoms")
 """
     )
     input_format = str(arguments.get("input_format") or "")
@@ -2649,6 +2671,7 @@ print(f"converted {len(atoms)} atoms")
             input_format,
             output_format,
             str(arguments["frame"]) if "frame" in arguments else "",
+            *arguments.get("append_input_paths", []),
         ],
         timeout_seconds=int(arguments.get("timeout_seconds") or 120),
         expected_outputs=[str(arguments["output_path"])],
