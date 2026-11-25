@@ -496,76 +496,117 @@ def recover_remote_geometry(arguments, source, record, executor):
     return result
 
 
+def verify_project_scheduler_job(arguments, executor, *, project, input_hashes=None):
+    job = str(arguments.get("job_id") or "")
+    if not re.fullmatch(r"\d+(?:_\d+)?", job):
+        raise ValueError("concrete_job_id_required")
+    workdir = str(arguments.get("remote_workdir") or "")
+    root = scoped_paths(arguments, workdir)
+    inputs = input_hashes or {}
+    command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"root=$(readlink -f -- {quote_linux(root)})",
+            f"path=$(readlink -f -- {quote_linux(workdir)})",
+            'test -d "$path"',
+            'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+            f"if ! rows=$(squeue --noheader --array --jobs={job} --format='%i|%u|%Z|%T'); then rows=''; fi",
+            "source=squeue",
+            f'if test -z "$rows"; then source=sacct; rows=$(sacct -n -P -j {job} --format=JobID%64,User,WorkDir,State,ExitCode); fi',
+            'printf "OWNER=%s\\nWORKDIR=%s\\nSOURCE=%s\\n%s\\n" "$(id -un)" "$path" "$source" "$rows"',
+            *(
+                f'file="$path"/{quote_linux(name)}; '
+                'if test -f "$file" && test ! -L "$file" && test "$(readlink -f -- "$file")" = "$file"; '
+                f'then digest=$(sha256sum < "$file"); printf "INPUT|%s|%s\\n" {quote_linux(name)} "${{digest%% *}}"; fi'
+                for name in inputs
+            ),
+        ]
+    )
+    if arguments.get("execute") is not True:
+        return {"status": "planned", "remote_command": command}
+    observed = executor(
+        target=arguments["target"],
+        remote_command="bash -lc " + quote_linux(command),
+        timeout_seconds=30,
+        tool_id="squeue",
+        side_effect_level="P3_remote_probe",
+        expected_outputs=[],
+    )
+    lines = str(observed.get("stdout") or "").splitlines()
+    owner = next((line[6:] for line in lines if line.startswith("OWNER=")), None)
+    path = next((line[8:] for line in lines if line.startswith("WORKDIR=")), None)
+    source = next((line[7:] for line in lines if line.startswith("SOURCE=")), None)
+    matches = [line.rstrip("|").split("|") for line in lines if line.split("|")[0] == job]
+    if (
+        observed.get("status") != "completed"
+        or not owner
+        or path != workdir
+        or len(matches) != 1
+        or len(matches[0]) not in ({4, 5} if source == "sacct" else {4})
+        or matches[0][1:3] != [owner, path]
+    ):
+        return {
+            "status": "blocked",
+            "blockers": ["job_owner_or_workdir_not_verified"],
+            "execution": observed,
+        }
+    observed_hashes = {
+        fields[1]: fields[2]
+        for line in lines if line.startswith("INPUT|")
+        and len(fields := line.split("|")) == 3
+    }
+    if inputs and (source not in {"squeue", "sacct"} or observed_hashes != inputs):
+        return {"status": "blocked", "blockers": ["ssh_fallback_remote_input_identity_mismatch"]}
+    return {
+        "status": "verified",
+        "job_id": job,
+        "job_identity": {
+            "job_id": job,
+            "owner": owner,
+            "target": arguments["target"],
+            "project_root": str(project),
+            "remote_root": root,
+            "remote_workdir": path,
+            "scheduler_workdir": matches[0][2],
+            "source": source if source in {"squeue", "sacct"} else None,
+            "history_is_authorization": False,
+        },
+        "scheduler_state": matches[0][3],
+        **({"scheduler_exit_code": matches[0][4]} if len(matches[0]) == 5 else {}),
+        "scheduler_terminal_confirmed": matches[0][3].split(" ", 1)[0]
+        in {
+            "COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "NODE_FAIL",
+            "OUT_OF_MEMORY", "PREEMPTED", "BOOT_FAIL", "DEADLINE",
+        },
+        "history_is_authorization": False,
+    }
+
+
 def project_vasp_tools(executor, *, facade=None):
     from project_tasks import hydrate_task, latest_task, save_task_event, task_directory
 
     def adopt(arguments):
-        job = str(arguments.get("job_id") or "")
-        if not re.fullmatch(r"\d+(?:_\d+)?", job):
-            raise ValueError("concrete_job_id_required")
-        task_directory(arguments)
+        engine = arguments.get("engine") or "vasp"
+        if engine not in {"vasp", "gaussian", "md", "ml"}:
+            raise ValueError("unsupported_engine")
+        _, project = task_directory(arguments)
         if latest_task(arguments):
             raise ValueError("task_record_already_exists")
-        workdir = str(arguments.get("remote_workdir") or "")
-        root = scoped_paths(arguments, workdir)
-        command = "\n".join(
-            [
-                "set -euo pipefail",
-                f"root=$(readlink -f -- {quote_linux(root)})",
-                f"path=$(readlink -f -- {quote_linux(workdir)})",
-                'test -d "$path"',
-                'case "$path" in "$root"/*) ;; *) exit 64;; esac',
-                f"if ! rows=$(squeue --noheader --array --jobs={job} --format='%i|%u|%Z|%T'); then rows=''; fi",
-                f'if test -z "$rows"; then rows=$(sacct -n -P -j {job} --format=JobID%64,User,WorkDir,State); fi',
-                'printf "OWNER=%s\\nWORKDIR=%s\\n%s\\n" "$(id -un)" "$path" "$rows"',
-            ]
-        )
-        if arguments.get("execute") is not True:
-            return {"status": "planned", "remote_command": command}
-        observed = executor(
-            target=arguments["target"],
-            remote_command="bash -lc " + quote_linux(command),
-            timeout_seconds=30,
-            tool_id="squeue",
-            side_effect_level="P3_remote_probe",
-            expected_outputs=[],
-        )
-        lines = str(observed.get("stdout") or "").splitlines()
-        owner = next((line[6:] for line in lines if line.startswith("OWNER=")), None)
-        path = next((line[8:] for line in lines if line.startswith("WORKDIR=")), None)
-        matches = [line.rstrip("|").split("|") for line in lines if line.split("|")[0] == job]
-        if (
-            observed.get("status") != "completed"
-            or not owner
-            or path != workdir
-            or len(matches) != 1
-            or matches[0][1:3] != [owner, path]
-        ):
-            return {
-                "status": "blocked",
-                "blockers": ["job_owner_or_workdir_not_verified"],
-                "execution": observed,
-            }
-        result = {
-            "status": "adopted",
-            "job_id": job,
-            "scheduler_state": matches[0][3],
-            "scheduler_terminal_confirmed": matches[0][3].split(" ", 1)[0]
-            in {
-                "COMPLETED",
-                "FAILED",
-                "CANCELLED",
-                "TIMEOUT",
-                "NODE_FAIL",
-                "OUT_OF_MEMORY",
-                "PREEMPTED",
-                "BOOT_FAIL",
-                "DEADLINE",
-            },
-            "history_is_authorization": False,
+        result = verify_project_scheduler_job(arguments, executor, project=project)
+        if result["status"] != "verified":
+            return result
+        result["status"] = "adopted"
+        recorded_context = {
+            key: value for key, value in arguments.items()
+            if key not in {"project_lease_path", "lease_id", "array_task_index"}
         }
         result["task_record_path"] = save_task_event(
-            {**arguments, "engine": "vasp", "backend": "remote"}, action="adopt", result=result
+            {
+                **recorded_context, "engine": engine, "backend": "remote",
+                "scheduler_workdir": result["job_identity"]["scheduler_workdir"],
+            },
+            action="adopt",
+            result=result,
         )
         return result
 
@@ -594,6 +635,11 @@ def project_vasp_tools(executor, *, facade=None):
 
     def assess_source(values, record, *, required_inputs=("INCAR", "POSCAR")):
         from chem_compute_vasp.daily_science import assess_directory
+        from chem_compute_vasp.model_identity import (
+            MODEL_REQUIRED_INPUT_NAMES,
+            bind_model_identity,
+            normalize_model_identity_spec,
+        )
         from vasp_science_source import (
             infer_vasp_stage,
             resolve_science_directories,
@@ -602,6 +648,15 @@ def project_vasp_tools(executor, *, facade=None):
 
         context = configured_authorization_context(values)
         project = Path(context["project_root"])
+        spec = dict(values.get("scientific_spec") or {})
+        model_identity = (record or {}).get("model_identity")
+        if normalize_model_identity_spec(spec) is not None or model_identity is not None:
+            if model_identity is None:
+                raise ValueError("vasp_model_identity_not_prepared")
+            current_identity = bind_model_identity(spec, record.get("input_identity"))
+            if current_identity != model_identity:
+                raise ValueError("vasp_model_identity_changed")
+            required_inputs = tuple(dict.fromkeys((*required_inputs, *MODEL_REQUIRED_INPUT_NAMES)))
         directory, input_directory, binding = resolve_science_directories(
             values, record, stage=None, required_inputs=required_inputs
         )
@@ -612,7 +667,6 @@ def project_vasp_tools(executor, *, facade=None):
         directory, input_directory, binding = resolve_science_directories(
             values, record, stage=stage, required_inputs=required_inputs
         )
-        spec = dict(values.get("scientific_spec") or {})
         if not directory.is_relative_to(project):
             raise ValueError("scientific_source_outside_project")
         for key in ("parent_path", "frozen_parent_path"):
@@ -624,6 +678,19 @@ def project_vasp_tools(executor, *, facade=None):
                 if not parent.resolve().is_relative_to(project):
                     raise ValueError("scientific_parent_outside_project")
         result = assess_directory(directory, spec, stage=stage, input_directory=input_directory)
+        if model_identity is not None:
+            result["model_identity"] = model_identity
+            verified = list(MODEL_REQUIRED_INPUT_NAMES)
+            potential = input_directory / "POTCAR"
+            if "POTCAR" in model_identity["input_sha256"] and (potential.exists() or potential.is_symlink()):
+                verified.append("POTCAR")
+            for name in verified:
+                path = str(input_directory / name)
+                expected = model_identity["input_sha256"][name]
+                observed = result["input_sha256"].setdefault(path, expected)
+                if observed != expected:
+                    raise ValueError("upstream_input_identity_changed:" + name)
+            result["model_identity_locally_verified_inputs"] = verified
         revalidate_science_source(
             values,
             record,
@@ -631,7 +698,14 @@ def project_vasp_tools(executor, *, facade=None):
             input_directory,
             binding,
             required_inputs=required_inputs,
-            assessment_hashes=result["input_sha256"],
+            assessment_hashes={
+                **result["input_sha256"],
+                **(
+                    {str(directory / "vasprun.xml"): result["vasprun_xml"]["source_sha256"]}
+                    if result["vasprun_xml"]["status"] == "complete"
+                    else {}
+                ),
+            },
             outcar_sha256=result["summary"]["source_sha256"],
         )
         result["source_dir"] = str(directory)
@@ -980,7 +1054,11 @@ def project_vasp_tools(executor, *, facade=None):
             "chem_compute_project_adopt",
             "Adopt an existing own Slurm job after exact path/owner verification; no execution permission granted.",
             object_schema(
-                common, required=["task_id", "job_id", "target", "remote_root", "remote_workdir"]
+                {
+                    **common,
+                    "engine": {"type": "string", "enum": ["vasp", "gaussian", "md", "ml"]},
+                },
+                required=["task_id", "job_id", "target", "remote_root", "remote_workdir"],
             ),
             guarded(adopt),
         ),

@@ -352,6 +352,8 @@ def tools() -> list[ToolSpec]:
                 {
                     "ticket_path": {"type": "string"},
                     "ticket_root": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "engine": {"type": "string"},
                     "run_id": {"type": "string"},
                     "command": {"type": "string"},
                     "status": {"type": "string"},
@@ -366,10 +368,29 @@ def tools() -> list[ToolSpec]:
                     "resource_usage_summary": {"type": "string"},
                     "qualification_status": {"type": "string"},
                     "append_registry": {"type": "boolean"},
+                    "task_id": {"type": "string"},
+                    "input_hashes": {
+                        "type": "object",
+                        "maxProperties": 32,
+                        "additionalProperties": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    },
+                    "scp_artifacts": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": object_schema(
+                            {
+                                "name": {"type": "string", "minLength": 1},
+                                "local_path": {"type": "string", "minLength": 1},
+                                "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                                "bytes": {"type": "integer", "minimum": 0},
+                            },
+                            required=["name", "local_path", "sha256", "bytes"],
+                        ),
+                    },
                     **execution_source_schema(),
                     **authorization_context_schema(),
                 },
-                required=["ticket_path", "run_id", "command", "status"],
+                required=["run_id", "command", "status"],
             ),
             handler=authorization_record_execution,
         ),
@@ -1524,31 +1545,18 @@ def _declared_excluded_nodes(resource_budget: object) -> set[str]:
     return {node.strip() for node in match[1].split(",")} if match else set()
 
 
-def _validate_ssh_fallback_record(
-    arguments: JsonDict,
-    *,
-    ticket_path: Path,
-    ticket_root: Path,
-    ticket_root_policy_id: str,
-    ticket: JsonDict,
-) -> tuple[JsonDict | None, JsonDict | None]:
-    """Validate an explicitly identified SSH submit receipt against its lease."""
+def _ssh_fallback_receipt_fields(arguments: JsonDict) -> tuple[JsonDict, list[str]]:
     target = optional_string(arguments.get("target"))
     workdir = optional_string(arguments.get("remote_workdir"))
     resources = arguments.get("resources")
     command_hash = optional_string(arguments.get("command_sha256"))
     dry_run = arguments.get("dry_run")
     blockers: list[str] = []
-    if ticket.get("operation") != "submit" or not ticket.get("project_lease_path"):
-        blockers.append("ssh_fallback_requires_project_submit_lease")
-    if not target or target != str(ticket.get("target") or ""):
+    if not target:
         blockers.append("authorization_target_mismatch")
     if not workdir or not workdir.startswith("/") or ".." in PurePosixPath(workdir).parts:
         blockers.append("authorization_remote_namespace_required")
-    remote_paths = [normalize_path_text(item) for item in ticket.get("remote_paths") or []]
     normalized_workdir = normalize_path_text(workdir)
-    if workdir and normalized_workdir not in remote_paths:
-        blockers.append("authorization_remote_path_out_of_scope")
     if not isinstance(resources, dict):
         blockers.append("authorization_resource_scope_missing")
         resources = {}
@@ -1559,7 +1567,6 @@ def _validate_ssh_fallback_record(
         or not parse_walltime_seconds(resources.get("walltime"))
     ):
         blockers.append("authorization_resource_scope_missing")
-    resource_result = {"request": {}, "limits": {}, "blockers": []}
     if not command_hash or not re.fullmatch(r"[a-f0-9]{64}", command_hash):
         blockers.append("ssh_fallback_command_sha256_required")
     elif command_hash != hashlib.sha256(str(arguments["command"]).encode("utf-8")).hexdigest():
@@ -1570,63 +1577,6 @@ def _validate_ssh_fallback_record(
         str(arguments["command"]), target=target, workdir=normalized_workdir,
         resources=resources, dry_run=dry_run,
     ))
-
-    lease_path = Path(str(ticket.get("project_lease_path") or ""))
-    try:
-        lease_bytes = lease_path.read_bytes()
-        lease = yaml.safe_load(lease_bytes) or {}
-    except (OSError, yaml.YAMLError):
-        lease_bytes, lease = b"", {}
-    if (
-        not isinstance(lease, dict)
-        or hashlib.sha256(lease_bytes).hexdigest() != ticket.get("project_lease_sha256")
-        or lease.get("authorization_id") != ticket.get("project_lease_id")
-    ):
-        blockers.append("project_lease_binding_invalid")
-    else:
-        expires_at = parse_timestamp(str(lease.get("expires_at") or "")) if isinstance(lease, dict) else None
-        if expires_at is None or expires_at.tzinfo is None or datetime.now(UTC) > expires_at:
-            blockers.append("project_lease_expired")
-        if lease.get("revoked_at"):
-            blockers.append("project_lease_revoked")
-        if "submit" not in (lease.get("allowed_operations") or []):
-            blockers.append("project_lease_operation_not_allowed")
-        if target != str(lease.get("target") or ""):
-            blockers.append("authorization_target_mismatch")
-        remote_root = normalize_path_text(lease.get("remote_root"))
-        if workdir and remote_root and not path_in_scope(normalized_workdir, remote_root):
-            blockers.append("authorization_remote_path_out_of_scope")
-        if resources:
-            lease_ticket = {
-                **ticket,
-                "resource_budget": lease.get("resource_budget"),
-                "resource_limits": lease.get("resource_limits") or {},
-                "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
-                "walltime_budget": lease.get("walltime_budget"),
-                "stop_condition": lease.get("stop_condition"),
-            }
-            resource_result = evaluate_resource_scope(lease_ticket, resources)
-            blockers.extend(resource_result["blockers"])
-    if not isinstance(lease, dict) or not lease:
-        resource_result = evaluate_resource_scope(ticket, resources)
-        blockers.extend(resource_result["blockers"])
-
-    authorization = evaluate_authorization_ticket(
-        path=ticket_path,
-        root=ticket_root,
-        ticket_root_policy_id=ticket_root_policy_id,
-        ticket=ticket,
-        command="sbatch",
-        target=target,
-    )
-    if authorization.get("status") != "authorized":
-        if authorization.get("expired"):
-            blockers.append("authorization_ticket_expired")
-        if not authorization.get("command_allowed"):
-            blockers.append("authorization_command_not_allowed")
-        if not authorization.get("target_allowed"):
-            blockers.append("authorization_target_mismatch")
-        blockers.extend(authorization.get("blockers") or [])
 
     receipt = arguments.get("job_receipt")
     receipt = receipt if isinstance(receipt, dict) else {}
@@ -1661,10 +1611,7 @@ def _validate_ssh_fallback_record(
         blockers.append("ssh_fallback_job_receipt_mismatch")
     if receipt.get("workdir") and normalize_path_text(receipt.get("workdir")) != normalized_workdir:
         blockers.append("ssh_fallback_job_receipt_mismatch")
-    if blockers:
-        return None, {"status": "denied", "blockers": sorted(set(blockers)), "authorization": authorization}
     return {
-        "authorization": {**authorization, "resource_scope": resource_result},
         "execution_source": "ssh_fallback",
         "target": target,
         "job_id": ids[0] if len(ids) == 1 else None,
@@ -1678,66 +1625,189 @@ def _validate_ssh_fallback_record(
             for key, value in receipt.items()
             if key in {"status", "job_id", "job_ids", "return_code", "target", "workdir", "resources", "stdout_summary", "stderr_summary"}
         },
-    }, None
+    }, blockers
 
 
-def authorization_record_execution(arguments: JsonDict) -> JsonDict:
-    ticket_path, root, ticket_root_policy_id, ticket = resolve_bound_ticket(
-        arguments,
-        use_ticket_context_fallback=True,
-    )
-    # Reuse the already-bound ticket for the lifecycle check. Re-resolving the
-    # path here can apply the current process project root instead of the
-    # project/evidence context that authorized the ticket in the first place.
-    execution_source = str(arguments.get("execution_source") or "mcp")
-    fallback_fields = None
-    if execution_source == "ssh_fallback":
-        fallback_fields, fallback_error = _validate_ssh_fallback_record(
-            arguments,
-            ticket_path=ticket_path,
-            ticket_root=root,
-            ticket_root_policy_id=ticket_root_policy_id,
-            ticket=ticket,
-        )
-        if fallback_error:
-            return {
-                "status": "denied",
-                "ticket_path": str(ticket_path),
-                "ticket_root": str(root),
-                "ticket_root_policy_id": ticket_root_policy_id,
-                **fallback_error,
-            }
-        authorization = fallback_fields["authorization"]
-    elif execution_source == "mcp":
-        authorization = evaluate_authorization_ticket(
-            path=ticket_path,
-            root=root,
-            ticket_root_policy_id=ticket_root_policy_id,
-            ticket=ticket,
-            command=str(arguments["command"]),
-            target=optional_string(arguments.get("target")),
-        )
+def _validate_ssh_fallback_record(
+    arguments: JsonDict,
+    *,
+    ticket_path: Path,
+    ticket_root: Path,
+    ticket_root_policy_id: str,
+    ticket: JsonDict,
+) -> tuple[JsonDict | None, JsonDict | None]:
+    """Validate an explicitly identified SSH submit receipt against its bound ticket."""
+    fields, blockers = _ssh_fallback_receipt_fields(arguments)
+    target = fields["target"]
+    workdir = fields["remote_workdir"]
+    resources = fields["resources"]
+    if ticket.get("operation") != "submit" or not ticket.get("project_lease_path"):
+        blockers.append("ssh_fallback_requires_project_submit_lease")
+    if target != str(ticket.get("target") or ""):
+        blockers.append("authorization_target_mismatch")
+    remote_paths = [normalize_path_text(item) for item in ticket.get("remote_paths") or []]
+    if workdir and workdir not in remote_paths:
+        blockers.append("authorization_remote_path_out_of_scope")
+    resource_result = {"request": {}, "limits": {}, "blockers": []}
+
+    lease_path = Path(str(ticket.get("project_lease_path") or ""))
+    try:
+        lease_bytes = lease_path.read_bytes()
+        lease = yaml.safe_load(lease_bytes) or {}
+    except (OSError, yaml.YAMLError):
+        lease_bytes, lease = b"", {}
+    if (
+        not isinstance(lease, dict)
+        or hashlib.sha256(lease_bytes).hexdigest() != ticket.get("project_lease_sha256")
+        or lease.get("authorization_id") != ticket.get("project_lease_id")
+    ):
+        blockers.append("project_lease_binding_invalid")
     else:
-        return {"status": "denied", "ticket_path": str(ticket_path), "blockers": ["execution_source_invalid"]}
+        expires_at = parse_timestamp(str(lease.get("expires_at") or "")) if isinstance(lease, dict) else None
+        if expires_at is None or expires_at.tzinfo is None or datetime.now(UTC) > expires_at:
+            blockers.append("project_lease_expired")
+        if lease.get("revoked_at"):
+            blockers.append("project_lease_revoked")
+        if "submit" not in (lease.get("allowed_operations") or []):
+            blockers.append("project_lease_operation_not_allowed")
+        if target != str(lease.get("target") or ""):
+            blockers.append("authorization_target_mismatch")
+        remote_root = normalize_path_text(lease.get("remote_root"))
+        if workdir and remote_root and not path_in_scope(workdir, remote_root):
+            blockers.append("authorization_remote_path_out_of_scope")
+        if resources:
+            lease_ticket = {
+                **ticket,
+                "resource_budget": lease.get("resource_budget"),
+                "resource_limits": lease.get("resource_limits") or {},
+                "max_concurrent_nodes": lease.get("max_concurrent_nodes"),
+                "walltime_budget": lease.get("walltime_budget"),
+                "stop_condition": lease.get("stop_condition"),
+            }
+            resource_result = evaluate_resource_scope(lease_ticket, resources)
+            blockers.extend(resource_result["blockers"])
+    if not isinstance(lease, dict) or not lease:
+        resource_result = evaluate_resource_scope(ticket, resources)
+        blockers.extend(resource_result["blockers"])
+
+    authorization = evaluate_authorization_ticket(
+        path=ticket_path,
+        root=ticket_root,
+        ticket_root_policy_id=ticket_root_policy_id,
+        ticket=ticket,
+        command="sbatch",
+        target=target,
+    )
     if authorization.get("status") != "authorized":
-        blockers = []
         if authorization.get("expired"):
             blockers.append("authorization_ticket_expired")
         if not authorization.get("command_allowed"):
             blockers.append("authorization_command_not_allowed")
         if not authorization.get("target_allowed"):
             blockers.append("authorization_target_mismatch")
-        return {
-            "status": "denied",
-            "ticket_path": str(ticket_path),
-            "ticket_root": str(root),
-            "ticket_root_policy_id": ticket_root_policy_id,
-            "blockers": blockers,
-            "authorization": authorization,
+        blockers.extend(authorization.get("blockers") or [])
+
+    if blockers:
+        return None, {"status": "denied", "blockers": sorted(set(blockers)), "authorization": authorization}
+    return {
+        "authorization": {**authorization, "resource_scope": resource_result},
+        **fields,
+    }, None
+
+
+def authorization_record_execution(arguments: JsonDict) -> JsonDict:
+    from execution_authority import internal_execution_scope_active
+
+    execution_source = str(arguments.get("execution_source") or "mcp")
+    if arguments.get("scp_artifacts") and (
+        not internal_execution_scope_active()
+        or execution_source != "ssh_fallback"
+        or not optional_string(arguments.get("task_id"))
+    ):
+        return {"status": "denied", "blockers": ["scp_artifacts_require_project_task_binding"]}
+    fallback_fields = None
+    project_lease_path = optional_string(arguments.get("project_lease_path"))
+    if project_lease_path:
+        if execution_source != "ssh_fallback" or not optional_string(arguments.get("engine")):
+            return {"status": "denied", "blockers": ["project_lease_ssh_fallback_identity_required"]}
+        if optional_string(arguments.get("ticket_path")):
+            return {"status": "denied", "blockers": ["execution_record_authorization_binding_ambiguous"]}
+        fallback_fields, blockers = _ssh_fallback_receipt_fields(arguments)
+        if blockers:
+            return {"status": "denied", "blockers": sorted(set(blockers))}
+        authorization = validate_project_lease_scope(
+            arguments,
+            target=fallback_fields["target"],
+            engine=arguments["engine"],
+            operation="submit",
+            remote_paths=[fallback_fields["remote_workdir"]],
+            resources=fallback_fields["resources"],
+        )
+        if authorization.get("status") != "authorized":
+            return {**authorization, "status": "denied"}
+        root = Path(authorization["ticket_root"])
+        ticket_root_policy_id = authorization["ticket_root_policy_id"]
+        lease_id = authorization["lease_id"]
+        lease_path = Path(authorization["lease_path"])
+        record_path = lease_path.parent / f"{safe_filename(lease_id)}.project-execution.jsonl"
+        record_authority = {
+            "lease_id": lease_id,
+            "project_lease_path": str(lease_path),
+            "engine": arguments["engine"],
+            "operation": "submit",
+            "event": "observed",
         }
+        project_root = authorization["project_root"]
+        fallback_fields["authorization"] = authorization
+    else:
+        if not optional_string(arguments.get("ticket_path")):
+            return {"status": "denied", "blockers": ["authorization_ticket_path_required"]}
+        ticket_path, root, ticket_root_policy_id, ticket = resolve_bound_ticket(
+            arguments, use_ticket_context_fallback=True,
+        )
+        if execution_source == "ssh_fallback":
+            fallback_fields, fallback_error = _validate_ssh_fallback_record(
+                arguments, ticket_path=ticket_path, ticket_root=root,
+                ticket_root_policy_id=ticket_root_policy_id, ticket=ticket,
+            )
+            if fallback_error:
+                return {
+                    "ticket_path": str(ticket_path),
+                    "ticket_root": str(root),
+                    "ticket_root_policy_id": ticket_root_policy_id,
+                    **fallback_error,
+                }
+            authorization = fallback_fields["authorization"]
+        elif execution_source == "mcp":
+            authorization = evaluate_authorization_ticket(
+                path=ticket_path, root=root, ticket_root_policy_id=ticket_root_policy_id,
+                ticket=ticket, command=str(arguments["command"]),
+                target=optional_string(arguments.get("target")),
+            )
+        else:
+            return {"status": "denied", "ticket_path": str(ticket_path), "blockers": ["execution_source_invalid"]}
+        if authorization.get("status") != "authorized":
+            blockers = []
+            if authorization.get("expired"):
+                blockers.append("authorization_ticket_expired")
+            if not authorization.get("command_allowed"):
+                blockers.append("authorization_command_not_allowed")
+            if not authorization.get("target_allowed"):
+                blockers.append("authorization_target_mismatch")
+            return {
+                "status": "denied",
+                "ticket_path": str(ticket_path),
+                "ticket_root": str(root),
+                "ticket_root_policy_id": ticket_root_policy_id,
+                "blockers": blockers,
+                "authorization": authorization,
+            }
+        record_path = ticket_path.with_suffix(".execution.jsonl")
+        record_authority = {"ticket_path": str(ticket_path)}
+        project_root = ticket.get("project_root")
     record = {
         "run_id": str(arguments["run_id"]),
-        "ticket_path": str(ticket_path),
+        **record_authority,
         "command": str(arguments["command"]),
         "status": str(arguments["status"]),
         "job_id": optional_string(arguments.get("job_id")),
@@ -1756,13 +1826,38 @@ def authorization_record_execution(arguments: JsonDict) -> JsonDict:
         "ticket_root_policy_id": ticket_root_policy_id,
         "recorded_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
-    record_path = assert_confined_ticket_path(
-        ticket_path.with_suffix(".execution.jsonl"),
-        approved_root=root,
-    )
-    with record_path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-    if bool(arguments.get("append_registry")):
+    task_id = optional_string(arguments.get("task_id"))
+    if execution_source == "ssh_fallback" and task_id:
+        record["task_id"] = task_id
+        record["project_root"] = project_root
+        record["input_hashes"] = arguments.get("input_hashes") or {}
+        if arguments.get("scp_artifacts"):
+            record["scp_artifacts"] = arguments["scp_artifacts"]
+    record_path = assert_confined_ticket_path(record_path, approved_root=root)
+    from chem_compute_ops._file_lock import project_file_lock
+
+    reused = False
+    with project_file_lock(record_path):
+        if execution_source == "ssh_fallback" and (task_id or project_lease_path) and record_path.is_file():
+            with record_path.open(encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        existing = json.loads(line)
+                    except json.JSONDecodeError:
+                        return {"status": "denied", "blockers": ["execution_record_invalid"]}
+                    if not isinstance(existing, dict):
+                        return {"status": "denied", "blockers": ["execution_record_invalid"]}
+                    if existing.get("run_id") != record["run_id"]:
+                        continue
+                    if {**existing, "recorded_at": record["recorded_at"]} != record:
+                        return {"status": "denied", "blockers": ["execution_record_run_id_conflict"]}
+                    record = existing
+                    reused = True
+                    break
+        if not reused:
+            with record_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    if not reused and bool(arguments.get("append_registry")):
         append_compute_registry(record)
     return {
         "status": "ok",
@@ -1770,6 +1865,7 @@ def authorization_record_execution(arguments: JsonDict) -> JsonDict:
         "ticket_root": str(root),
         "ticket_root_policy_id": ticket_root_policy_id,
         "record": record,
+        **({"record_reused": reused} if task_id or project_lease_path else {}),
     }
 
 
@@ -2520,10 +2616,12 @@ def safe_filename(value: str) -> str:
 
 
 def append_compute_registry(record: JsonDict) -> None:
+    authority = Path(record["ticket_path"]).stem if record.get("ticket_path") else record["lease_id"]
+    source = "SSH fallback" if record.get("execution_source") == "ssh_fallback" else "MCP"
     line = (
-        f"| {record['run_id']} | {Path(record['ticket_path']).stem} | mcp.authorization | "
+        f"| {record['run_id']} | {authority} | mcp.authorization | "
         f"| {record['command']} | {record['recorded_at']} | {record['recorded_at']} | "
-        f"{record['status']} | {','.join(record['artifact_ids'])} | MCP recorded execution |\n"
+        f"{record['status']} | {','.join(record['artifact_ids'])} | {source} execution |\n"
     )
     registry_path = compute_run_registry_path(Path(record["ticket_root"]))
     registry_path.parent.mkdir(parents=True, exist_ok=True)

@@ -129,6 +129,8 @@ def resolve_science_directories(values, record, *, stage=None, required_inputs=(
     required_outputs = (
         ({"OUTCAR", "CONTCAR"} if stage == "relax" else {"OUTCAR"}) if stage is not None else set()
     )
+    if stage is not None and (values.get("scientific_spec") or {}).get("require_vasprun_xml") is True:
+        required_outputs.add("vasprun.xml")
     if not required_outputs.issubset(names):
         raise ValueError("retained_scientific_outputs_incomplete")
     if set(required_inputs).issubset(names):

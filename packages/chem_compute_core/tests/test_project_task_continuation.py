@@ -6,8 +6,11 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
+import anyio
 import pytest
+from test_project_mcp_router import load_chem_mcp_server
 
 pytest_plugins = ["test_daily_project_flow"]
 
@@ -139,6 +142,175 @@ def test_new_session_status_restores_engine_target_job_and_input_context(project
         {"project_root": args["project_root"], "task_id": args["task_id"], "execute": True}
     )
     assert latest_task(args)["input_identity"]["INCAR"]["text"].startswith("NSW = 0")
+
+
+def test_prepare_revision_restores_original_goal_and_next_action(project, monkeypatch):
+    server, args, evidence = project
+    from project_tasks import latest_task
+
+    digest = "a" * 64
+
+    def prepare(values, **kwargs):
+        return (
+            {"status": "planned"},
+            {"input_identity": {"POSCAR": {"sha256": digest, "bytes": 128}}},
+            None,
+        )
+
+    monkeypatch.setattr(server, "_project_facade_vasp_prepare", prepare)
+    intent = {
+        "goal": "修正输入后继续提交纯 Cu 与修饰 Cu 优化",
+        "deliverables": ["Slurm 作业号"],
+        "stop_after": "submitted",
+        "stop_conditions": ["两个模型已提交"],
+        "review_questions": ["核对底部四层固定掩码"],
+    }
+    tools = server.build_tools("compute")
+
+    def call(name, values):
+        outcome = server.invoke_mcp_tool("compute", "chem_compute_project_" + name, tools, values)
+        assert outcome["call_status"] == "ok", outcome
+        return outcome["payload"]
+
+    key = {"project_root": args["project_root"], "task_id": args["task_id"]}
+    first = call("prepare", {**args, "execute": True, "task_intent": intent})
+    assert first["task_card"]["input_revision"] == 1
+    digest = "b" * 64
+    corrected = call(
+        "prepare", {**key, "engine": "vasp", "execute": True, "input_revision_reason": "清理速度段"}
+    )
+    assert corrected["task_card"]["next_action"] == "submit"
+    latest = latest_task(key)
+    assert latest["input_revision_change"] == {
+        "reason": "清理速度段",
+        "affected_stage": "prepare",
+        "next_action": "submit",
+        "files": {"POSCAR": {"previous_sha256": "a" * 64, "sha256": "b" * 64}},
+    }
+
+    # Rebuild public tool instances and verify that this lookup performs no writes.
+    fresh_server = load_chem_mcp_server()
+    events = set((evidence / "daily-tasks" / args["task_id"]).glob("*.json"))
+    recovered = fresh_server.invoke_mcp_tool(
+        "compute", "chem_compute_project_tasks", fresh_server.build_tools("compute"), key
+    )
+    assert recovered["call_status"] == "ok", recovered
+    recovery = recovered["payload"]["task"]
+    assert set((evidence / "daily-tasks" / args["task_id"]).glob("*.json")) == events
+    assert recovery["task_id"] == args["task_id"]
+    assert recovery["stage"] == "prepared"
+    assert recovery["next_action"] == "submit"
+    assert recovery["input_revision"] == 2
+    assert recovery["job_ids"] == []
+    assert all(recovery[field] == value for field, value in intent.items())
+    assert recovery["authorization_scope"]["target"] == args["target"]
+
+    submit_calls = []
+
+    def submit(values, **kwargs):
+        submit_calls.append(values)
+        return {"status": "submitted", "job_id": "123"}
+
+    monkeypatch.setattr(server, "_project_facade_daily_submit", submit)
+    submitted = call("submit", {**key, "engine": "vasp", "execute": True})
+    assert submitted["task_card"]["stage"] == "submitted"
+    assert submitted["task_card"]["next_action"] == "done"
+    assert submitted["task_card"]["input_revision"] == 2
+    assert submitted["task_card"]["job_ids"] == ["123"]
+    assert len(submit_calls) == 1
+    assert call("prepare", {**key, "engine": "vasp", "execute": True})["blockers"] == [
+        "task_submission_requires_reconciliation"
+    ]
+    assert latest_task(key)["job_ids"] == ["123"]
+
+
+def test_read_only_observation_cannot_clear_pending_submission(project, monkeypatch):
+    server, args, _ = project
+    from project_tasks import latest_task
+
+    args = seed(args, job=False)
+    monkeypatch.setattr(server, "chem_compute_real_run_status", lambda _: {"status": "unknown"})
+    response = server.chem_compute_project_status({**args, "execute": True})
+    assert latest_task(args)["submission_uncertain"] is True
+    assert response["task_card"]["next_action"] == "reconcile"
+
+
+def test_submit_does_not_use_prepare_record_revised_after_hydration(project, monkeypatch):
+    server, args, evidence = project
+    import project_tasks
+
+    save_event = project_tasks.save_task_event
+    save_event(args, action="prepare", result={"status": "planned"})
+
+    def revise_before_intent(values, *, action, result, **kwargs):
+        if action == "submit_intent":
+            save_event(
+                {**values, "remote_workdir": args["remote_workdir"] + "-new"},
+                action="prepare", result={"status": "planned"},
+            )
+        return save_event(values, action=action, result=result, **kwargs)
+
+    monkeypatch.setattr(project_tasks, "save_task_event", revise_before_intent)
+    monkeypatch.setattr(
+        server, "_project_facade_daily_submit",
+        lambda *a, **k: pytest.fail("stale plan reached submit"),
+    )
+
+    result = server.chem_compute_project_submit({**args, "execute": True})
+
+    assert result["blockers"] == ["task_context_changed_during_operation"]
+    assert project_tasks.latest_task(args)["context"]["remote_workdir"].endswith("-new")
+    assert not (evidence / "daily-tasks" / args["task_id"] / "submit-reservation").exists()
+
+
+def test_compact_hook_resumes_only_tasks_from_its_own_codex_session(project, monkeypatch):
+    server, args, evidence = project
+    from project_background import sdk_monitor_thread_binding
+    from project_tasks import save_task_event
+
+    monkeypatch.setattr(
+        server,
+        "_project_facade_vasp_prepare",
+        lambda *a, **k: ({"status": "planned"}, {}, None),
+    )
+    fresh_tools = server.build_tools("compute")
+    app = SimpleNamespace(request_context=SimpleNamespace(meta={"threadId": "compact.session"}))
+    prepared = anyio.run(
+        server._handle_sdk_call_tool,
+        app,
+        "compute",
+        fresh_tools,
+        "chem_compute_project_prepare",
+        {**args, "execute": True, "task_intent": {"goal": "this text stays in the task record"}},
+    )
+    assert prepared.structuredContent["task_card"]["next_action"] == "submit"
+    with sdk_monitor_thread_binding("different.session"):
+        save_task_event(
+            {**args, "task_id": "other-task"},
+            action="submit",
+            result={"status": "submitted", "job_id": "456"},
+        )
+
+    before = set(evidence.rglob("*.json"))
+    output = anyio.run(
+        server._handle_sdk_call_tool,
+        app,
+        "compute",
+        fresh_tools,
+        "chem_compute_project_tasks",
+        {"project_root": args["project_root"], "view": "compact", "session_id": "compact.session"},
+    ).structuredContent["hookSpecificOutput"]
+    assert output["hookEventName"] == "SessionStart"
+    assert json.loads(output["additionalContext"].removeprefix("Chem Compute 持久任务恢复 ")) == [
+        {
+            "task_id": args["task_id"],
+            "stage": "prepared",
+            "next_action": "submit",
+            "input_revision": 0,
+            "job_ids": [],
+        }
+    ]
+    assert set(evidence.rglob("*.json")) == before
 
 
 def test_context_conflict_cannot_redirect_existing_task(project):

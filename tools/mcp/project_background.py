@@ -24,6 +24,8 @@ if __name__ == "__main__":
         sys.path.insert(0, str(_package_source))
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from chem_compute_vasp.fixture_replay import IONIC_SUMMARY_PATTERN, SCF_STEP_PATTERN
+from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.scientific_monitor import (
     PROFILE_ID as ADSORBATE_IDENTITY_PROFILE_ID,
 )
@@ -37,7 +39,13 @@ from chem_compute_vasp.scientific_monitor import (
 from chem_compute_vasp.scientific_monitor import (
     validate_profile as validate_scientific_profile,
 )
-from chem_compute_vasp.walltime_monitor import WALLTIME_RULE_ID, WALLTIME_RULE_VERSION
+from chem_compute_vasp.text_output import detect_nelm_reached
+from chem_compute_vasp.walltime_monitor import (
+    WALLTIME_RULE_ID,
+    WALLTIME_RULE_VERSION,
+    assess_walltime_budget,
+    parse_slurm_duration,
+)
 from chem_mcp_shared import (
     JsonDict,
     ToolSpec,
@@ -97,6 +105,7 @@ FAILED_TERMINAL_STATES = TERMINAL_STATES - {"COMPLETED"}
 WAKEUP_EVENT_TYPES = frozenset(
     {
         "abnormal",
+        "checkpoint_updated",
         "monitor_blocked",
         "monitor_completed",
         "monitor_observation_failed",
@@ -105,9 +114,11 @@ WAKEUP_EVENT_TYPES = frozenset(
         "progress_scope_ambiguous",
         "remote_unreachable",
         "scheduler_mismatch",
+        "scheduler_state_changed",
         "scientific_identity_violation_persistent",
         "scientific_identity_suspect",
         "scientific_monitor_unavailable",
+        "scientific_progress_needs_diagnosis",
         "stalled",
         "walltime_budget_risk",
         "terminal",
@@ -119,17 +130,21 @@ DEFAULT_WAKEUP_EVENT_TYPES = frozenset(
     {
         "terminal",
         "abnormal",
+        "checkpoint_updated",
         "stalled",
         "parse_empty",
         "scheduler_mismatch",
+        "scheduler_state_changed",
         "remote_unreachable",
         "permission_denied",
         "progress_scope_ambiguous",
         "scientific_identity_suspect",
         "scientific_identity_violation_persistent",
         "scientific_monitor_unavailable",
+        "scientific_progress_needs_diagnosis",
         "walltime_budget_risk",
         "monitor_blocked",
+        "monitor_completed",
         "worker_failed",
     }
 )
@@ -142,6 +157,7 @@ DEFAULT_SLURM_WAKEUP_EVENT_TYPES = frozenset(
         "permission_denied",
         "remote_unreachable",
         "scheduler_mismatch",
+        "scheduler_state_changed",
         "worker_failed",
     }
 )
@@ -331,7 +347,7 @@ def _validated_start(arguments: JsonDict) -> JsonDict:
         raise ValueError("science_profile_requires_one_exact_job_id")
     codex_thread_id = _codex_thread_id(arguments, monitor_kind=monitor_kind)
     codex_cli_path = _codex_cli_path() if codex_thread_id else None
-    if monitor_kind == "slurm" and not codex_thread_id:
+    if (monitor_kind == "slurm" or arguments.get("_submission_followup")) and not codex_thread_id:
         raise ValueError("monitor_current_codex_thread_required")
     if codex_thread_id and not codex_cli_path:
         raise ValueError("monitor_codex_cli_unavailable")
@@ -539,7 +555,11 @@ def _recovering_status(state: JsonDict) -> str:
 def _start(arguments: JsonDict) -> JsonDict:
     settings = _validated_start(arguments)
     project_root = str(Path(arguments["project_root"]).resolve())
-    if settings["monitor_kind"] == "slurm":
+    registered_submission = arguments.get("_submission_followup") is True
+    if registered_submission:
+        settings["submission_followup"] = True
+    deduplicate = registered_submission or settings["monitor_kind"] == "slurm"
+    if deduplicate:
         identity = {
             "project_root": project_root,
             "target": settings["target"],
@@ -553,7 +573,7 @@ def _start(arguments: JsonDict) -> JsonDict:
     try:
         directory.mkdir(parents=True, exist_ok=False)
     except FileExistsError:
-        if settings["monitor_kind"] != "slurm":
+        if not deduplicate:
             raise
         existing = _read_state(directory)
         return {
@@ -667,19 +687,32 @@ def register_submission_monitor(arguments: JsonDict, result: JsonDict) -> JsonDi
         job_ids.insert(0, str(job_id))
     if not job_ids:
         return {"status": "skipped", "reason": "slurm_job_id_missing"}
+    remote_root = str(arguments.get("remote_root") or "")
+    workdir = str(arguments.get("remote_workdir") or "")
+    exact_vasp_workdir = (
+        arguments.get("engine") == "vasp"
+        and len(job_ids) == 1
+        and remote_root.startswith("/")
+        and workdir.startswith(remote_root.rstrip("/") + "/")
+        and (not arguments.get("scheduler_workdir") or arguments["scheduler_workdir"] == workdir)
+        and not remote_read_path_blocker(workdir, remote_root=remote_root)
+    )
     start_arguments: JsonDict = {
         "action": "start",
-        "monitor_kind": "slurm",
+        "monitor_kind": "vasp" if exact_vasp_workdir else "slurm",
+        "_submission_followup": True,
         "project_root": str(arguments["project_root"]),
         "target": arguments.get("target"),
         "job_ids": job_ids,
         "task_ref": result.get("task_record_path"),
         "task_refs": result.get("task_record_paths") or ([result["task_record_path"]] if result.get("task_record_path") else []),
-        "codex_thread_id": arguments.get("codex_thread_id"),
+        "codex_thread_id": arguments.get("codex_thread_id") or current_sdk_monitor_thread() or "",
         "poll_seconds": arguments.get("monitor_poll_seconds", 60),
         "max_seconds": arguments.get("monitor_max_seconds", 86400),
         "background_monitor": True,
     }
+    if exact_vasp_workdir:
+        start_arguments.update(remote_root=remote_root, workdirs=[workdir])
     if arguments.get("evidence_root"):
         start_arguments["evidence_root"] = arguments["evidence_root"]
     try:
@@ -700,6 +733,7 @@ def register_submission_monitor(arguments: JsonDict, result: JsonDict) -> JsonDi
         or receipt.get("thread_id"),
         "registration_reused": receipt.get("registration_reused", False),
         "submission_preserved": True,
+        "next_wait_point": "background_monitor_events",
     }
 
 
@@ -1137,6 +1171,95 @@ def _state_name(record: object) -> str:
     return re.split(r"[ +]", raw.strip().upper(), maxsplit=1)[0]
 
 
+def _vasp_scientific_progress(snapshot: JsonDict, settings: JsonDict) -> list[JsonDict]:
+    progress = snapshot.get("progress") or []
+    jobs = (snapshot.get("jobs") or {}).get("lookup_by_job") or {}
+    summaries = []
+    for job_id in settings["job_ids"]:
+        job = jobs.get(job_id) or {}
+        workdir = job.get("WorkDir")
+        if not workdir:
+            continue
+        matches = [
+            item
+            for item in progress
+            if isinstance(item, dict)
+            and item.get("workdir") == workdir
+            and item.get("resolved_workdir") == workdir
+            and item.get("path_status") == "observed"
+        ]
+        if len(matches) == 1:
+            summaries.append(_vasp_progress_row(job_id, job, matches[0], settings))
+    return summaries
+
+
+def _vasp_progress_row(job_id: str, job: JsonDict, item: JsonDict, settings: JsonDict) -> JsonDict:
+    files = item.get("files") or {}
+    mismatched_files = {
+        name for name, details in files.items()
+        if details.get("resolved_path")
+        and details["resolved_path"] != str(PurePosixPath(item["workdir"]) / name)
+    }
+    files = {name: details for name, details in files.items() if name not in mismatched_files}
+    outcar = "" if "OUTCAR" in mismatched_files else str(item.get("outcar_tail") or "")
+    oszicar = "" if "OSZICAR" in mismatched_files else str(item.get("oszicar_tail") or "")
+    ionic = [int(float(match[1])) for match in IONIC_SUMMARY_PATTERN.finditer(oszicar)]
+    scf = list(SCF_STEP_PATTERN.finditer(oszicar))
+    outcar_iteration = "" if "OUTCAR" in mismatched_files else str(item.get("latest_outcar_iteration") or outcar)
+    iterations = re.findall(r"\bIteration\s+(\d+)\(\s*(\d+)\s*\)", outcar_iteration)
+    electronic_step = int(scf[-1][2]) if scf else None
+    if iterations:
+        ionic_index, electronic_index = map(int, iterations[-1])
+        ionic.append(max(0, ionic_index - 1))
+        if electronic_step is None:
+            electronic_step = electronic_index
+    outcar_header = "" if "OUTCAR" in mismatched_files else str(item.get("outcar_nelm") or outcar)
+    nelm = re.search(r"\bNELM\s*=\s*(\d+)", outcar_header)
+    scf_cap = int(nelm[1]) if nelm else None
+    force = None
+    with contextlib.suppress(ValueError):
+        force = parse_force_metrics(outcar)["max_force_ev_per_ang"]
+    log_timestamps = [
+        files.get(name, {}).get("mtime_epoch_seconds") for name in ("OUTCAR", "OSZICAR", "vasp.err")
+    ]
+    checkpoint = files.get("CONTCAR") or {}
+    checkpoint_bytes = checkpoint.get("size")
+    checkpoint_present = None
+    if type(checkpoint_bytes) is int:
+        checkpoint_present = checkpoint_bytes > 0
+    elif checkpoint.get("exists") is False:
+        checkpoint_present = False
+    scheduler_state = _state_name(job)
+    walltime_risk = "unknown"
+    if scheduler_state == "RUNNING" and "OUTCAR" not in mismatched_files:
+        walltime_risk = assess_walltime_budget(
+            {**job, "JobState": scheduler_state},
+            str(item.get("latest_outcar_loop") or outcar),
+            minimum_electronic_loops=settings.get("walltime_minimum_loops", 10),
+        )["status"]
+    elapsed = parse_slurm_duration(job.get("RunTime"))
+    limit = parse_slurm_duration(job.get("TimeLimit"))
+    return {
+        "job_id": job_id,
+        "workdir": item["workdir"],
+        "scheduler_state": scheduler_state,
+        "allocation_epoch": job.get("allocation_epoch") or job.get("StartTime"),
+        "electronic_step": electronic_step,
+        "ionic_steps_completed": max(ionic, default=None),
+        "max_force_ev_per_ang": force,
+        "scf_cap_reached": True if detect_nelm_reached(outcar) else (
+            electronic_step >= scf_cap if electronic_step is not None and scf_cap is not None else None
+        ),
+        "last_output_mtime_epoch_seconds": max(
+            (value for value in log_timestamps if type(value) is int), default=None
+        ),
+        "checkpoint_present": checkpoint_present,
+        "checkpoint_mtime_epoch_seconds": checkpoint.get("mtime_epoch_seconds") if checkpoint_present else None,
+        "remaining_walltime_seconds": max(0, limit - elapsed) if limit is not None and elapsed is not None else None,
+        "walltime_risk": walltime_risk,
+    }
+
+
 def _snapshot_summary(snapshot: JsonDict) -> JsonDict:
     job_observations = snapshot.get("jobs") if isinstance(snapshot.get("jobs"), dict) else {}
     lookup = job_observations.get("lookup_by_job") if isinstance(job_observations, dict) else {}
@@ -1168,6 +1291,7 @@ def _snapshot_summary(snapshot: JsonDict) -> JsonDict:
         "warning_classes": snapshot.get("warning_classes") or [],
         "fatal_markers": snapshot.get("fatal_markers") or [],
         "scientific_classification": snapshot.get("scientific_classification"),
+        "scientific_progress": snapshot.get("scientific_progress") or [],
         "transport_status": (snapshot.get("transport_receipt") or {}).get("status"),
         "snapshot_error": snapshot.get("error"),
         "source_failures": [
@@ -1184,6 +1308,7 @@ def _snapshot_summary(snapshot: JsonDict) -> JsonDict:
 
 def _progress_marker(item: JsonDict) -> str:
     files = item.get("files") if isinstance(item.get("files"), dict) else {}
+    checkpoint = files.get("CONTCAR") or {}
     payload = {
         "files": {
             name: meta.get("size")
@@ -1195,6 +1320,11 @@ def _progress_marker(item: JsonDict) -> str:
             for field in ("outcar_tail", "oszicar_tail", "vasp_err_tail")
         },
     }
+    if (checkpoint.get("size") or 0) > 0:
+        payload["checkpoint"] = {
+            "size": checkpoint["size"],
+            "mtime_epoch_seconds": checkpoint.get("mtime_epoch_seconds"),
+        }
     return hashlib.sha256(_json_bytes(payload)).hexdigest()
 
 
@@ -1220,6 +1350,42 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                 "handled": False,
             }
         )
+
+    previous_progress = {
+        item["job_id"]: item for item in (state.get("last_summary") or {}).get("scientific_progress", [])
+    }
+    diagnosis_counts = state.setdefault("first_scf_observations", {})
+    previous_counts = dict(diagnosis_counts)
+    diagnosis_counts.clear()
+    for progress in summary["scientific_progress"]:
+        job = progress["job_id"]
+        if progress["scheduler_state"] != "RUNNING":
+            continue
+        previous = previous_progress.get(job) or {}
+        same_allocation = progress["allocation_epoch"] == previous.get("allocation_epoch")
+        checkpoint = progress["checkpoint_mtime_epoch_seconds"]
+        last_checkpoint = previous.get("checkpoint_mtime_epoch_seconds")
+        if same_allocation and type(checkpoint) is int and (
+            (type(last_checkpoint) is int and checkpoint > last_checkpoint)
+            or previous.get("checkpoint_present") is False
+        ):
+            add("checkpoint_updated", "info", f"{job}:{progress['allocation_epoch']}:{checkpoint}", progress)
+        if (
+            progress["electronic_step"] is None or progress["ionic_steps_completed"] != 0
+            or progress["checkpoint_present"] is not False
+        ):
+            continue
+        count = previous_counts.get(job, 0) + 1 if same_allocation else 1
+        diagnosis_counts[job] = count
+        if count >= state["settings"]["stall_after"] and (
+            progress["electronic_step"] != previous.get("electronic_step")
+            or progress["last_output_mtime_epoch_seconds"] != previous.get("last_output_mtime_epoch_seconds")
+        ):
+            add(
+                "scientific_progress_needs_diagnosis", "warning", f"{job}:{progress['allocation_epoch']}",
+                {**progress, "reason": "output_advances_without_ionic_step_or_checkpoint",
+                 "consecutive_observations": count},
+            )
 
     status = str(snapshot.get("status") or "unknown")
     if status in {"failed", "partial", "blocked"}:
@@ -1272,6 +1438,7 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
             else:
                 active_workdirs.add(workdir)
     ended_workdirs = terminal_workdirs - active_workdirs
+    previous_job_states = (state.get("last_summary") or {}).get("job_states") or {}
     for job_id in state["settings"]["job_ids"]:
         record = lookup.get(job_id)
         scheduler_state = _state_name(record)
@@ -1334,6 +1501,15 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                 add("scheduler_mismatch", "error", f"{job_id}:{failure}", {"job_id": job_id, "failure_class": failure})
         else:
             missing_counts.pop(job_id, None)
+            previous_scheduler_state = previous_job_states.get(job_id)
+            if scheduler_state and previous_scheduler_state and scheduler_state != previous_scheduler_state:
+                allocation = record.get("allocation_epoch") or record.get("StartTime") or ""
+                add(
+                    "scheduler_state_changed", "info",
+                    f"{job_id}:{allocation}:{previous_scheduler_state}:{scheduler_state}",
+                    {"job_id": job_id, "previous_scheduler_state": previous_scheduler_state,
+                     "scheduler_state": scheduler_state},
+                )
             errors = jobs.get("errors_by_job") if isinstance(jobs.get("errors_by_job"), dict) else {}
             failure = (errors.get(job_id) or {}).get("failure_class")
             if failure:
@@ -1531,6 +1707,10 @@ def monitor_tick(
         _dispatch_pending_wakeups(directory, state)
         _finish_delivery_if_settled(directory, state, now=now)
         return state
+    settings = state["settings"]
+    needs_delivery_window = settings.get("monitor_kind") == "slurm" or (
+        settings.get("submission_followup") and settings.get("codex_thread_id")
+    )
     if now >= float(state["deadline"]):
         latest_path = directory / "latest_snapshot.json"
         latest_snapshot = (
@@ -1563,7 +1743,7 @@ def monitor_tick(
             "handled": False,
         }
         _append_event(directory, event, latest_snapshot)
-        final_status = "delivery_pending" if state["settings"].get("monitor_kind") == "slurm" else "expired"
+        final_status = "delivery_pending" if needs_delivery_window else "expired"
         state.update(
             status=final_status,
             completion_reason="deadline_reached",
@@ -1594,6 +1774,7 @@ def monitor_tick(
         snapshot = {"status": "failed", "error": {"failure_class": type(exc).__name__}}
     if state["settings"].get("monitor_kind", "vasp") == "vasp":
         _apply_scientific_profile(state, snapshot)
+        snapshot["scientific_progress"] = _vasp_scientific_progress(snapshot, state["settings"])
     serialized = _json_bytes(snapshot)
     snapshot_sha256 = hashlib.sha256(serialized).hexdigest()
     _atomic_json(directory / "latest_snapshot.json", snapshot)
@@ -1602,13 +1783,13 @@ def monitor_tick(
     state["last_observed_at"] = snapshot.get("observed_at") or _utc_now()
     summary = _snapshot_summary(snapshot)
     state["last_snapshot_status"] = snapshot.get("status")
-    state["last_summary"] = summary
     if snapshot.get("status") in {"failed", "partial", "blocked"}:
         state["consecutive_observation_failures"] = int(state.get("consecutive_observation_failures") or 0) + 1
     else:
         state["consecutive_observation_failures"] = 0
     emitted = []
     candidates = _candidate_events(state, snapshot, snapshot_sha256)
+    state["last_summary"] = summary
     terminal_jobs = state.setdefault("terminal_jobs", {})
     lookup = (snapshot.get("jobs") or {}).get("lookup_by_job") or {}
     # A missing lookup is not proof of completion. Clear any cached terminal
@@ -1635,7 +1816,7 @@ def monitor_tick(
     has_unhandled_events = any(not event.get("handled") for event in unhandled_events)
     if terminal_event_detected:
         state["completion_reason"] = "all_jobs_terminal"
-        if state["settings"].get("monitor_kind", "vasp") == "slurm":
+        if needs_delivery_window:
             state["status"] = "delivery_pending"
             state["delivery_deadline"] = now + TERMINAL_DELIVERY_GRACE_SECONDS
         else:

@@ -154,6 +154,44 @@ def _collect(case, monkeypatch):
         monkeypatch.setattr(case.server, name, forbidden)
 
 
+def test_public_assessment_revalidates_declared_model_in_prepared_task(project):
+    from chem_compute_vasp.model_identity import bind_model_identity
+    from project_tasks import latest_task, save_task_event
+
+    server, arguments, _ = project
+    arguments, source = scientific_source(arguments)
+    scientific_spec = {**arguments["scientific_spec"], "model_identity": {
+        "adsorbate_name": "H",
+        "coverage_monolayers": 0.25,
+        "slab_layers": 1,
+        "fixed_bottom_layers": 0,
+        "lattice_angstrom": [[10, 0, 0], [0, 10, 0], [0, 0, 10]],
+        "vacuum_angstrom": 10,
+    }}
+    case = SimpleNamespace(server=server, mode="assist")
+    request = {key: arguments[key] for key in ("project_root", "task_id")}
+    unbound = _public(case, "vasp_assess", {**request, "scientific_spec": scientific_spec})
+    assert unbound["blockers"] == ["vasp_model_identity_not_prepared"]
+
+    input_identity = latest_task(arguments)["input_identity"]
+    bound = bind_model_identity(scientific_spec, input_identity)
+    save_task_event(
+        {**arguments, "scientific_spec": scientific_spec},
+        action="prepare",
+        result={"status": "prepared", "input_identity": input_identity, "model_identity": bound},
+    )
+    assessed = _public(case, "vasp_assess", request)
+    assert assessed["status"] == "accepted", assessed
+    assert assessed["model_identity"]["model_sha256"] == bound["model_sha256"]
+
+    different_model = {**scientific_spec, "method_version": "2"}
+    rejected = _public(case, "vasp_assess", {**request, "scientific_spec": different_model})
+    assert rejected["blockers"] == ["vasp_model_identity_changed"]
+    (source / "KPOINTS").write_text("different sampling\n")
+    changed_input = _public(case, "vasp_assess", request)
+    assert changed_input["blockers"] == ["assessed_scientific_input_changed"]
+
+
 def test_public_collected_source_reaches_actual_assessment_and_continuation(
     science_source_case, monkeypatch
 ):

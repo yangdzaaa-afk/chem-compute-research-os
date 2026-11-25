@@ -184,6 +184,9 @@ _FAILURE_MESSAGES = {
 }
 
 _QUANTUM_FAILURES = {
+    "vasp_launcher_missing": "启动节点的环境找不到计划使用的 MPI 启动器。",
+    "vasp_executable_missing": "启动节点的环境找不到计划使用的 VASP 可执行文件。",
+    "vasp_mpi_library_missing": "启动节点找不到计划使用的 MPI 库文件。",
     "vasp_zbrent_fatal_error": "VASP 日志出现 ZBRENT 搜索错误。",
     "vasp_edddav_error": "VASP 日志出现 EDDDAV 对角化错误。",
     "vasp_eddrmm_error": "VASP 日志出现 EDDRMM 迭代错误。",

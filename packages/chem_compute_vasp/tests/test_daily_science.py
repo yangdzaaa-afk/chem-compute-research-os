@@ -7,6 +7,7 @@ from chem_compute_vasp.daily_science import (
     free_energy_components,
     render_incar_stage,
 )
+from chem_compute_vasp.model_identity import bind_model_identity, normalize_model_identity_spec
 
 
 def structure(h=1.0, support=0.0):
@@ -27,6 +28,34 @@ def spec():
         "small_imaginary_threshold_cm1": 20,
         "temperature_k": 298.15,
     }
+
+
+def test_declared_surface_identity_tracks_model_profile_and_prepared_inputs():
+    declaration = {
+        "adsorbate_name": "4-methylpyridine",
+        "coverage_monolayers": 0.3,
+        "slab_layers": 6,
+        "fixed_bottom_layers": 4,
+        "lattice_angstrom": [[10, 0, 0], [0, 10, 0], [0, 0, 24]],
+        "vacuum_angstrom": 15,
+    }
+    declared_spec = {**spec(), "model_identity": declaration}
+    inputs = {name: {"sha256": digit * 64} for name, digit in zip(
+        ("POSCAR", "INCAR", "KPOINTS", "POTCAR"), "abcd", strict=True
+    )}
+    original = bind_model_identity(declared_spec, inputs)
+    assert original["input_sha256"] == {name: entry["sha256"] for name, entry in inputs.items()}
+    assert original["fixed_bottom_layers"] == 4
+    assert bind_model_identity(declared_spec, dict(reversed(list(inputs.items())))) == original
+    assert bind_model_identity(spec(), {}) is None
+
+    different_kpoints = {**inputs, "KPOINTS": {"sha256": "e" * 64}}
+    assert bind_model_identity(declared_spec, different_kpoints)["model_sha256"] != original["model_sha256"]
+    assert bind_model_identity({**declared_spec, "method_version": "2"}, inputs)["model_sha256"] != original["model_sha256"]
+    with pytest.raises(ValueError, match="vasp_model_identity_input_hashes_missing"):
+        bind_model_identity(declared_spec, {"POSCAR": inputs["POSCAR"]})
+    with pytest.raises(ValueError, match="vasp_model_identity_declaration_invalid"):
+        normalize_model_identity_spec({**declared_spec, "model_identity": {**declaration, "fixed_bottom_layers": 7}})
 
 
 def outcar(*, cycles=1, imaginary=False, unconverged=False):
@@ -67,6 +96,22 @@ def test_active_force_and_chemical_identity_are_independent(tmp_path):
     assert result["summary"]["active_max_force_ev_per_ang"] == 0.04
     (root / "CONTCAR").write_text(structure(h=2.2))
     assert "chemical_bond_changed:1:2" in assess_directory(root, spec())["blockers"]
+
+
+def test_relaxation_xml_integrity_is_independent_of_outcar_convergence(tmp_path):
+    root = directory(tmp_path)
+    profile = {**spec(), "require_vasprun_xml": True}
+    assert assess_directory(root, profile)["blockers"] == ["vasprun_xml_required"]
+
+    xml = root / "vasprun.xml"
+    xml.write_text("<modeling><calculation/></modeling>", encoding="utf-8")
+    qualified = assess_directory(root, profile)
+    assert qualified["status"] == "accepted"
+    assert qualified["vasprun_xml"]["status"] == "complete"
+
+    xml.write_text("<modeling><calculation/>", encoding="utf-8")
+    blocked = assess_directory(root, profile)
+    assert blocked["blockers"] == ["vasprun_xml_incomplete_or_changed"]
 
 
 def test_frozen_parent_motion_is_rejected():

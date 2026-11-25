@@ -62,6 +62,27 @@ TASK_AUTHORITY_SCHEMA = "chem_compute.daily-task-authority.v1"
 TASK_AUTHORITY_SCOPE = "daily_task"
 _AUTHORITY_MAX_TEXT_LENGTH = 160
 _AUTHORITY_MAX_LIST_ITEMS = 32
+_TASK_STAGES = (
+    "prepared", "submitted", "running", "completed", "collected", "scientifically_qualified"
+)
+TASK_INTENT_SCHEMA = {
+    "type": "object",
+    "description": "Persist the user's original goal and stop conditions with this project task.",
+    "properties": {
+        "goal": {"type": "string", "minLength": 1, "maxLength": _AUTHORITY_MAX_TEXT_LENGTH},
+        **{
+            key: {
+                "type": "array",
+                "maxItems": 8,
+                "items": {"type": "string", "maxLength": _AUTHORITY_MAX_TEXT_LENGTH},
+            }
+            for key in ("deliverables", "stop_conditions", "review_questions")
+        },
+        "stop_after": {"type": "string", "enum": [stage for stage in _TASK_STAGES if stage != "running"]},
+    },
+    "required": ["goal"],
+    "additionalProperties": False,
+}
 _AUTHORITY_QUALIFICATION_CEILINGS = {
     "not_qualified",
     "engineering_validation",
@@ -89,6 +110,125 @@ def _safe_authority_messages(value: object) -> list[str]:
         return []
     messages = [_safe_authority_text(item) for item in value]
     return list(dict.fromkeys(item for item in messages if item))[:_AUTHORITY_MAX_LIST_ITEMS]
+
+
+def _safe_task_intent(value: object) -> JsonDict:
+    if not isinstance(value, dict) or not (goal := _safe_authority_text(value.get("goal"))):
+        return {}
+    return {
+        "goal": goal,
+        **{
+            key: _safe_authority_messages(value[key])[:8]
+            for key in ("deliverables", "stop_conditions", "review_questions")
+            if key in value
+        },
+        **({"stop_after": value["stop_after"]} if value.get("stop_after") in _TASK_STAGES else {}),
+    }
+
+
+def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
+    action, status = record.get("action"), record.get("status")
+    if result.get("scientific_qualification_passed") is True:
+        return "scientifically_qualified"
+    if action == "collect" and status == "collected":
+        return "collected"
+    if action in {"status", "reconcile"}:
+        if status == "completed" or (
+            record.get("scheduler_terminal_confirmed")
+            and result.get("accounting")
+            and all(item.get("state") == "COMPLETED" for item in result["accounting"].values())
+        ):
+            return "completed"
+        if status in {"failed", "cancelled", "timeout"}:
+            return status
+        if status == "running":
+            return "running"
+    if record.get("job_ids"):
+        return "submitted"
+    if action in {"prepare", "recover_inputs"} and status in {
+        "ok", "planned", "prepared", "inputs_recovered", "stage_inputs_prepared"
+    } and not record.get("blockers"):
+        return "prepared"
+    return "planned"
+
+
+def task_recovery_card(record: JsonDict) -> JsonDict:
+    """Project a short, read-only continuation from an existing task event."""
+    stage = record.get("lifecycle_stage") or _observed_task_stage(record, {})
+    intent = _safe_task_intent(record.get("task_intent"))
+    next_action = {
+        "planned": "prepare",
+        "prepared": "submit",
+        "submitted": "monitor",
+        "running": "monitor",
+        "completed": "collect",
+        "collected": "analyze",
+        "scientifically_qualified": "done",
+    }.get(stage, "review")
+    stop_after = intent.get("stop_after")
+    if (
+        stage in _TASK_STAGES
+        and stop_after in _TASK_STAGES
+        and _TASK_STAGES.index(stage) >= _TASK_STAGES.index(stop_after)
+    ):
+        next_action = "done"
+    if record.get("status") == "review" or (
+        record.get("status") == "blocked" and record.get("action") in {"collect", "analyze"}
+    ):
+        next_action = "review"
+    if record.get("status") == "blocked" and record.get("action") == "prepare":
+        next_action = "prepare"
+    if record.get("submission_uncertain"):
+        next_action = "reconcile"
+    context = record.get("context") or {}
+    preparation = record.get("preparation_plan") or {}
+    scope = {
+        key: context[key]
+        for key in ("engine", "target", "remote_root", "lease_id")
+        if context.get(key)
+    }
+    if preparation.get("lease_id"):
+        scope["lease_id"] = preparation["lease_id"]
+    return {
+        "task_id": record.get("task_id"),
+        "stage": stage,
+        "next_action": next_action,
+        "input_revision": record.get("input_revision", int(bool(record.get("input_identity")))),
+        "job_ids": record.get("job_ids") or [],
+        **intent,
+        "authorization_scope": scope,
+        "history_is_authorization": False,
+    }
+
+
+def _record_input_revision(record: JsonDict, previous: JsonDict, reason: object) -> None:
+    previous_hashes = _input_hashes(previous)
+    current_hashes = _input_hashes(record)
+    revision = previous.get("input_revision", int(bool(previous_hashes)))
+    files = {
+        name: {"previous_sha256": previous_hashes.get(name), "sha256": current_hashes.get(name)}
+        for name in sorted(previous_hashes.keys() | current_hashes.keys())
+        if previous_hashes.get(name) != current_hashes.get(name)
+    }
+    old_plan = previous.get("preparation_plan") or {}
+    new_plan = record.get("preparation_plan") or {}
+    plan_changes = {
+        name: {"previous": old_plan.get(name), "current": new_plan.get(name)}
+        for name in ("resource_plan_sha256", "script_sha256", "lease_id", "lease_scope_sha256",
+                     "model_sha256")
+        if old_plan and new_plan and old_plan.get(name) != new_plan.get(name)
+    }
+    record["input_revision"] = revision + int(bool(files or plan_changes))
+    if (files and previous_hashes) or plan_changes:
+        record["input_revision_change"] = {
+            "reason": _safe_authority_text(reason) or (
+                "input_identity_changed" if files else "preparation_plan_changed"
+            ),
+            "affected_stage": record["action"],
+            "next_action": task_recovery_card(record)["next_action"],
+            "files": files,
+            **({"plan_changes": plan_changes} if plan_changes else {}),
+        }
 
 
 def _safe_background_monitor(value: object) -> JsonDict | None:
@@ -217,9 +357,7 @@ def _task_authority_key(arguments: JsonDict):
     )
 
 
-def _authority_payload(record: JsonDict) -> JsonDict:
-    """Reduce a detailed task event to safe state needed for recovery."""
-    context = record.get("context") if isinstance(record.get("context"), dict) else {}
+def _safe_input_identity(record: JsonDict) -> JsonDict:
     raw_identity = record.get("input_identity")
     identity: JsonDict = {}
     if isinstance(raw_identity, dict):
@@ -238,6 +376,17 @@ def _authority_payload(record: JsonDict) -> JsonDict:
                 "sha256": digest.lower(),
                 "bytes": int(size) if type(size) is int and size >= 0 else None,
             }
+    return identity
+
+
+def _input_hashes(record: JsonDict) -> dict[str, str]:
+    return {key: value["sha256"] for key, value in _safe_input_identity(record).items()}
+
+
+def _authority_payload(record: JsonDict) -> JsonDict:
+    """Reduce a detailed task event to safe state needed for recovery."""
+    context = record.get("context") if isinstance(record.get("context"), dict) else {}
+    identity = _safe_input_identity(record)
     job_ids = record.get("job_ids")
     if not isinstance(job_ids, list):
         job_ids = []
@@ -280,6 +429,11 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         if re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", str(record.get("parser_contract") or ""))
         else None,
         "calculation_id": record.get("calculation_id"),
+        **{
+            key: record[key]
+            for key in ("task_intent", "lifecycle_stage", "input_revision", "codex_thread_id")
+            if key in record
+        },
     }
     background_monitor = _safe_background_monitor(record.get("background_monitor"))
     if background_monitor is not None:
@@ -352,14 +506,16 @@ def read_task_authority(arguments: JsonDict) -> JsonDict | None:
     }
 
 
-def read_task_authority_scope(arguments: JsonDict, *, limit: int = 1000) -> list[JsonDict]:
+def read_task_authority_scope(
+    arguments: JsonDict, *, limit: int = 1000, read_only: bool = False
+) -> list[JsonDict]:
     """Read all current task authority records for one project identity."""
 
     context = configured_authorization_context(arguments)
     project_digest = hashlib.sha256(
         str(Path(context["project_root"]).resolve()).encode("utf-8")
     ).hexdigest()
-    records = _task_authority_store(arguments).read_scope(
+    records = _task_authority_store(arguments, read_only=read_only).read_scope(
         TASK_AUTHORITY_SCOPE,
         entity_prefix=project_digest + ":",
         limit=limit,
@@ -456,6 +612,8 @@ def save_task_event(
     directory, _project = task_directory(arguments)
     directory.mkdir(parents=True, exist_ok=True)
     with project_file_lock(directory / "events"):
+        if action == "adopt" and latest_task(arguments):
+            raise ValueError("task_record_already_exists")
         if result.get("_retained_vasp_collection_pin") is not None:
             from vasp_retained_collection import assert_retained_vasp_collection_unchanged
 
@@ -468,7 +626,10 @@ def save_task_event(
                 raise ValueError("task_context_changed_during_operation")
         if expected_record is not None:
             latest = latest_task(arguments) or {}
-            if _calculation_id(latest) != _calculation_id(expected_record):
+            if _calculation_id(latest) != _calculation_id(expected_record) or (
+                action in {"prepare", "submit_intent"}
+                and latest.get("event_id") != expected_record.get("event_id")
+            ):
                 raise ValueError("task_context_changed_during_operation")
         return _save_task_event_locked(arguments, action=action, result=result)
 
@@ -481,13 +642,26 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         **previous.get("context", {}),
         **{key: arguments[key] for key in CONTEXT_FIELDS if arguments.get(key) is not None},
     }
+    if previous.get("preparation_plan") and (
+        action == "submit_intent"
+        or (action == "prepare" and result.get("blockers"))
+        or (
+            action == "submit"
+            and result.get("status") in {"block", "blocked", "denied"}
+            and not (result.get("job_id") or result.get("job_ids") or result.get("submission_uncertain"))
+        )
+    ):
+        # Rejected overrides do not replace the last reviewed submission context.
+        context = dict(previous["context"])
     if previous.get("context", {}).get("backend") and action not in {
         "submit_intent",
         "recover_inputs",
     }:
         context["backend"] = previous["context"]["backend"]
-    if action == "prepare" and result.get("input_file"):
-        context["input_file"] = result["input_file"]
+    if action == "prepare":
+        for key in ("input_file", "engine", "backend"):
+            if result.get(key):
+                context[key] = result[key]
     if result.get("workdir"):
         context["workdir"] = result["workdir"]
     job_ids = result.get("job_ids") or (
@@ -534,7 +708,9 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
                 "scheduler_terminal_confirmed", previous.get("scheduler_terminal_confirmed", False)
             )
         ),
-        "submission_uncertain": bool(result.get("submission_uncertain", False)),
+        "submission_uncertain": bool(
+            result.get("submission_uncertain", previous.get("submission_uncertain", False))
+        ),
         "input_identity": identity,
     }
     record["blockers"] = _safe_authority_messages(result.get("blockers"))
@@ -548,6 +724,25 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     record["failure_diagnosis"] = _safe_failure_diagnosis(
         _result_failure_diagnosis(result), job_ids=job_ids
     )
+    from project_background import current_sdk_monitor_thread
+
+    thread_id = current_sdk_monitor_thread() or previous.get("codex_thread_id")
+    if thread_id:
+        record["codex_thread_id"] = thread_id
+    if intent := _safe_task_intent(previous.get("task_intent") or arguments.get("task_intent")):
+        record["task_intent"] = intent
+    if action == "prepare" and not record["blockers"] and result.get("preparation_plan"):
+        record["preparation_plan"] = deepcopy(result["preparation_plan"])
+    elif (action != "prepare" or record["blockers"]) and previous.get("preparation_plan"):
+        record["preparation_plan"] = previous["preparation_plan"]
+    if action == "prepare" and not record["blockers"] and result.get("model_identity"):
+        record["model_identity"] = deepcopy(result["model_identity"])
+    elif (action != "prepare" or record["blockers"]) and previous.get("model_identity"):
+        record["model_identity"] = previous["model_identity"]
+    stage = _observed_task_stage(record, result)
+    refresh_local_inputs = action == "recover_inputs" or (
+        action == "submit_intent" and not previous.get("preparation_plan")
+    ) or (action == "prepare" and stage == "prepared")
     workdir = Path(context.get("workdir") or project / record["task_id"]).resolve()
     if workdir.is_relative_to(project):
         for name in (
@@ -563,7 +758,7 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
                 and path.is_file()
                 and not path.is_symlink()
                 and (
-                    action in {"submit_intent", "recover_inputs"}
+                    (refresh_local_inputs and name not in (result.get("input_identity") or {}))
                     or name not in record["input_identity"]
                 )
             ):
@@ -595,6 +790,15 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     if retained is not None:
         record["retained_vasp_collection"] = retained
     same_calculation = record["calculation_id"] == _calculation_id(previous)
+    if action == "record_ssh_fallback":
+        record["ssh_fallback_execution"] = deepcopy(result["ssh_fallback_execution"])
+    elif same_calculation and previous.get("ssh_fallback_execution"):
+        record["ssh_fallback_execution"] = previous["ssh_fallback_execution"]
+    historical_job = result.get("job_identity") if action == "adopt" else None
+    if historical_job is None and same_calculation:
+        historical_job = previous.get("historical_job")
+    if historical_job is not None:
+        record["historical_job"] = historical_job
     background_monitor = _safe_background_monitor(result.get("background_monitor"))
     if background_monitor is None and same_calculation:
         background_monitor = _safe_background_monitor(previous.get("background_monitor"))
@@ -654,6 +858,16 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     ) and "output_identity" in result:
         # Collected bytes without a successful parser cannot inherit an older analysis.
         record["analysis_id"] = None
+    previous_stage = previous.get("lifecycle_stage") or _observed_task_stage(previous, {})
+    if (
+        same_calculation
+        and stage in {"planned", "submitted", "running"}
+        and previous_stage in _TASK_STAGES
+        and (stage == "planned" or _TASK_STAGES.index(previous_stage) > _TASK_STAGES.index(stage))
+    ):
+        stage = previous_stage
+    record["lifecycle_stage"] = stage
+    _record_input_revision(record, previous, arguments.get("input_revision_reason"))
     path = directory / f"{record['recorded_at_ns']:020d}-{record['event_id']}.json"
     event_bytes = json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
     with path.open("xb") as handle:
@@ -665,10 +879,12 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     return str(path)
 
 
-def hydrate_task(arguments: JsonDict) -> tuple[JsonDict, JsonDict | None]:
+def hydrate_task(
+    arguments: JsonDict, *, revise_unsubmitted: bool = False
+) -> tuple[JsonDict, JsonDict | None]:
     record = latest_task(arguments)
     if not record:
-        return dict(arguments), None
+        return {**arguments, "_project_preparation_plan": None}, None
     context = record.get("context", {})
     for key in IDENTITY_FIELDS:
         if (
@@ -676,6 +892,14 @@ def hydrate_task(arguments: JsonDict) -> tuple[JsonDict, JsonDict | None]:
             and context.get(key) is not None
             and arguments[key] != context[key]
         ):
+            if key == "remote_workdir" and revise_unsubmitted:
+                directory, _ = task_directory(arguments)
+                if (
+                    record.get("job_ids") or record.get("submission_uncertain")
+                    or (directory / "submit-reservation").exists()
+                ):
+                    raise ValueError("task_submission_requires_reconciliation")
+                continue
             raise ValueError("task_context_conflict:" + key)
     if (
         context.get("expected_remote_hashes") is not None
@@ -689,7 +913,7 @@ def hydrate_task(arguments: JsonDict) -> tuple[JsonDict, JsonDict | None]:
         and arguments["remote_input_sources"] != context.get("remote_input_sources")
     ):
         raise ValueError("task_context_conflict:remote_input_sources")
-    hydrated = {**context, **arguments}
+    hydrated = {**context, **arguments, "_project_preparation_plan": record.get("preparation_plan")}
     if not arguments.get("job_ids") and not arguments.get("job_id"):
         hydrated["job_ids"] = record.get("job_ids", [])
         if len(hydrated["job_ids"]) == 1:
@@ -713,7 +937,7 @@ def project_task_call(handler):
         arguments = {
             key: value
             for key, value in arguments.items()
-            if key not in background_monitor_fields
+            if key not in background_monitor_fields and key != "_project_preparation_plan"
         }
         execute = arguments.get("execute") is True and arguments.get("dry_run") is not True
 
@@ -809,6 +1033,10 @@ def project_task_call(handler):
                 result=result,
             )
 
+        if action == "prepare" and (
+            not arguments.get("project_root") or not arguments.get("task_id")
+        ):
+            return handler(arguments)
         try:
             from chem_compute_core.execution_mode import (
                 ExecutionMode,
@@ -820,10 +1048,16 @@ def project_task_call(handler):
             mode = active_execution_mode() or normalize_execution_mode(
                 arguments.get("execution_mode"), default=configured_execution_mode()
             )
-            # Daily submit previews inspect the supplied inputs, without
-            # requiring the optional authority service or restoring history.
-            if action == "submit" and not execute and mode is not ExecutionMode.CONTROLLED:
+            # Daily previews can reuse local pins without connecting to a configured remote store.
+            if (
+                action in {"prepare", "submit"}
+                and not execute
+                and mode is not ExecutionMode.CONTROLLED
+                and _task_authority_dsn()
+            ):
                 hydrated, record = dict(arguments), None
+            elif action == "prepare" and _safe_authority_text(arguments.get("input_revision_reason")):
+                hydrated, record = hydrate_task(arguments, revise_unsubmitted=True)
             else:
                 hydrated, record = hydrate_task(arguments)
         except AuthorizationTicketRootPolicyError as exc:
@@ -832,10 +1066,10 @@ def project_task_call(handler):
             return finish(arguments, {"status": "blocked", "blockers": [exc.code]})
         except (ValueError, OSError) as exc:
             return finish(arguments, early_failure(exc))
-        if hydrated.get("backend") == "local" and action in {"analyze", "collect", "prepare"}:
+        if hydrated.get("backend") == "local" and action in {"analyze", "collect"}:
             hydrated.pop("remote_workdir", None)
         if (
-            action == "submit"
+            action in {"prepare", "submit"}
             and execute
             and record
             and (record.get("job_ids") or record.get("submission_uncertain"))
@@ -847,6 +1081,7 @@ def project_task_call(handler):
                     "blockers": ["task_submission_requires_reconciliation"],
                     "job_ids": record.get("job_ids", []),
                     "retry_permitted": False,
+                    "task_card": {**task_recovery_card(record), "next_action": "reconcile"},
                 },
             )
         if action == "submit" and execute:
@@ -865,11 +1100,18 @@ def project_task_call(handler):
                         "retry_permitted": False,
                     },
                 )
-            save_task_event(
-                hydrated,
-                action="submit_intent",
-                result={"status": "started", "submission_uncertain": True},
-            )
+            try:
+                save_task_event(
+                    hydrated,
+                    action="submit_intent",
+                    result={"status": "started", "submission_uncertain": True},
+                    expected_record=record or {},
+                )
+            except ValueError as exc:
+                if str(exc) == "task_context_changed_during_operation":
+                    reservation.unlink(missing_ok=True)
+                    return finish(hydrated, early_failure(exc))
+                raise
         try:
             result = handler(hydrated)
         except Exception:
@@ -911,14 +1153,16 @@ def project_task_call(handler):
                     action=action,
                     result=outcome,
                     expected_record=(record or {})
-                    if action in {"status", "collect", "analyze"}
+                    if action in {"prepare", "status", "collect", "analyze"}
                     else None,
                 )
                 saved = _read_task_record(
                     Path(result["task_record_path"]), Path(hydrated["project_root"]).resolve()
                 )
                 result["calculation_id"] = _calculation_id(saved)
-                result["input_identity"] = _authority_payload(saved)["input_identity"]
+                if action != "prepare" or not result.get("input_identity"):
+                    result["input_identity"] = _safe_input_identity(saved)
+                result["task_card"] = task_recovery_card(saved)
                 for key in (
                     "output_identity",
                     "output_origin",
@@ -1094,7 +1338,45 @@ def project_task_tools(executor, *, facade=None):
     def blocked(code):
         return {"status": "blocked", "blockers": [code], "retry_permitted": False}
 
+    def missing_task(arguments, *, action):
+        result = blocked("task_record_missing")
+        fields = ["project_root", "task_id", "job_id", "target", "remote_root", "remote_workdir"]
+        if all(arguments.get(key) for key in fields):
+            result["next_action"] = {
+                "tool": "chem_compute_project_adopt",
+                "arguments": {
+                    **{key: arguments[key] for key in fields},
+                    **({"engine": arguments["engine"]} if arguments.get("engine") else {}),
+                    "execute": True,
+                },
+            }
+        else:
+            result["next_action"] = {"tool": "chem_compute_project_adopt", "required_fields": fields}
+        result["resume_tool"] = "chem_compute_project_" + action
+        return result
+
+    def historical_owner_guard(record):
+        owner = (record.get("historical_job") or {}).get("owner")
+        if not owner:
+            return []
+        return [
+            f'test "$(id -un)" = {quote_linux(owner)} '
+            '|| { echo HISTORICAL_JOB_OWNER_MISMATCH >&2; exit 65; }',
+        ]
+
     def listing(arguments):
+        if arguments.get("view") == "compact":
+            return compact_context(arguments)
+        summary = arguments.get("view") == "summary"
+        if arguments.get("task_id"):
+            record = latest_task(arguments)
+            if not record:
+                return blocked("task_record_missing")
+            return {
+                "status": "ok",
+                "task": record if arguments.get("view") == "full" else task_recovery_card(record),
+                "history_is_authorization": False,
+            }
         context = configured_authorization_context(arguments)
         root = Path(context["evidence_root"]) / "daily-tasks"
         limit = min(int(arguments.get("limit", 20)), 100)
@@ -1112,15 +1394,50 @@ def project_task_tools(executor, *, facade=None):
         records.sort(key=lambda r: r["recorded_at_ns"], reverse=True)
         return {
             "status": "ok",
-            "tasks": records[:limit],
+            "tasks": [task_recovery_card(record) if summary else record for record in records[:limit]],
             "total": len(records),
             "history_is_authorization": False,
+        }
+
+    def compact_context(arguments):
+        session_id = arguments.get("session_id") or ""
+        if not isinstance(session_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", session_id
+        ):
+            return {}
+        with project_authorization_scope(arguments.get("project_root"), read_only=True):
+            if not _task_authority_available(arguments):
+                return {}
+            records = read_task_authority_scope(arguments, read_only=True)
+            bound = [
+                entry["payload"]
+                for entry in records
+                if entry["payload"].get("codex_thread_id") == session_id
+            ]
+            bound.sort(key=lambda record: record["event_recorded_at_ns"], reverse=True)
+            cards = []
+            for entry in bound[:4]:
+                record = latest_task({**arguments, "task_id": entry["task_id"]})
+                if record is None or record.get("codex_thread_id") != session_id:
+                    continue
+                card = task_recovery_card(record)
+                cards.append({
+                    key: card[key]
+                    for key in ("task_id", "stage", "next_action", "input_revision", "job_ids")
+                })
+        if not cards:
+            return {}
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": "Chem Compute 持久任务恢复 " + json.dumps(cards, ensure_ascii=False),
+            }
         }
 
     def reconcile(arguments):
         arguments, record = hydrate_task(arguments)
         if not record:
-            return blocked("task_record_missing")
+            return missing_task(arguments, action="reconcile")
         workdir = str(arguments.get("remote_workdir") or "")
         if not workdir.startswith("/") or ".." in Path(workdir).parts:
             return blocked("remote_workdir_invalid")
@@ -1132,6 +1449,7 @@ def project_task_tools(executor, *, facade=None):
         command = "\n".join(
             [
                 "set -euo pipefail",
+                *historical_owner_guard(record),
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'test -d "$path"',
                 'printf "WORKDIR=%s\\n" "$path"',
@@ -1150,10 +1468,14 @@ def project_task_tools(executor, *, facade=None):
             ]
         )
         indexed_jobs = [str(job) for job in record.get("job_ids", [])]
+        historical_job = record.get("historical_job") or {}
+        accounting_fields = "JobID%64,State,ExitCode"
+        if historical_job:
+            accounting_fields += ",User,WorkDir"
         if indexed_jobs and all(re.fullmatch(r"\d+(?:_\d+)?", job) for job in indexed_jobs):
             command += "\n" + "\n".join(
                 [
-                    f"if accounting=$(sacct -n -P -j {','.join(indexed_jobs)} --format=JobID%64,State,ExitCode); then",
+                    f"if accounting=$(sacct -n -P -j {','.join(indexed_jobs)} --format={accounting_fields}); then",
                     "printf '%s\\n' \"$accounting\" | sed 's/^/ACCOUNT|/'",
                     "else echo ACCOUNTING_UNAVAILABLE; fi",
                 ]
@@ -1178,6 +1500,7 @@ def project_task_tools(executor, *, facade=None):
         )
         matches = []
         accounting = {}
+        queue_rows = []
         actual = None
         for line in str(execution.get("stdout") or "").splitlines():
             if line.startswith("WORKDIR="):
@@ -1191,28 +1514,34 @@ def project_task_tools(executor, *, facade=None):
             elif line.startswith("ACCOUNT|"):
                 fields = line.split("|")
                 if len(fields) >= 4 and fields[1] in indexed_jobs:
+                    if historical_job and fields[4:6] != [historical_job["owner"], scheduler_workdir]:
+                        continue
                     accounting[fields[1]] = {"state": fields[2], "exit_code": fields[3]}
             elif "|" in line:
-                job, wd = line.split("|", 1)
-                expected_workdir = record.get("context", {}).get("scheduler_workdir") or actual
-                if (
-                    wd == expected_workdir
-                    and re.fullmatch(r"\d+(?:_\d+)?", job)
-                    and (
-                        not record.get("context", {}).get("scheduler_workdir")
-                        or job in indexed_jobs
-                        or (
-                            not indexed_jobs
-                            and array_index is not None
-                            and job.endswith("_" + str(array_index))
-                        )
-                    )
-                ):
-                    matches.append(job)
+                queue_rows.append(line.split("|", 1))
+        if execution.get("status") != "completed":
+            reason = (
+                "historical_job_owner_mismatch"
+                if "HISTORICAL_JOB_OWNER_MISMATCH" in str(execution.get("stderr") or "")
+                else "scheduler_reconciliation_failed"
+            )
+            return {**blocked(reason), "execution": execution}
+        if actual != workdir:
+            return {**blocked("scheduler_reconciliation_workdir_mismatch"), "execution": execution}
+        for job, scheduler_path in queue_rows:
+            if scheduler_path != scheduler_workdir or not re.fullmatch(r"\d+(?:_\d+)?", job):
+                continue
+            if indexed_jobs and job not in indexed_jobs:
+                continue
+            if not indexed_jobs and array_index is not None and not job.endswith(f"_{array_index}"):
+                continue
+            if not indexed_jobs and array_index is None and scheduler_workdir != workdir:
+                continue
+            matches.append(job)
         result = {
-            "status": "observed" if execution.get("status") == "completed" else "blocked",
+            "status": "observed",
             "execution": execution,
-            "job_ids": matches or indexed_jobs,
+            "job_ids": indexed_jobs or matches,
             "matching_active_job_ids": matches,
             "accounting": accounting,
             "scheduler_terminal_confirmed": bool(indexed_jobs)
@@ -1235,13 +1564,13 @@ def project_task_tools(executor, *, facade=None):
             "submission_uncertain": not bool(matches or indexed_jobs),
         }
         if matches or accounting or (indexed_jobs and not record.get("job_ids")):
-            save_task_event(arguments, action="reconcile", result=result)
+            save_task_event(arguments, action="reconcile", result=result, expected_record=record)
         return result
 
     def cancel(arguments):
         arguments, record = hydrate_task(arguments)
         if not record:
-            return blocked("task_record_missing")
+            return missing_task(arguments, action="cancel")
         jobs = record.get("job_ids") or []
         requested = str(arguments.get("job_id") or (jobs[0] if len(jobs) == 1 else ""))
         if requested not in jobs or not re.fullmatch(r"\d+(?:_\d+)?", requested):
@@ -1254,14 +1583,15 @@ def project_task_tools(executor, *, facade=None):
         command = "\n".join(
             [
                 "set -euo pipefail",
+                *historical_owner_guard(record),
                 f"root=$(readlink -f -- {quote_linux(remote_root)})",
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'case "$path" in "$root"/*) ;; *) exit 64;; esac',
                 f"scheduler_path=$(readlink -f -- {quote_linux(scheduler_workdir)})",
                 'case "$scheduler_path" in "$root"/*) ;; *) exit 64;; esac',
                 f"job={quote_linux(requested)}",
-                'actual=$(squeue --noheader --jobs="$job" --format="%u|%Z")',
-                'test "$actual" = "$(id -un)|$scheduler_path" || { echo JOB_OWNER_OR_WORKDIR_MISMATCH >&2; exit 65; }',
+                'actual=$(squeue --noheader --array --jobs="$job" --format="%i|%u|%Z")',
+                'test "$actual" = "$job|$(id -un)|$scheduler_path" || { echo JOB_OWNER_OR_WORKDIR_MISMATCH >&2; exit 65; }',
                 'scancel --user="$(id -un)" -- "$job"',
             ]
         )
@@ -1349,6 +1679,12 @@ def project_task_tools(executor, *, facade=None):
                 "side_effects_executed": execution.get("status") == "completed",
                 "scheduler_terminal_confirmed": False,
             }
+            if result["status"] == "blocked":
+                stderr = str(execution.get("stderr") or "")
+                if "HISTORICAL_JOB_OWNER_MISMATCH" in stderr:
+                    result["blockers"] = ["historical_job_owner_mismatch"]
+                elif "JOB_OWNER_OR_WORKDIR_MISMATCH" in stderr:
+                    result["blockers"] = ["job_identity_mismatch"]
             if project_lease:
                 result["execution_record"] = record_project_execution(
                     {
@@ -1368,7 +1704,7 @@ def project_task_tools(executor, *, facade=None):
     def adjust_queue(arguments):
         arguments, record = hydrate_task(arguments)
         if not record:
-            return blocked("task_record_missing")
+            return missing_task(arguments, action="adjust_queue")
         context = record.get("context", {})
         target = context.get("target")
         engine = context.get("engine")
@@ -1421,13 +1757,14 @@ def project_task_tools(executor, *, facade=None):
         command = "\n".join(
             [
                 "set -euo pipefail",
+                *historical_owner_guard(record),
                 f"root=$(readlink -f -- {quote_linux(remote_root)})",
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'case "$path" in "$root"/*) ;; *) exit 64;; esac',
                 f"scheduler_path=$(readlink -f -- {quote_linux(scheduler_workdir)})",
                 'case "$scheduler_path" in "$root"/*) ;; *) exit 64;; esac',
                 f"job={quote_linux(job_id)}",
-                'actual=$(squeue --noheader --jobs="$job" --format="%i|%u|%Z|%T")',
+                'actual=$(squeue --noheader --array --jobs="$job" --format="%i|%u|%Z|%T")',
                 'test "$actual" = "$job|$(id -un)|$scheduler_path|PENDING" || '
                 '{ echo JOB_NOT_PENDING_OR_IDENTITY_MISMATCH >&2; exit 65; }',
                 update,
@@ -1620,10 +1957,16 @@ def project_task_tools(executor, *, facade=None):
         *project_vasp_tools(executor, facade=facade),
         ToolSpec(
             "chem_compute_project_tasks",
-            "List recent durable project tasks; history does not grant authority.",
+            "Read a short continuation for a named task, list recent project tasks, or restore tasks in a Codex compact hook.",
             object_schema(
                 {
                     "project_root": {"type": "string"},
+                    "task_id": {"type": "string", "minLength": 1},
+                    "view": {"type": "string", "enum": ["summary", "full", "compact"]},
+                    "session_id": {
+                        "type": "string", "maxLength": 128,
+                        "description": "Exact Codex session identity used only by view=compact.",
+                    },
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
                 }
             ),
@@ -1659,15 +2002,10 @@ def project_task_tools(executor, *, facade=None):
             "Set priority, nice, or partition on an indexed pending Slurm job owned by the project user.",
             object_schema(
                 {
-                    "project_root": {"type": "string"},
-                    "task_id": {"type": "string"},
-                    "job_id": {"type": "string"},
+                    **common,
                     "priority": {"type": "integer", "minimum": 1, "maximum": 4294967293},
                     "nice": {"type": "integer", "minimum": 0, "maximum": 2147483645},
                     "partition": {"type": "string"},
-                    "execute": {"type": "boolean"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
                 },
                 required=["task_id"],
             ),

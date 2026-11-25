@@ -677,6 +677,24 @@ def test_daily_vasp_configures_mpi_after_module_load(daily):
     )
 
 
+def test_daily_script_classifies_missing_launcher_before_start(daily, tmp_path):
+    from chem_compute_vasp.text_output import parse_vasp_stderr
+
+    module, arguments, _, _ = daily
+    preview = module.daily_vasp_submit({**arguments, "launcher": "mpirun"})
+    line = next(
+        line for line in preview["slurm_script"].splitlines()
+        if "vasp_launcher_missing" in line
+    )
+    result = subprocess.run(
+        ["/bin/bash", "-c", line], env={"PATH": str(tmp_path)}, capture_output=True, check=False
+    )
+    assert result.returncode == 97
+    stderr = tmp_path / "stderr"
+    stderr.write_bytes(result.stderr)
+    assert "launcher_missing" in parse_vasp_stderr(stderr)["markers"]
+
+
 def test_daily_vasp_reads_optional_mpi_environment(daily, monkeypatch):
     module, arguments, _, _ = daily
     monkeypatch.setenv("CHEM_COMPUTE_VASP_PMI_LIBRARY", "/site/mpi/libpmi.so")
@@ -702,6 +720,9 @@ def test_daily_vasp_mpi_runtime_requires_library_and_passes_launcher_configurati
     launcher = bindir / "srun"
     launcher.write_text('#!/bin/sh\nprintf "%s|%s\\n" "$I_MPI_PMI_LIBRARY" "$*"\n')
     launcher.chmod(0o755)
+    executable = bindir / "vasp_std"
+    executable.write_text("#!/bin/sh\nexit 0\n")
+    executable.chmod(0o755)
     completed = subprocess.run(
         ["bash", "-c", script],
         cwd=workdir,

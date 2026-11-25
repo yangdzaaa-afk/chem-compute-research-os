@@ -831,6 +831,145 @@ def test_authorization_records_bounded_ssh_fallback_against_project_lease(tmp_pa
     assert json.loads(lines[-1]) == saved
 
 
+@pytest.mark.parametrize("direct_lease", [False, True])
+def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
+    tmp_path, monkeypatch, direct_lease
+):
+    _, _, ticket, receipt = _build_vasp_lease_ticket(tmp_path, monkeypatch)
+    import project_tasks
+    from project_tasks import latest_task, save_task_event
+    from tools.mcp import chem_mcp_server as server
+
+    identity = {"POSCAR": {"sha256": "a" * 64, "bytes": 100}}
+    task = {
+        "engine": "vasp", "backend": "remote", "task_id": "task-1",
+        "project_root": receipt["project_root"], "target": receipt["target"],
+        "remote_root": "/scratch/project", "remote_workdir": receipt["remote_workdir"],
+    }
+    save_task_event(task, action="prepare", result={"status": "prepared", "input_identity": identity})
+
+    owner = "other-user"
+    digest = identity["POSCAR"]["sha256"]
+    scheduler_source, scheduler_status = ("sacct", "COMPLETED|0:0") if direct_lease else ("squeue", "RUNNING")
+    calls = []
+
+    def observe_job(**kwargs):
+        calls.append(kwargs)
+        path = receipt["remote_workdir"]
+        return {
+            "status": "completed",
+            "stdout": (
+                f"OWNER=runner\nWORKDIR={path}\nSOURCE={scheduler_source}\n"
+                f"44723|{owner}|{path}|{scheduler_status}\nINPUT|POSCAR|{digest}\n"
+            ),
+        }
+
+    monkeypatch.setattr(server, "run_remote_process", observe_job)
+    tools = server.build_tools("compute")
+    args = {
+        key: value for key, value in receipt.items() if key not in {"ticket_root", "evidence_root"}
+    } | {"engine": "vasp", "task_id": "task-1", "execute": True}
+    if direct_lease:
+        args.pop("ticket_path")
+        args["project_lease_path"] = ticket["project_lease_path"]
+    args["append_registry"] = True
+
+    artifacts = Path(task["project_root"]).resolve() / "retrieved"
+    artifacts.mkdir()
+    output = artifacts / "OUTCAR"
+    content = b"SCP-retrieved fixture bytes\n"
+    output.write_bytes(content)
+    scp_digest = hashlib.sha256(content).hexdigest()
+    args["scp_artifacts"] = [{"name": "OUTCAR", "local_path": str(output), "sha256": scp_digest}]
+
+    def record_fallback(**overrides):
+        result = server.invoke_mcp_tool(
+            "compute", "chem_compute_real_run_record", tools, args | overrides
+        )
+        assert result["call_status"] == "ok", result
+        return result["payload"]
+
+    wrong_artifact_hash = record_fallback(
+        scp_artifacts=[{**args["scp_artifacts"][0], "sha256": "0" * 64}]
+    )
+    assert wrong_artifact_hash["blockers"] == ["output_manifest_hash_mismatch"]
+    escaped = tmp_path / "OUTCAR"
+    escaped.write_bytes(content)
+    unsafe_artifact = record_fallback(
+        scp_artifacts=[{**args["scp_artifacts"][0], "local_path": str(escaped)}]
+    )
+    assert unsafe_artifact["blockers"] == ["scp_artifact_path_outside_project"]
+    linked = artifacts / "linked"
+    linked.symlink_to(artifacts, target_is_directory=True)
+    linked_artifact = record_fallback(
+        scp_artifacts=[{**args["scp_artifacts"][0], "local_path": str(linked / "OUTCAR")}]
+    )
+    assert linked_artifact["blockers"] == ["output_missing_or_symlink"]
+    assert not calls
+
+    wrong_owner = record_fallback()
+    assert wrong_owner["blockers"] == ["job_owner_or_workdir_not_verified"]
+    assert latest_task(task)["job_ids"] == []
+
+    owner, digest = "runner", "b" * 64
+    changed_input = record_fallback()
+    assert changed_input["blockers"] == ["ssh_fallback_remote_input_identity_mismatch"]
+    assert latest_task(task)["job_ids"] == []
+
+    digest = identity["POSCAR"]["sha256"]
+    if direct_lease:
+        def attach_concurrently(*args, **kwargs):
+            save_task_event(*args, **kwargs)
+            raise ValueError("task_context_changed_during_operation")
+
+        monkeypatch.setattr(project_tasks, "save_task_event", attach_concurrently)
+    result = record_fallback()
+    assert result["status"] == "ok" and result["task_record_attached"] is True, result
+    assert result["record_is_claim_evidence"] is False
+    saved = latest_task(task)
+    assert saved["job_ids"] == ["44723"]
+    assert saved["input_identity"] == identity
+    evidence = saved["ssh_fallback_execution"]
+    assert evidence["execution_source"] == "ssh_fallback"
+    assert evidence["job_identity"]["owner"] == "runner"
+    assert evidence["job_identity"]["source"] == scheduler_source
+    if direct_lease:
+        assert evidence["scheduler_exit_code"] == "0:0"
+        assert result["task_record_reused"] is True
+    assert evidence["input_hashes"] == {"POSCAR": digest}
+    assert evidence["command_sha256"] == receipt["command_sha256"]
+    assert evidence["return_code"] == 0
+    assert evidence["scp_artifacts"] == [
+        {"name": "OUTCAR", "local_path": "retrieved/OUTCAR", "sha256": scp_digest, "bytes": len(content)}
+    ]
+    assert saved["output_identity"] == {}
+    assert all(call["side_effect_level"] == "P3_remote_probe" for call in calls)
+    repeated = record_fallback()
+    assert repeated["task_record_attached"] is True
+    assert repeated["record_side_effect_executed"] is False
+    assert latest_task(task)["event_id"] == saved["event_id"]
+    auth_records = Path(evidence["authorization_record_path"]).read_text(encoding="utf-8").splitlines()
+    assert len(auth_records) == 1
+    authorization_record = json.loads(auth_records[0])
+    assert authorization_record["task_id"] == "task-1"
+    assert authorization_record["scp_artifacts"] == evidence["scp_artifacts"]
+    registry = Path(authorization_record["ticket_root"]).parent / "COMPUTE_RUN_REGISTRY.md"
+    registry_lines = registry.read_text(encoding="utf-8").splitlines()
+    assert len(registry_lines) == 1 and "SSH fallback execution" in registry_lines[0]
+    if direct_lease:
+        assert authorization_record["event"] == "observed"
+        assert authorization_record["project_lease_path"] == ticket["project_lease_path"]
+        assert "ticket_path" not in authorization_record
+    if not direct_lease:
+        supplemental = record_fallback(run_id="ssh-fallback-with-retrieval")
+        assert supplemental["task_record_attached"] is True
+        supplement_event = latest_task(task)
+        old_receipt = record_fallback()
+        assert old_receipt["task_record_superseded"] is True
+        assert old_receipt["record_side_effect_executed"] is False
+        assert latest_task(task)["event_id"] == supplement_event["event_id"]
+
+
 @pytest.mark.parametrize(
     "change,blocker",
     [

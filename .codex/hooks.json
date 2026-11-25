@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^compact$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "chem-compute",
+            "tool": "chem_compute_project_tasks",
+            "input": {
+              "project_root": "${cwd}",
+              "session_id": "${session_id}",
+              "view": "compact"
+            },
+            "timeout": 5,
+            "statusMessage": "Restoring Chem Compute task state"
+          }
+        ]
+      }
+    ]
+  }
+}

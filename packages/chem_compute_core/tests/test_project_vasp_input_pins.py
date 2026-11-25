@@ -24,7 +24,7 @@ def pinned_task(project, monkeypatch):
 
     def prepare(arguments, **kwargs):
         calls.append(deepcopy(arguments))
-        return {"status": "planned"}, [], None
+        return {"status": "planned"}, {}, None
 
     def submit(arguments, **kwargs):
         calls.append(deepcopy(arguments))

@@ -22,7 +22,9 @@ import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
+from threading import Lock
 from typing import Any
 
 import anyio
@@ -153,7 +155,7 @@ from project_background import (
     recover_background_monitors,
     sdk_monitor_thread_binding,
 )
-from project_tasks import latest_task, project_task_call, project_task_tools
+from project_tasks import TASK_INTENT_SCHEMA, latest_task, project_task_call, project_task_tools
 from pydantic import ValidationError
 from quantum_failure_diagnosis import quantum_failure_diagnosis
 from quantum_job_status import scheduler_observation
@@ -641,7 +643,10 @@ def _sdk_request_thread_binding(
     arguments: Mapping[str, object],
 ) -> tuple[str | None, JsonDict | None]:
     """Resolve a wakeup target from this request, never from shared process state."""
-    if canonical_tool not in _REQUEST_CONTEXT_BINDING_TOOLS | _DIRECT_SLURM_SUBMIT_TOOLS:
+    if (
+        canonical_tool not in _REQUEST_CONTEXT_BINDING_TOOLS | _DIRECT_SLURM_SUBMIT_TOOLS
+        and canonical_tool != "chem_compute_project_prepare"
+    ):
         return None, None
     identifiers = _request_context_thread_identifiers(app)
     host_thread_id = None
@@ -856,7 +861,7 @@ async def run_sdk_mcp_server(server: str) -> None:
 
     @app.list_tools()
     async def list_tools() -> list[mcp_types.Tool]:
-        return [mcp_sdk_tool(server, tool) for tool in tools.values()]
+        return [mcp_sdk_tool(server, tools[name]) for name in sorted(tools)]
 
     @app.call_tool(validate_input=False)
     async def call_tool(
@@ -1118,9 +1123,58 @@ def mcp_tool_examples(tool: ToolSpec) -> list[JsonDict]:
     return [example if isinstance(example, dict) else {}]
 
 
-MCP_DISCOVERY_DETAILS = ("summary", "full")
+MCP_DISCOVERY_DETAILS = ("summary", "full", "index")
 MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES = 12
 MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES = 64
+# Daily workflow entry points. The unfiltered catalog and by-name lookup
+# continue to cover every registered tool, including diagnostic tools.
+MCP_DISCOVERY_STAGE_TOOLS = {
+    "modeling": frozenset({
+        "chem_compute_project_structure_screen",
+        "structure_build_bulk_with_ase", "structure_build_slab", "structure_build_interface",
+        "structure_build_adsorption_sites", "structure_build_surface_adsorbate",
+        "vasp_modeling_slab_candidates", "vasp_modeling_adsorption_sites",
+        "vasp_modeling_adsorbate_candidates", "vasp_modeling_preoptimize_candidates",
+        "vasp_modeling_structure_screen_preview", "vasp_modeling_supercell",
+    }),
+    "prepare": frozenset({
+        "chem_compute_project_prepare", "chem_compute_project_advance",
+        "chem_compute_text_input_hygiene", "structure_review_vasp",
+        "structure_scientific_preflight_by_task_family", "vasp_input_bundle_compile",
+        "vasp_validate_input_set", "vasp_task_family_check", "vasp_compute_task_audit",
+        "vasp_task_readiness_audit", "preflight_vasp_submission_strategy", "prepare_vasp_restart",
+        "remote_cluster_profile", "remote_node_status", "remote_stage_vasp_input_bundle",
+        "remote_stage_gaussian_bundle", "gaussian_render_input", "gaussian_audit_input",
+        "gaussian_audit_modredundant", "md_system_preflight", "ml_train_prepare_training_manifest",
+        "ml_train_prepare_vasp_candidate", "ml_train_prepare_inputs",
+    }),
+    "submit": frozenset({
+        "chem_compute_project_submit", "chem_compute_project_reconcile",
+        "remote_submit_canonical_vasp_task", "submit_canonical_vasp_task",
+        "issue_vasp_neb_continuation_submission", "remote_submit_gaussian_slurm",
+        "remote_submit_canonical_gaussian_task", "gaussian_submit_ready_task",
+        "md_engine_gromacs_run", "ml_train_submit_vasp_state",
+    }),
+    "monitor": frozenset({
+        "chem_compute_project_status", "chem_compute_project_tasks", "chem_compute_background_monitor",
+        "chem_compute_project_adopt", "chem_compute_project_reconcile", "chem_compute_project_cancel",
+        "chem_compute_project_adjust_queue", "remote_slurm_queue", "remote_job_detail",
+        "remote_vasp_progress", "remote_vasp_monitor_snapshot", "monitor_vasp_campaign_readonly",
+        "remote_gaussian_status", "remote_gaussian_progress", "ml_train_inspect_metrics",
+    }),
+    "collect": frozenset({
+        "chem_compute_project_collect", "remote_collect_vasp_artifacts",
+        "remote_collect_gaussian_outputs", "transfer_collect_task_artifacts_with_hash",
+        "ml_train_prepare_published_state_collection", "ml_train_prepare_materialized_state_collection",
+    }),
+    "analyze": frozenset({
+        "chem_compute_project_analyze", "chem_compute_project_vasp_assess",
+        "vasp_parse_oszicar", "vasp_parse_outcar_summary", "vasp_parse_vasprun",
+        "vasp_acceptance_by_family", "vasp_diagnose_convergence", "vasp_postprocess_route",
+        "gaussian_parse_with_cclib", "gaussian_parse_log_summary", "gaussian_gate_minimum",
+        "ml_train_evaluate_predictions", "ml_train_validate_ranking",
+    }),
+}
 
 
 def _mcp_discovery_schema_summary(schema: object, *, depth: int = 0) -> JsonDict:
@@ -1196,6 +1250,8 @@ def _mcp_discovery_schema_summary(schema: object, *, depth: int = 0) -> JsonDict
 def _mcp_discovery_detail(arguments: JsonDict) -> str:
     raw_detail = arguments.get("detail")
     if raw_detail is None or str(raw_detail).strip() == "":
+        if arguments.get("stage"):
+            return "index"
         # The daily profile is the normal Codex installation profile.  Keep
         # full output as the backwards-compatible default for direct callers
         # and non-daily installations.
@@ -1239,13 +1295,16 @@ def mcp_tool_discovery_row(
     mode: ExecutionMode | str | None = None,
     detail: str = "full",
 ) -> JsonDict:
+    if detail in {"index", "summary"}:
+        description = tool.description
+        if len(description) > 160:
+            description = description[:157].rsplit(" ", 1)[0] + "..."
+        if detail == "index":
+            return {"name": tool.name, "description": description}
     input_schema = mcp_tool_input_schema(
         server, tool, mode=configured_execution_mode() if mode is None else mode
     )
     if detail == "summary":
-        description = tool.description
-        if len(description) > 160:
-            description = description[:157].rsplit(" ", 1)[0] + "..."
         return {
             "name": tool.name,
             "description": description,
@@ -2500,6 +2559,8 @@ def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
             "selected_partition", "resources", "partition_limits", "input_identity",
             "submission_attempted", "submission_performed", "retry_permitted",
             "recording_error", "reviewed_slurm_script_sha256",
+            "script_sha256", "resource_plan_sha256", "input_sha256", "launcher",
+            "module", "executable", "lease_scope_sha256",
         )
         if key in submission
     }
@@ -2547,6 +2608,7 @@ def mcp_success_call_result(
                 for key in (
                     "local_bundle_dir", "remote_workdir", "readback_verified", "candidate_source",
                     "local_potcar_source", "remote_potcar_source", "local_potcar_identity",
+                    "resource_plan",
                 )
                 if key in stages
             }
@@ -2690,6 +2752,7 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_project_cancel",
         "chem_compute_project_adjust_queue",
         "chem_compute_project_tasks",
+        "chem_compute_real_run_record",
         "chem_compute_research_orchestrate",
         "chem_compute_research_continue",
         "chem_compute_background_monitor",
@@ -2824,6 +2887,10 @@ def mcp_discovery_output_schema() -> JsonDict:
             "tools": {"type": "array", "items": {"type": "object"}},
             "execution_mode": {"type": ["string", "null"]},
             "detail": {"type": ["string", "null"], "enum": [*MCP_DISCOVERY_DETAILS, None]},
+            "stage": {"type": ["string", "null"], "enum": [*MCP_DISCOVERY_STAGE_TOOLS, None]},
+            "schema_version": {"type": "string"},
+            "not_modified": {"type": "boolean"},
+            "call_with": {"type": "string", "enum": ["direct", "chem_compute_call_tool"]},
             "error": {"type": ["object", "null"]},
             "can_promote_to_success": {"type": "boolean", "const": False},
         },
@@ -2936,14 +3003,10 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_list_tools",
             description=(
-                "List tools for one Chem Compute MCP domain server without requiring Codex to "
-                "index every domain tool at startup. Use this router to discover VASP and "
-                "remote-cluster safety-chain tools such as remote_slurm_queue, "
-                "remote_node_status, remote_vasp_progress, classify_vasp_campaign, "
-                "vasp_validate_input_set, preflight_vasp_submission_strategy, "
-                "remote_submit_canonical_vasp_task, remote_submit_gaussian_slurm, "
-                "remote_job_detail, gaussian_audit_modredundant, and "
-                "gaussian_parse_log_summary."
+                "Discover a workflow stage or one named tool on a Chem Compute server. "
+                "Use server=chem-compute for directly exposed project tools. For engine tools, "
+                "use the engine server name and the stage to get a compact index, then request "
+                "detail=full for a chosen tool. Reuse its schema during the workflow."
             ),
             input_schema=object_schema(
                 {
@@ -2959,9 +3022,19 @@ def compute_router_tools() -> list[ToolSpec]:
                         "type": "string",
                         "enum": list(MCP_DISCOVERY_DETAILS),
                         "description": (
-                            "Use summary for low-context discovery (the daily profile default); "
-                            "use full only when the authoritative nested schema is needed."
+                            "Use index for tool names and short descriptions (the stage default), "
+                            "summary for field names (the daily profile default), or full for schemas."
                         ),
+                    },
+                    "stage": {"type": "string", "enum": list(MCP_DISCOVERY_STAGE_TOOLS)},
+                    "if_schema_version": {
+                        "type": "string",
+                        "description": "Reuse the cached response for this exact query if its version matches.",
+                    },
+                    "refresh": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Refresh discovery after a tool list or schema change.",
                     },
                     "execution_mode": {
                         "type": "string",
@@ -3098,6 +3171,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "minLength": 1},
+                    "task_intent": TASK_INTENT_SCHEMA,
+                    "input_revision_reason": {"type": "string", "maxLength": 160},
                     "task_family": {"type": "string"},
                     "workdir": {"type": "string"},
                     "backend": {"type": "string"},
@@ -3271,6 +3346,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "type": "object",
                         "description": "Prepared VASP/Gaussian/GROMACS input hashes used to stop submission if remote files changed after preparation.",
                     },
+                    "task_intent": TASK_INTENT_SCHEMA,
                     "reviewed_slurm_script": {
                         "type": "string",
                         "description": "Exact reviewed UTF-8 Slurm script for an individual daily VASP submit. Supply its SHA-256 and matching explicit scheduler resources. The script owns its startup checks.",
@@ -3760,11 +3836,15 @@ def compute_router_tools() -> list[ToolSpec]:
                 "Plan or append a real-run execution record through the authorization MCP "
                 "without promoting the record to scientific evidence. An explicitly identified "
                 "SSH fallback requires its lease-bounded command digest, target, workdir, resources, "
-                "dry-run flag, and scheduler receipt."
+                "dry-run flag, and scheduler receipt. Supply project_root and task_id to bind "
+                "a verified SSH submission to the existing task and its retained inputs."
             ),
             input_schema=object_schema(
                 {
                     "engine": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "task_id": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
                     "ticket_path": {"type": "string"},
                     "run_id": {"type": "string"},
                     "command": {"type": "string"},
@@ -3775,6 +3855,20 @@ def compute_router_tools() -> list[ToolSpec]:
                     "stdout_summary": {"type": "string"},
                     "stderr_summary": {"type": "string"},
                     "artifact_ids": {"type": "array", "items": {"type": "string"}},
+                    "scp_artifacts": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "description": "Already retrieved SCP files to hash and record for this task and job.",
+                        "items": object_schema(
+                            {
+                                "name": {"type": "string", "minLength": 1},
+                                "local_path": {"type": "string", "minLength": 1},
+                                "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+                            },
+                            required=["name", "local_path", "sha256"],
+                        ),
+                    },
                     "outcome_summary": {"type": "string"},
                     "resource_usage_summary": {"type": "string"},
                     "qualification_status": {"type": "string"},
@@ -4261,114 +4355,137 @@ def chem_compute_authority_status(arguments: JsonDict) -> JsonDict:
     }
 
 
-def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
-    raw_server = raw_compute_server_name(arguments.get("server"))
-    server = normalize_compute_server_name(arguments.get("server"))
-    requested_tool = str(arguments.get("tool") or "").strip() or None
-    try:
-        execution_mode = normalize_execution_mode(
-            arguments.get("execution_mode"), default=configured_execution_mode()
-        )
-        detail = _mcp_discovery_detail(arguments)
-    except ValueError as exc:
-        return {
-            "contract_version": "chem.mcp.discovery.v1",
-            "status": "error",
-            "requested_server": raw_server,
-            "server": server,
-            "server_alias_used": raw_server if raw_server and raw_server != server else None,
-            "requested_tool": requested_tool,
-            "tool_count": 0,
-            "available_tool_count": 0,
-            "tools": [],
-            "execution_mode": None,
-            "detail": None,
-            "error": canonical_mcp_error(
-                code=(
-                    "invalid_execution_mode"
-                    if "execution mode" in str(exc)
-                    else "invalid_discovery_detail"
-                ),
-                message=str(exc),
-                details=(
-                    {"allowed_modes": [item.value for item in ExecutionMode]}
-                    if "execution mode" in str(exc)
-                    else {"allowed_details": list(MCP_DISCOVERY_DETAILS)}
-                ),
-            ),
-            "can_promote_to_success": False,
-        }
-    if server not in compute_domain_servers():
-        return {
-            "contract_version": "chem.mcp.discovery.v1",
-            "status": "error",
-            "requested_server": raw_server,
-            "server": server,
-            "server_alias_used": raw_server if raw_server and raw_server != server else None,
-            "requested_tool": requested_tool,
-            "tool_count": 0,
-            "available_tool_count": 0,
-            "tools": [],
-            "execution_mode": execution_mode.value,
-            "detail": detail,
-            "error": canonical_mcp_error(
-                code="unknown_server",
-                message="The requested Chem Compute MCP server is not available.",
-                details={
-                    "suggested_server": suggest_compute_server(raw_server),
-                    "available_servers": compute_domain_servers(),
-                },
-            ),
-            "can_promote_to_success": False,
-        }
+@dataclass(frozen=True)
+class _MCPDiscoveryView:
+    available_names: tuple[str, ...]
+    tool_count: int = 0
+    rows_json: str = "[]"
+    schema_version: str | None = None
+
+
+_MCP_DISCOVERY_CACHE_LOCK = Lock()
+
+
+@lru_cache(maxsize=64)
+def _mcp_discovery_view(
+    server: str,
+    mode: ExecutionMode,
+    profile: str,
+    stage: str | None,
+    requested_tool: str | None,
+    detail: str,
+) -> _MCPDiscoveryView:
     available_tools = build_tools(server)
-    selected_tools = available_tools
+    available_names = tuple(sorted(available_tools))
+    selected_names = available_names
     canonical_tool = None
     if requested_tool is not None:
         canonical_tool = normalize_tool_call_name(server, requested_tool, available_tools)
         if canonical_tool not in available_tools:
-            return {
-                "contract_version": "chem.mcp.discovery.v1",
-                "status": "error",
-                "requested_server": raw_server,
-                "server": server,
-                "server_alias_used": raw_server if raw_server and raw_server != server else None,
-                "requested_tool": requested_tool,
-                "tool_count": 0,
-                "available_tool_count": len(available_tools),
-                "tools": [],
-                "execution_mode": execution_mode.value,
-                "detail": detail,
-                "error": canonical_mcp_error(
-                    code="unknown_tool",
-                    message="The requested Chem Compute MCP tool is not available.",
-                    details={
-                        "canonical_tool": canonical_tool,
-                        "available_tools": sorted(available_tools),
-                    },
-                ),
-                "can_promote_to_success": False,
-            }
-        selected_tools = {canonical_tool: available_tools[canonical_tool]}
-    tools = [
-        mcp_tool_discovery_row(server, tool, mode=execution_mode, detail=detail)
-        for tool in selected_tools.values()
+            return _MCPDiscoveryView(available_names)
+        selected_names = (canonical_tool,)
+    if stage is not None:
+        selected_names = tuple(
+            name for name in selected_names if name in MCP_DISCOVERY_STAGE_TOOLS[stage]
+        )
+    rows = [
+        mcp_tool_discovery_row(server, available_tools[name], mode=mode, detail=detail)
+        for name in selected_names
     ]
-    return {
+    rows_json = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+    # The discovery schema varies with execution mode and the exposed tool
+    # profile. Project leases constrain invocation, not schema visibility.
+    selection = json.dumps(
+        [
+            runtime_server_version(), server, profile, mode.value, canonical_tool, stage, detail,
+            available_names,
+        ]
+    )
+    schema_version = hashlib.sha256((selection + rows_json).encode()).hexdigest()
+    return _MCPDiscoveryView(available_names, len(selected_names), rows_json, schema_version)
+
+
+def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
+    raw_server = raw_compute_server_name(arguments.get("server"))
+    server = normalize_compute_server_name(arguments.get("server"))
+    requested_tool = str(arguments.get("tool") or "").strip() or None
+    stage = str(arguments.get("stage") or "").strip().lower() or None
+    result: JsonDict = {
         "contract_version": "chem.mcp.discovery.v1",
-        "status": "ok",
+        "status": "error",
         "requested_server": raw_server,
         "server": server,
         "server_alias_used": raw_server if raw_server and raw_server != server else None,
         "requested_tool": requested_tool,
-        "tool_count": len(tools),
-        "available_tool_count": len(available_tools),
-        "tools": tools,
-        "execution_mode": execution_mode.value,
-        "detail": detail,
+        "tool_count": 0,
+        "available_tool_count": 0,
+        "tools": [],
+        "execution_mode": None,
+        "detail": None,
         "error": None,
         "can_promote_to_success": False,
     }
+    try:
+        execution_mode = normalize_execution_mode(
+            arguments.get("execution_mode"),
+            default=active_execution_mode() or configured_execution_mode(),
+        )
+        detail = _mcp_discovery_detail(arguments)
+    except ValueError as exc:
+        invalid_mode = "execution mode" in str(exc)
+        result["error"] = canonical_mcp_error(
+            code="invalid_execution_mode" if invalid_mode else "invalid_discovery_detail",
+            message=str(exc),
+            details=(
+                {"allowed_modes": [item.value for item in ExecutionMode]}
+                if invalid_mode else {"allowed_details": list(MCP_DISCOVERY_DETAILS)}
+            ),
+        )
+        return result
+    result.update(execution_mode=execution_mode.value, detail=detail)
+    if stage is not None and stage not in MCP_DISCOVERY_STAGE_TOOLS:
+        result["error"] = canonical_mcp_error(
+            code="invalid_discovery_stage",
+            message="The requested Chem Compute workflow stage is not available.",
+            details={"allowed_stages": list(MCP_DISCOVERY_STAGE_TOOLS)},
+        )
+        return result
+    if server not in SERVER_CHOICES:
+        result["error"] = canonical_mcp_error(
+            code="unknown_server",
+            message="The requested Chem Compute MCP server is not available.",
+            details={
+                "suggested_server": suggest_compute_server(raw_server),
+                "available_servers": ["chem-compute", *compute_domain_servers()],
+            },
+        )
+        return result
+    refresh = arguments.get("refresh") is True
+    with _MCP_DISCOVERY_CACHE_LOCK:
+        if refresh:
+            _mcp_discovery_view.cache_clear()
+        view = _mcp_discovery_view(
+            server, execution_mode, compute_tool_profile(), stage, requested_tool, detail
+        )
+    result["available_tool_count"] = len(view.available_names)
+    if view.schema_version is None:
+        result["error"] = canonical_mcp_error(
+            code="unknown_tool",
+            message="The requested Chem Compute MCP tool is not available.",
+            details={"canonical_tool": requested_tool, "available_tools": list(view.available_names)},
+        )
+        return result
+    not_modified = not refresh and arguments.get("if_schema_version") == view.schema_version
+    result.update(
+        status="ok",
+        tool_count=0 if not_modified else view.tool_count,
+        tools=[] if not_modified else json.loads(view.rows_json),
+        stage=stage,
+        schema_version=view.schema_version,
+        not_modified=not_modified,
+        call_with="direct" if server == "compute" else "chem_compute_call_tool",
+    )
+    return result
 
 
 def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
@@ -6062,6 +6179,18 @@ def _project_facade_vasp_prepare(
             "selective_dynamics_policy"
         ]
 
+    execute = arguments.get("execute") is True
+    remote_workdir = optional_string(arguments.get("remote_workdir")) or optional_string(
+        nested_preflight.get("remote_workdir")
+    )
+    if not remote_workdir and backend != "local":
+        nested_workdir = optional_string(nested_preflight.get("workdir"))
+        if nested_workdir and nested_workdir.startswith("/"):
+            remote_workdir = nested_workdir
+    daily_mode = backend != "local" and normalize_execution_mode(
+        arguments.get("execution_mode"),
+        default=active_execution_mode() or configured_execution_mode(),
+    ) is not ExecutionMode.CONTROLLED
     local_bundle_value = optional_string(arguments.get("local_bundle_dir"))
     if not local_bundle_value:
         local_bundle_value = optional_string(input_bundle_arguments.get("workdir"))
@@ -6154,6 +6283,63 @@ def _project_facade_vasp_prepare(
                 None,
             )
 
+    resource_plan: JsonDict = {}
+    if daily_mode and remote_workdir and arguments.get("resources"):
+        from servers.vasp_daily import daily_vasp_submit
+
+        planned = daily_vasp_submit(
+            {
+                **nested_preflight,
+                **arguments,
+                "workdir": remote_workdir,
+                "remote_root": arguments.get("remote_root") or REMOTE_PROJECT_ROOT,
+                "dry_run": True,
+            },
+            plan_only=True,
+        )
+        resource_plan = _daily_vasp_submission_receipt(planned)
+        if planned.get("blockers"):
+            return planned, {"execution_order": ["resource_preflight"], "resource_plan": resource_plan}, None
+        if planned.get("resources"):
+            arguments = {**arguments, "resources": planned["resources"]}
+
+    previous_plan = arguments.get("_project_preparation_plan") or {}
+    if (
+        execute and daily_mode and previous_plan.get("input_sha256")
+        and previous_plan.get("local_bundle_dir") == str(local_bundle_path)
+        and previous_plan.get("local_hashes")
+        and resource_plan.get("script_sha256") == previous_plan.get("script_sha256")
+        and resource_plan.get("resource_plan_sha256") == previous_plan.get("resource_plan_sha256")
+        and resource_plan.get("lease_scope_sha256") == previous_plan.get("lease_scope_sha256")
+        and (resource_plan.get("authorization") or {}).get("lease_id") == previous_plan.get("lease_id")
+        and not (input_bundle_arguments or remote_input_sources or arguments.get("materialize_arguments"))
+        and not (arguments.get("neb_path") or arguments.get("candidate_source"))
+    ):
+        # Check local files and re-read the staged inputs before reusing a plan.
+        # A missing local file follows normal preparation and yields its usual error.
+        local_names = ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
+        local_hashes = {}
+        if set(previous_plan["local_hashes"]) == set(local_names):
+            for name in local_names:
+                path = local_bundle_path / name
+                if path.is_file() and not path.is_symlink():
+                    with path.open("rb") as source:
+                        local_hashes[name] = hashlib.file_digest(source, "sha256").hexdigest()
+        if local_hashes == previous_plan["local_hashes"]:
+            cached = daily_vasp_submit(
+                {**nested_preflight, **arguments, "workdir": remote_workdir, "dry_run": True},
+                expected_plan=previous_plan,
+            )
+            return cached, {
+                "execution_order": ["resource_preflight", "remote_readback_verification"],
+                "local_bundle_dir": str(local_bundle_path),
+                "remote_workdir": remote_workdir,
+                "resource_plan": resource_plan,
+                "submission_preflight": cached,
+                "readback_verified": cached.get("can_submit") is True,
+                "remote_staging": {"status": "skipped", "reused_existing_inputs": True},
+            }, None
+
     if backend != "local" and "POTCAR" in remote_input_sources:
         from project_vasp import stage_remote_inputs
         from servers.vasp_daily import daily_vasp_submit
@@ -6171,6 +6357,7 @@ def _project_facade_vasp_prepare(
             run_remote_process,
         )
         info = {
+            **({"resource_plan": resource_plan} if resource_plan else {}),
             "remote_staging": staged,
             "readback_verified": staged.get("readback_verified", False),
             "input_identity": staged.get("input_identity", {}),
@@ -6180,20 +6367,18 @@ def _project_facade_vasp_prepare(
         }
         if arguments.get("execute") is not True or not staged.get("readback_verified"):
             return staged, info, None
-        checked = daily_vasp_submit(
-            {**nested_preflight, **arguments, "workdir": arguments["remote_workdir"], "dry_run": True}
+        preflight = {
+            **nested_preflight, **arguments, "workdir": arguments["remote_workdir"],
+            "dry_run": True,
+        }
+        checked = (
+            daily_vasp_submit(preflight, expected_plan=resource_plan)
+            if resource_plan.get("script_sha256")
+            else daily_vasp_submit(preflight)
         )
         info["submission_preflight"] = checked
         return checked, info, None
 
-    execute = arguments.get("execute") is True
-    remote_workdir = optional_string(arguments.get("remote_workdir")) or optional_string(
-        nested_preflight.get("remote_workdir")
-    )
-    if not remote_workdir and backend != "local":
-        nested_workdir = optional_string(nested_preflight.get("workdir"))
-        if nested_workdir and nested_workdir.startswith("/"):
-            remote_workdir = nested_workdir
     explicit_local_potcar = optional_string(
         input_bundle_arguments.get("potcar_path")
     ) or optional_string(nested_preflight.get("potcar_path"))
@@ -6282,17 +6467,24 @@ def _project_facade_vasp_prepare(
             run_remote_process,
         )
         info = {
+            **({"resource_plan": resource_plan} if resource_plan else {}),
             "remote_staging": staged,
             "readback_verified": staged.get("readback_verified", False),
             "input_identity": staged.get("input_identity", {}),
         }
         if arguments.get("execute") is not True or not staged.get("readback_verified"):
             return staged, info, None
-        checked = daily_vasp_submit({**nested_preflight, **arguments, "workdir": remote_workdir, "dry_run": True})
+        preflight = {**nested_preflight, **arguments, "workdir": remote_workdir, "dry_run": True}
+        checked = (
+            daily_vasp_submit(preflight, expected_plan=resource_plan)
+            if resource_plan.get("script_sha256")
+            else daily_vasp_submit(preflight)
+        )
         info["submission_preflight"] = checked
         return checked, info, None
 
     stage_info: JsonDict = {
+        **({"resource_plan": resource_plan} if resource_plan else {}),
         "execution_order": [
             "local_input_generation",
             *(["local_potcar_generation"] if local_potcar_generation else []),
@@ -6771,14 +6963,7 @@ def _project_facade_vasp_prepare(
                     return preview, stage_info, None
 
     preflight_workdir = remote_workdir if backend != "local" else str(local_bundle_path)
-    if (
-        backend != "local"
-        and normalize_execution_mode(
-            arguments.get("execution_mode"),
-            default=active_execution_mode() or configured_execution_mode(),
-        )
-        is not ExecutionMode.CONTROLLED
-    ):
+    if daily_mode:
         if not execute:
             return (
                 {"status": "planned", "blockers": [], "side_effects_executed": False},
@@ -6787,15 +6972,18 @@ def _project_facade_vasp_prepare(
             )
         from servers.vasp_daily import daily_vasp_submit
 
-        daily = daily_vasp_submit(
-            {
-                **nested_preflight,
-                **arguments,
-                "workdir": preflight_workdir,
-                "project_root": str(project_root),
-                "task_family": arguments.get("task_family"),
-                "dry_run": True,
-            }
+        daily_arguments = {
+            **nested_preflight,
+            **arguments,
+            "workdir": preflight_workdir,
+            "project_root": str(project_root),
+            "task_family": arguments.get("task_family"),
+            "dry_run": True,
+        }
+        daily = (
+            daily_vasp_submit(daily_arguments, expected_plan=resource_plan)
+            if resource_plan.get("script_sha256")
+            else daily_vasp_submit(daily_arguments)
         )
         if neb_contents and isinstance(daily.get("input_identity"), dict):
             from project_neb import neb_input_identity_matches
@@ -7264,6 +7452,7 @@ def chem_compute_project_structure_screen(arguments: JsonDict) -> JsonDict:
     }
 
 
+@project_task_call
 def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
     """Prepare one project task through the existing engine preflight facade."""
 
@@ -7376,6 +7565,21 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
         or arguments.get("remote_workdir")
         or arguments.get("materialize_arguments")
     ):
+        from chem_compute_vasp.model_identity import (
+            bind_model_identity,
+            normalize_model_identity_spec,
+        )
+
+        scientific_spec = arguments.get("scientific_spec")
+        try:
+            declared_model = normalize_model_identity_spec(scientific_spec)
+        except ValueError as exc:
+            return _project_facade_projection(
+                action="prepare", project_root=project_root, task_id=task_id,
+                engine=engine, workdir=workdir, backend=backend,
+                delegated={"status": "blocked", "blockers": [str(exc)]},
+                execute_requested=arguments.get("execute") is True, execution_allowed=False,
+            )
         delegated, prepare_stages, prepare_error = _project_facade_vasp_prepare(
             arguments,
             project_root=project_root,
@@ -7415,6 +7619,49 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
         )
         input_identity = prepare_stages.get("input_identity")
         input_identity = input_identity if isinstance(input_identity, dict) else {}
+        preflight = prepare_stages.get("submission_preflight") or {}
+        preparation_plan: JsonDict = {}
+        if preflight.get("can_submit") and all(
+            preflight.get(field) for field in ("script_sha256", "resource_plan_sha256", "input_sha256")
+        ):
+            preparation_plan = {
+                field: preflight[field]
+                for field in (
+                    "target", "workdir", "script_sha256", "resource_plan_sha256", "input_sha256",
+                    "resources", "launcher", "module", "executable",
+                )
+            }
+            preparation_plan["lease_id"] = (preflight.get("authorization") or {}).get("lease_id")
+            preparation_plan["lease_scope_sha256"] = preflight.get("lease_scope_sha256")
+            input_identity = {
+                name: {field: identity[field] for field in ("sha256", "bytes") if field in identity}
+                for name, identity in (preflight.get("input_identity") or {}).items()
+            }
+            preparation_plan["local_bundle_dir"] = prepare_stages.get("local_bundle_dir")
+            preparation_plan["local_hashes"] = {
+                name: input_identity[name]["sha256"]
+                for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
+                if name in input_identity
+            }
+        model_identity = None
+        if (
+            declared_model and arguments.get("execute") is True
+            and not _project_facade_delegated_blocked(delegated)
+        ):
+            if backend == "local":
+                bundle = Path(prepare_stages["local_bundle_dir"])
+                for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR"):
+                    path = bundle / name
+                    if path.is_file() and not path.is_symlink():
+                        with path.open("rb") as source:
+                            digest = hashlib.file_digest(source, "sha256").hexdigest()
+                        input_identity[name] = {"sha256": digest, "bytes": path.stat().st_size}
+            try:
+                model_identity = bind_model_identity(scientific_spec, input_identity)
+                if preparation_plan and model_identity:
+                    preparation_plan["model_sha256"] = model_identity["model_sha256"]
+            except ValueError as exc:
+                delegated = {"status": "blocked", "blockers": [str(exc)]}
         canonical_input_identity = {
             name: details["sha256"].lower()
             for name, details in sorted(input_identity.items())
@@ -7449,6 +7696,8 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
                 "side_effects_executed": operation_performed,
                 "mutating_side_effects_executed": operation_performed,
                 **({"input_identity": input_identity} if input_identity else {}),
+                **({"preparation_plan": preparation_plan} if preparation_plan else {}),
+                **({"model_identity": model_identity} if model_identity else {}),
                 **(
                     {
                         "input_hash": hashlib.sha256(
@@ -7783,6 +8032,19 @@ def _project_facade_daily_submit(
             delegated={"status": "BLOCK", "blockers": ["remote_workdir_required"]},
             execution_allowed=False,
         )
+    prepared_plan = (
+        arguments.get("_project_preparation_plan")
+        if engine == "vasp" and arguments.get("execute") is True
+        else None
+    )
+    if prepared_plan:
+        arguments = {
+            **arguments,
+            "resources": {**prepared_plan["resources"], **(arguments.get("resources") or {})},
+        }
+        for field in ("launcher", "module", "executable"):
+            if field not in arguments and prepared_plan.get(field) is not None:
+                arguments[field] = prepared_plan[field]
     daily_arguments = {
         **arguments,
         "workdir": remote_workdir,
@@ -7859,7 +8121,11 @@ def _project_facade_daily_submit(
                 execution_allowed=False,
             )
     try:
-        result = submit(daily_arguments)
+        result = (
+            daily_vasp_submit(daily_arguments, expected_plan=prepared_plan)
+            if prepared_plan
+            else submit(daily_arguments)
+        )
     except Exception as exc:
         result = {
             "status": "BLOCK",
@@ -12140,6 +12406,7 @@ _LIFECYCLE_PROTECTED_CONTEXT_FIELDS = frozenset(
         "submission_ref",
         "expected_remote_hashes",
         "remote_input_sources",
+        "_project_preparation_plan",
         "project_lease_path",
         "lease_id",
         "authorization_ticket",
@@ -13908,20 +14175,88 @@ def chem_compute_real_run_qualify(arguments: JsonDict) -> JsonDict:
     )
 
 
+def _ssh_fallback_task_binding(arguments: JsonDict, job_ids: list[str]) -> tuple[JsonDict, JsonDict]:
+    from output_identity import collected_file_identity
+    from project_tasks import _safe_input_identity, hydrate_task
+    from project_vasp import verify_project_scheduler_job
+
+    task_arguments = {
+        key: arguments[key]
+        for key in ("project_root", "task_id", "target", "remote_workdir", "engine")
+        if arguments.get(key) is not None
+    }
+    values, record = hydrate_task(task_arguments)
+    if not record:
+        raise ValueError("task_record_missing")
+    input_hashes = {
+        name: item["sha256"] for name, item in _safe_input_identity(record).items()
+    }
+    if not input_hashes or len(input_hashes) > 32:
+        raise ValueError("ssh_fallback_bound_input_identity_required")
+    unique_jobs = list(dict.fromkeys(job_ids))
+    if len(unique_jobs) != 1:
+        raise ValueError("ssh_fallback_concrete_job_required")
+    if record.get("job_ids") not in ([], unique_jobs):
+        raise ValueError("ssh_fallback_task_job_conflict")
+    context = record.get("context", {})
+    if context.get("target") != arguments.get("target") or context.get("remote_workdir") != arguments.get(
+        "remote_workdir"
+    ) or context.get("backend") != "remote":
+        raise ValueError("ssh_fallback_task_remote_context_required")
+    if context.get("scheduler_workdir") not in (None, context["remote_workdir"]):
+        raise ValueError("ssh_fallback_task_scheduler_workdir_conflict")
+    project_root = Path(record["project_root"])
+    scp_artifacts = arguments.get("scp_artifacts") or []
+    verified_artifacts = []
+    if scp_artifacts:
+        paths = {item["name"]: Path(item["local_path"]) for item in scp_artifacts}
+        if any(
+            not path.is_absolute() or not path.is_relative_to(project_root) or ".." in path.parts
+            for path in paths.values()
+        ):
+            raise ValueError("scp_artifact_path_outside_project")
+        try:
+            identities = collected_file_identity({"artifacts": scp_artifacts}, project_root=project_root)
+        except OSError as error:
+            raise ValueError("scp_artifact_read_failed") from error
+        verified_artifacts = [
+            {"name": name, "local_path": paths[name].relative_to(project_root).as_posix(), **identity}
+            for name, identity in sorted(identities.items())
+        ]
+    checked = verify_project_scheduler_job(
+        {**values, "job_id": unique_jobs[0], "execute": True},
+        run_remote_process,
+        project=project_root,
+        input_hashes=input_hashes,
+    )
+    if checked.get("status") != "verified":
+        raise ValueError((checked.get("blockers") or ["ssh_fallback_job_not_verified"])[0])
+    return record, {
+        "input_hashes": input_hashes,
+        "scheduler_state": checked["scheduler_state"],
+        **({"scheduler_exit_code": checked["scheduler_exit_code"]} if "scheduler_exit_code" in checked else {}),
+        "job_identity": checked["job_identity"],
+        **({"scp_artifacts": verified_artifacts} if verified_artifacts else {}),
+    }
+
+
 def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
-    if engine not in {"vasp", "gaussian"}:
+    fallback = arguments.get("execution_source") == "ssh_fallback"
+    supported_engines = ["vasp", "gaussian", "md", "ml"] if fallback else ["vasp", "gaussian"]
+    if engine not in supported_engines:
         return lifecycle_planned_response(
             engine=engine,
             action="record",
             target_tool={},
             status="BLOCK",
-            extra={"blockers": ["unsupported_engine"], "supported_engines": ["vasp", "gaussian"]},
+            extra={"blockers": ["unsupported_engine"], "supported_engines": supported_engines},
         )
     target_args = {
         key: arguments[key]
         for key in [
             "ticket_path",
+            "project_lease_path",
             "run_id",
             "command",
             "status",
@@ -13945,11 +14280,18 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
         ]
         if key in arguments and arguments[key] is not None
     }
+    if target_args.get("project_lease_path"):
+        target_args["engine"] = engine
+        if arguments.get("project_root"):
+            target_args["project_root"] = arguments["project_root"]
+    binding_key = "project_lease_path" if target_args.get("project_lease_path") else "ticket_path"
     missing = [
         key
-        for key in ["ticket_path", "run_id", "command", "status"]
+        for key in [binding_key, "run_id", "command", "status"]
         if not optional_string(target_args.get(key))
     ]
+    if arguments.get("scp_artifacts") and not arguments.get("task_id"):
+        missing.append("task_id")
     target_tool = lifecycle_target_tool(
         "authorization", "authorization_record_execution", target_args
     )
@@ -13965,7 +14307,6 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     job_ids = [str(item) for item in target_args.get("job_ids") or []]
     if optional_string(target_args.get("job_id")):
         job_ids.append(str(target_args["job_id"]))
-    fallback = target_args.get("execution_source") == "ssh_fallback"
     if fallback:
         receipt = target_args.get("job_receipt") or {}
         job_ids.extend(str(item) for item in receipt.get("job_ids") or [])
@@ -14007,22 +14348,56 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
                 "append_registry_requested": bool(target_args.get("append_registry")),
             },
         )
-    ticket_path = Path(str(target_args["ticket_path"])).expanduser()
-    if not ticket_path.exists() or not ticket_path.is_file():
+    authorization_path = Path(str(target_args[binding_key])).expanduser()
+    if not authorization_path.is_file():
         return lifecycle_planned_response(
             engine=engine,
             action="record",
             target_tool=target_tool,
             status="BLOCK",
             extra={
-                "blockers": ["authorization_ticket_path_missing"],
-                "ticket_path": str(ticket_path),
+                "blockers": [
+                    "project_lease_path_missing" if binding_key == "project_lease_path"
+                    else "authorization_ticket_path_missing"
+                ],
+                binding_key: str(authorization_path),
                 "record_side_effect_executed": False,
                 "remote_or_scheduler_side_effects_executed": False,
                 "record_is_claim_evidence": False,
                 "claim_release_performed": False,
             },
         )
+    task_binding = None
+    if arguments.get("task_id"):
+        try:
+            if (
+                not fallback
+                or target_args.get("dry_run") is not False
+                or target_args.get("status") != "completed"
+            ):
+                raise ValueError("ssh_fallback_successful_submit_receipt_required")
+            task_record, task_binding = _ssh_fallback_task_binding(
+                {**arguments, "engine": engine}, job_ids
+            )
+            target_args.update(
+                task_id=task_record["task_id"],
+                project_root=task_record["project_root"],
+                input_hashes=task_binding["input_hashes"],
+            )
+            if task_binding.get("scp_artifacts"):
+                target_args["scp_artifacts"] = task_binding["scp_artifacts"]
+        except (AuthorizationTicketRootPolicyError, ValueError) as error:
+            return lifecycle_planned_response(
+                engine=engine,
+                action="record",
+                target_tool=target_tool,
+                status="BLOCK",
+                extra={
+                    "blockers": [str(error)],
+                    "record_side_effect_executed": False,
+                    "task_record_attached": False,
+                },
+            )
     delegated = lifecycle_delegate_tool(
         server="authorization",
         tool="authorization_record_execution",
@@ -14030,8 +14405,63 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     )
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
     record_written = delegated.get("call_status") == "ok" and result.get("status") == "ok"
+    wrote_event = record_written and result.get("record_reused") is not True
+    task_evidence: JsonDict = {}
+    if record_written and task_binding is not None:
+        from project_tasks import save_task_event
+
+        job_id = task_binding["job_identity"]["job_id"]
+        evidence = {
+            **task_binding,
+            "execution_source": "ssh_fallback",
+            "run_id": target_args["run_id"],
+            "authorization_record_path": result["record_path"],
+            "command_sha256": target_args["command_sha256"],
+            "return_code": target_args["job_receipt"]["return_code"],
+            "recorded_at": (result.get("record") or {}).get("recorded_at"),
+        }
+        task_evidence = {"task_id": task_record["task_id"], "task_record_attached": True}
+        previous_evidence = task_record.get("ssh_fallback_execution") or {}
+        older_receipt = (
+            result.get("record_reused") is True
+            and evidence["recorded_at"]
+            and previous_evidence.get("recorded_at")
+            and evidence["recorded_at"] < previous_evidence["recorded_at"]
+        )
+        if older_receipt:
+            task_evidence["task_record_superseded"] = True
+        elif previous_evidence.get("run_id") != evidence["run_id"]:
+            task_key = {"project_root": task_record["project_root"], "task_id": task_record["task_id"]}
+            try:
+                task_evidence["task_record_path"] = save_task_event(
+                    task_key,
+                    action="record_ssh_fallback",
+                    result={
+                        "status": task_record["status"] if task_record.get("job_ids") else "observed",
+                        "job_id": job_id,
+                        "submission_uncertain": False,
+                        "qualification_ceiling": task_record.get("qualification_ceiling"),
+                        "failure_diagnosis": task_record.get("failure_diagnosis"),
+                        "ssh_fallback_execution": evidence,
+                    },
+                    expected_event_id=task_record["event_id"],
+                )
+                wrote_event = True
+            except (OSError, ValueError) as error:
+                if str(error) == "task_context_changed_during_operation":
+                    now = latest_task(task_key) or {}
+                    attached = now.get("ssh_fallback_execution") or {}
+                    if attached.get("run_id") == evidence["run_id"] and now.get("job_ids") == [job_id]:
+                        task_evidence["task_record_reused"] = True
+                if not task_evidence.get("task_record_reused"):
+                    task_evidence.update(
+                        task_record_attached=False,
+                        blockers=["ssh_fallback_task_record_attach_failed"],
+                    )
+        else:
+            task_evidence["task_record_reused"] = True
     return {
-        "status": "ok" if record_written else "BLOCK",
+        "status": "ok" if record_written and task_evidence.get("task_record_attached") is not False else "BLOCK",
         "schema_version": "chem_compute_real_run_record.v1",
         "engine": engine,
         "action": "record",
@@ -14039,12 +14469,13 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
         "result": delegated.get("result"),
         "target_call_status": delegated.get("call_status"),
         "target_result_status": result.get("status"),
-        "side_effects_executed": record_written,
-        "mutating_side_effects_executed": record_written,
-        "record_side_effect_executed": record_written,
+        "side_effects_executed": wrote_event,
+        "mutating_side_effects_executed": wrote_event,
+        "record_side_effect_executed": wrote_event,
         "remote_or_scheduler_side_effects_executed": False,
         "record_is_claim_evidence": False,
         "claim_release_performed": False,
+        **task_evidence,
         **lifecycle_boundary_fields(),
     }
 

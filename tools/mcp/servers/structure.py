@@ -12,6 +12,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
+from itertools import pairwise
 from pathlib import Path
 
 from chem_compute_core.file_output import write_new_bytes, write_new_text
@@ -2764,12 +2765,15 @@ def packmol_binary_path() -> str:
 
 def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     structure_path = Path(str(arguments["structure_path"])).resolve()
+    source = None
     try:
-        structure = parse_poscar(structure_path)
+        source = structure_path.read_bytes()
+        structure = _parse_poscar_bytes(source)
     except (OSError, ValueError) as exc:
         return {
             "status": "invalid",
             "structure_path": str(structure_path),
+            "source_poscar_sha256": hashlib.sha256(source).hexdigest() if source is not None else None,
             "problems": [str(exc)],
             "warnings": [],
             "can_promote_to_success": False,
@@ -2836,6 +2840,7 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         return {
             "status": "invalid",
             "structure_path": str(structure_path),
+            "source_poscar_sha256": structure["source_poscar_sha256"],
             "problems": problems,
             "warnings": warnings,
             "atom_count": atom_count,
@@ -2919,6 +2924,7 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
     return {
         "status": "invalid" if problems else "review" if review_reasons else "ok",
         "structure_path": str(structure_path),
+        "source_poscar_sha256": structure["source_poscar_sha256"],
         "atom_count": atom_count,
         "symbols": structure["symbols"],
         "counts": structure["counts"],
@@ -3291,6 +3297,7 @@ def structure_remote_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict
                     "snapshot_workdir": str(snapshot_dir),
                     "execution": execution,
                     "structure_path": str(structure_path),
+                    "source_poscar_sha256": structure["source_poscar_sha256"],
                     "atom_count": len(structure["cartesian"]),
                     "symbols": structure["symbols"],
                     "counts": structure["counts"],
@@ -4399,7 +4406,11 @@ def unique_lists(values: object) -> list[list[object]]:
 
 
 def parse_poscar(path: Path) -> JsonDict:
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return _parse_poscar_bytes(path.read_bytes())
+
+
+def _parse_poscar_bytes(source: bytes) -> JsonDict:
+    lines = source.decode("utf-8", errors="replace").splitlines()
     if len(lines) < 8:
         raise ValueError("poscar_too_short")
     scale_fields = lines[1].split()
@@ -4487,6 +4498,7 @@ def parse_poscar(path: Path) -> JsonDict:
         ]
         fractional = [cart_to_frac(coord, lattice) for coord in cartesian]
     return {
+        "source_poscar_sha256": hashlib.sha256(source).hexdigest(),
         "symbols": symbols,
         "counts": counts,
         "atom_symbols": atom_symbols,
@@ -4542,6 +4554,18 @@ def invert_3x3(matrix: list[list[float]], determinant: float) -> list[list[float
     ]
 
 
+def _adsorption_geometry_digest(structure: JsonDict, fractional: list[list[float]]) -> str:
+    # Use the same precision for a preview and a recentered POSCAR read-back.
+    identity = {
+        "ordered_elements": structure["atom_symbols"],
+        "lattice_angstrom": [[round(value, 12) or 0.0 for value in row] for row in structure["lattice"]],
+        "fractional": [[round(value, 12) or 0.0 for value in row] for row in fractional],
+        "selective_flags": structure["selective_flags"],
+    }
+    serialized = json.dumps(identity, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def adsorption_periodic_representation(
     structure: JsonDict, adsorbate_indices: list[int]
 ) -> JsonDict:
@@ -4551,22 +4575,23 @@ def adsorption_periodic_representation(
     for axis, name in ((0, "x"), (1, "y")):
         values = [float(fractional[index][axis]) for index in adsorbate_indices]
         wrapped = sorted(value % 1.0 for value in values)
-        gaps = [
-            (wrapped[(index + 1) % len(wrapped)] - wrapped[index]) % 1.0
-            for index in range(len(wrapped))
-        ]
+        gaps = [second - first for first, second in pairwise(wrapped)]
+        gaps.append(1.0 + wrapped[0] - wrapped[-1])
         largest_gap_index = max(range(len(gaps)), key=gaps.__getitem__)
         arc_start = wrapped[(largest_gap_index + 1) % len(wrapped)]
         arc_width = max(0.0, 1.0 - gaps[largest_gap_index])
         center = (arc_start + arc_width / 2.0) % 1.0
         raw_span = max(values) - min(values)
-        crosses_boundary = raw_span > 0.5 and arc_width + 1e-8 < raw_span
+        wrapped_span = wrapped[-1] - wrapped[0]
+        display_span = max(raw_span, wrapped_span)
+        crosses_boundary = display_span > 0.5 and arc_width + 1e-8 < display_span
         shift = (0.5 - center) % 1.0 if crosses_boundary else 0.0
         if shift > 0.5:
             shift -= 1.0
         shifts[axis] = shift
         axis_summaries[name] = {
             "raw_fractional_span": raw_span,
+            "wrapped_fractional_span": wrapped_span,
             "minimum_periodic_span": arc_width,
             "crosses_cell_boundary": crosses_boundary,
             "whole_system_translation_fractional": shift,
@@ -4587,6 +4612,13 @@ def adsorption_periodic_representation(
         "in_plane_axes": axis_summaries,
         "whole_system_translation_fractional": shifts,
         "whole_system_fractional_preview": translated_preview,
+        "transform_review": {
+            "schema_version": "chem.compute.vasp.adsorption-periodic-review.v1",
+            "source_poscar_sha256": structure["source_poscar_sha256"],
+            "source_geometry_sha256": _adsorption_geometry_digest(structure, fractional),
+            "preview_geometry_sha256": _adsorption_geometry_digest(structure, translated_preview),
+            "translation_cartesian_angstrom": frac_to_cart(shifts, structure["lattice"]),
+        },
         "preserves_relative_geometry": True,
         "z_coordinates_unchanged": True,
         "writes_structure": False,

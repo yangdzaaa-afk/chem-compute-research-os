@@ -3479,12 +3479,15 @@ def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:
         [
             f"__CHEM_TASK__|{first}",
             f"__CHEM_FILE__|{first}/OUTCAR|10",
+            "__CHEM_LATEST_ITERATION__|Iteration 1(59)",
+            "__CHEM_NELM__|NELM = 60",
             "__CHEM_TAIL__|OUTCAR",
             "__CHEM_TASK__|not-a-real-task-boundary",
             "__CHEM_FILE__|also tail text",
+            "__CHEM_NELM__|NELM = 1",
             "__CHEM_ENDTAIL__",
             f"__CHEM_TASK__|{second}",
-            f"__CHEM_FILE__|{second}/OUTCAR|20",
+            f"__CHEM_FILE_META__|OUTCAR|observed|20|{(second + '/OUTCAR').encode().hex()}||1770000000",
         ]
     )
 
@@ -3496,8 +3499,11 @@ def test_remote_vasp_progress_parser_treats_tail_as_opaque_text() -> None:
     assert [task["workdir"] for task in tasks] == [first, second]
     assert [task["status"] for task in tasks] == ["ok", "ok"]
     assert "__CHEM_TASK__|not-a-real-task-boundary" in tasks[0]["outcar_tail"]
+    assert tasks[0]["latest_outcar_iteration"] == "Iteration 1(59)"
+    assert tasks[0]["outcar_nelm"] == "NELM = 60"
     assert tasks[0]["files"]["OUTCAR"]["size"] == 10
     assert tasks[1]["files"]["OUTCAR"]["size"] == 20
+    assert tasks[1]["files"]["OUTCAR"]["mtime_epoch_seconds"] == 1770000000
 
 
 def test_local_vasp_progress_attaches_report_only_task_and_file_receipts(tmp_path: Path) -> None:

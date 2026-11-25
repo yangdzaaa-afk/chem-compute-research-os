@@ -16,6 +16,7 @@ from chem_compute_vasp.text_output import (
     ElectronicCycleTracker,
     _finite_outcar_energy_number,
     stream_outcar_summary,
+    stream_vasprun_summary,
 )
 
 _SIGMA_ENERGY_RECORD = re.compile(r"energy\(sigma->0\)[ \t]*=[ \t]*")
@@ -289,6 +290,31 @@ def assess_directory(
     summary = stream_outcar_summary(directory / "OUTCAR", poscar_path=inputs_directory / "POSCAR")
     electronic = electronic_and_modes(directory / "OUTCAR")
     blockers = list(geometry["blockers"])
+    xml_path = directory / "vasprun.xml"
+    require_xml = spec.get("require_vasprun_xml", False)
+    if type(require_xml) is not bool:
+        raise ValueError("require_vasprun_xml_must_be_boolean")
+    xml = {"status": "missing", "required": require_xml}
+    if xml_path.is_symlink() or (xml_path.exists() and not xml_path.is_file()):
+        xml["status"] = "invalid"
+        blockers.append("vasprun_xml_not_regular_file")
+    elif xml_path.is_file():
+        parsed_xml = stream_vasprun_summary(xml_path)
+        complete = bool(
+            parsed_xml["status"] == "ok"
+            and parsed_xml["source_unchanged"]
+            and parsed_xml["xml_root_seen"]
+            and parsed_xml["calculation_count"] > 0
+        )
+        xml.update(
+            status="complete" if complete else "invalid",
+            source_sha256=parsed_xml["source_sha256"],
+            calculation_count=parsed_xml["calculation_count"],
+        )
+        if not complete:
+            blockers.append("vasprun_xml_incomplete_or_changed")
+    elif require_xml:
+        blockers.append("vasprun_xml_required")
     if (
         not summary["source_unchanged"]
         or not electronic["source"]["source_unchanged"]
@@ -381,6 +407,7 @@ def assess_directory(
         "geometry": geometry,
         "summary": summary,
         "electronic": electronic,
+        "vasprun_xml": xml,
         "thermochemistry": thermochemistry,
         "publication_ready": False,
     }

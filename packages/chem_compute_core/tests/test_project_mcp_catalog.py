@@ -7,11 +7,119 @@ from pathlib import Path
 import pytest
 from _mcp_test_helpers import (
     ROOT,
+    call_mcp_tool,
     initialize_mcp,
     mcp_request,
     start_mcp_server,
     write_minimal_design_kb_db,
 )
+
+
+def test_compute_router_discovers_facade_and_reuses_phase_schema(tmp_path: Path) -> None:
+    process = start_mcp_server(
+        "compute",
+        env_overrides={
+            "CHEM_COMPUTE_TOOL_PROFILE": "daily",
+            "CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        registered = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )["result"]["tools"]
+        specs = {item["name"]: item for item in registered}
+        assert list(specs) == sorted(specs)
+
+        facade = call_mcp_tool(
+            process,
+            "chem_compute_list_tools",
+            {"server": "chem-compute", "tool": "chem_compute_project_prepare", "detail": "full"},
+            3,
+        )
+        assert facade["status"] == "ok"
+        assert facade["server"] == "compute"
+        assert facade["call_with"] == "direct"
+        assert (
+            facade["tools"][0]["inputSchema"]
+            == specs["chem_compute_project_prepare"]["inputSchema"]
+        )
+        assert facade["available_tool_count"] == len(specs)
+
+        args = {"server": "vasp", "stage": "prepare"}
+        phase_index = call_mcp_tool(process, "chem_compute_list_tools", args, 4)
+        names = [item["name"] for item in phase_index["tools"]]
+        assert phase_index["detail"] == "index"
+        assert phase_index["call_with"] == "chem_compute_call_tool"
+        assert names == sorted(names)
+        assert "vasp_input_bundle_compile" in names
+        assert "vasp_parse_outcar_summary" not in names
+        assert all(set(item) == {"name", "description"} for item in phase_index["tools"])
+        summary = call_mcp_tool(
+            process, "chem_compute_list_tools", {"server": "vasp", "detail": "summary"}, 5
+        )
+        assert len(json.dumps(phase_index)) < len(json.dumps(summary)) / 8
+
+        unchanged = call_mcp_tool(
+            process,
+            "chem_compute_list_tools",
+            args | {"if_schema_version": phase_index["schema_version"]},
+            6,
+        )
+        assert unchanged["not_modified"] is True
+        assert unchanged["tools"] == []
+        assert unchanged["schema_version"] == phase_index["schema_version"]
+        controlled = call_mcp_tool(
+            process,
+            "chem_compute_list_tools",
+            args
+            | {"if_schema_version": phase_index["schema_version"], "execution_mode": "controlled"},
+            7,
+        )
+        assert controlled["not_modified"] is False
+        assert controlled["schema_version"] != phase_index["schema_version"]
+        assert controlled["execution_mode"] == "controlled"
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_compute_discovery_refresh_invalidates_cached_tool_schema(monkeypatch) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / "tools" / "mcp"))
+    from tools.mcp import chem_mcp_server as server
+
+    properties = {"first": {"type": "string"}}
+    calls = []
+
+    def build_tools(name):
+        calls.append(name)
+        spec = server.ToolSpec(
+            name="fixture_tool",
+            description="Fixture tool",
+            input_schema=server.object_schema(properties),
+            handler=lambda arguments: arguments,
+        )
+        return {spec.name: spec}
+
+    monkeypatch.setattr(server, "build_tools", build_tools)
+    args = {"server": "vasp", "tool": "fixture_tool", "detail": "full", "refresh": True}
+    first = server.chem_compute_list_tools(args)
+    version = first["schema_version"]
+    first["tools"][0]["inputSchema"]["properties"].clear()
+    cached = server.chem_compute_list_tools(args | {"refresh": False})
+    assert cached["tools"][0]["inputSchema"]["properties"] == {"first": {"type": "string"}}
+    hit = server.chem_compute_list_tools(args | {"refresh": False, "if_schema_version": version})
+    assert hit["not_modified"] is True
+    assert calls == ["vasp"]
+
+    properties["second"] = {"type": "integer"}
+    refreshed = server.chem_compute_list_tools(args | {"if_schema_version": version})
+    assert refreshed["not_modified"] is False
+    assert refreshed["schema_version"] != version
+    assert "second" in refreshed["tools"][0]["inputSchema"]["properties"]
+    assert calls == ["vasp", "vasp"]
+    server._mcp_discovery_view.cache_clear()
 
 
 def test_mcp_rich_success_result_delivers_image_pixels_outside_structured_content(

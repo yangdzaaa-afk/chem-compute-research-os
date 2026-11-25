@@ -558,6 +558,88 @@ def test_unbound_slurm_submission_never_starts_worker_from_process_environment(
     assert not list((evidence_root / "background-monitors").glob("*/state.json"))
 
 
+def test_vasp_submission_registers_scientific_monitor_at_bound_workdir(monitor_context, monkeypatch):
+    project_root, evidence_root = monitor_context
+    calls = []
+    monkeypatch.setattr(background, "_spawn_worker", lambda directory: calls.append(directory) or 42)
+    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    remote_root = "/scratch/project"
+    arguments = {
+        "project_root": str(project_root), "target": "yzw-cluster", "execute": True,
+        "engine": "vasp", "remote_root": remote_root, "remote_workdir": remote_root + "/relax",
+        "codex_thread_id": "thread.bound",
+    }
+    submitted = {"status": "submitted", "scheduler": "slurm", "job_id": "123"}
+    registration = background.register_submission_monitor(arguments, submitted)
+    assert registration["status"] == "registered"
+    state_path = evidence_root / "background-monitors" / registration["monitor_id"] / "state.json"
+    monitor = json.loads(state_path.read_text())
+    assert monitor["settings"]["monitor_kind"] == "vasp"
+    assert monitor["settings"]["workdirs"] == [arguments["remote_workdir"]]
+    assert "walltime_budget_risk" in monitor["settings"]["wake_on"]
+    assert registration["next_wait_point"] == "background_monitor_events"
+    assert background.register_submission_monitor(arguments, submitted)["registration_reused"]
+    assert len(calls) == 1
+
+
+def test_running_vasp_monitor_reports_scf_diagnosis_without_qualifying(tmp_path):
+    state = monitor_state()
+    workdir = state["settings"]["workdirs"][0]
+    started = datetime.now(UTC)
+    for index in range(3):
+        observed = snapshot(observed_at=(started + timedelta(minutes=index)).isoformat())
+        observed["jobs"]["lookup_by_job"]["41544"].update(
+            WorkDir=workdir, RunTime="00:10:00", TimeLimit="01:00:00",
+        )
+        observed["progress"][0].update(
+            resolved_workdir=workdir,
+            outcar_tail=f"NELM = 60\nIteration 1({57 + index})\nLOOP: cpu time 10: real time 15\n",
+            oszicar_tail=f"DAV: {57 + index} -4.000000E+02\n",
+            files={
+                "OUTCAR": {"size": 1024 + index, "mtime_epoch_seconds": 100 + index},
+                "CONTCAR": {"exists": False, "size": None},
+            },
+        )
+        state = background.monitor_tick(tmp_path, state, lambda _arguments, observed=observed: observed)
+
+    progress = state["last_summary"]["scientific_progress"][0]
+    assert progress["electronic_step"] == 59
+    assert progress["ionic_steps_completed"] == 0
+    assert progress["scf_cap_reached"] is False
+    assert progress["last_output_mtime_epoch_seconds"] == 102
+    assert progress["checkpoint_mtime_epoch_seconds"] is None
+    assert progress["remaining_walltime_seconds"] == 3000
+    assert state["last_summary"]["can_promote_to_success"] is False
+    events = background._load_events(tmp_path)
+    assert [event["event_type"] for event in events] == ["scientific_progress_needs_diagnosis"]
+
+
+def test_vasp_monitor_reports_scheduler_change_and_new_checkpoint_once(tmp_path):
+    state = monitor_state()
+    workdir = state["settings"]["workdirs"][0]
+
+    def observe(scheduler_state, *, checkpoint_time=None):
+        observed = snapshot(job_state=scheduler_state)
+        observed["jobs"]["lookup_by_job"]["41544"].update(WorkDir=workdir, StartTime="now")
+        observed["progress"][0].update(resolved_workdir=workdir)
+        if checkpoint_time is not None:
+            observed["progress"][0]["files"]["CONTCAR"] = {
+                "exists": True, "size": 64, "mtime_epoch_seconds": checkpoint_time,
+            }
+            observed["progress"][0]["outcar_tail"] = "FORCES max atom 0.041\n"
+        return background.monitor_tick(tmp_path, state, lambda _arguments: observed)
+
+    observe("PENDING")
+    observe("RUNNING", checkpoint_time=123)
+    observe("RUNNING", checkpoint_time=124)
+    observe("RUNNING", checkpoint_time=124)
+    assert [event["event_type"] for event in background._load_events(tmp_path)] == [
+        "scheduler_state_changed", "checkpoint_updated",
+    ]
+    assert state["last_summary"]["scientific_progress"][0]["max_force_ev_per_ang"] == 0.041
+    assert state["last_summary"]["can_promote_to_success"] is False
+
+
 def test_slurm_monitor_preserves_all_task_refs_for_array_wakeup(
     monitor_context, monkeypatch: pytest.MonkeyPatch
 ):

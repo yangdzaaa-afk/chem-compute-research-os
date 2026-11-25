@@ -15,6 +15,7 @@ import re
 from chem_mcp_shared import quote_linux_args, remote_read_path_blocker
 
 LOG_TAIL_MAX_BYTES = 32768
+LOG_TAIL_MAX_FILES = 4
 _SCHEMA = "chem.compute.log-tail.v1"
 _TAIL_SOURCE = """import base64, errno, hashlib, json, os, stat, sys
 workdir, names, limit = sys.argv[1], json.loads(sys.argv[2]), int(sys.argv[3])
@@ -69,7 +70,7 @@ def build_remote_log_tail_command(*, workdir: str, names: list[str], remote_root
     if (
         any(ord(char) < 32 or ord(char) == 127 for char in workdir)
         or posixpath.normpath(workdir) != workdir
-        or not 1 <= len(names) <= 3
+        or not 1 <= len(names) <= LOG_TAIL_MAX_FILES
         or len(set(names)) != len(names)
         or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}", name) for name in names)
     ):
@@ -81,7 +82,7 @@ def build_remote_log_tail_command(*, workdir: str, names: list[str], remote_root
 
 def decode_remote_log_tails(stdout: str, *, names: list[str]) -> list[dict]:
     """Reject incomplete, changed or oversized transport frames before domain use."""
-    if len(stdout.encode("utf-8")) > 3 * (LOG_TAIL_MAX_BYTES * 2 + 1024):
+    if len(stdout.encode("utf-8")) > LOG_TAIL_MAX_FILES * (LOG_TAIL_MAX_BYTES * 2 + 1024):
         raise ValueError("log_tail_response_too_large")
     try:
         value = json.loads(stdout)

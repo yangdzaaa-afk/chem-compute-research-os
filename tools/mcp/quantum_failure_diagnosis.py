@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import posixpath
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -24,6 +25,8 @@ def quantum_failure_diagnosis(
     if job.get("terminal_confirmed") is not True:
         return None
     names = ["OUTCAR", "stdout", "stderr"] if engine == "vasp" else ["stdout", "stderr"]
+    if engine == "vasp" and re.fullmatch(r"[0-9]+", str(job.get("job_id") or "")):
+        names.append(f"slurm-{job['job_id']}.out")
     input_file = arguments.get("input_file")
     if engine == "gaussian" and isinstance(input_file, str) and input_file:
         names.insert(0, posixpath.splitext(posixpath.basename(input_file))[0] + ".log")

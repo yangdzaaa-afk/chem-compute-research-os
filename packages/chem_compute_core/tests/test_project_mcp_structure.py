@@ -2012,6 +2012,7 @@ def test_structure_remote_adsorption_batch_preflight_parent_model_does_not_apply
         assert result["status"] == "review"
         assert result["model_type"] == "parent"
         assert result["adsorption_rules_applied"] is False
+        assert result["source_poscar_sha256"] == hashlib.sha256((parent / "CONTCAR").read_bytes()).hexdigest()
         assert result["problems"] == []
         assert "slab_vacuum_too_thin" not in result["problems"]
     finally:
@@ -2632,6 +2633,10 @@ def test_parse_poscar_rejects_nonempty_content_after_declared_coordinates(
 
     with pytest.raises(ValueError, match="poscar_nonempty_trailing_content"):
         structure.parse_poscar(poscar)
+    blocked = structure.structure_adsorption_preflight({"structure_path": str(poscar)})
+    assert blocked["status"] == "invalid"
+    assert blocked["problems"] == ["poscar_nonempty_trailing_content"]
+    assert blocked["source_poscar_sha256"] == hashlib.sha256(poscar.read_bytes()).hexdigest()
 
 
 def test_adsorption_preflight_reviews_periodic_split_and_previews_whole_system_translation(
@@ -2693,6 +2698,12 @@ def test_adsorption_preflight_reviews_periodic_split_and_previews_whole_system_t
         is True
     )
     assert source_result["periodic_representation"]["writes_structure"] is False
+    source_review = source_result["periodic_representation"]["transform_review"]
+    corrected_review = corrected_result["periodic_representation"]["transform_review"]
+    assert source_review["source_poscar_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert source_review["source_geometry_sha256"] != source_review["preview_geometry_sha256"]
+    assert source_review["preview_geometry_sha256"] == corrected_review["source_geometry_sha256"]
+    assert source_review["translation_cartesian_angstrom"] == pytest.approx([5.0, 0.0, 0.0])
     assert source_result["vertical_layout"]["vacuum_above_highest_atom_angstrom"] == pytest.approx(
         8.0
     )
@@ -2712,6 +2723,25 @@ def test_adsorption_preflight_reviews_periodic_split_and_previews_whole_system_t
     assert corrected_result["vertical_layout"]["adsorbate_fractional_z_range"] == pytest.approx(
         source_result["vertical_layout"]["adsorbate_fractional_z_range"]
     )
+
+
+@pytest.mark.parametrize(("coordinates", "span", "crosses"), [
+    ([[0.98, 0.5, 0.6]], 0.0, False),
+    ([[1.98, 0.5, 0.6], [2.02, 0.6, 0.6]], 0.04, True),
+])
+def test_adsorption_periodic_representation_checks_wrapped_span(coordinates, span, crosses):
+    structure = import_structure_server()
+    snapshot = {
+        "fractional": coordinates,
+        "lattice": [[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 20.0]],
+        "atom_symbols": ["O"] * len(coordinates),
+        "selective_flags": [],
+        "source_poscar_sha256": "a" * 64,
+    }
+    result = structure.adsorption_periodic_representation(snapshot, list(range(len(coordinates))))
+    assert result["in_plane_axes"]["x"]["minimum_periodic_span"] == pytest.approx(span)
+    assert result["in_plane_axes"]["x"]["crosses_cell_boundary"] is crosses
+    assert result["in_plane_axes"]["x"]["continuous_inside_cell_after_translation"] is True
 
 
 def test_slab_layer_tolerance_limits_total_layer_projection_span() -> None:

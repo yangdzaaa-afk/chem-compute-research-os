@@ -466,7 +466,15 @@ validation预览。方法规则见 `docs/method_profiles/ml_holdout_interval_cov
 
 Project-owned MCP servers live under `tools/mcp/` so they can be versioned with the repository and copied into each user's Codex MCP directory during setup. The stdio protocol layer uses the official Python `mcp` SDK; Chem Compute code owns only the tool business handlers, wrappers, and installer.
 
-The lightweight `chem_compute_list_tools` router keeps the full authoritative schema available but avoids returning it repeatedly in the daily profile. Omit `detail` (or pass `detail="summary"`) to receive a compact inventory; pass the target `tool` together with `detail="full"` when exact nested validation fields are needed. Non-daily profiles retain the historical full-list default.
+Use `chem_compute_list_tools` with `server="chem-compute"` to discover the project tools exposed by the current profile. The response's `call_with` field identifies the invocation path. Call project tools directly and domain tools through `chem_compute_call_tool`.
+
+When the tool name is unknown, pass `stage` as `modeling`, `prepare`, `submit`, `monitor`, `collect`, or `analyze`. The stage index lists common tools by name and short description. Pass a single `tool` with `detail="full"` for its schema, then reuse that schema for subsequent calls. For queries without `stage`, the default detail remains `summary` in the daily profile and `full` in other profiles.
+
+Save the returned `schema_version` alongside the result to check for changes without downloading the schema again. Repeat the same server, tool or stage, detail, and execution mode with `if_schema_version` set to that value. When `not_modified` is true, reuse the saved result. Pass `refresh=true` to rebuild discovery after a tool or profile update. The schema token describes the discovery response and carries no execution authorization.
+
+Record a completed SSH submission command with `chem_compute_real_run_record` and `execution_source="ssh_fallback"`. Use the existing `project_lease_path`, the actual command digest, target, remote workdir, resources, dry-run flag, and scheduler receipt. To attach the receipt to an existing prepared task, also supply `project_root` and `task_id`. The router checks the job owner, scheduler workdir, and retained input hashes with read-only probes, then records the SSH source in the task and lease evidence. The scheduler observation and command exit code remain distinct in the record.
+
+Include optional `scp_artifacts` entries with the file name, absolute `local_path` inside the project, and expected `sha256` for files already retrieved for that job. Chem Compute verifies the local bytes and records the project-relative path, digest, and byte count with the existing receipt. Use a fresh evidence `run_id` when adding artifacts after an earlier receipt was written.
 
 Implemented servers:
 

@@ -16,6 +16,8 @@
 
 已保存的收集结果也直接供科学检查和阶段推进使用，无需将输出复制回原输入目录。优化检查使用收集的 OUTCAR、CONTCAR；静态和频率检查使用收集的 OUTCAR 及本阶段 POSCAR。收集目录包含原哈希匹配的必要输入时优先使用这些输入；只收结果时，从可信任务记录恢复原输入目录并核对原始哈希。收集清单缺少本阶段必要输出时停止，不回退原目录中的旧日志。检查结果分别返回实际结果目录 `source_dir` 和输入目录 `input_dir`。
 
+`scientific_spec.require_vasprun_xml` 设为 `true` 时，科学检查要求收回完整的 `vasprun.xml`。日常历史任务可沿用默认值 `false`，回执会明确标记 XML 缺失。只要结果目录提供了 XML，科学检查就核验解析完整性、源文件 SHA-256 和扫描期间内容是否稳定。XML 无效或解析期间变化会阻断科学检查和阶段推进。
+
 ## 排队与总并发
 
 项目许可可声明 `max_concurrent_nodes`。未单独声明时，使用现有许可中的节点上限作为保守的项目总上限，避免重复申请许可。调用者不能通过提交参数放大许可上限。
@@ -41,6 +43,10 @@ Codex 为每个生效的赋值分析本阶段的计算目的、采用当前数�
 选择有意省略的参数时，同样可以在 `parameter_reasons` 写它的中文理由。它会以注释出现在对应组里。例如先做几何优化、下一阶段才计算自旋轨道耦合时，可以在活跃赋值之外记录本阶段省略 `LSORBIT` 的原因。
 
 `scientific_spec` 保存项目明确的方法设置。至少包含方法标识 `method_profile`、版本 `method_version`；优化还需活动自由度受力阈值 `force_threshold_ev_per_ang`。结构检查使用 ASE 的 POSCAR、周期性距离和约束处理，不改变优化器、不锁键、不自动重试。
+
+需要核对表面对照身份时，可在准备阶段申报 `scientific_spec.model_identity`。填入 `adsorbate_name`、`coverage_monolayers`、`slab_layers`、`fixed_bottom_layers`、`lattice_angstrom` 和 `vacuum_angstrom`。洁净表面使用 `adsorbate_name: null` 和 `coverage_monolayers: 0`。准备回执将这些申报值、方法名称及版本、已核验输入哈希绑定到 `model_sha256`。评估通过任务记录恢复此绑定，并复核所分析计算的 POSCAR、INCAR 和 KPOINTS。评估前仍需采用几何和收敛检查核对声明所对应的科学条件。
+
+吸附几何交接可用 `structure_adsorption_preflight` 读取实际 POSCAR。周期边界回执保留原始 POSCAR 字节的 SHA-256、平移前后的几何 SHA-256 及整体系的分数坐标和笛卡尔平移量。复核另存的候选时，比较原回执的 `preview_geometry_sha256` 与候选回执的 `source_geometry_sha256`。两者均按 12 位小数计算，包含晶胞、元素序列和选择性约束。预检回执保留候选文件路径，可核对最小镜像距离、固定层掩码和顶端真空。
 
 可声明：
 

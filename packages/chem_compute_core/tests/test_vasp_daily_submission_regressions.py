@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import shlex
 from pathlib import Path
 
 import pytest
+from _mcp_test_helpers import write_minimal_vasp_input_set
 from test_project_mcp_router import load_chem_mcp_server
 
 
@@ -45,7 +47,8 @@ def bundle_at(project):
 
 def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch):
     server, args, project, _ = case
-    bundle = bundle_at(project)
+    bundle = project / "bundle"
+    write_minimal_vasp_input_set(bundle)
     staged = []
 
     def delegate(*, server, tool, arguments):
@@ -59,12 +62,160 @@ def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch)
 
     monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
-    monkeypatch.setattr(vasp_daily, "daily_vasp_submit", lambda a: {"status": "planned"})
+    monkeypatch.setattr(vasp_daily, "daily_vasp_submit", lambda a, **opts: {"status": "planned"})
     result = server.chem_compute_project_prepare(
         {**args, "local_bundle_dir": str(bundle), "execute": True}
     )
+    assert result["status"] == "planned", (result.get("blockers"), result.get("details"))
     assert staged[0]["remote_root"] == args["remote_root"]
     assert result["prepare_stages"]["readback_verified"] is True
+
+
+@pytest.mark.parametrize("execute", [False, True])
+def test_prepare_rejects_invalid_resources_before_staging(case, monkeypatch, execute):
+    server, args, project, _ = case
+    bundle = bundle_at(project)
+    monkeypatch.setattr(
+        server, "lifecycle_delegate_tool", lambda **opts: pytest.fail("prepare ran before resource check")
+    )
+
+    result = server.invoke_mcp_tool(
+        "compute", "chem_compute_project_prepare", server.build_tools("compute"),
+        {
+            **args, "execute": execute, "local_bundle_dir": str(bundle),
+            "resources": {**args["resources"], "ntasks": 0},
+        },
+        execution_mode="assist",
+    )["payload"]
+
+    assert "explicit_ntasks_required" in result["blockers"], result
+    assert result["prepare_stages"]["resource_plan"]["status"] == "BLOCK"
+    assert not result["execution_performed"]
+
+
+def test_prepare_preview_resolves_partition_and_script_before_any_write(case, monkeypatch):
+    server, args, project, _ = case
+    from servers import vasp_daily
+
+    bundle = bundle_at(project)
+    monkeypatch.setattr(
+        server, "lifecycle_delegate_tool",
+        lambda **opts: {"call_status": "ok", "result": {"status": "ok"}}
+        if opts["tool"] == "vasp_validate_input_set"
+        else pytest.fail("preview ran a write tool"),
+    )
+    monkeypatch.setattr(
+        vasp_daily.vasp, "collect_vasp_scheduler_snapshot",
+        lambda *a: ([{"node": "n1", "cpus": 16, "eligible_partitions": ["test"]}], [], {}),
+    )
+
+    result = server.invoke_mcp_tool(
+        "compute", "chem_compute_project_prepare", server.build_tools("compute"),
+        {**args, "local_bundle_dir": str(bundle), "launcher": "mpirun"},
+        execution_mode="assist",
+    )["payload"]
+
+    projected = server.mcp_success_call_result(result).structuredContent
+    plan = projected["prepare_stages"]["resource_plan"]
+    assert projected["status"] == "planned"
+    assert plan["selected_nodes"] == ["n1"]
+    assert plan["selected_partition"] == "test"
+    assert plan["launcher"] == "mpirun"
+    assert len(plan["script_sha256"]) == len(plan["resource_plan_sha256"]) == 64
+    assert "slurm_script" not in plan
+    assert not projected["execution_performed"]
+
+
+@pytest.mark.parametrize("revise_workdir", [False, True])
+def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
+    case, monkeypatch, revise_workdir,
+):
+    server, args, project, _ = case
+    from project_tasks import latest_task
+    from servers import authorization, vasp_daily
+
+    bundle = project / "bundle"
+    write_minimal_vasp_input_set(bundle)
+    staged = []
+    scheduler_calls = []
+    lease = authorization.authorization_create_project_lease({
+        **args, "resource_budget": "nodes<=1; ntasks<=1", "walltime_budget": "00:01:00",
+        "ttl_seconds": 600, "engines": ["vasp"], "allowed_operations": ["prepare", "submit"],
+    })
+    assert lease["status"] == "ok", lease
+
+    def delegate(*, server, tool, arguments):
+        if tool == "vasp_validate_input_set":
+            return {"call_status": "ok", "result": {"status": "ok"}}
+        assert tool == "vasp_materialize_input_bundle"
+        staged.append(arguments)
+        return {"call_status": "ok", "result": {"status": "ok", "readback_verified": True}}
+
+    snapshot = {
+        "status": "ok", "snapshot_workdir": str(bundle),
+        "remote": {"status": "ok", "files": [
+            {"name": item.name, "sha256": hashlib.sha256(item.read_bytes()).hexdigest(),
+             "size": item.stat().st_size}
+            for item in bundle.iterdir()
+        ]},
+    }
+    observed = {"node_status": {"status": "completed"}, "queue": {"status": "completed"}}
+    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(vasp_daily.vasp, "vasp_validate_input_set", lambda _: snapshot)
+    monkeypatch.setattr(vasp_daily.vasp, "vasp_task_family_check", lambda _: {"status": "ok"})
+    monkeypatch.setattr(
+        vasp_daily.vasp, "build_vasp_submit_structure_preflight_gate", lambda *a, **k: {"status": "PASS"}
+    )
+    monkeypatch.setattr(
+        vasp_daily.vasp, "vasp_active_submit_conflict", lambda *a, **k: {"status": "PASS", "execution": observed}
+    )
+    monkeypatch.setattr(
+        vasp_daily.vasp, "collect_vasp_scheduler_snapshot",
+        lambda *a: ([{"node": "n1", "cpus": 16, "eligible_partitions": ["test"]}], [], observed),
+    )
+
+    def submit(**values):
+        scheduler_calls.append(values)
+        return {"status": "submitted", "job_id": "12345", "submission_performed": True}
+
+    monkeypatch.setattr(vasp_daily, "submit_daily_script", submit)
+    request = {**args, "project_lease_path": lease["lease_path"], "execute": True}
+    prepare_args = {**request, "local_bundle_dir": str(bundle), "launcher": "mpirun"}
+    prepared = server.chem_compute_project_prepare(prepare_args)
+    assert prepared["status"] == "planned", prepared.get("blockers")
+    plan = prepared["preparation_plan"]
+    repeated = server.chem_compute_project_prepare(prepare_args)
+    assert repeated["preparation_plan"] == plan
+    assert repeated["prepare_stages"]["remote_staging"]["reused_existing_inputs"] is True
+    assert len(staged) == 1
+
+    changed = server.chem_compute_project_submit({**request, "launcher": "srun", "background_monitor": False})
+    assert "prepared_script_sha256_changed" in changed["blockers"]
+    assert scheduler_calls == []
+    assert not latest_task(request)["submission_uncertain"]
+
+    if revise_workdir:
+        original = plan
+        poscar = bundle / "POSCAR"
+        poscar.write_text(poscar.read_text().replace("0 0 0", "0 0 1"))
+        poscar_row = next(row for row in snapshot["remote"]["files"] if row["name"] == "POSCAR")
+        poscar_row["sha256"] = hashlib.sha256(poscar.read_bytes()).hexdigest()
+        request["remote_workdir"] += "-revision"
+        revised = server.chem_compute_project_prepare({
+            **prepare_args,
+            "remote_workdir": request["remote_workdir"],
+            "input_revision_reason": "Correct the POSCAR before submission",
+        })
+        assert revised["status"] == "planned", revised.get("blockers")
+        assert revised["task_card"]["input_revision"] == 2
+        assert revised["task_card"]["next_action"] == "submit"
+        plan = revised["preparation_plan"]
+        assert plan["input_sha256"] != original["input_sha256"]
+        assert staged[-1]["remote_workdir"] == request["remote_workdir"]
+
+    accepted = server.chem_compute_project_submit({**request, "background_monitor": False})
+    assert accepted["job_id"] == "12345", accepted.get("blockers")
+    assert hashlib.sha256(scheduler_calls[0]["script"].encode()).hexdigest() == plan["script_sha256"]
 
 
 @pytest.mark.parametrize("use_request_root", [True, False])

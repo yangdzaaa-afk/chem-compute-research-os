@@ -112,6 +112,90 @@ def test_existing_ssh_job_adoption_checks_owner_and_exact_path(project, owner, p
         assert not result["history_is_authorization"]
 
 
+def test_historical_job_continues_through_adopt_reconcile_and_cancel(project, monkeypatch):
+    server, args, _ = project
+    from project_tasks import latest_task
+    from servers.authorization import authorization_create_project_lease
+
+    workdir = args["remote_workdir"]
+    identity = {"project_root": args["project_root"], "task_id": args["task_id"]}
+    requested = {
+        **identity,
+        **{key: args[key] for key in ("engine", "target", "remote_root", "remote_workdir")},
+        "job_id": "123",
+        "execute": True,
+    }
+    wrong_owner_accounting = f"ACCOUNT|123|COMPLETED|0:0|other|{workdir}|"
+    terminal_accounting = f"ACCOUNT|123|CANCELLED|0:15|me|{workdir}|"
+    accounting_rows = iter([wrong_owner_accounting, terminal_accounting])
+
+    def executor(**call):
+        command = call["remote_command"]
+        if call["tool_id"] == "scancel":
+            assert '%i|%u|%Z' in command
+            assert "HISTORICAL_JOB_OWNER_MISMATCH" in command
+            return {"status": "completed", "stdout": ""}
+        assert call["side_effect_level"] == "P3_remote_probe"
+        if "OWNER=" in command:
+            return {
+                "status": "completed",
+                "stdout": f"OWNER=me\nWORKDIR={workdir}\nSOURCE=squeue\n123|me|{workdir}|RUNNING\n",
+            }
+        assert "HISTORICAL_JOB_OWNER_MISMATCH" in command
+        return {
+            "status": "completed",
+            "stdout": f"WORKDIR={workdir}\n999|{workdir}\n{next(accounting_rows)}\n",
+        }
+
+    monkeypatch.setattr(server, "run_remote_process", executor)
+    tools = server.build_tools("compute")
+
+    def invoke(action, values):
+        reply = server.invoke_mcp_tool(
+            "compute", f"chem_compute_project_{action}", tools, values, execution_mode="assist"
+        )
+        assert reply["call_status"] == "ok", reply
+        return reply["payload"]
+
+    missing = invoke("cancel", requested)
+    assert missing["blockers"] == ["task_record_missing"]
+    next_action = missing["next_action"]
+    assert next_action["tool"] == "chem_compute_project_adopt"
+    assert missing["resume_tool"] == "chem_compute_project_cancel"
+    adopted = invoke("adopt", next_action["arguments"])
+    assert adopted["status"] == "adopted"
+    assert adopted["job_identity"]["owner"] == "me"
+    assert adopted["job_identity"]["scheduler_workdir"] == workdir
+    assert adopted["job_identity"]["source"] == "squeue"
+    assert adopted["history_is_authorization"] is False
+    assert invoke("cancel", {**identity, "execute": True})["status"] in {"blocked", "missing"}
+
+    reconciled = invoke("reconcile", {**identity, "execute": True})
+    assert reconciled["job_ids"] == ["123"]
+    assert reconciled["matching_active_job_ids"] == []
+    assert not reconciled["scheduler_terminal_confirmed"]
+    assert latest_task(identity)["job_ids"] == ["123"]
+
+    lease = authorization_create_project_lease(
+        {
+            **args,
+            "engines": ["vasp"],
+            "allowed_operations": ["cancel"],
+            "resource_budget": "nodes<=1; ntasks<=2",
+            "walltime_budget": "00:02:00",
+            "ttl_seconds": 600,
+        }
+    )
+    assert lease["status"] == "ok"
+    cancelled = invoke("cancel", {**identity, "execute": True, "project_lease_path": lease["lease_path"]})
+    assert cancelled["status"] == "cancel_requested"
+    assert cancelled["scheduler_terminal_confirmed"] is False
+    terminal = invoke("reconcile", {**identity, "execute": True})
+    assert terminal["scheduler_terminal_confirmed"] is True
+    assert terminal["accounting"]["123"] == {"state": "CANCELLED", "exit_code": "0:15"}
+    assert latest_task(identity)["historical_job"]["history_is_authorization"] is False
+
+
 def test_remote_only_potcar_staging_is_scoped_and_hash_verified(project, monkeypatch, tmp_path):
     _, args, _ = project
     import project_vasp
@@ -233,7 +317,9 @@ def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, 
     monkeypatch.setattr(
         vasp_daily,
         "daily_vasp_submit",
-        lambda values: (preflight_seen.append(values) or {"status": "planned", "can_submit": True, "blockers": []}),
+        lambda values, plan_only=False: {"status": "planned"} if plan_only else (
+            preflight_seen.append(values) or {"status": "planned", "can_submit": True, "blockers": []}
+        ),
     )
     result = server.invoke_mcp_tool(
         "compute",
@@ -341,7 +427,9 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
             }
         raise AssertionError(f"unexpected delegated VASP tool: {tool}")
 
-    def preflight(values):
+    def preflight(values, *, plan_only=False):
+        if plan_only:
+            return {"status": "planned"}
         calls.append(("preflight", values))
         assert values["workdir"] == args["remote_workdir"]
         return {"status": "planned", "can_submit": True, "blockers": []}
@@ -473,7 +561,10 @@ def test_public_prepare_stops_after_remote_potcar_generation_failure(project, mo
         raise AssertionError(f"unexpected delegated VASP tool: {tool}")
 
     monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
-    monkeypatch.setattr(vasp_daily, "daily_vasp_submit", lambda values: calls.append("preflight"))
+    monkeypatch.setattr(
+        vasp_daily, "daily_vasp_submit",
+        lambda values, plan_only=False: {"status": "planned"} if plan_only else calls.append("preflight"),
+    )
     result = server.invoke_mcp_tool(
         "compute",
         "chem_compute_project_prepare",
@@ -497,8 +588,17 @@ def test_public_prepare_stops_after_remote_potcar_generation_failure(project, mo
 
 def test_public_prepare_preview_cannot_write_local_inputs_or_remote_potcar(project, monkeypatch):
     import project_vasp
+    from servers import vasp_daily
 
     server, args, _ = project
+    monkeypatch.setattr(
+        vasp_daily.vasp, "collect_vasp_scheduler_snapshot",
+        lambda *a: (
+            [{"node": "node-a", "cpus": 32, "eligible_partitions": [args["resources"]["partition"]]}],
+            [],
+            {},
+        ),
+    )
     local_bundle = Path(args["project_root"]) / "inputs"
     local_bundle.mkdir()
     calls = []

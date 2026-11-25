@@ -1384,9 +1384,9 @@ def build_remote_vasp_progress_script(
                 '      "$resolved_root"|"$resolved_root"/*) ;;',
                 "      *) printf '__CHEM_FILE_META__|%s|failed|||remote_path_root_escape\\n' \"$f\"; continue ;;",
                 "    esac",
-                '    size=$(stat -c %s -- "$resolved_file")',
+                '    read -r size mtime <<< "$(stat -c \'%s %Y\' -- "$resolved_file")"',
                 '    file_hex=$(hex_path "$resolved_file")',
-                '    printf \'__CHEM_FILE_META__|%s|observed|%s|%s|\\n\' "$f" "$size" "$file_hex"',
+                '    printf \'__CHEM_FILE_META__|%s|observed|%s|%s||%s\\n\' "$f" "$size" "$file_hex" "$mtime"',
                 "  else",
                 "    printf '__CHEM_FILE_META__|%s|missing|||remote_file_missing\\n' \"$f\"",
                 "  fi",
@@ -1408,6 +1408,8 @@ def build_remote_vasp_progress_script(
                     [
                         '    if [ "$f" = OUTCAR ]; then',
                         '      tail -c 1048576 -- "$resolved_file" | grep -E "^[[:space:]]*LOOP:[[:space:]]+cpu time" | tail -n 1 | cut -c 1-256 | sed "s/^/__CHEM_LATEST_LOOP__|/"',
+                        '      tail -c 1048576 -- "$resolved_file" | grep -E "Iteration[[:space:]]+[0-9]+\\([[:space:]]*[0-9]+[[:space:]]*\\)" | tail -n 1 | cut -c 1-256 | sed "s/^/__CHEM_LATEST_ITERATION__|/"',
+                        '      head -c 65536 -- "$resolved_file" | grep -m 1 -E "NELM[[:space:]]*=[[:space:]]*[0-9]+" | cut -c 1-256 | sed "s/^/__CHEM_NELM__|/"',
                         "    fi",
                     ]
                     if include_loop_timing
@@ -1519,10 +1521,10 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
         if current is None:
             continue
         if line.startswith("__CHEM_FILE_META__|"):
-            parts = line.split("|", 5)
-            if len(parts) != 6:
+            parts = line.split("|", 6)
+            if len(parts) < 6:
                 continue
-            _tag, name, path_status, size, resolved_hex, failure_class = parts
+            _tag, name, path_status, size, resolved_hex, failure_class = parts[:6]
             if name not in VASP_PROGRESS_FILENAMES:
                 continue
             try:
@@ -1543,12 +1545,20 @@ def parse_remote_vasp_progress(stdout: str) -> list[JsonDict]:
                 "resolved_path": resolved_path,
                 "path_status": status.value,
             }
+            if len(parts) == 7 and parts[6].isdigit() and status == TransportPathStatus.OBSERVED:
+                file_payload["mtime_epoch_seconds"] = int(parts[6])
             if status == TransportPathStatus.FAILED:
                 file_payload["error"] = {
                     "failure_class": failure_class or "remote_progress_file_probe_failed",
                     "message": "remote VASP progress file observation failed",
                 }
             current["files"][name] = file_payload
+            continue
+        if line.startswith("__CHEM_LATEST_ITERATION__|"):
+            current["latest_outcar_iteration"] = line.split("|", 1)[1][:256]
+            continue
+        if line.startswith("__CHEM_NELM__|"):
+            current["outcar_nelm"] = line.split("|", 1)[1][:256]
             continue
         if line.startswith("__CHEM_FILE__|"):
             _, path, size = line.split("|", 2)
