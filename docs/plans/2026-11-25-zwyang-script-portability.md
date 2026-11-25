@@ -13,14 +13,19 @@
 
 | 功能 | 对照现有实现后的取舍 | MCP 使用入口 |
 | --- | --- | --- |
-| 收敛与耗时 | 保留现有流式解析、完整力表校验、活动自由度和收敛分类。接入站点的力趋势、尖峰、离子能量趋势和 LOOP/LOOP+ 耗时统计 | `vasp_diagnose_convergence` 及项目 `analyze` 的 `output_trends` |
-| 磁矩 | 保留 INCAR 审阅与输入编译。元素表读取保持原表值，在 POSCAR 顺序下生成共线初猜 | `vasp_recommend_task_settings(include_element_magmom=true)` |
+| 收敛与耗时 | 保留现有流式解析、完整力表校验、活动自由度和收敛分类。接入力趋势、尖峰、离子能量趋势、LOOP/LOOP+ 耗时、最后迭代步与 NELM 触顶次数 | `vasp_diagnose_convergence` 及项目 `analyze` 的 `output_trends`、`iteration_limits` |
+| 磁矩 | 按 POSCAR 顺序读取授权元素表或生成 Wyckoff FM/AFM 候选。通过显式逐原子映射继承体相磁矩。输出报告读取最终共线逐原子磁矩和 INCAR 初猜，NEB 沿用已有逐图像观测 | `vasp_recommend_task_settings(include_element_magmom=true)`、`vasp_recommend_task_settings(magnetic_order=...)`、`vasp_soc_magnetism_check(include_site_moments=true)` |
 | 吸附物振动 | Phonopy 继续负责超胞位移。借用站点同元素贪心匹配识别吸附物，周期距离交给 ASE，约束交给现有输入编译 | `vasp_recommend_task_settings(task_family="phonon", bare_slab_workdir=...)`，返回可传给输入编译的 `selective_dynamics_policy`。匹配距离上限默认 0.5 Å，可显式指定 |
-| 差分电荷 | Bader 工具继续负责电荷分区。CHGCAR 读取使用 pymatgen，校验网格、晶格、片段元素与坐标后做三份总电荷差分的平面平均 | `vasp_charge_post_check(charge_difference={system, slab, adsorbate})`，路径相对于本地或已回收的 `workdir` |
+| 差分电荷 | 固定母体系的晶胞、坐标与 FFT 网格，用配套 VASP 输入生成两份静态自洽片段。用 pymatgen 读写 CHGCAR，校验三份密度后返回平面平均和可选 CHGDIFF 体数据 | `vasp_charge_post_check(prepare_fragments={system, adsorbate_indices, output_directory, reference_inputs})`、`vasp_charge_post_check(charge_difference={system, slab, adsorbate, volume_output})` |
+| Bader | 沿用 ACF.dat 解析，按 POSCAR/POTCAR 的顺序返回逐原子 Bader 电子数减 PAW 价电子数 | `bader_run_and_parse(include_valence_deltas=true)` |
+| 振动与 NEB 热修正 | 用已核验的 `Gibbs.py` 确认站点流程是固定几何谐振修正。复用 ASE 计算 ZPE 和有限温度 Helmholtz 修正，NEB 可附加正反向势垒的修正值 | `vasp_parse_phonon(temperature_k=..., expected_mode_count=...)`、`vasp_neb_qualify_barrier(harmonic_correction=...)` |
+| DOS / PDOS | 保留 vasprun.xml 曲线、EIGENVAL 带隙和 VASPKIT 生成路径。读取 BAND_CENTER 的 s/p/d 平均值，支持指定 VASPKIT DAT 表和轨道求和 | `vasp_parse_dos_band(projected_dos={file, orbitals, spin_down_file})` |
 | 排队调整 | 借用 `scontrol update`，作业身份来自 MCP 项目记录。更新前核验登录用户、作业号、工作目录及 `PENDING` 状态。优先级、Nice 或分区由调用者指定 | `chem_compute_project_adjust_queue`，默认预览。执行使用项目现有授权机制中的 `adjust_queue` 操作 |
 | 输入和结构 | POSCAR/POTCAR 顺序、表面建模、NEB 路径及提交脚本继续用 MCP 已有实现。CIF 格式转换已有 ASE 路径，目标集群的 VASPKIT 可经现有远端工具调用 | `vasp_validate_input_set`、`structure_build_slab`、`structure_convert_with_ase`、`vaspkit_run_task` 及现有 NEB 工具 |
 
-`magmom_auto.py` 的体相 AFM 候选、磁态向 slab 继承以及 `chgdiff-auto.py` 的片段自洽任务准备、差分体数据导出，仍是候选能力。下面各节的功能地图和优先级记录源码盘点及候选方案。
+片段输入准备要求调用者提供对应母体系 CHGCAR 的参考输入。完整输入模式支持中性参考，使用明确的 ENCUT、KPOINTS 或 KSPACING，启用偶极校正时沿用参考的显式 DIPOL。若只填写输出目录，生成两个 POSCAR。磁矩继承采用目标 POSCAR 顺序下的零基源索引，调用者可以为未映射元素指定初猜。NEB 热修正依赖调用者提供与三个状态对应的频率文件，输出状态为 `review`。
+
+下文保留原始候选脚本的代码级盘点，实际接入结果以上表及代码级复核结论为准。
 
 盘点基于 2026-11-25 对 `zwyang` 集群的只读检查。`/public/software/bin` 顶层有 309 个带执行权限的普通文件，混合了 Bash/Perl/Python 脚本、VASP/VASPKIT/Bader 等二进制、旧版本归档和站点提交模板。经授权的教师源码可以复制进入 MCP 生产包；生产运行不依赖该集群的 `/public/software/bin` 路径。第三方工具可作为目标集群已有的外部 capability 调用，不复制其程序本体。
 
@@ -135,7 +140,7 @@ MCP 需要把站点经验拆成四层。
 - `add_vacuum.py` 的保持结构比例的纯变换。
 - `magmom_auto.py` 的 Wyckoff 分组、AFM 传播和吸附物识别。
 - `vibrate_auto.py` 的周期最小镜像匹配和 Selective Dynamics 掩码生成。
-- `GibbsFreeEnergy.py` 可复制其现有包装源码；它依赖的 `Gibbs` 模块尚未找到，补齐并确认来源后再决定完整功能迁移。
+- 已定位并读取 `GibbsFreeEnergy.py` 导入的 `Gibbs.py`。当前站点调用只累计振动热修正，平动与转动项为零。MCP 复用既有的固定几何 ASE 谐振模型并报告模数和虚频。
 - `chgdiff-auto.py` 的 fragment subset、FFT 网格和偶极设置一致性检查。
 
 复制这些代码时保留函数主体和来源注释，必要的改动限于 MCP 输入/输出、依赖声明、集群配置注入和输出路径；交互式入口可由结构化 MCP 参数调用，站点副作用通过目标路径和模板参数接入。
@@ -187,7 +192,7 @@ MCP 需要把站点经验拆成四层。
 | `chgdiff-auto.py` | `read_poscar`、`write_poscar_subset`、`compute_nbands`、`detect_vacuum_direction`、`enforce_dipole_in_incar`、`verify_dipole_consistency`、`match_adsorbate`、focus parser、CHGCAR 读写、`planar_average` 和 plotting | NumPy；外部命令 `vaspkit`、`INCARModifier`；`JOBSUB_TEMPLATE_DIR` 默认 `/public/software/bin/templates` 且支持环境变量覆盖；创建/覆盖 RF、bader-1、bader-2、输入与后处理文件 | `vasp_charge_post_check`、VASP parsers、`modeling/electrochemistry.py`、project workflow | 需要适配 MCP 接口，不需移除外部依赖。老师源码、模板树、VASPKIT/INCARModifier 调用均可保留；部署模板目录并配置 profile/environment path，MCP 指定隔离 workdir 运行并收集产物 |
 | `NEB-PRETREATMENT.sh` | 创建 NEB 图像目录，复制端点和输入 | 固定交互输入/目录命名、复制 OUTCAR 为临时角色名、mv 进图像目录、复制 `~/do-NEB.pbs`，可能覆盖已有文件 | `modeling/neb.py`、`vasp_neb_input_consistency_gate`、continuation staging | 需要适配。输入角色及端点选择代码可复制，目录创建/文件覆盖改为现有 NEB materialization |
 | `nebanalysis.py` | `ReadVibModes`、`ReadE0`、`NEB.Read`、`Calculate_DavidSholl`、`Calculate_Finite_T`、`Show3Energies`。Python 2 `commands` | 输入目录由 stdin 提供；`chdir`；读能量和振动目录；输出 barrier/free-energy 文本 | `vasp_parse_neb`、NEB barrier/project qualification、phonon parser | 需要适配。能垒/温度校正逻辑可复制至 parser/qualification 模块，移除 Python 2 `commands`、chdir 和 stdin |
-| `GibbsFreeEnergy.py` 的 `Gibbs` 外部模块 | 本轮文件只显示 import 和 main 调用，实际科学函数源码不在候选文件中 | 外部模块来源、路径、依赖和副作用尚未核验 | phonon thermochemistry | 待补源码。当前不能对 `Gibbs` 函数作代码级复用结论 |
+| `GibbsFreeEnergy.py` 的 `Gibbs` 外部模块 | 已读取站点主副本及振动热修正函数 | 从 OUTCAR 读取频率，站点包装从 OSZICAR 取电子能，按调用者设定的温度重复评估 | `outcar_harmonic_thermochemistry` 与现有 ASE 计算 | 复用现有实现。沿用站点的固定几何假设，极小值要求零虚频，过渡态要求一个虚频 |
 
 ### 函数级映射摘要
 
@@ -213,7 +218,9 @@ MCP 需要把站点经验拆成四层。
 - **直接复用** `DFT+U-5-7.csv` 按原始字节随 VASP 包分发。收敛诊断沿用 MCP 已有解析和分类，复用 `VASP_check.py` 的趋势规则。
 - **适配后复用** `MAGMOM.py` 的元素取值、`vibrate_auto.py` 的匹配顺序、`chgdiff-auto.py` 的三份电荷差分与平面平均、`resqueue` 的 Slurm 更新命令都已接入上方列出的工具。
 - **由现有 MCP 实现覆盖** `check` 的输入核验、`Slab_build.py` 和 `add_vacuum.py` 的常规结构变换，以及 NEB 输入准备和基本能垒解析。
-- **需要重写接口才能接入的候选** 差分电荷片段任务准备需要把交互、源站模板和目录写入改接现有任务编排。体相 AFM 和磁态继承需要先匹配 MCP 的结构与磁矩表示。两项均待接入。
+- **需要适配** 体相 Wyckoff 分组与 FM/AFM 翻转规则、Bader 价电子差、PDOS 列选择和差分电荷片段准备均已接入生产入口。磁态向 slab 继承使用显式位点映射替代按 Wyckoff 组比例推断。CDD 从对应母体系的本地 POTCAR 选取已有 PAW 数据集，并用 pymatgen 写出片段输入。
+- **必须重写接口** Python 2 的 `check-DAV`、`nebanalysis.py` 和按固定文件名运行的 `gather_vib.sh` 通过现有结构化解析入口承接。NELM 触顶作为观测值，收敛结论沿用原分类器。
+- **保留现有实现** `jobsub`/`sjob.py` 的 VASP Slurm 脚本与现有 profile、渲染和项目提交重叠。站点的通用 Python/sbatch 入口及固定 GPU 分区未纳入。CIF 可通过目标集群上的 VASPKIT 走现有 `vaspkit_run_task` 远端入口。
 - **排除站点文件** `cif2pos`、`qpeek` 由第三方编写，`myq` 写死其他账号。CIF 转换使用现有 ASE 路径或目标集群提供的 VASPKIT。VASP、VASPKIT、Bader 及 Python 库由环境提供。
 
 ### 审计源码 SHA-256
@@ -222,6 +229,7 @@ MCP 需要把站点经验拆成四层。
 
 | 文件 | SHA-256 |
 | --- | --- |
+| `Gibbs.py` | `180012a16128c1f9bf721c165078ce69533e12adee7bd364daef8d57357a0606` |
 | `GibbsFreeEnergy.py` | `df76ebb9b8470290d34a45c7fb0ac5214f292e8f4638be29b38e9e56a40c419c` |
 | `MAGMOM.py` | `03802340605c1b6b9ec09773c53030aa360adf7c7ee60dc312cdce8a70864ea8` |
 | `NEB-PRETREATMENT.sh` | `c8fc3e98e05131350cdd3e49b3ab4aa9de4c132c3abdebcd876d011bf612c831` |

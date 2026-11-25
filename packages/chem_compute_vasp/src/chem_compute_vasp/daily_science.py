@@ -21,6 +21,43 @@ from chem_compute_vasp.text_output import (
 _SIGMA_ENERGY_RECORD = re.compile(r"energy\(sigma->0\)[ \t]*=[ \t]*")
 
 
+def harmonic_frequency_correction(energies: list[float], temperature: float) -> dict[str, float]:
+    from ase.thermochemistry import HarmonicThermo
+
+    thermo = HarmonicThermo(vib_energies=energies, potentialenergy=0, ignore_imag_modes=False)
+    return {
+        "zero_point_energy_ev": float(thermo.get_ZPE_correction()),
+        "frequency_correction_ev": float(thermo.get_helmholtz_energy(temperature, verbose=False)),
+    }
+
+
+def outcar_harmonic_thermochemistry(
+    outcar: Path, *, temperature: float, expected_mode_count: int, transition_state: bool = False,
+) -> dict[str, Any]:
+    if not math.isfinite(temperature) or temperature <= 0:
+        raise ValueError("temperature_must_be_positive")
+    modes = electronic_and_modes(outcar)["modes"]
+    if not modes or len(modes) != expected_mode_count:
+        raise ValueError("frequency_mode_count_mismatch")
+    if any(not math.isfinite(mode["energy_ev"]) or mode["energy_ev"] <= 0 for mode in modes):
+        raise ValueError("nonpositive_or_nonfinite_frequency_energy")
+    imaginary = [mode for mode in modes if mode["imaginary"]]
+    if len(imaginary) != int(transition_state):
+        raise ValueError("unexpected_imaginary_mode_count")
+    energies = [mode["energy_ev"] for mode in modes if not mode["imaginary"]]
+    if not energies:
+        raise ValueError("positive_frequency_modes_required")
+    return {
+        "status": "computed",
+        "model": "ASE.HarmonicThermo.fixed_geometry.v1",
+        "temperature_k": temperature,
+        "outcar": str(outcar),
+        "modes": modes,
+        "excluded_imaginary_mode_indices": [mode["index"] for mode in imaginary],
+        **harmonic_frequency_correction(energies, temperature),
+    }
+
+
 def _read_single_vasp(source: Any) -> Any:
     """Read one VASP structure; ASE types ``read`` as ``Atoms | list[Atoms]``."""
     from ase import Atoms
@@ -238,8 +275,6 @@ def assess_directory(
             blockers.append("ionic_or_active_force_not_converged")
     thermochemistry = None
     if stage == "frequency":
-        from ase.thermochemistry import HarmonicThermo
-
         values = incar_values((inputs_directory / "INCAR").read_text())
         if values.get("IBRION") != "5":
             blockers.append("local_frequency_requires_ibrion_5")
@@ -278,13 +313,10 @@ def assess_directory(
                 blockers.append("zero_frequency_requires_explicit_method")
             energies.append(energy)
         if not blockers:
-            thermo = HarmonicThermo(
-                vib_energies=energies, potentialenergy=0, ignore_imag_modes=False
-            )
             thermochemistry = {
-                "frequency_correction_ev": float(
-                    thermo.get_helmholtz_energy(temperature, verbose=False)
-                ),
+                "frequency_correction_ev": harmonic_frequency_correction(
+                    energies, temperature
+                )["frequency_correction_ev"],
                 "temperature_k": temperature,
                 "imaginary_corrections": corrections,
                 "model": "ASE.HarmonicThermo.adsorbate",

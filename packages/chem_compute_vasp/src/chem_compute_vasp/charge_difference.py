@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
+from shutil import copyfileobj
+from tempfile import TemporaryDirectory
 from typing import Any
 
 
 def planar_charge_difference(
-    system_path: Path, slab_path: Path, adsorbate_path: Path
+    system_path: Path,
+    slab_path: Path,
+    adsorbate_path: Path,
+    *,
+    volume_output: Path | None = None,
 ) -> dict[str, Any]:
     import numpy as np
     from pymatgen.io.vasp.outputs import Chgcar
@@ -53,6 +60,24 @@ def planar_charge_difference(
         raise ValueError("nonfinite_charge_density")
     height = volume / np.linalg.norm(np.cross(matrix[0], matrix[1]))
     normal_distances = np.arange(total.shape[2]) * height / total.shape[2]
+    if volume_output is not None:
+        from pymatgen.io.vasp.inputs import Poscar
+
+        difference = total - slab.data["total"] - adsorbate.data["total"]
+        if not np.isfinite(difference).all():
+            raise ValueError("nonfinite_charge_difference_volume")
+        poscar = Poscar(system.structure, comment="CHGDIFF: system - slab - adsorbate")
+        with TemporaryDirectory(prefix="chgdiff-", dir=volume_output.parent) as temporary:
+            staging = Path(temporary) / "CHGDIFF"
+            Chgcar(poscar, {"total": difference}).write_file(staging)
+            with staging.open("rb") as source:
+                destination = volume_output.open("xb")
+                try:
+                    with destination:
+                        copyfileobj(source, destination)
+                except BaseException:
+                    volume_output.unlink(missing_ok=True)
+                    raise
     return {
         "status": "ok",
         "schema_version": "chem.compute.vasp.planar-charge-difference.v1",
@@ -65,4 +90,109 @@ def planar_charge_difference(
         "distance_along_ab_plane_normal_angstrom": normal_distances.tolist(),
         "delta_density_e_per_angstrom3": planar.tolist(),
         "integrated_delta_charge_e": float(planar.mean() * volume),
+        **({"total_density_artifact": str(volume_output)} if volume_output else {}),
     }
+
+
+def charge_difference_fragment_plan(
+    system_path: Path,
+    adsorbate_indices: list[int],
+) -> dict[str, Any]:
+    """Split the exact density-reference structure without relaxing either fragment."""
+    from pymatgen.io.vasp.inputs import Poscar
+    from pymatgen.io.vasp.outputs import Chgcar
+
+    parent = Chgcar.from_file(system_path)
+    structure = parent.structure
+    selected = set(adsorbate_indices)
+    n_atoms = len(structure)
+    if (
+        not 0 < len(selected) < n_atoms or len(selected) != len(adsorbate_indices)
+        or min(selected) < 0 or max(selected) >= n_atoms
+    ):
+        raise ValueError("charge_fragment_requires_unique_zero_based_adsorbate_indices")
+    mesh = tuple(map(int, parent.data["total"].shape))
+    if len(mesh) != 3 or min(mesh) <= 0:
+        raise ValueError("invalid_charge_grid")
+    settings = {
+        "IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2, "LCHARG": True, "ISYM": -1,
+        **dict(zip(("NGXF", "NGYF", "NGZF"), mesh, strict=True)),
+    }
+    fragments = {}
+    for role, keep in (
+        ("slab", sorted(set(range(n_atoms)) - selected)),
+        ("adsorbate", sorted(selected)),
+    ):
+        subset = type(structure).from_sites([structure[index] for index in keep])
+        poscar = Poscar(subset, comment=f"CHGDIFF {role} in the parent cell")
+        fragments[role] = {
+            "source_atom_indices": keep,
+            "species_order": poscar.site_symbols,
+            "poscar": poscar.get_str(),
+        }
+    return {
+        "status": "planned",
+        "method": "chgdiff_auto.fixed_parent_geometry.v1",
+        "parent_chgcar": str(system_path),
+        "parent_species_order": parent.poscar.site_symbols,
+        "parent_species_counts": parent.poscar.natoms,
+        "index_base": 0,
+        "incar_overrides": settings,
+        "fragments": fragments,
+    }
+
+
+def charge_difference_fragment_inputs(
+    plan: dict[str, Any], reference: Path,
+) -> dict[str, dict[str, bytes]]:
+    """Render neutral static fragments using the density reference's local input files."""
+    from pymatgen.io.vasp.inputs import Incar, Potcar
+
+    parent_order = plan["parent_species_order"]
+    parent_counts = plan["parent_species_counts"]
+    potentials = Potcar.from_file(reference / "POTCAR")
+    if len(set(parent_order)) != len(parent_order) or parent_order != [p.element for p in potentials]:
+        raise ValueError("charge_reference_requires_matching_unique_paw_species_order")
+    incar = Incar.from_file(reference / "INCAR")
+    if "ENCUT" not in incar:
+        raise ValueError("charge_reference_requires_explicit_encut")
+    if (incar.get("LDIPOL") or incar.get("IDIPOL")) and "DIPOL" not in incar:
+        raise ValueError("charge_reference_requires_explicit_dipole_center")
+    if any(tag in incar for tag in ("FERWE", "FERDO", "NUPDOWN", "M_CONSTR", "I_CONSTRAINED_M")):
+        raise ValueError("charge_reference_requires_unconstrained_fragment_occupations_and_moments")
+    if "NELECT" in incar:
+        neutral = sum(n * p.nelectrons for n, p in zip(parent_counts, potentials, strict=True))
+        if not math.isclose(float(incar.pop("NELECT")), neutral, rel_tol=0, abs_tol=1e-6):
+            raise ValueError("charge_reference_requires_neutral_electron_count")
+
+    kpoints = reference / "KPOINTS"
+    shared_files = {"KPOINTS": kpoints.read_bytes()} if kpoints.is_file() else {}
+    if not shared_files and "KSPACING" not in incar:
+        raise ValueError("charge_reference_requires_kpoints_or_kspacing")
+
+    bundles = {}
+    atom_count = sum(parent_counts)
+    for role, fragment in plan["fragments"].items():
+        species_slots = [parent_order.index(symbol) for symbol in fragment["species_order"]]
+        settings = incar.copy()
+        settings.update(plan["incar_overrides"])
+        for tag in ("LDAUL", "LDAUU", "LDAUJ", "ROPT"):
+            if tag in settings:
+                values = settings[tag]
+                if not isinstance(values, list) or len(values) != len(parent_order):
+                    raise ValueError(f"charge_reference_species_count_mismatch:{tag}")
+                settings[tag] = [values[slot] for slot in species_slots]
+        if "MAGMOM" in settings:
+            moments = settings["MAGMOM"]
+            if not isinstance(moments, list) or len(moments) != atom_count:
+                raise ValueError("charge_reference_magmom_count_mismatch")
+            settings["MAGMOM"] = [moments[index] for index in fragment["source_atom_indices"]]
+        fragment_potcar = Potcar()
+        fragment_potcar.extend(potentials[slot] for slot in species_slots)
+        bundles[role] = {
+            **shared_files,
+            "INCAR": str(settings).encode(),
+            "POSCAR": fragment["poscar"].encode(),
+            "POTCAR": str(fragment_potcar).encode(),
+        }
+    return bundles

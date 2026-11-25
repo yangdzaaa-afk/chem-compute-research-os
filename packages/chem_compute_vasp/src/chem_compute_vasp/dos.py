@@ -12,6 +12,58 @@ from typing import Any
 from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.local_engine_files import verify_artifact_file
 
+_VASPKIT_SHELL_COLUMNS = {
+    "s": ("s",),
+    "p": ("px", "py", "pz"),
+    "d": ("dxy", "dyz", "dz2", "dxz", "dx2-y2"),
+    "f": ("fz3", "fyz2", "fxz2", "fxyz", "f(x2-y2)z", "f(x3-3xy2)", "f(y3-3yx2)"),
+}
+
+
+def vaspkit_projected_dos_sum(path: Path, orbitals: Sequence[str]) -> dict[str, Any]:
+    """Read one VASPKIT spin channel and sum the selected plot_dos.py columns."""
+    import numpy as np
+
+    if not 0 < path.stat().st_size <= 8_000_000:
+        raise ValueError("vaspkit_pdos_file_size_invalid")
+    with path.open(encoding="utf-8") as handle:
+        header = next((line.strip() for line in handle if line.strip()), "")
+        if not header.startswith("#"):
+            raise ValueError("vaspkit_pdos_column_header_required")
+        columns = header[1:].lower().split()[1:]
+        if not columns or len(set(columns)) != len(columns):
+            raise ValueError("vaspkit_pdos_column_header_invalid")
+        rows = np.loadtxt(handle, ndmin=2, max_rows=10_001)
+    if (
+        not 2 <= len(rows) <= 10_000
+        or rows.shape[1] != len(columns) + 1
+        or not np.isfinite(rows).all()
+        or not (np.diff(rows[:, 0]) > 0).all()
+    ):
+        raise ValueError("vaspkit_pdos_invalid_table")
+    selected: list[str] = []
+    for orbital in orbitals:
+        token = orbital.lower()
+        names = (token,) if token in columns else _VASPKIT_SHELL_COLUMNS.get(token, ())
+        if token == "f" and token not in columns and not set(names).issubset(columns):
+            names = tuple(name for name in columns if name.startswith("f"))
+            if len(names) != 7:
+                names = ()
+        if not names or not set(names).issubset(columns) or set(names).intersection(selected):
+            raise ValueError(f"vaspkit_pdos_missing_or_overlapping_orbital:{orbital}")
+        selected.extend(names)
+    if not selected or ("tot" in selected and len(selected) > 1):
+        raise ValueError("vaspkit_pdos_orbital_selection_invalid")
+    density = rows[:, [columns.index(name) + 1 for name in selected]].sum(axis=1)
+    if not np.isfinite(density).all():
+        raise ValueError("vaspkit_pdos_nonfinite_sum")
+    return {
+        "source": str(path),
+        "columns_summed": selected,
+        "energy_ev": rows[:, 0].tolist(),
+        "density": density.tolist(),
+    }
+
 
 def _load_vasprun(path: Path) -> Any:
     # Optional existing modeling extra; never search for proprietary POTCARs.

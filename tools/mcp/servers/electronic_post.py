@@ -58,11 +58,12 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="bader_run_and_parse",
-            description="Run or parse Bader ACF.dat charge output.",
+            description="Run or parse Bader ACF.dat and optionally compare atom charges to POTCAR valence.",
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
                     "parse_only": {"type": "boolean"},
+                    "include_valence_deltas": {"type": "boolean"},
                     "timeout_seconds": {"type": "integer"},
                 },
                 required=["workdir"],
@@ -261,6 +262,11 @@ def bader_run_and_parse(arguments: JsonDict) -> JsonDict:
             }
         )
     summary = parse_bader_acf(workdir / "ACF.dat")
+    if arguments.get("include_valence_deltas") is True:
+        try:
+            summary["valence_deltas"] = bader_valence_deltas(workdir, summary)
+        except (ImportError, OSError, ValueError) as exc:
+            summary["valence_deltas"] = {"status": "unavailable", "reason": str(exc)}
     return {
         "status": "ok" if summary["exists"] else "missing_output",
         "workdir": str(workdir),
@@ -424,6 +430,34 @@ def parse_bader_acf(path: Path) -> JsonDict:
         "atom_count": len(charges),
         "charges": charges,
         "total_charge": sum(charges) if charges else None,
+    }
+
+
+def bader_valence_deltas(workdir: Path, summary: JsonDict) -> JsonDict:
+    """Compare Bader populations to the matching PAW valence populations."""
+    from pymatgen.io.vasp.inputs import Poscar, Potcar
+
+    poscar = Poscar.from_file(workdir / "POSCAR", check_for_potcar=False)
+    potentials = Potcar.from_file(workdir / "POTCAR")
+    charges = summary.get("charges") or []
+    if (
+        not charges or len(charges) != len(poscar.structure)
+        or poscar.site_symbols != [potential.element for potential in potentials]
+    ):
+        raise ValueError("bader_poscar_potcar_atom_order_or_count_mismatch")
+    reference = [
+        float(potential.nelectrons)
+        for count, potential in zip(poscar.natoms, potentials, strict=True)
+        for _ in range(count)
+    ]
+    return {
+        "status": "ok",
+        "convention": "bader_population_minus_paw_valence",
+        "index_base": 1,
+        "atoms": [
+            {"atom_index": i, "bader_e": charge, "zval_e": zval, "delta_e": charge - zval}
+            for i, (charge, zval) in enumerate(zip(charges, reference, strict=True), 1)
+        ],
     }
 
 

@@ -38,10 +38,14 @@ from chem_compute_vasp.analyze import (
     VaspRealAdsorptionAnalysisRequest,
     analyze_vasp_real_adsorption_outputs,
 )
-from chem_compute_vasp.charge_difference import planar_charge_difference
-from chem_compute_vasp.daily_science import incar_values
+from chem_compute_vasp.charge_difference import (
+    charge_difference_fragment_inputs,
+    charge_difference_fragment_plan,
+    planar_charge_difference,
+)
+from chem_compute_vasp.daily_science import incar_values, outcar_harmonic_thermochemistry
 from chem_compute_vasp.diagnostic_trends import summarize_output_trends
-from chem_compute_vasp.dos import parse_vasp_dos
+from chem_compute_vasp.dos import parse_vasp_dos, vaspkit_projected_dos_sum
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.incar_annotations import (
     RELAXATION_INCAR_TEMPLATE_VERSION,
@@ -49,7 +53,12 @@ from chem_compute_vasp.incar_annotations import (
     render_annotated_incar,
 )
 from chem_compute_vasp.incar_catalog import DEFAULT_VASP_VERSION, TAG_CATALOG_SOURCE
-from chem_compute_vasp.magnetic_seeds import element_table_magmom
+from chem_compute_vasp.magnetic_seeds import (
+    element_table_magmom,
+    inherit_collinear_moments,
+    read_collinear_site_moments,
+    wyckoff_magnetic_candidates,
+)
 from chem_compute_vasp.modeling.adsorbate_vibration import adsorbate_vibration_policy
 from chem_compute_vasp.neb_barrier_qualification import (
     VaspNebBarrierQualificationRequest,
@@ -615,7 +624,24 @@ def tools() -> list[ToolSpec]:
                 "the result cannot exceed an internal-review candidate and never runs VASP."
             ),
             input_schema=object_schema(
-                {"request": {"type": "object"}},
+                {
+                    "request": {"type": "object"},
+                    "harmonic_correction": {
+                        "type": "object",
+                        "properties": {
+                            "temperature_k": {"type": "number", "exclusiveMinimum": 0},
+                            "expected_mode_count": {"type": "integer", "minimum": 2},
+                            "initial_outcar": {"type": "string"},
+                            "transition_outcar": {"type": "string"},
+                            "final_outcar": {"type": "string"},
+                        },
+                        "required": [
+                            "temperature_k", "expected_mode_count",
+                            "initial_outcar", "transition_outcar", "final_outcar",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
                 required=["request"],
             ),
             handler=vasp_neb_qualify_barrier,
@@ -669,24 +695,49 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_soc_magnetism_check",
-            description="Check SOC/noncollinear/magnetism INCAR settings and magnetic output markers.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=lambda arguments: vasp_family_result(
-                Path(str(arguments["workdir"])).resolve(), "soc_magnetism", "acceptance"
+            description="Check magnetic settings and optionally read final collinear moments in POSCAR order.",
+            input_schema=object_schema(
+                {"workdir": {"type": "string"}, "include_site_moments": {"type": "boolean"}},
+                required=["workdir"],
             ),
+            handler=vasp_soc_magnetism_check,
         ),
         ToolSpec(
             name="vasp_charge_post_check",
-            description="Check charge post-processing artifacts or compute a planar charge difference from three CHGCAR files.",
+            description="Check charge artifacts, prepare fixed-geometry fragment inputs, or analyze three CHGCAR files with optional total-density export.",
             input_schema=object_schema(
                 {
                     "workdir": {"type": "string"},
+                    "prepare_fragments": {
+                        "type": "object",
+                        "properties": {
+                            "system": {"type": "string"},
+                            "adsorbate_indices": {
+                                "type": "array", "items": {"type": "integer", "minimum": 0},
+                                "minItems": 1, "uniqueItems": True,
+                            },
+                            "output_directory": {
+                                "type": "string",
+                                "description": "New directory under workdir for slab and adsorbate inputs.",
+                            },
+                            "reference_inputs": {
+                                "type": "string",
+                                "description": "Directory under workdir containing the matching INCAR, POTCAR and KPOINTS (or INCAR KSPACING). Requires output_directory.",
+                            },
+                        },
+                        "required": ["system", "adsorbate_indices"],
+                        "additionalProperties": False,
+                    },
                     "charge_difference": {
                         "type": "object",
                         "properties": {
                             "system": {"type": "string"},
                             "slab": {"type": "string"},
                             "adsorbate": {"type": "string"},
+                            "volume_output": {
+                                "type": "string",
+                                "description": "Optional new CHGDIFF output path under workdir.",
+                            },
                         },
                         "required": ["system", "slab", "adsorbate"],
                         "additionalProperties": False,
@@ -758,11 +809,27 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_parse_dos_band",
-            description="Parse lightweight DOSCAR/EIGENVAL/PROCAR summaries: Fermi energy, DOS non-empty, band gap, and PROCAR presence.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=lambda arguments: parse_dos_band_result(
-                Path(str(arguments["workdir"])).resolve()
+            description="Summarize DOSCAR, EIGENVAL, PROCAR and BAND_CENTER, or sum selected orbitals in VASPKIT PDOS tables.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "projected_dos": {
+                        "type": "object",
+                        "properties": {
+                            "file": {"type": "string", "description": "Unpolarized or spin-up DAT file under workdir."},
+                            "spin_down_file": {"type": "string", "description": "Optional matching spin-down DAT file."},
+                            "orbitals": {
+                                "type": "array", "items": {"type": "string"},
+                                "minItems": 1, "maxItems": 16, "uniqueItems": True,
+                            },
+                        },
+                        "required": ["file", "orbitals"],
+                        "additionalProperties": False,
+                    },
+                },
+                required=["workdir"],
             ),
+            handler=vasp_parse_dos_band,
         ),
         ToolSpec(
             name="vasp_parse_aimd",
@@ -772,11 +839,21 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="vasp_parse_phonon",
-            description="Parse FORCE_CONSTANTS and phonopy.yaml for force-constant readiness and imaginary modes.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=lambda arguments: parse_phonon_result(
-                Path(str(arguments["workdir"])).resolve()
+            description="Read phonon or VASP frequency artifacts and optionally compute fixed-geometry harmonic corrections.",
+            input_schema=object_schema(
+                {
+                    "workdir": {"type": "string"},
+                    "temperature_k": {"type": "number", "exclusiveMinimum": 0},
+                    "expected_mode_count": {"type": "integer", "minimum": 1},
+                    "transition_state": {"type": "boolean"},
+                    "frequency_outcar": {
+                        "type": "string",
+                        "description": "Frequency OUTCAR under workdir. Defaults to vib/OUTCAR or OUTCAR, with legacy names also accepted.",
+                    },
+                },
+                required=["workdir"],
             ),
+            handler=vasp_parse_phonon,
         ),
         ToolSpec(
             name="vasp_parse_elastic_eos",
@@ -844,6 +921,29 @@ def tools() -> list[ToolSpec]:
                     "include_element_magmom": {
                         "type": "boolean",
                         "description": "Include a collinear MAGMOM candidate using the element table.",
+                    },
+                    "magnetic_order": {
+                        "type": "object",
+                        "description": "Discover Wyckoff groups, enumerate collinear candidates, or inherit a bulk moment by explicit zero-based site mapping.",
+                        "properties": {
+                            "mode": {"type": "string", "enum": ["wyckoff", "inherit_bulk"]},
+                            "group_moments": {
+                                "type": "object",
+                                "additionalProperties": {"type": "number", "exclusiveMinimum": 0},
+                            },
+                            "symprec_angstrom": {"type": "number", "exclusiveMinimum": 0},
+                            "bulk_workdir": {"type": "string", "description": "Local bulk calculation or collected copy."},
+                            "bulk_site_map": {
+                                "type": "array",
+                                "items": {"type": ["integer", "null"], "minimum": 0},
+                            },
+                            "scale": {"type": "number", "exclusiveMinimum": 0},
+                            "unmapped_moments": {
+                                "type": "object", "additionalProperties": {"type": "number"},
+                            },
+                        },
+                        "required": ["mode"],
+                        "additionalProperties": False,
                     },
                     "bare_slab_workdir": {
                         "type": "string",
@@ -1819,6 +1919,8 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
             if family == "soc_magnetism" and seed["status"] == "candidate":
                 seed = {**seed, "status": "collinear_candidate_only"}
             recommendation["element_magmom"] = seed
+    if isinstance(magnetic_order := arguments.get("magnetic_order"), dict):
+        recommendation["magnetic_order"] = _recommend_magnetic_order(structure_path, magnetic_order)
     if family == "phonon" and (bare_workdir := optional_string(arguments.get("bare_slab_workdir"))):
         recommendation["adsorbate_vibration"] = _recommend_adsorbate_vibration(
             structure_path,
@@ -1854,6 +1956,27 @@ def vasp_recommend_task_settings(arguments: JsonDict) -> JsonDict:
         "can_apply_automatically": False,
         "can_promote_to_success": False,
     }
+
+
+def _recommend_magnetic_order(structure_path: Path, settings: JsonDict) -> JsonDict:
+    try:
+        if settings["mode"] == "wyckoff":
+            return wyckoff_magnetic_candidates(
+                structure_path,
+                settings.get("group_moments", {}),
+                symprec=settings.get("symprec_angstrom", 0.01),
+            )
+        if settings["mode"] == "inherit_bulk":
+            return inherit_collinear_moments(
+                structure_path,
+                Path(settings["bulk_workdir"]).resolve(),
+                settings["bulk_site_map"],
+                scale=settings.get("scale", 1.2),
+                unmapped_moments=settings.get("unmapped_moments"),
+            )
+        raise ValueError("unsupported_magnetic_order_mode")
+    except (ImportError, OSError, TypeError, ValueError, KeyError) as exc:
+        return {"status": "unavailable", "reason": str(exc)}
 
 
 def _recommend_adsorbate_vibration(
@@ -10477,15 +10600,16 @@ def vasp_parse_oszicar(arguments: JsonDict) -> JsonDict:
         elif re.match(r"^\s*(DAV|RMM|CG)\s*:", line):
             electronic_steps += 1
             match = re.match(
-                r"^\s*(?:DAV|RMM|CG)\s*:\s*\d+\s+\S+\s+"
+                r"^\s*(?:DAV|RMM|CG)\s*:\s*(\d+)\s+\S+\s+"
                 r"([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)\s+"
                 r"([+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?)",
                 line,
             )
             if match:
                 last_electronic_step = {
-                    "delta_energy_ev": float(match.group(1)),
-                    "delta_eigenvalue_ev": float(match.group(2)),
+                    "iteration": int(match.group(1)),
+                    "delta_energy_ev": float(match.group(2)),
+                    "delta_eigenvalue_ev": float(match.group(3)),
                     "raw": line.strip(),
                 }
     try:
@@ -11183,7 +11307,52 @@ def vasp_neb_check(arguments: JsonDict) -> JsonDict:
 
 def vasp_neb_qualify_barrier(arguments: JsonDict) -> JsonDict:
     request = VaspNebBarrierQualificationRequest.model_validate(arguments["request"])
-    return qualify_vasp_neb_barrier(request).model_dump(mode="json")
+    result = qualify_vasp_neb_barrier(request).model_dump(mode="json")
+    if corrections := arguments.get("harmonic_correction"):
+        try:
+            result["harmonic_barriers"] = _neb_harmonic_barriers(result, corrections)
+        except (ImportError, OSError, ValueError, KeyError, TypeError) as exc:
+            result["harmonic_barriers"] = {"status": "unavailable", "reason": str(exc)}
+    return result
+
+
+def _neb_harmonic_barriers(result: JsonDict, settings: JsonDict) -> JsonDict:
+    if result["forward_barrier_ev"] is None or result["reverse_barrier_ev"] is None:
+        raise ValueError("electronic_neb_barriers_required")
+    paths = {state: Path(settings[f"{state}_outcar"]).resolve()
+             for state in ("initial", "transition", "final")}
+    if len(set(paths.values())) != len(paths):
+        raise ValueError("distinct_state_frequency_outcars_required")
+    states = {
+        state: outcar_harmonic_thermochemistry(
+            path,
+            temperature=settings["temperature_k"],
+            expected_mode_count=settings["expected_mode_count"],
+            transition_state=(state == "transition"),
+        )
+        for state, path in paths.items()
+    }
+    barriers = {}
+    for direction, endpoint in (("forward", "initial"), ("reverse", "final")):
+        electronic = result[f"{direction}_barrier_ev"]
+        barriers[direction] = {
+            "electronic_barrier_ev": electronic,
+            "zero_point_corrected_barrier_ev": (
+                electronic + states["transition"]["zero_point_energy_ev"]
+                - states[endpoint]["zero_point_energy_ev"]
+            ),
+            "harmonic_free_energy_barrier_ev": (
+                electronic + states["transition"]["frequency_correction_ev"]
+                - states[endpoint]["frequency_correction_ev"]
+            ),
+        }
+    return {
+        "status": "review",
+        "temperature_k": settings["temperature_k"],
+        "state_frequency_binding": "caller_supplied",
+        "states": states,
+        **barriers,
+    }
 
 
 def vasp_neb_qualify_project(arguments: JsonDict) -> JsonDict:
@@ -11411,6 +11580,30 @@ def vasp_diagnose_convergence(arguments: JsonDict) -> JsonDict:
         "runbook_summary": runbook_summary,
         "frequency_review": frequency_review,
         "output_trends": summarize_output_trends(outcar, oszicar),
+        "iteration_limits": vasp_iteration_limits(incar, oszicar),
+    }
+
+
+def vasp_iteration_limits(incar: dict[str, str], oszicar: JsonDict | None) -> JsonDict:
+    oszicar = oszicar or {}
+    history = oszicar.get("electronic_history") or {}
+    cycles = history.get("cycles") or []
+    last_iterations = [cycle["steps"][-1]["N"] for cycle in cycles if cycle["steps"]]
+    last_ionic = (oszicar.get("ionic_steps") or [])[-1:]
+    nelm = int_or_none(incar.get("NELM", ""))
+    return {
+        "configured_nelm": nelm,
+        "configured_nsw": int_or_none(incar.get("NSW", "")),
+        "last_electronic_iteration": (
+            last_iterations[-1] if last_iterations
+            else (oszicar.get("last_electronic_step") or {}).get("iteration")
+        ),
+        "last_ionic_step": last_ionic[0]["step"] if last_ionic else None,
+        "nelm_limit_contacts": (
+            sum(iteration == nelm for iteration in last_iterations if iteration is not None)
+            if nelm is not None and any(iteration is not None for iteration in last_iterations)
+            else None
+        ),
     }
 
 
@@ -12048,9 +12241,28 @@ def check_soc_magnetism(
     }
 
 
+def vasp_soc_magnetism_check(arguments: JsonDict) -> JsonDict:
+    workdir = Path(arguments["workdir"]).resolve()
+    result = vasp_family_result(workdir, "soc_magnetism", "acceptance")
+    if arguments.get("include_site_moments") is True:
+        try:
+            result["site_magnetization"] = {"status": "ok", **read_collinear_site_moments(workdir)}
+        except (ImportError, OSError, ValueError, KeyError, IndexError) as exc:
+            result["site_magnetization"] = {"status": "unavailable", "reason": str(exc)}
+    return result
+
+
 def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
     workdir = Path(str(arguments["workdir"])).resolve()
     sources = arguments.get("charge_difference")
+    preparation = arguments.get("prepare_fragments")
+    if preparation is not None:
+        if sources is not None:
+            return {"status": "BLOCK", "blockers": ["choose_fragment_preparation_or_analysis"]}
+        try:
+            return _prepare_charge_difference_fragments(workdir, preparation)
+        except (ImportError, OSError, ValueError, IndexError, KeyError) as exc:
+            return {"status": "BLOCK", "blockers": ["charge_fragment_preparation_failed"], "reason": str(exc)}
     if sources is None:
         return vasp_family_result(workdir, "charge_post", "acceptance")
     paths = [(workdir / sources[role]).resolve() for role in ("system", "slab", "adsorbate")]
@@ -12059,11 +12271,72 @@ def vasp_charge_post_check(arguments: JsonDict) -> JsonDict:
     if len(set(paths)) != len(paths):
         return {"status": "BLOCK", "blockers": ["distinct_charge_grid_files_required"]}
     try:
-        return planar_charge_difference(*paths)
+        output = None
+        if name := sources.get("volume_output"):
+            path = workdir / name
+            output = path.parent.resolve() / path.name
+            if not output.is_relative_to(workdir) or output == workdir or not output.parent.is_dir():
+                raise ValueError("volume_output_requires_existing_parent_under_workdir")
+            if output.exists() or output.is_symlink():
+                raise FileExistsError("charge_difference_volume_output_exists")
+        return planar_charge_difference(*paths, volume_output=output)
     except ImportError:
         return {"status": "BLOCK", "blockers": ["pymatgen_charge_parser_unavailable"]}
     except (OSError, ValueError, IndexError, KeyError) as exc:
         return {"status": "BLOCK", "blockers": ["charge_grid_analysis_failed"], "reason": str(exc)}
+
+
+def _prepare_charge_difference_fragments(workdir: Path, settings: JsonDict) -> JsonDict:
+    source = (workdir / settings["system"]).resolve()
+    if not source.is_relative_to(workdir) or not source.is_file():
+        raise ValueError("charge_reference_file_required_under_workdir")
+    plan = charge_difference_fragment_plan(source, settings["adsorbate_indices"])
+    reference_name = settings.get("reference_inputs")
+    output_name = settings.get("output_directory")
+    if not output_name:
+        if reference_name is not None:
+            raise ValueError("charge_reference_inputs_require_output_directory")
+        return plan
+    path = workdir / output_name
+    destination = path.parent.resolve() / path.name
+    if not destination.is_relative_to(workdir) or destination == workdir:
+        raise ValueError("charge_fragment_destination_required_under_workdir")
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("charge_fragment_output_directory_exists")
+
+    if reference_name is not None:
+        reference = (workdir / reference_name).resolve()
+        if not reference.is_relative_to(workdir) or not reference.is_dir():
+            raise ValueError("charge_reference_input_directory_required_under_workdir")
+        for filename in ("INCAR", "KPOINTS", "POTCAR"):
+            if not (reference / filename).resolve().is_relative_to(workdir):
+                raise ValueError(f"charge_reference_input_outside_workdir:{filename}")
+        bundles = charge_difference_fragment_inputs(plan, reference)
+        plan["reference_input_directory"] = str(reference)
+    else:
+        bundles = {
+            role: {"POSCAR": fragment["poscar"].encode()}
+            for role, fragment in plan["fragments"].items()
+        }
+
+    with TemporaryDirectory(prefix=".chem-chgdiff-", dir=destination.parent) as temporary:
+        staging = Path(temporary) / "fragments"
+        staging.mkdir(mode=0o700)
+        for role, files in bundles.items():
+            output = staging / role
+            output.mkdir()
+            _publish_vasp_compiled_inputs(output, files)
+            fragment = plan["fragments"][role]
+            fragment["structure_path"] = str(destination / role / "POSCAR")
+            fragment["input_files"] = {name: str(destination / role / name) for name in files}
+        destination.mkdir(mode=0o700)
+        try:
+            staging.replace(destination)
+        except OSError:
+            destination.rmdir()
+            raise
+    plan["status"] = "inputs_prepared" if reference_name is not None else "prepared"
+    return plan
 
 
 def check_charge_post(
@@ -12514,6 +12787,13 @@ def parse_dos_band_result(workdir: Path) -> JsonDict:
     eigenval = parse_eigenval(workdir / "EIGENVAL") if (workdir / "EIGENVAL").exists() else None
     procar_path = workdir / "PROCAR"
     procar = parse_procar_summary(procar_path) if procar_path.exists() else None
+    band_center_path = workdir / "BAND_CENTER"
+    band_center = None
+    if band_center_path.is_file():
+        try:
+            band_center = parse_vaspkit_band_centers(band_center_path)
+        except OSError as exc:
+            band_center = {"status": "unavailable", "source": str(band_center_path), "reason": str(exc)}
     return {
         "status": "ok",
         "workdir": str(workdir),
@@ -12522,6 +12802,7 @@ def parse_dos_band_result(workdir: Path) -> JsonDict:
         "band_gap": eigenval.get("band_gap") if eigenval else None,
         "fundamental_band_gap": eigenval.get("fundamental_band_gap") if eigenval else None,
         "spin_band_gaps": eigenval.get("spin_band_gaps") if eigenval else None,
+        **({"band_centers": band_center} if band_center is not None else {}),
         "spin_channels": eigenval.get("spin_channels") if eigenval else None,
         "vbm": eigenval.get("vbm") if eigenval else None,
         "cbm": eigenval.get("cbm") if eigenval else None,
@@ -12535,6 +12816,52 @@ def parse_dos_band_result(workdir: Path) -> JsonDict:
             "PROCAR": str(procar_path) if procar_path.exists() else None,
         },
     }
+
+
+def vasp_parse_dos_band(arguments: JsonDict) -> JsonDict:
+    workdir = Path(arguments["workdir"]).resolve()
+    result = parse_dos_band_result(workdir)
+    if selection := arguments.get("projected_dos"):
+        try:
+            paths = [(workdir / selection["file"]).resolve()]
+            if name := selection.get("spin_down_file"):
+                paths.append((workdir / name).resolve())
+            if len(set(paths)) != len(paths) or any(
+                not path.is_relative_to(workdir) or not path.is_file() for path in paths
+            ):
+                raise ValueError("distinct_pdos_files_required_under_workdir")
+            channels = [vaspkit_projected_dos_sum(path, selection["orbitals"]) for path in paths]
+            if len(channels) == 2 and channels[0]["energy_ev"] != channels[1]["energy_ev"]:
+                raise ValueError("vaspkit_pdos_spin_grid_mismatch")
+            result["projected_dos"] = {
+                "status": "ok",
+                "energy_reference": "as_stored",
+                "spin_convention": "as_stored",
+                "channels": dict(zip(("up", "down"), channels, strict=True))
+                if len(channels) == 2 else {"input": channels[0]},
+            }
+        except (ImportError, OSError, ValueError, KeyError) as exc:
+            result["projected_dos"] = {"status": "unavailable", "reason": str(exc)}
+    return result
+
+
+def parse_vaspkit_band_centers(path: Path) -> JsonDict:
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            if re.match(r"^\s*#\s*Average\b", line):
+                fields = next(handle, "").split()
+                try:
+                    values = list(map(float, fields[:3]))
+                except ValueError:
+                    break
+                if len(values) == 3 and all(map(math.isfinite, values)):
+                    return {
+                        "status": "ok",
+                        "source": str(path),
+                        "averages_ev": dict(zip(("s", "p", "d"), values, strict=True)),
+                    }
+                break
+    return {"status": "unavailable", "source": str(path), "reason": "band_center_average_missing_or_invalid"}
 
 
 def parse_doscar(path: Path) -> JsonDict:
@@ -12692,6 +13019,33 @@ def parse_oszicar_md(path: Path) -> list[JsonDict]:
                 }
             )
     return steps
+
+
+def vasp_parse_phonon(arguments: JsonDict) -> JsonDict:
+    workdir = Path(arguments["workdir"]).resolve()
+    result = parse_phonon_result(workdir)
+    if "temperature_k" not in arguments:
+        return result
+    try:
+        if name := arguments.get("frequency_outcar"):
+            outcar = (workdir / name).resolve()
+            if not outcar.is_relative_to(workdir):
+                raise ValueError("frequency_outcar_required_under_workdir")
+        else:
+            outcar = next(
+                (workdir / name for name in ("vib/OUTCAR", "vib/OUTCAR-", "OUTCAR", "OUTCAR-")
+                 if (workdir / name).is_file() and (workdir / name).stat().st_size),
+                workdir / "OUTCAR",
+            )
+        result["harmonic_thermochemistry"] = outcar_harmonic_thermochemistry(
+            outcar,
+            temperature=arguments["temperature_k"],
+            expected_mode_count=arguments["expected_mode_count"],
+            transition_state=arguments.get("transition_state", False),
+        )
+    except (ImportError, KeyError, OSError, ValueError) as exc:
+        result["harmonic_thermochemistry"] = {"status": "unavailable", "reason": str(exc)}
+    return result
 
 
 def parse_phonon_result(workdir: Path) -> JsonDict:
