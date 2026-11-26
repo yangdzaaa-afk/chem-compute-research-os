@@ -3254,6 +3254,8 @@ def compute_router_tools() -> list[ToolSpec]:
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "minLength": 1},
                     "task_intent": TASK_INTENT_SCHEMA,
+                    "display_name": {"type": "string", "description": "Stable human-readable system and calculation purpose; sequence is allocated automatically."},
+                    "remote_name": {"type": "string", "description": "English counterpart bound once to display_name."},
                     "input_revision_reason": {"type": "string", "maxLength": 160},
                     "jobsub": JOBSUB_SCHEMA,
                     "task_family": {"type": "string"},
@@ -3446,6 +3448,8 @@ def compute_router_tools() -> list[ToolSpec]:
                         "description": "Prepared VASP/Gaussian/GROMACS input hashes used to stop submission if remote files changed after preparation.",
                     },
                     "task_intent": TASK_INTENT_SCHEMA,
+                    "display_name": {"type": "string"},
+                    "remote_name": {"type": "string"},
                     "reviewed_slurm_script": {
                         "type": "string",
                         "description": "Exact reviewed UTF-8 Slurm script for an individual daily VASP submit. Supply its SHA-256 and matching explicit scheduler resources. The script owns its startup checks.",
@@ -3630,6 +3634,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "type": "string",
                         "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos", "neb", "band", "band_gap"],
                     },
+                    "analysis_name": {"type": "string", "description": "Analysis object and purpose; versions are siblings."},
                     **GromacsRdfParameters.model_json_schema()["properties"],
                     **GromacsMsdParameters.model_json_schema()["properties"],
                     "dos_projection": {"type": "string", "enum": ["total", "spd", "element_spd"]},
@@ -5377,7 +5382,10 @@ def _project_facade_project_and_task(
         if not workdir.is_absolute():
             workdir = project_root / workdir
     else:
-        workdir = project_root / ".chem-compute" / "tasks" / task_id
+        from project_layout import allocate_run
+
+        workdir = Path(allocate_run({**arguments, "project_root": str(project_root),
+                                    "task_id": task_id}, persist=False)["local"])
     workdir = workdir.resolve(strict=False)
     if not workdir.is_relative_to(project_root):
         return (
@@ -5420,7 +5428,22 @@ def _project_facade_resolve_local_path(
         }
     if not path.is_absolute():
         path = project_root / path
+    if path.is_relative_to(project_root) and "回收站" in path.relative_to(project_root).parts:
+        return None, {"status": "blocked", "blockers": ["recycled_material_not_an_input"]}
     path = path.resolve(strict=False)
+    if path.is_relative_to(project_root) and "回收站" in path.relative_to(project_root).parts:
+        return None, {"status": "blocked", "blockers": ["recycled_material_not_an_input"]}
+    if field in {"local_dir", "local_bundle_dir"}:
+        from project_layout import OBSERVATION_DIRECTORY, directory_path
+
+        try:
+            if path != OBSERVATION_DIRECTORY.get():
+                directory_path(project_root, path)
+                allowed = {"03_计算"} if field == "local_bundle_dir" else {"03_计算", "04_分析"}
+                if path.relative_to(project_root).parts[0] not in allowed:
+                    raise ValueError("layout_directory_role_invalid")
+        except ValueError as exc:
+            return None, {"status": "blocked", "blockers": [str(exc)]}
     if not path.is_relative_to(project_root) and not allow_external_source:
         return None, {
             "status": "blocked",
@@ -6018,6 +6041,7 @@ def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str)
         "analysis_kind": value("analysis_kind"),
         "analysis_source_path": value("analysis_source_path"),
         "analysis_output_name": value("analysis_output_name"),
+        "analysis_dir": value("analysis_dir"),
         "analysis_selection": value("analysis_selection"),
         "analysis_index_path": value("analysis_index_path"),
         **{
@@ -6099,8 +6123,11 @@ def _project_facade_collect_gromacs_artifacts(
         if not local_path.is_relative_to(local_dir) or not local_path.is_relative_to(project_root):
             blockers.append("gromacs_local_artifact_outside_project")
             continue
-        if local_path.exists():
-            blockers.append("gromacs_local_artifact_exists")
+        if local_path.exists() or local_path.is_symlink():
+            try:
+                collected.append(_project_reuse_collected_file(arguments, local_path, remote_path, name))
+            except (OSError, ValueError) as exc:
+                blockers.append(str(exc))
             continue
         transfer = remote_transfer_get(
             {
@@ -6161,6 +6188,7 @@ def _project_facade_collect_gromacs_artifacts(
         "local_dir": str(local_dir),
         "remote_workdir": remote_workdir,
         "hash_verification": "sha256",
+        "transfer_summary": _project_collection_transfer_summary(collected),
     }
     analysis_handoff = _project_facade_gromacs_analysis_handoff(
         collected,
@@ -8203,9 +8231,6 @@ def _project_facade_observe_running(
         "analysis_kind": "output",
         "parser": "text_summary",
         "max_bytes": 8_000_000,
-        "local_dir": str(
-            project_root / ".chem-compute" / "observations" / task_id / uuid.uuid4().hex
-        ),
     }
     # A status request cannot smuggle a separate analysis destination or path.
     options.pop("analyze_arguments", None)
@@ -8231,14 +8256,26 @@ def _project_facade_observe_running(
                 Path(str(arguments.get("input_file") or "input.gjf")).stem + ".log"
             )
             analyze = _project_facade_gaussian_analyze
-        observation = analyze(
-            options,
-            project_root=project_root,
-            task_id=task_id,
-            workdir=workdir,
-            backend=backend,
-            execute_requested=True,
-        )
+        with tempfile.TemporaryDirectory(prefix=".chem-observe-", dir=project_root) as temporary:
+            from project_layout import OBSERVATION_DIRECTORY
+
+            options["local_dir"] = temporary
+            token = OBSERVATION_DIRECTORY.set(Path(temporary))
+            try:
+                observation = analyze(
+                    options,
+                    project_root=project_root,
+                    task_id=task_id,
+                    workdir=workdir,
+                    backend=backend,
+                    execute_requested=True,
+                )
+            finally:
+                OBSERVATION_DIRECTORY.reset(token)
+            observation["output_identity"] = {
+                name: {k: v for k, v in item.items() if k not in {"path", "local_path"}}
+                for name, item in (observation.get("output_identity") or {}).items()
+            }
     except Exception as exc:
         output["intermediate_observation_blockers"] = [
             "intermediate_read_failed:" + type(exc).__name__
@@ -9323,9 +9360,7 @@ def _project_facade_collect(arguments: JsonDict) -> JsonDict:
                     execution_allowed=False,
                     execute_requested=arguments.get("execute") is True,
                 )
-            local_dir_value = optional_string(arguments.get("local_dir")) or str(
-                project_root / ".chem-compute" / "collected" / task_id
-            )
+            local_dir_value = optional_string(arguments.get("local_dir")) or str(workdir)
             md_local_dir, local_dir_error = _project_facade_resolve_local_path(
                 local_dir_value,
                 project_root=project_root,
@@ -9405,14 +9440,11 @@ def _project_facade_collect(arguments: JsonDict) -> JsonDict:
             execute_requested=arguments.get("execute") is True,
         )
     remote_workdir = remote_workdir or str(workdir)
-    local_dir_value = optional_string(arguments.get("local_dir")) or str(
-        project_root / ".chem-compute" / "collected" / task_id
+    local_dir_value = optional_string(arguments.get("local_dir")) or str(workdir)
+    local_dir, local_error = _project_facade_resolve_local_path(
+        local_dir_value, project_root=project_root, field="local_dir"
     )
-    local_dir = Path(local_dir_value).expanduser()
-    if not local_dir.is_absolute():
-        local_dir = project_root / local_dir
-    local_dir = local_dir.resolve(strict=False)
-    if not local_dir.is_relative_to(project_root):
+    if local_error or local_dir is None:
         return _project_facade_projection(
             action="collect",
             project_root=project_root,
@@ -9420,7 +9452,7 @@ def _project_facade_collect(arguments: JsonDict) -> JsonDict:
             engine=engine,
             workdir=workdir,
             backend=backend,
-            delegated={"status": "blocked", "blockers": ["local_dir_outside_project"]},
+            delegated=local_error or {"status": "blocked", "blockers": ["local_dir_outside_project"]},
             execution_allowed=False,
             execute_requested=arguments.get("execute") is True,
         )
@@ -9794,9 +9826,13 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
     analysis_source = optional_string(arguments.get("analysis_source_path"))
     analysis_index = optional_string(arguments.get("analysis_index_path"))
     output_name = optional_string(arguments.get("analysis_output_name"))
+    if arguments.get("remote_root"):
+        from project_layout import analysis_directory
+
+        arguments = {**arguments, "analysis_dir": str(analysis_directory(arguments, persist=execute_requested, remote=True))}
     remote_paths = [
         path
-        for path in (remote_workdir, arguments.get("tpr_path"), analysis_source, analysis_index)
+        for path in (remote_workdir, arguments.get("tpr_path"), analysis_source, analysis_index, arguments.get("analysis_dir"))
         if optional_string(path)
     ]
     lease_block = None
@@ -9924,8 +9960,10 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
         and output_name
         and str(result_payload.get("status") or "").lower() in {"ok", "completed"}
     ):
+        from project_layout import analysis_directory
+
         local_dir_value = optional_string(arguments.get("local_dir")) or str(
-            project_root / ".chem-compute" / "analysis" / task_id
+            analysis_directory(arguments)
         )
         local_dir, local_dir_error = _project_facade_resolve_local_path(
             local_dir_value,
@@ -9956,7 +9994,7 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
                 arguments=transfer_arguments,
                 project_root=project_root,
                 local_dir=local_dir,
-                remote_workdir=remote_workdir,
+                remote_workdir=str(arguments.get("analysis_dir") or remote_workdir),
             )
             analysis_result = _project_facade_result_payload(engine_result).get(
                 "analysis_result", result_payload.get("analysis_result", {})
@@ -10233,9 +10271,7 @@ def _project_facade_vasp_analyze(
             execution_allowed=False,
             execute_requested=execute_requested,
         )
-    local_dir_value = optional_string(arguments.get("local_dir")) or str(
-        project_root / ".chem-compute" / "vasp" / task_id
-    )
+    local_dir_value = optional_string(arguments.get("local_dir")) or str(workdir)
     local_dir, local_dir_error = _project_facade_resolve_local_path(
         local_dir_value,
         project_root=project_root,
@@ -10796,7 +10832,8 @@ def _project_facade_vaspkit_analysis(
         optional_string(arguments.get("remote_workdir")) or ""
         if remote else str(Path(str(arguments.get("vasp_output_dir") or workdir)))
     )
-    destination = None if remote else Path(str(arguments.get("local_dir") or workdir / f"vaspkit-{kind}"))
+    from project_layout import analysis_directory
+
     output_names = list(LOCAL_VASPKIT_ANALYSIS_OUTPUTS.get(code or "", ()))
     target = optional_string(arguments.get("target"))
     remote_root = optional_string(arguments.get("remote_root"))
@@ -10814,13 +10851,16 @@ def _project_facade_vaspkit_analysis(
         blockers.append("vaspkit_remote_analysis_requires_remote_workdir")
     elif remote and remote_read_path_blocker(source, remote_root=remote_root):
         blockers.append("vaspkit_remote_workdir_outside_project")
+    layout_arguments = {**arguments, **({"remote_root": remote_root} if remote_root else {})}
+    destination = Path(str(arguments.get("local_dir") or analysis_directory(layout_arguments, persist=execute_requested and not blockers)))
+    remote_destination = str(analysis_directory(layout_arguments, persist=execute_requested and not blockers, remote=True)) if remote and remote_root else None
     if not blockers and execute_requested:
         timeout = int(arguments.get("timeout_seconds") or 600)
         try:
             if remote:
                 lease_block = _project_facade_remote_lease_block(
                     arguments, project_root=project_root, engine="vasp",
-                    operation="analyze", remote_paths=[source],
+                    operation="analyze", remote_paths=[source, remote_destination] if remote_destination else [source],
                 )
                 if lease_block:
                     blockers.extend(lease_block["blockers"])
@@ -10832,6 +10872,7 @@ def _project_facade_vaspkit_analysis(
                             "task_lines": [code], "backend": "remote",
                             "target": target or normalize_remote_target(None),
                             "workdir": source, "remote_root": remote_root,
+                            **({"analysis_dir": remote_destination} if remote_destination else {}),
                             "verify_analysis": True, "timeout_seconds": timeout,
                         },
                     )
@@ -10849,6 +10890,15 @@ def _project_facade_vaspkit_analysis(
             blockers.append(getattr(exc, "code", f"vaspkit_analysis_{type(exc).__name__}"))
         if execution and execution.get("status") != "completed":
             blockers.extend(execution.get("blockers") or ["vaspkit_analysis_failed"])
+        if remote and not blockers and execution.get("artifacts"):
+            collection = _project_facade_collect_vasp_read_only_outputs(
+                arguments=arguments, project_root=project_root, local_dir=destination,
+                remote_workdir=str(execution["output_dir"]),
+                expected_artifacts=[item["name"] for item in execution["artifacts"]],
+            )
+            if _project_facade_delegated_blocked(collection):
+                blockers.extend(_project_facade_result_payload(collection).get("blockers") or ["analysis_collection_failed"])
+            execution["local_analysis_dir"] = str(destination)
     performed = bool(
         execution.get("exit_code") is not None or execution.get("failure_class") == "timeout"
         or execution.get("execution_performed")
@@ -10877,7 +10927,13 @@ def _project_facade_vaspkit_analysis(
                 else "mcp.handler" if execute_requested else "preview"
             ),
             "files_written": bool(execution.get("files_written")),
-            "output_identity": execution.get("input_identity", {}),
+            "output_identity": {name: {"sha256": item["sha256"], "bytes": item["bytes"], "path": item["path"]}
+                                for name, item in artifacts.items()},
+            "output_origin": "derived_analysis" if artifacts else None,
+            "analysis_input_identity": execution.get("input_identity", {}),
+            "parser_contract": {"parser": "vaspkit", "version": execution.get("version"), "task_code": code}
+            if execution.get("status") == "completed" else None,
+            "parser_parameters": {"analysis_kind": kind, "dos_projection": projection, "task_code": code},
             "analysis_result": {
                 "analysis_kind": kind,
                 "parser": "vaspkit",
@@ -11562,8 +11618,11 @@ def _project_facade_collect_vasp_read_only_outputs(
         if not local_path.is_relative_to(local_dir) or not local_path.is_relative_to(project_root):
             blockers.append(f"vasp_local_artifact_outside_project:{name}")
             continue
-        if local_path.exists():
-            blockers.append(f"vasp_local_artifact_exists:{name}")
+        if local_path.exists() or local_path.is_symlink():
+            try:
+                artifacts.append(_project_reuse_collected_file(arguments, local_path, resolved_remote_path, name))
+            except (OSError, ValueError) as exc:
+                blockers.append(str(exc))
             continue
 
         transfer = remote_transfer_get(
@@ -11664,6 +11723,7 @@ def _project_facade_collect_vasp_read_only_outputs(
             "transfers": transfer_results,
             "collection_strategy": "per_file_remote_transfer",
             "remote_archive_strategy": None,
+            "transfer_summary": _project_collection_transfer_summary(artifacts),
         },
         "side_effects_executed": bool(transfer_results),
         "mutating_side_effects_executed": False,
@@ -12032,9 +12092,7 @@ def _project_facade_gaussian_analyze(
             execute_requested=execute_requested,
         )
 
-    local_dir_value = optional_string(arguments.get("local_dir")) or str(
-        project_root / ".chem-compute" / "gaussian" / task_id
-    )
+    local_dir_value = optional_string(arguments.get("local_dir")) or str(workdir)
     local_dir, local_dir_error = _project_facade_resolve_local_path(
         local_dir_value,
         project_root=project_root,
@@ -12468,8 +12526,12 @@ def _project_facade_collect_gaussian_read_only_log(
     local_path = (local_dir / log_name).resolve(strict=False)
     if not local_path.is_relative_to(local_dir) or not local_path.is_relative_to(project_root):
         blockers.append(f"gaussian_local_artifact_outside_project:{log_name}")
-    elif local_path.exists():
-        blockers.append(f"gaussian_local_artifact_exists:{log_name}")
+    elif local_path.exists() or local_path.is_symlink():
+        if not blockers:
+            try:
+                artifacts.append(_project_reuse_collected_file(arguments, local_path, resolved_remote_path, log_name))
+            except (OSError, ValueError) as exc:
+                blockers.append(str(exc))
     elif not blockers:
         transfer = remote_transfer_get(
             {
@@ -12538,6 +12600,7 @@ def _project_facade_collect_gaussian_read_only_log(
             "transfers": transfer_results,
             "collection_strategy": "per_file_remote_transfer",
             "remote_archive_strategy": None,
+            "transfer_summary": _project_collection_transfer_summary(artifacts),
         },
         "side_effects_executed": bool(transfer_results),
         "mutating_side_effects_executed": False,
@@ -18436,7 +18499,7 @@ def remote_cluster_tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="remote_task_materialize_dirs",
-            description="Create canonical remote/local task directories and a layout policy manifest after authorization.",
+            description="Create shallow calculations, analyses and exports directories and one named run, without a layout manifest file.",
             input_schema=object_schema(
                 {
                     "backend": {"type": "string"},
@@ -19092,6 +19155,7 @@ def vaspkit_vtst_tools() -> list[ToolSpec]:
                         "type": "boolean",
                         "description": "For remote 111, 116, 211, 252, or 911, parse fresh results in the job directory and return derived summaries.",
                     },
+                    "analysis_dir": {"type": "string", "description": "Stable directory directly below the project's analyses directory."},
                     "expected_kpoints": {"type": "object", "description": "Validate generated KPOINTS against mesh, centering (Gamma or Monkhorst-Pack) and shift. Nonmatching output is failed even with exit_code=0."},
                     "workdir": {
                         "type": "string",
@@ -20164,7 +20228,7 @@ def remote_task_path_plan(arguments: JsonDict) -> JsonDict:
     project_id = optional_string(arguments.get("project_id")) or "default_project"
     campaign_id = optional_string(arguments.get("campaign_id")) or "default_campaign"
     logical_task_id = str(arguments["logical_task_id"])
-    stage_id = optional_string(arguments.get("stage_id")) or normalize_layout_slug(logical_task_id)
+    stage_id = optional_string(arguments.get("stage_id")) or ""
     run_id = optional_string(arguments.get("run_id")) or "run_current"
     naming_policy = optional_string(arguments.get("naming_policy")) or "snake_case"
     plan = build_remote_task_layout_plan(
@@ -20189,23 +20253,39 @@ def remote_task_path_audit(arguments: JsonDict) -> JsonDict:
     workdir = str(arguments["workdir"]).rstrip("/")
     expected = str(plan["workdir"]).rstrip("/")
     findings = []
+    from project_layout import directory_path
+
+    try:
+        directory_path(plan["project_root"], workdir, role="calculations", remote=True)
+    except ValueError as exc:
+        findings.append({"code": str(exc), "severity": "BLOCK", "actual": workdir})
     if workdir != expected:
         findings.append(
             {
                 "code": "layout.workdir_mismatch",
-                "severity": "WARN",
+                "severity": "BLOCK",
                 "expected": expected,
                 "actual": workdir,
             }
         )
     if backend == "local":
-        inventory = local_layout_inventory(Path(workdir), plan["required_directories"])
+        inventory = local_layout_inventory(Path(plan["project_root"]), plan["required_directories"])
+        for path in Path(workdir).rglob("*"):
+            if path.is_dir() and len(path.relative_to(Path(plan["project_root"])).parts) > 3:
+                findings.append({"code": "layout_directory_depth_exceeded", "severity": "BLOCK", "path": str(path)})
         execution = {"status": "local"}
     else:
         inventory, execution = remote_layout_inventory(
-            arguments, workdir, plan["required_directories"]
+            arguments, plan["project_root"], plan["required_directories"]
         )
+    observed_roles = {item["role"] for item in inventory}
+    for role in set(plan["required_directories"]) - observed_roles:
+        inventory.append({"role": role, "exists": False, "path": plan["directories"][role], "type": "dir"})
     for item in inventory:
+        if item["role"] == "depth_violation":
+            findings.append({"code": "layout_directory_depth_exceeded", "severity": "BLOCK", "path": item["path"]})
+        if item["role"] in plan["directories"] and item["path"] != plan["directories"][item["role"]]:
+            findings.append({"code": "layout.directory_mapping_mismatch", "severity": "BLOCK", "path": item["path"]})
         if item["role"] in plan["required_directories"] and not item["exists"]:
             findings.append(
                 {
@@ -20251,21 +20331,21 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     layout = remote_task_path_plan(arguments)
+    if layout.get("status") != "ok":
+        return layout
     plan = layout["plan"]
-    directories = [str(path) for path in plan["directories"].values()]
+    directories = [*plan["directories"].values(), plan["workdir"]]
     remote_root = str(arguments.get("remote_root") or REMOTE_PROJECT_ROOT)
-    manifest_path = f"{str(plan['directories']['provenance']).rstrip('/')}/layout_policy.json"
     timeout_seconds = int(arguments.get("timeout_seconds") or 120)
     resources = dict(arguments.get("resources") or {})
     target = normalize_remote_target(optional_string(arguments.get("target")))
-    expected_artifacts = ["layout_policy.json"]
+    expected_artifacts = []
     candidate = canonical_remote_mutation_command(
         "remote_task_materialize_dirs",
         backend=backend,
         target=target,
         engine=str(arguments["engine"]),
         directories=directories,
-        manifest_path=manifest_path,
         timeout_seconds=timeout_seconds,
         resources=resources,
         expected_artifacts=expected_artifacts,
@@ -20275,19 +20355,16 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
         action="remote_task_materialize_dirs",
         command_candidate=candidate,
         target=target,
-        remote_paths=[*directories, manifest_path],
+        remote_paths=directories,
         timeout_seconds=timeout_seconds,
         expected_artifacts=expected_artifacts,
         side_effect_level="P3_remote_file_write",
     )
     if block:
         return block
-    manifest = build_remote_task_layout_manifest(layout, authorization)
     if backend == "local":
-        for path in plan["directories"].values():
+        for path in directories:
             Path(str(path)).mkdir(parents=True, exist_ok=True)
-        manifest_path = Path(str(plan["directories"]["provenance"])) / "layout_policy.json"
-        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         execution = {"status": "completed", "mode": "local"}
     else:
         script = "\n".join(
@@ -20305,8 +20382,6 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
                 'cd -- "$resolved_workdir"',
                 '[ "$(pwd -P)" = "$expected_workdir" ] || materialize_block workdir_changed 68',
                 "shift 3",
-                'manifest_path="$1"',
-                "shift",
                 'for requested_dir in "$@"; do',
                 '  canonical_dir=$(readlink -m -- "$requested_dir") || materialize_block directory_unresolved 69',
                 '  case "$canonical_dir" in',
@@ -20316,12 +20391,6 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
                 '  mkdir -p -- "$canonical_dir"',
                 '  [ "$(readlink -f -- "$canonical_dir")" = "$canonical_dir" ] || materialize_block directory_canonical_mismatch 71',
                 "done",
-                'manifest_parent=$(readlink -f -- "$(dirname -- "$manifest_path")") || materialize_block manifest_parent_unresolved 72',
-                'case "$manifest_parent" in',
-                '  "$resolved_workdir"|"$resolved_workdir"/*) ;;',
-                "  *) materialize_block manifest_outside_workdir 73 ;;",
-                "esac",
-                'cat > "$manifest_path"',
             ]
         )
         command = (
@@ -20330,10 +20399,9 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
             + " -- "
             + quote_linux_args(
                 [
-                    REMOTE_PROJECT_ROOT,
+                    remote_root,
                     remote_root,
                     normalize_remote_path_text(remote_root),
-                    manifest_path,
                     *directories,
                 ]
             )
@@ -20345,15 +20413,12 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
             expected_outputs=[],
             tool_id="remote-task-layout-materialize",
             side_effect_level="P3_remote_file_write",
-            stdin_text=json.dumps(manifest, indent=2),
         )
     return {
         "status": "ok" if execution.get("status") == "completed" else "BLOCK",
         "backend": backend,
         "target": normalize_remote_target(optional_string(arguments.get("target"))),
         "plan": layout,
-        "manifest": manifest,
-        "manifest_path": str(manifest_path),
         "execution": execution,
         "authorization": authorization,
         "side_effect_level": "P3_remote_file_write",
@@ -20362,41 +20427,23 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
 
 
 def shared_remote_task_layout(remote_root: str) -> JsonDict:
+    from project_layout import REMOTE_DIRECTORIES
+
     return {
         "remote_root": remote_root,
         "observed_top_level": {
-            "admin": f"{remote_root.rstrip('/')}/00_admin",
-            "shared": f"{remote_root.rstrip('/')}/01_shared",
-            "vasp": f"{remote_root.rstrip('/')}/vasp",
-            "gaussian": f"{remote_root.rstrip('/')}/gaussian",
-            "md": f"{remote_root.rstrip('/')}/md",
-            "ml": f"{remote_root.rstrip('/')}/ml",
+            name: f"{remote_root.rstrip('/')}/{name}" for name in REMOTE_DIRECTORIES
         },
-        "identity_layers": [
-            "engine_root",
-            "projects",
-            "project_id",
-            "campaign_id",
-            "logical_task_id",
-            "stage_id",
-            "run_id",
-        ],
-        "required_run_directories": [
-            "input",
-            "submit",
-            "logs",
-            "output",
-            "provenance",
-            "scratch",
-            "artifacts",
-        ],
+        "identity_layers": ["calculations", "readable_run_name"],
+        "required_run_directories": [],
+        "max_directory_depth": 3,
+        "native_files_in_run": True,
     }
 
 
 def remote_task_engine_profiles() -> dict[str, JsonDict]:
     return {
         "vasp": {
-            "engine_root": "vasp",
             "input_roles": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
             "output_roles": ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err"],
             "submit_roles": ["*.sbatch", "*.pbs", "*.vasp", "*.sh"],
@@ -20404,7 +20451,6 @@ def remote_task_engine_profiles() -> dict[str, JsonDict]:
             "notes": "POTCAR is licensed material; provenance must record source and order.",
         },
         "gaussian": {
-            "engine_root": "gaussian",
             "input_roles": ["*.gjf", "*.com", "*.chk", "*.fchk"],
             "output_roles": ["*.log", "*.out", "*.chk", "*.fchk", "*.cube"],
             "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
@@ -20412,7 +20458,6 @@ def remote_task_engine_profiles() -> dict[str, JsonDict]:
             "notes": "Execution must go through scheduler compute nodes; login-node g16 execution is not an acceptance path.",
         },
         "md": {
-            "engine_root": "md",
             "input_roles": ["topology", "coordinates", "mdp/in/control", "forcefield"],
             "output_roles": ["trajectory", "energy", "log", "checkpoint", "final_structure"],
             "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
@@ -20420,7 +20465,6 @@ def remote_task_engine_profiles() -> dict[str, JsonDict]:
             "notes": "Engine-specific profiles differ for GROMACS, LAMMPS, OpenMM, and CP2K.",
         },
         "ml": {
-            "engine_root": "ml",
             "input_roles": ["dataset", "features", "split_manifest", "training_config"],
             "output_roles": ["checkpoint", "metrics", "predictions", "model_registry_record"],
             "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
@@ -20462,21 +20506,17 @@ def build_remote_task_layout_plan(
     run_id: str,
     naming_policy: str,
 ) -> JsonDict:
+    from project_layout import REMOTE_DIRECTORIES, directory_path, readable_base
+
     profile = remote_task_engine_profiles()[engine]
-    engine_root = str(profile["engine_root"])
-    project_slug = normalize_layout_slug(project_id, policy=naming_policy)
-    campaign_slug = normalize_layout_slug(campaign_id, policy=naming_policy)
-    task_slug = normalize_layout_slug(logical_task_id, policy=naming_policy)
-    stage_slug = normalize_layout_slug(stage_id, policy=naming_policy)
-    run_slug = normalize_layout_slug(run_id, policy=naming_policy)
-    base = (
-        f"{remote_root.rstrip('/')}/{engine_root}/projects/"
-        f"{project_slug}/{campaign_slug}/{task_slug}/{stage_slug}/{run_slug}"
-    )
-    directories = {
-        role: f"{base}/{role}"
-        for role in ["input", "submit", "logs", "output", "provenance", "scratch", "artifacts"]
-    }
+    task_slug = readable_base(normalize_layout_slug(logical_task_id, policy=naming_policy))
+    stage_slug = normalize_layout_slug(stage_id, policy=naming_policy) if stage_id else ""
+    if stage_slug and stage_slug not in task_slug:
+        task_slug += "_" + stage_slug
+    sequence = re.search(r"(?:^|[_ -])(\d{1,3})$", run_id)
+    number = int(sequence[1]) if sequence else 1
+    base = str(directory_path(remote_root, f"calculations/{task_slug}_{number:02d}", role="calculations", remote=True))
+    directories = {role: f"{remote_root.rstrip('/')}/{role}" for role in REMOTE_DIRECTORIES}
     return {
         "engine": engine,
         "engine_profile": profile,
@@ -20488,19 +20528,13 @@ def build_remote_task_layout_plan(
         "stage_id": stage_id,
         "run_id": run_id,
         "slugs": {
-            "project": project_slug,
-            "campaign": campaign_slug,
             "task": task_slug,
             "stage": stage_slug,
-            "run": run_slug,
+            "run": f"{number:02d}",
         },
         "plan": {
             "workdir": base,
-            "engine_root": f"{remote_root.rstrip('/')}/{engine_root}",
-            "project_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}",
-            "campaign_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}/{campaign_slug}",
-            "task_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}/{campaign_slug}/{task_slug}",
-            "stage_root": f"{remote_root.rstrip('/')}/{engine_root}/projects/{project_slug}/{campaign_slug}/{task_slug}/{stage_slug}",
+            "project_root": remote_root,
             "run_root": base,
             "directories": directories,
             "required_directories": list(directories),
@@ -20548,8 +20582,9 @@ def remote_layout_inventory(
                 f"workdir={quote_linux(workdir)}",
                 "for role in " + " ".join(quote_linux(role) for role in roles) + "; do",
                 '  path="$workdir/$role"',
-                '  if [ -d "$path" ]; then printf "%s|dir|1|%s\\n" "$role" "$path"; else printf "%s|dir|0|%s\\n" "$role" "$path"; fi',
+                '  if [ -d "$path" ] && [ ! -L "$path" ] && [ "$(readlink -f -- "$path")" = "$path" ]; then printf "%s|dir|1|%s\\n" "$role" "$path"; else printf "%s|dir|0|%s\\n" "$role" "$path"; fi',
                 "done",
+                'find "$workdir" -mindepth 4 -maxdepth 4 -type d -exec printf "depth_violation|dir|1|%s\\n" {} \\;',
             ]
         )
         execution = run_remote_process(
@@ -20569,30 +20604,6 @@ def remote_layout_inventory(
         role, kind, exists, path = parts
         inventory.append({"role": role, "type": kind, "exists": exists == "1", "path": path})
     return inventory, execution
-
-
-def build_remote_task_layout_manifest(plan: JsonDict, ticket: JsonDict) -> JsonDict:
-    return {
-        "schema_version": "chem_compute_remote_task_layout.v1",
-        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "engine": plan["engine"],
-        "remote_root": plan["remote_root"],
-        "workdir": plan["plan"]["workdir"],
-        "identity": {
-            "project_id": plan["project_id"],
-            "campaign_id": plan["campaign_id"],
-            "logical_task_id": plan["logical_task_id"],
-            "stage_id": plan["stage_id"],
-            "run_id": plan["run_id"],
-        },
-        "directories": plan["plan"]["directories"],
-        "engine_profile": plan["plan"]["engine_profile"],
-        "authorization": ticket,
-        "scheduler_completed": False,
-        "scientific_gate_status": "unknown",
-        "publication_ready": False,
-        "can_promote_to_success": False,
-    }
 
 
 def remote_submit_gaussian_slurm(arguments: JsonDict) -> JsonDict:
@@ -20965,21 +20976,12 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         )
     target = normalize_remote_target(optional_string(arguments.get("target")))
     raw_workdir = str(arguments["workdir"])
-    uses_role_layout = bool(arguments.get("stage_id") or arguments.get("run_id"))
     logical_task_id = optional_string(arguments.get("logical_task_id")) or path_basename(
         raw_workdir
     )
     family = normalize_gaussian_task_family(optional_string(arguments.get("task_family")) or "sp")
-    script_name = optional_string(arguments.get("script_name")) or (
-        "submit/chem_compute_gaussian_submit.sbatch"
-        if uses_role_layout
-        else "chem_compute_gaussian_submit.sbatch"
-    )
-    provenance_name = optional_string(arguments.get("provenance_name")) or (
-        "provenance/chem_compute_gaussian_provenance.json"
-        if uses_role_layout
-        else "chem_compute_gaussian_provenance.json"
-    )
+    script_name = optional_string(arguments.get("script_name")) or "chem_compute_gaussian_submit.sbatch"
+    provenance_name = optional_string(arguments.get("provenance_name")) or "chem_compute_gaussian_provenance.json"
     authorization = validate_gaussian_authorization(arguments, action="submit_canonical_slurm")
     if backend != "local" and authorization.get("status") != "authorized":
         return gaussian_remote_boundary(
@@ -21125,12 +21127,6 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         if node_strategy.get("status") == "ok"
         else {}
     )
-    if uses_role_layout:
-        requested_resources = dict(arguments.get("resources") or {})
-        if not requested_resources.get("output"):
-            runtime["output"] = "logs/gaussian.%j.out"
-        if not requested_resources.get("error"):
-            runtime["error"] = "logs/gaussian.%j.err"
     link0_check = (
         gaussian_link0_resource_check(
             arguments,
@@ -21183,8 +21179,6 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         )
     input_file = str(preflight["input_file"])
     log_file = gaussian_log_name(input_file)
-    if uses_role_layout:
-        log_file = f"logs/{Path(log_file).name}"
     script_text = render_gaussian_slurm_script(
         workdir=preflight["resolved_workdir"],
         input_file=input_file,
@@ -21196,7 +21190,7 @@ def remote_submit_canonical_gaussian_task(arguments: JsonDict) -> JsonDict:
         module=module,
         executable=executable,
         scratch_root=optional_string(arguments.get("scratch_root")) or "$HOME/gaussian_scratch",
-        checkpoint_output_dir="output" if uses_role_layout else None,
+        checkpoint_output_dir=None,
     )
     submitted_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     provenance = build_gaussian_submit_provenance(
@@ -22222,22 +22216,18 @@ def gaussian_canonical_directory_check(
 ) -> JsonDict:
     actual = path_basename(workdir)
     policy = naming_policy.lower().strip()
-    if policy == "campaign_logical_task_stage_run":
-        return gaussian_layout_canonical_directory_check(
-            workdir=workdir,
-            logical_task_id=logical_task_id,
-            stage_id=stage_id,
-            run_id=run_id,
-        )
-    if policy == "auto" and (stage_id or run_id):
-        layout = gaussian_layout_canonical_directory_check(
-            workdir=workdir,
-            logical_task_id=logical_task_id,
-            stage_id=stage_id,
-            run_id=run_id,
-        )
-        if layout["status"] == "PASS":
-            return layout
+    parts = PurePosixPath(workdir).parts
+    if len(parts) >= 2 and parts[-2] == "calculations":
+        from project_layout import readable_base
+
+        try:
+            readable_base(actual)
+            valid = re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*_\d{2,}", actual) is not None
+        except ValueError:
+            valid = False
+        return {"status": "PASS" if valid else "BLOCK", "naming_policy": "project_shallow",
+                "actual_name": actual, "expected_name": actual, "is_canonical": valid,
+                "findings": [] if valid else ["gaussian_noncanonical_workdir_name"]}
     expected = gaussian_canonical_name(logical_task_id, policy)
     if policy in {"preserve", "none"}:
         expected = actual
@@ -22251,33 +22241,6 @@ def gaussian_canonical_directory_check(
         "expected_name": expected,
         "is_canonical": is_canonical,
         "findings": [] if is_canonical else ["gaussian_noncanonical_workdir_name"],
-    }
-
-
-def gaussian_layout_canonical_directory_check(
-    *, workdir: str, logical_task_id: str, stage_id: str | None, run_id: str | None
-) -> JsonDict:
-    parts = [part for part in re.split(r"[/\\]+", workdir.rstrip("/\\")) if part]
-    task_slug = normalize_layout_slug(logical_task_id)
-    expected_stage = normalize_layout_slug(stage_id or parts[-2] if len(parts) >= 2 else "default")
-    expected_run = normalize_layout_slug(run_id or parts[-1] if parts else "default")
-    actual_task = parts[-3] if len(parts) >= 3 else None
-    actual_stage = parts[-2] if len(parts) >= 2 else None
-    actual_run = parts[-1] if parts else None
-    is_canonical = (
-        actual_task == task_slug and actual_stage == expected_stage and actual_run == expected_run
-    )
-    return {
-        "status": "PASS" if is_canonical else "BLOCK",
-        "naming_policy": "campaign_logical_task_stage_run",
-        "actual_name": actual_run,
-        "expected_name": expected_run,
-        "actual_task_name": actual_task,
-        "expected_task_name": task_slug,
-        "actual_stage_name": actual_stage,
-        "expected_stage_name": expected_stage,
-        "is_canonical": is_canonical,
-        "findings": [] if is_canonical else ["gaussian_noncanonical_layout_workdir"],
     }
 
 
@@ -28348,6 +28311,7 @@ def _run_verified_remote_vaspkit_analysis(task_id: str, arguments: JsonDict) -> 
         root=posixpath.normpath(root), workdir=posixpath.normpath(workdir), task=task_id,
         inputs=inputs, outputs=list(LOCAL_VASPKIT_ANALYSIS_OUTPUTS.get(task_id, ())),
         timeout=timeout,
+        analysis_dir=arguments.get("analysis_dir") or str(PurePosixPath(root) / "analyses" / f"{PurePosixPath(workdir).name}_vaspkit_{task_id}_01"),
     )
     transport = run_remote_process(
         target=target, remote_command="bash -lc " + quote_linux(script),
@@ -28925,6 +28889,36 @@ def file_sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _project_reuse_collected_file(arguments, path, remote_path, name):
+    """Reuse exact bytes; a conflicting observation never replaces a final file."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("collection_existing_file_unsafe:" + name)
+    size, digest = _project_facade_readback_file_facts(path)
+    checksum = remote_checksum({
+        "location": "remote", "remote_root": arguments.get("remote_root"),
+        "target": arguments.get("target"), "path": remote_path, "algorithm": "sha256",
+        "timeout_seconds": arguments.get("timeout_seconds") or 600,
+    })
+    fields = str(checksum.get("stdout") or "").split()
+    if checksum.get("status") not in {"ok", "completed"} or not fields:
+        raise ValueError("collection_remote_hash_unavailable:" + name)
+    if fields[0].lower() != digest:
+        raise ValueError("collection_existing_content_conflict:" + name)
+    return {"name": name, "path": str(path), "local_path": str(path), "size": size,
+            "local_sha256": digest, "remote_sha256": digest, "transfer_status": "reused"}
+
+
+def _project_collection_transfer_summary(artifacts):
+    return {
+        "files": len(artifacts),
+        "transferred_files": sum(item.get("transfer_status") != "reused" for item in artifacts),
+        "reused_files": sum(item.get("transfer_status") == "reused" for item in artifacts),
+        "transferred_bytes": sum(int(item.get("size") or item.get("bytes") or 0)
+                                 for item in artifacts if item.get("transfer_status") != "reused"),
+        "temporary_cleanup": "not_needed",
+    }
 
 
 def _project_facade_readback_file_facts(path: Path) -> tuple[int, str]:

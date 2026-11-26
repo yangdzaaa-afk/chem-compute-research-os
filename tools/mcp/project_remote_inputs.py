@@ -152,6 +152,9 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
     """Stage bounded inputs or safely reuse an exact existing input directory."""
     workdir = str(arguments.get("remote_workdir") or "")
     root = scoped_paths(arguments, workdir)
+    from project_layout import remote_directory_commands, run_path
+
+    run_path(root, workdir, remote=True)
     project = Path(arguments["project_root"]).resolve()
     writes, expected = [], {}
     local_cache = {}
@@ -228,6 +231,7 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
             "done",
             f"mkdir -p -- {quote_linux(root)}",
             f"root=$(readlink -f -- {quote_linux(root)})",
+            *remote_directory_commands(root),
             f"path=$(readlink -m -- {quote_linux(workdir)})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
             f"[ \"$path\" = {quote_linux(workdir)} ] || exit 68",
@@ -256,7 +260,7 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
     if arguments.get("execute") is not True:
         return {"status": "planned", "readback_verified": False}
     execution = mutation(
-        arguments, executor, command, paths=[workdir], engine=engine, action=action
+        arguments, executor, command, paths=[root, workdir], engine=engine, action=action
     )
     actual = {}
     malformed = False

@@ -26,7 +26,7 @@ def project(monkeypatch, tmp_path):
         "backend": "remote",
         "target": "test-cluster",
         "remote_root": "/scratch/project",
-        "remote_workdir": "/scratch/project/daily-1",
+        "remote_workdir": "/scratch/project/calculations/Cu111_static_01",
         "task_family": "static",
         "input_file": "input.gjf",
         "resources": {"nodes": 1, "ntasks": 2, "walltime": "00:02:00", "partition": "compute"},
@@ -40,7 +40,7 @@ def test_vasp_prepare_infers_remote_path_domain_only_when_backend_omitted(projec
     args.pop("backend")
     if backend is not None:
         args["backend"] = backend
-    workdir = args["remote_root"] + "/formal/daily-1"
+    workdir = args["remote_root"] + "/calculations/Cu111_static_01"
     args["remote_workdir"] = workdir
 
     def prepare(values, **kwargs):

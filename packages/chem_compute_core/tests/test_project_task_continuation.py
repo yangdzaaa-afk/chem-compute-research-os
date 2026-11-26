@@ -28,8 +28,8 @@ def task_tool(server, name, executor):
 def seed(args, *, job=True):
     from project_tasks import save_task_event
 
-    workdir = Path(args["project_root"]) / args["task_id"]
-    workdir.mkdir(exist_ok=True)
+    workdir = Path(args["project_root"]) / "03_计算" / "Cu111_static_01"
+    workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "INCAR").write_text("NSW = 0\nEDIFF = 1E-6\n")
     (workdir / "POSCAR").write_text("original geometry")
     args = {**args, "workdir": str(workdir)}
@@ -1149,7 +1149,7 @@ def test_recovery_uses_new_directory_and_hash_verified_original_inputs(project):
         {
             **args,
             "new_task_id": "retry-1",
-            "new_remote_workdir": "/scratch/project/retry-1",
+            "new_remote_workdir": "/scratch/project/calculations/Cu111_static_02",
             "execute": True,
         }
     )
@@ -1162,18 +1162,18 @@ def test_recovery_uses_new_directory_and_hash_verified_original_inputs(project):
             {
                 **args,
                 "new_task_id": "retry-1",
-                "new_remote_workdir": "/scratch/project/retry-1",
+                "new_remote_workdir": "/scratch/project/calculations/Cu111_static_02",
                 "execute": True,
             }
         )["status"]
-        == "blocked"
+        == "inputs_recovered"
     )
     (Path(args["workdir"]) / "POSCAR").write_text("changed")
     assert recover(
         {
             **args,
             "new_task_id": "retry-2",
-            "new_remote_workdir": "/scratch/project/retry-2",
+            "new_remote_workdir": "/scratch/project/calculations/Cu111_static_03",
             "execute": True,
         }
     )["blockers"] == ["recovery_input_identity_changed"]
@@ -1188,7 +1188,7 @@ def test_uncertain_reconciliation_is_read_only_and_never_enables_retry(project):
         assert "sbatch" not in kw["remote_command"] and "scancel" not in kw["remote_command"]
         return {
             "status": "completed",
-            "stdout": "WORKDIR=/scratch/project/daily-1\n123|/scratch/project/daily-1\nLOCK_JOB=123\n",
+            "stdout": "WORKDIR=/scratch/project/calculations/Cu111_static_01\n123|/scratch/project/calculations/Cu111_static_01\nLOCK_JOB=123\n",
         }
 
     result = task_tool(server, "reconcile", executor)({**args, "execute": True})

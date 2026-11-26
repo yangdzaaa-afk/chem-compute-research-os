@@ -65,7 +65,7 @@ def write_gaussian_submit_scope_ticket(workdir: Path, *, scope: str | None = Non
                 "purpose: fixture-only canonical Gaussian submit",
                 "operator: assistant",
                 "target: yzw-cluster",
-                "resource_budget: max_nodes=1 max_ntasks=52 max_walltime=00:10:00",
+                "resource_budget: max_nodes=1 max_ntasks=52 max_mem=120G max_walltime=00:10:00",
                 "walltime_budget: max_walltime=00:10:00",
                 "allowed_commands:",
                 "- submit_canonical_slurm",
@@ -1530,17 +1530,8 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
     logical_task_id = "ni_zn_phenethyl_neutral_adsorbed_opt_freq"
     stage_id = "attempt_0001"
     run_id = "node_resume_20260630"
-    workdir = (
-        tmp_path
-        / "gaussian"
-        / "projects"
-        / "project_a"
-        / "campaign_a"
-        / logical_task_id
-        / stage_id
-        / run_id
-    )
-    input_dir = workdir / "input"
+    workdir = tmp_path / "calculations" / (logical_task_id + "_01")
+    input_dir = workdir
     input_dir.mkdir(parents=True)
     (input_dir / f"{logical_task_id}.gjf").write_text(
         "%nprocshared=52\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
@@ -1558,8 +1549,8 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
                 "logical_task_id": logical_task_id,
                 "stage_id": stage_id,
                 "run_id": run_id,
-                "naming_policy": "campaign_logical_task_stage_run",
-                "input_file": f"input/{logical_task_id}.gjf",
+                "naming_policy": "auto",
+                "input_file": f"{logical_task_id}.gjf",
                 "task_family": "opt_freq",
                 "authorized_nodes": ["cn7"],
                 "resources": {"cpus_per_task": 52, "nprocshared": 52},
@@ -1572,24 +1563,22 @@ def test_remote_canonical_gaussian_submit_accepts_layout_policy_workdir(
         assert payload["preflight"]["status"] == "PASS"
         canonical = payload["preflight"]["canonical_directory"]
         assert canonical["status"] == "PASS"
-        assert canonical["actual_task_name"] == logical_task_id
-        assert canonical["actual_stage_name"] == stage_id
-        assert canonical["actual_name"] == run_id
+        assert canonical["naming_policy"] == "project_shallow"
+        assert canonical["actual_name"] == logical_task_id + "_01"
     finally:
         process.kill()
 
 
-def test_canonical_gaussian_submit_uses_layout_role_directories(
+def test_canonical_gaussian_submit_uses_native_files_in_shallow_run(
     tmp_path: Path,
 ) -> None:
     logical_task_id = "rec_p3_zn7_base_pbp_m1_001"
     stage_id = "baseline"
     run_id = "run-001"
-    workdir = tmp_path / logical_task_id / stage_id / "run_001"
-    for role in ["input", "submit", "logs", "output", "provenance", "scratch"]:
-        (workdir / role).mkdir(parents=True, exist_ok=True)
+    workdir = tmp_path / "calculations" / (logical_task_id + "_01")
+    workdir.mkdir(parents=True)
     input_name = f"{logical_task_id}.gjf"
-    (workdir / "input" / input_name).write_text(
+    (workdir / input_name).write_text(
         (
             f"%chk={logical_task_id}.chk\n"
             "%nprocshared=52\n"
@@ -1614,7 +1603,7 @@ def test_canonical_gaussian_submit_uses_layout_role_directories(
                 "logical_task_id": logical_task_id,
                 "stage_id": stage_id,
                 "run_id": run_id,
-                "input_file": f"input/{input_name}",
+                "input_file": input_name,
                 "task_family": "sp",
                 "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
@@ -1631,18 +1620,17 @@ def test_canonical_gaussian_submit_uses_layout_role_directories(
             1,
         )
 
-        script = workdir / "submit" / "chem_compute_gaussian_submit.sbatch"
-        provenance = workdir / "provenance" / "chem_compute_gaussian_provenance.json"
+        script = workdir / "chem_compute_gaussian_submit.sbatch"
+        provenance = workdir / "chem_compute_gaussian_provenance.json"
+        assert payload["status"] == "submitted", (payload.get("authorization") or {}).get("blockers")
         script_text = script.read_text(encoding="utf-8")
         assert payload["status"] == "submitted"
         assert payload["submission"]["script_path"] == str(script)
         assert payload["provenance_path"] == str(provenance)
-        assert not (workdir / "chem_compute_gaussian_submit.sbatch").exists()
-        assert not (workdir / "chem_compute_gaussian_provenance.json").exists()
-        assert "#SBATCH --output=logs/gaussian.%j.out" in script_text
-        assert "#SBATCH --error=logs/gaussian.%j.err" in script_text
-        assert f"'g16' < 'input/{input_name}' > 'logs/{logical_task_id}.log'" in script_text
-        assert "mv -f -- \"$checkpoint_path\" 'output/'" in script_text
+        assert not any((workdir / name).exists() for name in ("input", "submit", "logs", "output", "provenance"))
+        assert "#SBATCH --output=gaussian.%j.out" in script_text
+        assert "#SBATCH --error=gaussian.%j.err" in script_text
+        assert f"'g16' < '{input_name}' > '{logical_task_id}.log'" in script_text
     finally:
         process.kill()
 
@@ -1653,11 +1641,10 @@ def test_canonical_gaussian_submit_render_only_has_zero_file_mutation(
     logical_task_id = "rec_p3_zn7_base_pbp_m1_001"
     stage_id = "baseline"
     run_id = "run-001"
-    workdir = tmp_path / logical_task_id / stage_id / "run_001"
-    for role in ["input", "submit", "logs", "output", "provenance", "scratch"]:
-        (workdir / role).mkdir(parents=True, exist_ok=True)
+    workdir = tmp_path / "calculations" / (logical_task_id + "_01")
+    workdir.mkdir(parents=True)
     input_name = f"{logical_task_id}.gjf"
-    (workdir / "input" / input_name).write_text(
+    (workdir / input_name).write_text(
         (
             f"%chk={logical_task_id}.chk\n"
             "%nprocshared=52\n"
@@ -1682,7 +1669,7 @@ def test_canonical_gaussian_submit_render_only_has_zero_file_mutation(
                 "logical_task_id": logical_task_id,
                 "stage_id": stage_id,
                 "run_id": run_id,
-                "input_file": f"input/{input_name}",
+                "input_file": input_name,
                 "task_family": "sp",
                 "authorization_ticket_path": str(write_gaussian_submit_scope_ticket(workdir)),
                 "authorized_nodes": ["cn7"],
@@ -1699,13 +1686,13 @@ def test_canonical_gaussian_submit_render_only_has_zero_file_mutation(
             1,
         )
 
-        script = workdir / "submit" / "chem_compute_gaussian_submit.sbatch"
-        provenance = workdir / "provenance" / "chem_compute_gaussian_provenance.json"
+        script = workdir / "chem_compute_gaussian_submit.sbatch"
+        provenance = workdir / "chem_compute_gaussian_provenance.json"
         assert payload["status"] == "dry_run"
         assert payload["remote_mutation_performed"] is False
         assert payload["submission"]["script_path"] == str(script)
         assert payload["provenance_path"] == str(provenance)
-        assert "#SBATCH --output=logs/gaussian.%j.out" in payload["submission"]["script_text"]
+        assert "#SBATCH --output=gaussian.%j.out" in payload["submission"]["script_text"]
         assert not script.exists()
         assert not provenance.exists()
     finally:
@@ -1773,17 +1760,8 @@ def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
     logical_task_id = "ni_zn_phenethyl_neutral_adsorbed_opt_freq"
     stage_id = "attempt_0001"
     run_id = "node_resume_20260630"
-    workdir = (
-        tmp_path
-        / "gaussian"
-        / "projects"
-        / "project_a"
-        / "campaign_a"
-        / logical_task_id
-        / stage_id
-        / run_id
-    )
-    input_dir = workdir / "input"
+    workdir = tmp_path / "calculations" / (logical_task_id + "_01")
+    input_dir = workdir
     input_dir.mkdir(parents=True)
     (input_dir / f"{logical_task_id}.gjf").write_text(
         "%nprocshared=52\n#p hf/sto-3g sp\n\nh2\n\n0 1\nH 0 0 0\nH 0 0 0.74\n\n",
@@ -1801,7 +1779,7 @@ def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
                 "logical_task_id": logical_task_id,
                 "stage_id": stage_id,
                 "run_id": run_id,
-                "input_file": f"input/{logical_task_id}.gjf",
+                "input_file": f"{logical_task_id}.gjf",
                 "task_family": "opt_freq",
                 "authorized_nodes": ["cn7"],
                 "resources": {"cpus_per_task": 52, "nprocshared": 52},
@@ -1814,10 +1792,8 @@ def test_remote_canonical_gaussian_submit_auto_accepts_planned_layout_workdir(
         assert payload["preflight"]["status"] == "PASS"
         canonical = payload["preflight"]["canonical_directory"]
         assert canonical["status"] == "PASS"
-        assert canonical["naming_policy"] == "campaign_logical_task_stage_run"
-        assert canonical["actual_task_name"] == logical_task_id
-        assert canonical["actual_stage_name"] == stage_id
-        assert canonical["actual_name"] == run_id
+        assert canonical["naming_policy"] == "project_shallow"
+        assert canonical["actual_name"] == logical_task_id + "_01"
     finally:
         process.kill()
 
@@ -2587,7 +2563,7 @@ def test_remote_task_layout_policy_keeps_shared_shape_and_engine_differences(
             1,
         )
         assert profile["status"] == "ok"
-        assert profile["shared_layout"]["observed_top_level"]["vasp"] == "/home/gengzi/yzw/vasp"
+        assert profile["shared_layout"]["observed_top_level"]["calculations"] == "/home/gengzi/yzw/calculations"
         assert "POTCAR" in profile["engine_profiles"]["vasp"]["input_roles"]
         assert "*.gjf" in profile["engine_profiles"]["gaussian"]["input_roles"]
         assert "trajectory" in profile["engine_profiles"]["md"]["output_roles"]
@@ -2608,11 +2584,8 @@ def test_remote_task_layout_policy_keeps_shared_shape_and_engine_differences(
             2,
         )
         assert planned["status"] == "ok"
-        assert planned["plan"]["workdir"] == (
-            "/home/gengzi/yzw/gaussian/projects/"
-            "benzaldehyde_rxn/screen_01/h2_opt_freq/opt_freq/run_001"
-        )
-        assert planned["plan"]["directories"]["input"].endswith("/input")
+        assert planned["plan"]["workdir"] == "/home/gengzi/yzw/calculations/h2_opt_freq_01"
+        assert set(planned["plan"]["directories"]) == {"calculations", "analyses", "exports"}
 
         audit = call_mcp_tool(
             process,
@@ -2659,7 +2632,7 @@ def test_remote_task_layout_policy_keeps_shared_shape_and_engine_differences(
             tmp_path / "authorization.materialize.yaml",
             command=blocked["command_candidate"],
             scope=str(local_root),
-            expected_artifacts=["layout_policy.json"],
+            expected_artifacts=[],
         )
 
         materialized = call_mcp_tool(
@@ -2672,12 +2645,10 @@ def test_remote_task_layout_policy_keeps_shared_shape_and_engine_differences(
             5,
         )
         assert materialized["status"] == "ok"
-        manifest_path = Path(materialized["manifest_path"])
-        assert manifest_path.exists()
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        assert manifest["engine"] == "vasp"
-        assert manifest["publication_ready"] is False
-        assert (Path(materialized["plan"]["plan"]["directories"]["input"])).is_dir()
+        assert "manifest_path" not in materialized
+        assert not list(local_root.rglob("layout_policy.json"))
+        assert Path(materialized["plan"]["plan"]["workdir"]).is_dir()
+        assert (local_root / "analyses").is_dir()
     finally:
         process.kill()
 

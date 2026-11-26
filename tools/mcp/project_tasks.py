@@ -34,6 +34,9 @@ from task_record_storage import (
 )
 
 CONTEXT_FIELDS = (
+    "display_name",
+    "remote_name",
+    "local_bundle_dir",
     "engine",
     "backend",
     "target",
@@ -390,7 +393,8 @@ def _calculation_id(record: JsonDict) -> str | None:
             )
             if key in context
         },
-        "directory": context.get("remote_workdir") or context.get("workdir"),
+        "directory": (record.get("calculation_origin") or {}).get("directory")
+        or context.get("remote_workdir") or context.get("workdir"),
         "jobs": jobs,
         "inputs": inputs,
         **({"mlip_batch": {
@@ -398,6 +402,9 @@ def _calculation_id(record: JsonDict) -> str | None:
             "manifest_sha256": batch["result_summary"].get("manifest_sha256"),
         }} if batch else {}),
     }
+    for key, value in (record.get("calculation_origin") or {}).get("context_paths", {}).items():
+        if key in identity["context"]:
+            identity["context"][key] = value
     digest = hashlib.sha256(
         json.dumps(identity, sort_keys=True, ensure_ascii=True, allow_nan=False).encode("utf-8")
     ).hexdigest()
@@ -1091,6 +1098,10 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         }
     elif previous.get("mlip_batch"):
         record["mlip_batch"] = deepcopy(previous["mlip_batch"])
+    if previous.get("calculation_origin"):
+        record["calculation_origin"] = deepcopy(previous["calculation_origin"])
+    if result.get("lineage") or previous.get("lineage"):
+        record["lineage"] = deepcopy(result.get("lineage") or previous["lineage"])
     record["calculation_id"] = _calculation_id(record)
     from vasp_retained_collection import retain_vasp_collection
 
@@ -1466,6 +1477,8 @@ def project_task_call(handler):
     @wraps(handler)
     def tracked(arguments):
         action = handler.__name__.rsplit("_", 1)[-1]
+        if arguments.get("task_id") and not arguments.get("project_root"):
+            arguments = {**arguments, "project_root": os.environ.get("CHEM_COMPUTE_PROJECT_ROOT") or str(Path.cwd())}
         background_monitor_fields = (
             "background_monitor",
             "codex_thread_id",
@@ -1733,6 +1746,14 @@ def project_task_call(handler):
                     execution_mode=mode,
                 ),
             )
+        if hydrated.get("project_root") and hydrated.get("task_id") and action in {"prepare", "submit"}:
+            try:
+                from project_layout import bind_project_paths
+
+                if not (record and record.get("job_ids") and not execute):
+                    hydrated = bind_project_paths(hydrated, action=action, record=record, persist=execute)
+            except (ValueError, OSError) as exc:
+                return finish(hydrated, early_failure(exc))
         if action == "submit" and execute:
             directory, _project = task_directory(hydrated)
             directory.mkdir(parents=True, exist_ok=True)
@@ -1947,6 +1968,13 @@ def project_task_call(handler):
                     }
         if record:
             result["context_restored"] = True
+        if execute and result.get("task_record_ref"):
+            try:
+                from project_layout import update_overview
+
+                update_overview(hydrated)
+            except (ValueError, OSError) as exc:
+                result["overview_update_error"] = type(exc).__name__ + ":" + str(exc)
         return finish(hydrated, result)
 
     return tracked
@@ -2033,6 +2061,17 @@ def project_task_tools(executor, *, facade=None):
         ]
 
     def listing(arguments):
+        if arguments.get("view") in {"layout", "organize"}:
+            from project_layout_migration import inventory, organize_project
+
+            if arguments["view"] == "layout":
+                from project_layout import LOCAL_DIRECTORIES, REMOTE_DIRECTORIES, layout_state
+
+                _, _, current = layout_state(arguments, read_only=True)
+                return {"status": "ok", "inventory": inventory(arguments["project_root"]),
+                        "local_directories": list(LOCAL_DIRECTORIES), "remote_directories": list(REMOTE_DIRECTORIES),
+                        "max_directory_depth": 3, "bindings": current.payload if current else {}}
+            return organize_project(arguments, executor=executor)
         if arguments.get("view") == "compact":
             return compact_context(arguments)
         if arguments.get("record_ref"):
@@ -2560,6 +2599,11 @@ def project_task_tools(executor, *, facade=None):
         source, record = hydrate_task(arguments)
         if not record:
             return blocked("task_record_missing")
+        from project_layout import recovery_paths
+
+        paths = recovery_paths(source, arguments)
+        arguments = {**arguments, "new_remote_workdir": paths.get("remote_workdir"),
+                     "_recovery_workdir": paths["workdir"]}
         if arguments.get("recovery_mode", "original") != "original":
             from project_vasp import recover_remote_geometry
 
@@ -2569,9 +2613,7 @@ def project_task_tools(executor, *, facade=None):
             return blocked("new_task_identity_required")
         # Validate task id and project before creating anything.
         _, project = task_directory({**source, "task_id": new_id})
-        destination = project / new_id
-        if destination.exists() or destination.is_symlink():
-            return blocked("recovery_destination_exists")
+        destination = Path(paths["workdir"])
         remote = str(arguments.get("new_remote_workdir") or "")
         old_remote = str(source.get("remote_workdir") or "")
         root = str(source.get("remote_root") or "")
@@ -2623,9 +2665,14 @@ def project_task_tools(executor, *, facade=None):
                 "input_files": [name for name, _ in inputs],
                 "submission_performed": False,
             }
-        destination.mkdir(parents=False, exist_ok=False)
+        destination.mkdir(parents=True, exist_ok=True)
         for name, data in inputs:
-            write_new_bytes(destination / name, data)
+            path = destination / name
+            if path.exists():
+                if path.is_symlink() or path.read_bytes() != data:
+                    return blocked("recovery_destination_content_mismatch")
+            else:
+                write_new_bytes(path, data)
         next_args = {
             **{
                 key: source[key]
@@ -2638,7 +2685,12 @@ def project_task_tools(executor, *, facade=None):
             "remote_workdir": remote,
         }
         receipt = save_task_event(
-            next_args, action="recover_inputs", result={"status": "inputs_recovered", "job_ids": []}
+            next_args, action="recover_inputs", result={
+                "status": "inputs_recovered", "job_ids": [],
+                "lineage": {"parent_task_id": record["task_id"],
+                            "parent_calculation_id": _calculation_id(record),
+                            "reason": arguments.get("input_revision_reason") or "original_inputs"},
+            }
         )
         return {
             "status": "inputs_recovered",
@@ -2706,7 +2758,21 @@ def project_task_tools(executor, *, facade=None):
                     "project_root": {"type": "string"},
                     "task_id": {"type": "string", "minLength": 1},
                     "record_ref": {"type": "string"},
-                    "view": {"type": "string", "enum": ["summary", "full", "history", "compact", "annotate", "export"]},
+                    "view": {"type": "string", "enum": ["summary", "full", "history", "compact", "annotate", "export", "layout", "organize"]},
+                    "execute": {"type": "boolean", "default": False},
+                    "layout_moves": {"type": "array", "items": {"type": "object", "properties": {
+                        "source": {"type": "string"}, "destination": {"type": "string"},
+                        "reason": {"type": "string", "minLength": 1}, "archive": {"type": "boolean"},
+                    }, "required": ["source", "destination", "reason"], "additionalProperties": False}},
+                    "legacy_record_paths": {"type": "array", "items": {"type": "string"}},
+                    "reference_files": {"type": "array", "items": {"type": "string"}, "description": "Current manifests/links to rebind. Original text is retained in the migration record; historical evidence is unchanged."},
+                    "remote_layout_moves": {"type": "array", "items": {"type": "object", "properties": {
+                        "source": {"type": "string"}, "destination": {"type": "string"},
+                        "reason": {"type": "string", "minLength": 1},
+                    }, "required": ["source", "destination", "reason"], "additionalProperties": False}},
+                    "remote_root": {"type": "string"}, "target": {"type": "string"},
+                    "engine": {"type": "string"}, "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
                     "note": {"type": "string", "maxLength": 100000},
                     "evidence_refs": {"type": "array", "items": {"type": "string"}, "maxItems": 100},
                     "export_path": {"type": "string", "description": "Only for an explicitly requested export."},

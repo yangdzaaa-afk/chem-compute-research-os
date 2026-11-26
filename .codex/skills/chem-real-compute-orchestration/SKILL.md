@@ -39,6 +39,26 @@ This skill applies before any real:
 - remote file mutation or artifact transfer
 - database, object-store, vector-store, or queue-worker side effect
 
+## Project Material Layout
+
+For MCP-managed projects, keep the existing project root and use only these local top-level names:
+`00_项目概览.md`, `01_资料`, `02_模型`, `03_计算`, `04_分析`, `05_成果`, `06_脚本`, `回收站`, `.chem-compute`.
+Keep literature PDFs in Zotero; save references/links in `01_资料`. Use readable system/purpose names,
+model versions under `02_模型/<system>/版本01`, sibling runs under `03_计算/<system_purpose_01>`,
+and sibling analysis versions under `04_分析/<object_purpose_版本01>`. Tables delivered to the user default to XLSX.
+Supply the stable `display_name` and English `remote_name` on first prepare/submit; reuse their database binding.
+Remote projects use `calculations/<english_run_01>`, `analyses/<english_analysis_01>`, and `exports`.
+Place native input/output files directly in the run; no engine/projects/campaign nesting or role wrappers.
+All directories including hidden ones must fit three levels below the project root; reserve level three for
+model versions, NEB images and real dependencies. Use recover/advance for new sibling runs and inherit only required files.
+Collect into the bound run; reuse identical bytes, preserve conflicts, and keep temporary observations separate.
+For reorganization, use the existing project_tasks `view=layout/organize` and its mapping preview, legacy import,
+reference update and resumable database journal. Preserve human overview content and historical evidence.
+Move retired local project material to `回收站/<date_purpose>/...`; never empty it or discover it as an input.
+Archive and verify deep retired trees when necessary. Keep active job/monitor paths stable and list pending moves.
+Do not report takeover complete while unresolved material or pending moves remain. Reorganization is performed only
+when requested; program development uses isolated samples rather than moving the user's live projects.
+
 ## Updated User Authorization
 
 The user's latest applicable instruction can revise an earlier authorization. Natural-language authorization in the conversation is sufficient for ordinary work; a ticket records it and cannot overrule it. Do not ask again for an adjustment the user has already authorized. Distinguish an explicit user limit from a resource choice or conservative default previously selected by the agent. Update only the dimensions the user changed and retain the remaining scope.

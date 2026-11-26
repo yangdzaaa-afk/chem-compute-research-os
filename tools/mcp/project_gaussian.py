@@ -124,7 +124,7 @@ def prepare_molecular_input(arguments, executor):
         return {"status": "blocked", "blockers": request_blockers}, info
     project = Path(arguments["project_root"]).resolve()
     local_source = Path(
-        arguments.get("local_bundle_dir") or Path(arguments["workdir"]) / "input-bundle"
+        arguments.get("local_bundle_dir") or Path(arguments["workdir"])
     )
     local = local_source.resolve()
     if local_source.is_symlink() or not local.is_relative_to(project):
@@ -146,7 +146,7 @@ def prepare_molecular_input(arguments, executor):
             return blocked("molecular_source_missing_or_unsafe")
         if arguments.get("execute") is not True:
             return {"status": "planned", "can_submit": False, "blockers": []}, info
-        with tempfile.TemporaryDirectory(prefix=".molecular-prepare-", dir=project) as temporary:
+        with tempfile.TemporaryDirectory(prefix="chem-molecular-prepare-") as temporary:
             xyz = Path(temporary) / "geometry.xyz"
             if path:
                 raw = path.read_bytes()
@@ -244,7 +244,7 @@ def prepare_molecular_input(arguments, executor):
                 entries = list(local.iterdir())
                 if any(entry.is_symlink() or not entry.is_file() for entry in entries):
                     return blocked("local_input_bundle_unsafe_entry")
-                if {entry.name for entry in entries} != set(local_contents):
+                if not set(local_contents).issubset({entry.name for entry in entries}):
                     return blocked("local_input_bundle_file_set_mismatch")
                 for filename in local_contents:
                     existing_bytes = (local / filename).read_bytes()

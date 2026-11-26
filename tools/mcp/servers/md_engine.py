@@ -120,6 +120,7 @@ def tools() -> list[ToolSpec]:
                     **GromacsMsdParameters.model_json_schema()["properties"],
                     "analysis_source_path": {"type": "string"},
                     "analysis_output_name": {"type": "string"},
+                    "analysis_dir": {"type": "string"},
                     "analysis_selection": {"type": "string", "minLength": 1, "maxLength": 120},
                     "analysis_index_path": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
@@ -713,6 +714,15 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
                 blockers.append("gromacs_analysis_output_overlaps_source")
         artifact_names = [analysis_output_name] if analysis_output_name else []
 
+    analysis_dir = None
+    if operation == "analyze" and remote_root:
+        from project_layout import directory_path
+
+        try:
+            analysis_dir = str(directory_path(remote_root, arguments.get("analysis_dir")
+                or f"analyses/{Path(remote_workdir).name}_{analysis_kind}_01", role="analyses", remote=True))
+        except ValueError as exc:
+            blockers.append(str(exc))
     plan = {
         "run_id": run_id,
         "operation": operation,
@@ -735,6 +745,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
         "analysis_kind": analysis_kind,
         "analysis_source_path": resolved_analysis_source,
         "analysis_output_name": analysis_output_name,
+        "analysis_dir": analysis_dir,
         "analysis_selection": analysis_selection,
         "analysis_index_path": resolved_analysis_index,
         **energy_window,
@@ -938,6 +949,8 @@ def _gromacs_authorization(arguments: JsonDict, *, plan: JsonDict, operation: st
         remote_paths.append(str(plan["analysis_source_path"]))
     if plan.get("analysis_index_path"):
         remote_paths.append(str(plan["analysis_index_path"]))
+    if plan.get("analysis_dir"):
+        remote_paths.append(str(plan["analysis_dir"]))
     if arguments.get("project_lease_path") and arguments.get("project_operation"):
         return validate_project_lease_scope(
             arguments,
@@ -1186,7 +1199,7 @@ def _gromacs_collect(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
     ]
     present = _parse_gromacs_artifact_manifest(
         str(execution.get("stdout") or ""),
-        remote_workdir=str(plan["remote_workdir"]),
+        remote_workdir=str(plan.get("analysis_dir") or plan["remote_workdir"]),
     )
     status = "BLOCK" if missing else ("ok" if execution.get("status") == "completed" else "failed")
     if project_record is not None:
@@ -1289,7 +1302,7 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
     msd_version_ok = plan["analysis_kind"] != "msd" or supported_gromacs_msd_version(msd_version)
     present = _parse_gromacs_artifact_manifest(
         str(execution.get("stdout") or ""),
-        remote_workdir=str(plan["remote_workdir"]),
+        remote_workdir=str(plan.get("analysis_dir") or plan["remote_workdir"]),
     )
     missing = [
         line.split(" ", 1)[1]
@@ -1330,7 +1343,7 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
         **energy_window,
         **({"gromacs_version": msd_version} if analysis_kind == "msd" else {}),
         "source_path": plan.get("analysis_source_path"),
-        "output_path": posixpath.join(str(plan["remote_workdir"]), output_name),
+        "output_path": posixpath.join(str(plan.get("analysis_dir") or plan["remote_workdir"]), output_name),
         "selection": plan.get("analysis_selection"),
         "analysis_input_identity": input_identity if completed else {},
         "parser_parameters": {
@@ -1399,7 +1412,8 @@ def _gromacs_analyze(arguments: JsonDict, *, plan: JsonDict, run_id: str) -> Jso
 def _gromacs_analysis_command(plan: JsonDict) -> str:
     workdir = str(plan["remote_workdir"])
     source = str(plan["analysis_source_path"])
-    output = posixpath.join(workdir, str(plan["analysis_output_name"]))
+    analysis_dir = str(plan.get("analysis_dir") or workdir)
+    output = posixpath.join(analysis_dir, str(plan["analysis_output_name"]))
     executable = quote_linux(str(plan["executable"]))
     selection = quote_linux(str(plan["analysis_selection"]))
     index_path = plan.get("analysis_index_path")
@@ -1413,8 +1427,13 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         f"resolved_source=$(readlink -f -- {quote_linux(source)})",
         'case "$resolved_source" in "$resolved_workdir"/*) ;; *) exit 64 ;; esac',
         f"test -s {quote_linux(source)}",
-        f"test ! -e {quote_linux(output)}",
         f"test ! -L {quote_linux(output)}",
+        f"mkdir -p -- {quote_linux(analysis_dir)}",
+        f"test \"$(readlink -f -- {quote_linux(analysis_dir)})\" = {quote_linux(analysis_dir)}",
+        f"cd -- {quote_linux(analysis_dir)}",
+        'analysis_temporary=$(mktemp -d /tmp/chem-gromacs-analysis.XXXXXXXX)',
+        'trap \'rm -rf -- "$analysis_temporary"\' EXIT',
+        'analysis_output="$analysis_temporary/result.xvg"',
     ]
     if plan.get("runtime_prefix"):
         lines.extend(
@@ -1462,7 +1481,7 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
     if analysis_kind == "energy":
         command = (
             f"printf '%s\\n' {selection} | {executable} energy"
-            f' -f "$resolved_source" -o {quote_linux(output)} -xvg xmgrace'
+            ' -f "$resolved_source" -o "$analysis_output" -xvg xmgrace'
         )
         for flag, field in (("-b", "analysis_start_ps"), ("-e", "analysis_end_ps")):
             if field in plan:
@@ -1471,7 +1490,7 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         params = plan["rdf_parameters"]
         command = (
             f'{executable} rdf -f "$resolved_source"'
-            f' -s "$resolved_tpr" -o {quote_linux(output)} -xvg xmgrace'
+            ' -s "$resolved_tpr" -o "$analysis_output" -xvg xmgrace'
             f" -ref {quote_linux(GromacsRdfParameters.group_expression(params['analysis_reference']))}"
             f" -sel {quote_linux(GromacsRdfParameters.group_expression(params['analysis_selection']))}"
             f" -bin {params['rdf_bin_width_nm']} -rmax {params['rdf_max_radius_nm']}"
@@ -1485,7 +1504,7 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         params = plan["msd_parameters"]
         command = (
             f'{executable} msd -f "$resolved_source" -s "$resolved_tpr"'
-            f" -o {quote_linux(output)} -xvg xmgrace"
+            ' -o "$analysis_output" -xvg xmgrace'
             f" -sel {quote_linux(GromacsRdfParameters.group_expression(params['analysis_selection']))}"
             f" -b {params['analysis_start_ps']} -e {params['analysis_end_ps']} -tu ps"
             f" -trestart {params['msd_restart_ps']} -maxtau {params['msd_max_lag_ps']}"
@@ -1533,6 +1552,9 @@ def _gromacs_analysis_command(plan: JsonDict) -> str:
         [
             command,
             *after_lines,
+            f'if [ -e {quote_linux(output)} ]; then cmp -s -- "$analysis_output" {quote_linux(output)} || '
+            "{ echo ANALYSIS_OUTPUT_CONTENT_CONFLICT >&2; exit 65; }; "
+            f'else mv -n -- "$analysis_output" {quote_linux(output)}; fi',
             f"if [ -f {quote_linux(output)} ]; then sha256sum {quote_linux(str(plan['analysis_output_name']))}; else printf 'MISSING %s\\n' {quote_linux(str(plan['analysis_output_name']))}; fi",
         ]
     )

@@ -49,7 +49,8 @@ def neb_facade(monkeypatch, tmp_path):
         intermediate_image_count=1,
     )
     path = build_neb_candidate_path(request, interpolate_neb_candidates(request))
-    bundle = project / "neb-inputs"
+    bundle = project / "03_计算" / "Cu111_反应路径_01"
+    bundle.parent.mkdir()
     arguments = {
         "project_root": str(project),
         "task_id": "facade-neb",
@@ -223,7 +224,7 @@ def neb_collection(neb_facade, monkeypatch):
         "target": "cluster.fixture",
         "remote_workdir": "/validation/fixture-neb-collection",
         "artifact_names": names,
-        "local_dir": "results/fixture-neb-collection",
+        "local_dir": "03_计算/fixture_neb_01",
         "analysis_kind": "neb",
         "execute": True,
     }

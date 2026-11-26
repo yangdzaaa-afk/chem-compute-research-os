@@ -83,6 +83,9 @@ def _submit_project_array(arguments, executor, facade):
         from project_tasks import latest_task, task_directory
 
         task_directory(values)
+        from project_layout import bind_project_paths
+
+        values = bind_project_paths(values, action="prepare", persist=execute)
         existing = latest_task(values)
         if (
             execute
@@ -115,6 +118,9 @@ def _submit_project_array(arguments, executor, facade):
         raise ValueError("array_requires_identical_scheduler_context")
     control = arguments.get("array_workdir")
     scoped_paths(prepared[0], str(control or ""))
+    from project_layout import run_path
+
+    run_path(prepared[0]["remote_root"], str(control), remote=True)
     if control in paths:
         raise ValueError("array_control_directory_must_be_distinct")
     for values in prepared:

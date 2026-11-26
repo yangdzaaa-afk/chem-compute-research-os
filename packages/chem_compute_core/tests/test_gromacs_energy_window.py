@@ -118,7 +118,7 @@ def test_energy_without_window_keeps_original_command_and_parameter_shape(monkey
     energy = next(line for line in command.splitlines() if " energy " in line)
     assert energy == (
         r"printf '%s\n' 'Potential' | 'gmx_mpi' energy"
-        " -f \"$resolved_source\" -o '/home/gengzi/yzw/md/task-1/potential.xvg' -xvg xmgrace"
+        ' -f "$resolved_source" -o "$analysis_output" -xvg xmgrace'
     )
     for container in (
         result["plan"],

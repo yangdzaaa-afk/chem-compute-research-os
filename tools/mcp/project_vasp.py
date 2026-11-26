@@ -129,6 +129,10 @@ def stage_remote_inputs(arguments, executor):
                     f"printf '%s  %s\\n' {hashlib.sha256(data).hexdigest()} {quote_linux(workdir + '/' + name)} | sha256sum --status -c -",
                 ]
             )
+    from project_layout import remote_directory_commands, run_path
+
+    run_path(root, workdir, remote=True)
+
     command = "\n".join(
         [
             "set -euo pipefail",
@@ -144,6 +148,7 @@ def stage_remote_inputs(arguments, executor):
             '  probe=$(dirname -- "$probe")',
             'done',
             f"root=$(readlink -f -- {quote_linux(root)})",
+            *remote_directory_commands(root),
             f"path=$(readlink -m -- {quote_linux(workdir)})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
             'created=0',
@@ -189,7 +194,7 @@ def stage_remote_inputs(arguments, executor):
     )
     if arguments.get("execute") is not True:
         return {"status": "planned", "remote_command": command, "readback_verified": False}
-    execution = mutation(arguments, executor, command, paths=[workdir, *sources.values()])
+    execution = mutation(arguments, executor, command, paths=[root, workdir, *sources.values()])
     hashes = {}
     sizes = {}
     staging_reused = None
@@ -263,7 +268,7 @@ def recover_remote_geometry(arguments, source, record, executor):
             **arguments,
             "task_id": new_id,
             "remote_workdir": new,
-            "workdir": str(Path(source["project_root"]) / new_id),
+            "workdir": arguments["_recovery_workdir"],
         }
         for key in ("job_id", "job_ids", "scheduler_workdir", "array_task_index",
                     "expected_remote_hashes", "remote_input_sources", "restart_identity"):
@@ -351,8 +356,8 @@ def recover_remote_geometry(arguments, source, record, executor):
         **arguments,
         "task_id": new_id,
         "remote_workdir": new,
-        "workdir": str(Path(source["project_root"]) / new_id),
-        "local_bundle_dir": str(Path(source["project_root"]) / new_id),
+        "workdir": arguments["_recovery_workdir"],
+        "local_bundle_dir": arguments["_recovery_workdir"],
         "remote_input_sources": {
             name: old + "/" + ("CONTCAR" if name == "POSCAR" else name) for name in INPUTS
         },
@@ -791,10 +796,13 @@ def project_vasp_tools(executor, *, facade=None):
                 required_inputs=advance_inputs,
             )
         new_id = str(values.get("new_task_id") or "")
-        _, project = task_directory({**values, "task_id": new_id})
+        _, _project = task_directory({**values, "task_id": new_id})
         if new_id == values["task_id"] or latest_task({**values, "task_id": new_id}):
             raise ValueError("new_task_identity_required")
-        destination = project / new_id
+        from project_layout import next_stage_paths
+
+        paths = next_stage_paths(values, values, "static" if next_stage == "static" else "phonon")
+        destination = Path(paths["workdir"])
         if destination.exists() or destination.is_symlink():
             raise ValueError("stage_destination_exists")
         updates = dict(values.get("stage_incar_overrides") or {})
@@ -859,7 +867,7 @@ def project_vasp_tools(executor, *, facade=None):
             data["POTCAR"] = (input_directory / "POTCAR").read_bytes()
         else:
             sources["POTCAR"] = str(values["remote_workdir"]).rstrip("/") + "/POTCAR"
-        remote = str(values.get("new_remote_workdir") or "")
+        remote = str(paths.get("remote_workdir") or "")
         scoped_paths(values, remote)
         next_values = {
             key: values[key]
@@ -888,6 +896,8 @@ def project_vasp_tools(executor, *, facade=None):
         }
         next_values.update(
             task_id=new_id,
+            display_name=paths["display_name"],
+            remote_name=paths.get("remote_name"),
             task_family="static" if next_stage == "static" else "phonon",
             workdir=str(destination),
             local_bundle_dir=str(destination),
@@ -925,11 +935,13 @@ def project_vasp_tools(executor, *, facade=None):
                 "missing_incar_parameter_reasons": missing,
                 "submission_performed": False,
             }
-        destination.mkdir(exist_ok=False)
+        destination.mkdir(parents=True, exist_ok=False)
         for name, content in data.items():
             write_new_bytes(destination / name, content)
         save_task_event(
-            next_values, action="prepare", result={"status": "stage_inputs_prepared", "job_ids": []}
+            next_values, action="prepare", result={"status": "stage_inputs_prepared", "job_ids": [],
+                "lineage": {"parent_task_id": values["task_id"], "parent_calculation_id": record.get("calculation_id"),
+                            "reason": "stage_transition:" + next_stage}}
         )
         result = {
             "status": "stage_inputs_prepared",
@@ -1123,7 +1135,7 @@ def project_vasp_tools(executor, *, facade=None):
                     "vasp_version": {"type": "string"},
                     "submit_next": {"type": "boolean"},
                 },
-                required=["task_id", "new_task_id", "new_remote_workdir"],
+                required=["task_id", "new_task_id"],
             ),
             guarded(advance),
         ),

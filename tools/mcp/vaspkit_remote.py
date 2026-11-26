@@ -30,9 +30,9 @@ from servers.vasp import (
 )
 
 
-def analysis_script(*, root, workdir, task, inputs, outputs, timeout):
+def analysis_script(*, root, workdir, task, inputs, outputs, timeout, analysis_dir):
     config = {"root": root, "workdir": workdir, "task": task,
-              "inputs": inputs, "outputs": outputs, "timeout": timeout}
+              "inputs": inputs, "outputs": outputs, "timeout": timeout, "analysis_dir": analysis_dir}
     helpers = remote_python_functions(
         vaspkit_task_error, vaspkit_version_from_output, _run_vaspkit,
         vaspkit_table_summary, vaspkit_band_gap_summary, analyze_on_cluster,
@@ -129,15 +129,25 @@ def analyze_on_cluster(config):
         ):
             raise ValueError("remote_vaspkit_workdir_unavailable_or_unsafe")
         inputs = {}
+        input_identity = {}
         for name in config["inputs"]:
             path = source / name
             if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
                 raise ValueError("remote_vaspkit_input_missing_or_unsafe:" + name)
             stat = path.stat()
             inputs[name] = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            digest = hashlib.sha256()
+            with path.open("rb") as file:
+                for block in iter(lambda: file.read(1024 * 1024), b""):
+                    digest.update(block)
+            input_identity[name] = {"sha256": digest.hexdigest(), "bytes": stat.st_size, "path": str(path)}
         task = config["task"]
         timeout = config["timeout"]
-        scratch = Path(tempfile.mkdtemp(prefix="vaspkit-" + task + "-", dir=str(source)))
+        destination = Path(config["analysis_dir"])
+        if (destination.parent != root / "analyses" or destination.resolve() != destination
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*_\d{2,}", destination.name)):
+            raise ValueError("remote_vaspkit_analysis_directory_invalid")
+        scratch = Path(tempfile.mkdtemp(prefix="chem-vaspkit-" + task + "-"))
         for name in inputs:
             (scratch / name).symlink_to(source / name)
         output = _run_vaspkit(scratch, ["vaspkit", "-task", task], timeout=timeout)
@@ -156,7 +166,8 @@ def analyze_on_cluster(config):
             if summary is None:
                 raise ValueError("vaspkit_band_gap_summary_not_parseable")
             return {"status": "completed", "version": version, "artifacts": [],
-                    "analysis_summary": summary, "files_written": False, "exit_code": 0}
+                    "analysis_summary": summary, "files_written": False, "exit_code": 0,
+                    "input_identity": input_identity}
         expected = config["outputs"]
         if task == "116":
             with (source / "INCAR").open(encoding="utf-8", errors="replace") as incar:
@@ -181,16 +192,34 @@ def analyze_on_cluster(config):
                     digest.update(block)
             artifacts.append({"name": name, "path": str(path), "size": path.stat().st_size,
                               "sha256": digest.hexdigest(), "summary": summary, "exists": True})
-        # Retain the checked tables and discard the staging links and ancillary files.
-        for entry in scratch.iterdir():
-            if entry.name not in expected:
-                if entry.is_dir() and not entry.is_symlink():
-                    shutil.rmtree(str(entry))
-                else:
-                    entry.unlink()
-        keep = True
+        destination.parent.mkdir(exist_ok=True)
+        destination.mkdir(exist_ok=True)
+        for item in artifacts:
+            path = destination / item["name"]
+            if path.exists() or path.is_symlink():
+                if path.is_symlink() or not path.is_file():
+                    raise ValueError("remote_vaspkit_analysis_destination_conflict")
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                if digest != item["sha256"]:
+                    raise ValueError("remote_vaspkit_analysis_destination_conflict")
+            else:
+                try:
+                    with path.open("xb") as output_file, Path(item["path"]).open("rb") as input_file:
+                        shutil.copyfileobj(input_file, output_file)
+                except FileExistsError:
+                    if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+                        raise ValueError("remote_vaspkit_analysis_destination_conflict") from None
+            item["path"] = str(path)
+            readback = hashlib.sha256()
+            with path.open("rb") as output_file:
+                for block in iter(lambda: output_file.read(1024 * 1024), b""):
+                    readback.update(block)
+            if readback.hexdigest() != item["sha256"]:
+                raise ValueError("remote_vaspkit_analysis_readback_conflict")
         return {"status": "completed", "version": version, "artifacts": artifacts,
-                "files_written": True, "exit_code": 0, "output_dir": str(scratch)}
+                "files_written": True, "exit_code": 0, "output_dir": str(destination),
+                "source_dir": str(source), "task": task, "temporary_cleanup": "removed",
+                "input_identity": input_identity}
     except (ValueError, IndexError, OSError) as exc:
         detail = str(exc)
         blocker = detail if re.fullmatch(r"[a-z][a-zA-Z0-9_:.]+", detail) else "remote_vaspkit_analysis_failed"

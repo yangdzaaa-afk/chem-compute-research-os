@@ -97,6 +97,10 @@ def workflow_control(arguments):
             for index, stage in enumerate(stages):
                 task_directory({**context, "task_id": stage["task_id"]})
                 scoped_paths(context, stage["remote_workdir"])
+                if index:
+                    from project_layout import run_path
+
+                    run_path(context["remote_root"], stage["remote_workdir"], remote=True)
                 identity = (context["target"], stage["remote_workdir"])
                 if identity in seen or stage["task_id"] in task_ids:
                     raise ValueError("workflow_stage_directory_reused")
@@ -230,14 +234,10 @@ def tick(directory, state, facade, task_tools):
             ):
                 raise ValueError("upstream_scheduler_failed")
             if not branch.get("source_dir"):
-                source = (
-                    Path(args["project_root"])
-                    / "workflow-outputs"
-                    / directory.parent.name
-                    / current["task_id"]
-                )
-                # A unique immutable collection attempt avoids overwrites after interruption.
-                source = source / uuid.uuid4().hex
+                from project_layout import allocate_run
+
+                source = Path(allocate_run({k: v for k, v in args.items()
+                                            if k not in {"workdir", "local_bundle_dir"}})["local"])
                 collected = facade["collect"](
                     {
                         **args,

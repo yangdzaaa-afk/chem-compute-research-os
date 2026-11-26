@@ -115,7 +115,8 @@ def call_with_output_guard(handler: Callable[..., JsonDict], arguments: JsonDict
     if destination.exists() or destination.is_symlink():
         return {"status": "BLOCK", "blockers": ["local_output_exists"]}
     destination.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".chem-output-", dir=destination.parent))
+    staging_root = Path(arguments.get("project_root") or os.environ.get("CHEM_COMPUTE_PROJECT_ROOT") or destination.parent)
+    staging = Path(tempfile.mkdtemp(prefix=".chem-output-", dir=staging_root))
     staged = staging / destination.name
     result = handler({**arguments, "output_path": str(staged)})
     status = str(result.get("status", "")).lower()
@@ -221,14 +222,29 @@ def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:
         paths = [workdir / name for name in ("INCAR", "KPOINTS", "runbook.md", "POSCAR", "POTCAR")]
     elif arguments.get("output_path"):
         paths = [Path(str(arguments["output_path"]))]
-    if not paths:
+    output_dir = Path(str(arguments["output_dir"])) if arguments.get("output_dir") else None
+    if not paths and output_dir is None:
         return None
     try:
         project = resolve_project_root(optional_string(arguments.get("project_root")))
     except AuthorizationTicketRootPolicyError as exc:
         return {"status": "BLOCK", "blockers": [exc.code]}
+    if output_dir is not None and (project / "00_项目概览.md").is_file():
+        from project_layout import directory_path
+
+        try:
+            directory_path(project, output_dir)
+        except ValueError as exc:
+            return {"status": "BLOCK", "blockers": [str(exc)]}
     for path in paths:
         resolved = path.resolve()
+        if (project / "00_项目概览.md").is_file() and (project / "03_计算").is_dir():
+            from project_layout import material_path
+
+            try:
+                material_path(project, path)
+            except ValueError as exc:
+                return {"status": "BLOCK", "blockers": [str(exc)]}
         if not resolved.is_relative_to(project):
             return {"status": "BLOCK", "blockers": ["local_output_outside_project"]}
         if tool == "vasp_input_bundle_compile":

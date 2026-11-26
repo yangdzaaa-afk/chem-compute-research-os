@@ -18,6 +18,7 @@ def setup(monkeypatch, tmp_path):
     root.mkdir()
     remote = tmp_path / "remote"
     remote.mkdir()
+    (remote / "calculations").mkdir()
     (tmp_path / "evidence").mkdir()
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path / "evidence"))
     monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "assist")
@@ -29,7 +30,7 @@ def setup(monkeypatch, tmp_path):
         "backend": "remote",
         "target": "test-cluster",
         "remote_root": str(remote),
-        "remote_workdir": str(remote / "molecule"),
+        "remote_workdir": str(remote / "calculations" / "water_sp_01"),
         "input_file": "water.gjf",
         "task_family": "static",
         "input_bundle_arguments": {"smiles": "O"},
@@ -419,9 +420,9 @@ def test_staging_refuses_overwrite_scope_denial_and_false_readback(
     if damage == "symlink_parent":
         outside = source.parent.parent / "outside"
         outside.mkdir()
-        link = remote.parent / "link"
+        link = remote.parent
+        link.rmdir()
         link.symlink_to(outside, target_is_directory=True)
-        args["remote_workdir"] = str(link / "escape")
     monkeypatch.setattr(
         stage,
         "validate_project_lease_scope",
@@ -451,7 +452,7 @@ def test_staging_refuses_overwrite_scope_denial_and_false_readback(
     if damage == "existing":
         assert (remote / "water.gjf").read_text() == "keep previous input\n"
     if damage == "symlink_parent":
-        assert not (outside / "escape").exists()
+        assert not (outside / remote.name).exists()
 
 
 @pytest.mark.parametrize("damage", ["extra_file", "changed_file", "symlink_file"])
@@ -621,7 +622,7 @@ def test_local_gaussian_bundle_retry_blocks_changed_tree_before_staging(
     setup, monkeypatch, damage
 ):
     server, args = setup
-    args["local_bundle_dir"] = str(Path(args["project_root"]) / "input-bundle")
+    args["local_bundle_dir"] = str(Path(args["project_root"]) / "03_计算" / "water_单点计算_01")
     args["project_lease_path"] = "fixture"
     module = importlib.import_module("project_gaussian")
     monkeypatch.setattr(
@@ -662,7 +663,7 @@ def test_local_gaussian_bundle_retry_blocks_changed_tree_before_staging(
         input_file.symlink_to(target)
     second = server.chem_compute_project_prepare(args)
     assert second["blockers"], second
-    assert len(stage_calls) == 1
+    assert len(stage_calls) == (2 if damage == "extra_file" else 1)
     if damage == "extra_file":
         assert (local / "extra.txt").read_text() == "preserve me\n"
         assert {entry.name for entry in local.iterdir()} == before_names | {"extra.txt"}
@@ -670,7 +671,7 @@ def test_local_gaussian_bundle_retry_blocks_changed_tree_before_staging(
 
 def test_gaussian_prepare_denied_lease_does_not_write_local_bundle(setup, monkeypatch):
     server, args = setup
-    local = Path(args["project_root"]) / "input-bundle"
+    local = Path(args["project_root"]) / "03_计算" / "water_单点计算_01"
     args["local_bundle_dir"] = str(local)
     args["project_lease_path"] = "fixture"
     module = importlib.import_module("project_gaussian")

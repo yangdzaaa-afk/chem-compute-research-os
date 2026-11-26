@@ -129,7 +129,7 @@ def worker_state(args):
                     },
                     {
                         "task_id": "next",
-                        "remote_workdir": args["remote_root"] + "/next",
+                        "remote_workdir": args["remote_root"] + "/calculations/Cu111_static_02",
                         "stage": "static",
                         "stage_incar_overrides": {"IBRION": -1},
                     },
@@ -167,7 +167,7 @@ def test_worker_advances_completed_branch_and_never_repeats_after_crash(project,
     def advance(values):
         calls.append(values)
         save_task_event(
-            {**args, "task_id": "next", "remote_workdir": args["remote_root"] + "/next"},
+            {**args, "task_id": "next", "remote_workdir": args["remote_root"] + "/calculations/Cu111_static_02"},
             action="submit",
             result={"status": "submitted", "job_id": "124"},
         )
@@ -200,7 +200,7 @@ def test_worker_restores_current_stage_remote_hashes_instead_of_branch_initial_h
     current = {
         **args,
         "task_id": "next",
-        "remote_workdir": args["remote_root"] + "/next",
+        "remote_workdir": args["remote_root"] + "/calculations/Cu111_static_02",
         "expected_remote_hashes": current_hashes,
     }
     save_task_event(current, action="submit", result={"status": "submitted", "job_id": "124"})
@@ -449,10 +449,10 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(
         "background_monitor": True,
         "codex_thread_id": "thread.array",
         "array_concurrency": 1,
-        "array_workdir": args["remote_root"] + "/control",
+        "array_workdir": args["remote_root"] + "/calculations/array_control_01",
         "tasks": [
-            {"task_id": "a", "remote_workdir": args["remote_root"] + "/a"},
-            {"task_id": "b", "remote_workdir": args["remote_root"] + "/b"},
+            {"task_id": "a", "remote_workdir": args["remote_root"] + "/calculations/Cu111_static_01"},
+            {"task_id": "b", "remote_workdir": args["remote_root"] + "/calculations/Cu111_static_02"},
         ],
     }
 
@@ -489,7 +489,7 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", preview)
     if submit_state == "start_blocked":
         def deny_second_start(record):
-            if record["event"] == "started" and record["task_path"].endswith("/b"):
+            if record["event"] == "started" and record["task_path"].endswith("/Cu111_static_02"):
                 return {"status": "denied"}
             return authorization.record_project_execution(record)
 
@@ -565,10 +565,10 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(
     failed_registration = project_array.submit_project_array(
         {
             **values,
-            "array_workdir": args["remote_root"] + "/control-second",
+            "array_workdir": args["remote_root"] + "/calculations/array_control_02",
             "tasks": [
-                {"task_id": "c", "remote_workdir": args["remote_root"] + "/c"},
-                {"task_id": "d", "remote_workdir": args["remote_root"] + "/d"},
+                {"task_id": "c", "remote_workdir": args["remote_root"] + "/calculations/Cu111_static_03"},
+                {"task_id": "d", "remote_workdir": args["remote_root"] + "/calculations/Cu111_static_04"},
             ],
         },
         executor,
@@ -721,7 +721,7 @@ def test_worker_rechecks_revoked_lease_at_successor_submission(project, tmp_path
     def advance(values):
         return server.chem_compute_project_submit(
             {
-                **args,
+                **{k: v for k, v in args.items() if k not in {"workdir", "local_bundle_dir"}},
                 "execute": True,
                 "task_id": values["new_task_id"],
                 "remote_workdir": values["new_remote_workdir"],

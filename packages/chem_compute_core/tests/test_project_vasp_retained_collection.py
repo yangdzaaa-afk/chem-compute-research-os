@@ -34,7 +34,7 @@ def retained_case(request, monkeypatch, tmp_path):
         "target": "cluster.fixture",
         "remote_workdir": "/validation/retained-vasp",
         "artifact_names": ["OUTCAR"],
-        "local_dir": "results/retained-vasp",
+        "local_dir": "03_计算/Cu111_static_01",
         "execute": True,
     }
     import project_tasks
@@ -54,7 +54,7 @@ def retained_case(request, monkeypatch, tmp_path):
         arguments=arguments,
         calls=calls,
         tasks=project_tasks,
-        file=project / "results/retained-vasp/OUTCAR",
+        file=project / "03_计算/Cu111_static_01/OUTCAR",
         parser_hook=None,
         parser_failed=False,
         real_delegate=server.lifecycle_delegate_tool,
@@ -431,15 +431,15 @@ def test_new_explicit_collection_directory_does_not_follow_old_directory_symlink
     old_directory.rename(original_directory)
     old_directory.symlink_to(original_directory, target_is_directory=True)
     before = list(case.calls)
-    result = _analyze(case, local_dir="results/new-safe")
+    result = _analyze(case, local_dir="03_计算/Cu111_static_02")
     _parsed(result)
     subsequent = case.calls[len(before) :]
     assert subsequent.count("transfer") == 1 and subsequent.count("parser") == 1
     assert old_directory.is_symlink()
-    assert (case.project / "results/new-safe/OUTCAR").read_bytes() == case.file.read_bytes()
+    assert (case.project / "03_计算/Cu111_static_02/OUTCAR").read_bytes() == case.file.read_bytes()
     assert (
         case.tasks.latest_task(case.arguments)["retained_vasp_collection"]["directory_relative"]
-        == "results/new-safe"
+        == "03_计算/Cu111_static_02"
     )
 
 

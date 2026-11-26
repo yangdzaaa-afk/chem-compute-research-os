@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -522,7 +521,10 @@ def test_gromacs_configured_daily_submit_persists_real_receipts(tmp_path, monkey
     )
     assert result["status"] == "submitted", result
     assert result["execution_record"]["status"] == "ok"
-    rows = [json.loads(p.read_text()) for p in sorted(evidence.rglob("*.json"))]
+    from project_tasks import _task_authority_store
+
+    rows = [item.payload for item in _task_authority_store({"project_root": str(project)}).read_scope("daily_execution", limit=100)]
+    rows.sort(key=lambda row: row["recorded_at_ns"])
     assert [row["status"] for row in rows] == ["started", "submitted"]
     assert {row["execution_mode"] for row in rows} == {mode}
     assert rows[-1]["job_id"] == "12345"
@@ -705,7 +707,7 @@ def test_gromacs_controlled_analyze_builds_cluster_energy_command_and_manifest(
     assert "energy" in command and "gmx_mpi" in command
     assert "nvt.edr" in command
     assert "potential.xvg" in command
-    assert "test ! -e" in command
+    assert 'analysis_output=' in command and 'cmp -s' in command
     assert "Potential" in command
     assert calls[0]["side_effect_level"] == "P4_remote_file_write"
 
