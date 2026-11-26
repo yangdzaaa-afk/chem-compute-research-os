@@ -42,6 +42,7 @@
 ## 开发流程
 
 - 默认走最短路径：复现问题 → 最小修改 → 一个聚焦测试 → 改动文件的 ruff 检查 → 提交。
+- 产品源码修改通过聚焦测试后，提交改动并用 `tools/codex_install.py install --install-root <当前已绑定的 Chem Compute 安装目录> --overwrite` 同步本机安装副本，随后运行 `verify`。保持现有 Codex MCP 配置和入口不变；目标是 manager/release 布局时遵循其现有升级流程。
 - 不更新 `docs/execution/` 下的任务登记、日志、台账、能力登记、证据表；这些已归档为历史记录。提交说明和最终汇报就是记录。
 - 不默认运行全量 pytest、全仓库 pre-commit、设计索引重建。
 - Chem MCP 行为以当前源码测试为准；已安装副本需要重新安装后才能作为证据。

@@ -23,60 +23,65 @@ _TAG = re.compile(r"[A-Z][A-Z0-9_]*(?:/[A-Z][A-Z0-9_]*)*")
 _CHINESE = re.compile(r"[\u3400-\u9fff]")
 _RULE = "# " + "─" * 72
 _MISSING = "缺少本任务的选值依据"
-RELAXATION_INCAR_TEMPLATE_VERSION = "group-relaxation-v1"
-_RELAXATION_SECTIONS = (
-    ("Initial parameters / I/O", "", "SYSTEM NCORE ISTART ICHARG LWAVE LCHARG LVTOT LVHAR LELF LORBIT"),
-    (
-        "Electronic Relaxation",
-        "",
-        "ENCUT ISMEAR SIGMA EDIFF NELMIN NELM GGA LREAL ALGO PREC ADDGRID ISYM "
-        "AMIX BMIX AMIX_MAG BMIX_MAG MAXMIX",
-    ),
-    ("Magnetic parameters", "", "ISPIN NUPDOWN VOSKOWN MAGMOM LSORBIT"),
-    ("Geometry opt parameters", "", "EDIFFG IBRION POTIM NSW ISIF NFREE"),
-    ("DFT +U", "", "LDAU LDAUTYPE LDAUL LDAUU LDAUJ LDAUPRINT LMAXMIX"),
-    ("Dispersion", "", "IVDW"),
-)
-_RELAXATION_TEMPLATE_NOTES = {
-    "NCORE": "按 MPI ranks 与 KPAR 布局设置。",
-    "MAGMOM": "需要自旋极化时按 POSCAR 顺序提供初始磁矩。",
-    "POTIM": "组内模板的共轭梯度起始示例为 0.2，按优化器与体系选择。",
-    "LDAU": "采用 DFT +U 时，按元素顺序配置 U/J 设置。",
-    "IVDW": "按项目选用的色散方法设置，同组比较保持一致。",
-}
-_RELAXATION_ENGLISH_COMMENTS = {
-    "SYSTEM": "Label for this calculation",
-    "NCORE": "Number of MPI ranks that work on an individual orbital",
-    "ISTART": "Whether to read the WAVECAR file",
-    "ICHARG": "How VASP constructs the initial charge density",
-    "LWAVE": "Whether to write the wavefunctions to WAVECAR",
-    "LCHARG": "Whether to write the charge density files",
-    "LVTOT": "Whether to write the total local potential to LOCPOT",
-    "LVHAR": "Whether to write the electrostatic potential to LOCPOT",
-    "LELF": "Whether to write the electron localization function to ELFCAR",
-    "LORBIT": "Output of orbital projections",
-    "ENCUT": "Cutoff energy for the plane-wave basis set in eV",
-    "ISMEAR": "Partial occupation method",
-    "SIGMA": "Width of the smearing in eV",
-    "EDIFF": "Electronic SCF convergence threshold",
-    "NELMIN": "Minimum number of electronic SCF steps",
-    "NELM": "Maximum number of electronic SCF steps",
-    "GGA": "Type of generalized-gradient approximation",
-    "LREAL": "Real-space or reciprocal-space evaluation of projection operators",
-    "ALGO": "Electronic minimization algorithm",
-    "PREC": "Numerical precision mode",
-    "ADDGRID": "Additional support grid for augmentation charges",
-    "ISYM": "Treatment of symmetry",
-    "ISPIN": "Spin polarization",
-    "MAGMOM": "Initial magnetic moments in POSCAR order",
-    "EDIFFG": "Ionic relaxation convergence threshold",
-    "IBRION": "Ionic update algorithm",
-    "POTIM": "Step-width scaling for ionic relaxation or time step for MD",
-    "NSW": "Maximum number of ionic steps",
-    "ISIF": "Stress calculation and degrees of freedom allowed to relax",
-    "LDAU": "Whether to enable DFT +U",
-    "IVDW": "Dispersion correction method",
-}
+TEACHER_INCAR_TEMPLATE_VERSION = "teacher-al2o3-v1"
+# Keep the old name available for callers that imported the relaxation template version.
+RELAXATION_INCAR_TEMPLATE_VERSION = TEACHER_INCAR_TEMPLATE_VERSION
+_TEACHER_INCAR_TEMPLATE = """##### initial parameters I/O #####
+SYSTEM = Al2O3 Cell opt
+NCORE = 16 # number of compute cores that work on an individual orbital
+ISTART = 0 # whether or not to read the WAVECAR file.
+ICHARG = 2 # how VASP constructs the initial charge density.
+LWAVE = .FALSE. # whether the wavefunctions are written to the WAVECAR file
+LCHARG = .FALSE. # LCHARG determines whether the charge densities (files CHGCAR and CHG) are written.
+LVTOT = .FALSE. # whether the total local potential is written to the LOCPOT file
+LVHAR = .FALSE. # whether the electrostatic potential is written to the LOCPOT file
+LELF = .FALSE. # whether to create an ELFCAR file or not.
+LORBIT = 11 # determines whether the PROCAR or PROOUT files are written.
+
+#### Electronic Relaxation ####
+ENCUT = 400 # cutoff energy for the planewave basis set in eV
+ISMEAR = 1 # how the partial occupancies are set for each orbital.
+SIGMA = 0.2 # the width of the smearing in eV.
+EDIFF = 1E-5 # global break condition for the electronic SC-loop
+NELMIN = 5 # specifies the minimum number of electronic SCF steps.
+NELM = 200 # maximum number of electronic SC (selfconsistency) steps
+GGA = PE # type of generalized-gradient-approximation one wishes to use.
+LREAL = Auto # whether the projection operators are evaluated in real-space or in reciprocal space.
+ALGO = Fast # electronic minimisation algorithm
+# PREC = Normal # specifies the "precision"-mode
+# ADDGRID = .TRUE. # whether an additional support grid is used for the evaluation of the augmentation charges
+# ISYM = 0 # determines the way VASP treats symmetry.
+# AMIX = 0.2
+# BMIX = 0.0001
+# AMIX_MAG = 0.8
+# BMIX_MAG = 0.0001
+# MAXMIX| = 40
+
+#### Magnetic parameters ####
+ISPIN = 2
+#NUPDOWN = 0
+#VOSKOWN = 1
+MAGMOM = 64*1
+
+#### Geometry opt parameters ####
+EDIFFG = -0.01 # EDIFFG defines the break condition for the ionic relaxation loop.
+IBRION = 2 # IBRION determines how the ions are updated and moved.
+POTIM = 0.2 # POTIM sets the time step (MD) or step width scaling (ionic relaxations).
+NSW = 3000 # maximum number of ionic steps.
+ISIF = 2 # determines whether the stress tensor is calculated and which principal degrees-of-freedom are allowed to change
+# NFREE = 2
+
+#### DFT +U ####
+#LDAU = .TRUE.
+#LDAUTYPE = 2
+#LDAUL = 2
+#LDAUU = 4
+#LDAUJ = 0
+#LDAUALPHA = 0.0 0.5
+#LDAUPRINT = 2
+#LMAXMIX = 4
+
+IVDW = 11"""
 _SOURCES = {
     "template": "项目任务模板",
     "explicit": "本次调用传入的参数",
@@ -143,9 +148,10 @@ def render_annotated_incar(
     vasp_version: str | None = None,
     parameter_sources: Mapping[str, str] | None = None,
     display_full_catalog: bool = False,
+    use_teacher_template: bool = False,
     use_relaxation_template: bool = False,
 ) -> str:
-    """Write active assignments and pertinent omissions, or replay the historical layout."""
+    """Render active assignments with catalog annotations or the configured template."""
     version = vasp_version or DEFAULT_VASP_VERSION
     if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", version):
         raise ValueError("vasp_version_invalid")
@@ -166,6 +172,14 @@ def render_annotated_incar(
         reasons[key.strip().upper()] = " ".join(value.split())
     sources = {tag.upper(): value for tag, value in (parameter_sources or {}).items()}
     family = _TASK_NAMES.get(task_family.lower(), task_family)
+    if (use_teacher_template or use_relaxation_template) and not display_full_catalog:
+        return _render_teacher_incar(
+            active,
+            task_family=task_family,
+            reasons=reasons,
+            sources=sources,
+            source=source,
+        )
     if display_full_catalog:
         lines = [
             f"# VASP {version} 公开 INCAR 标签目录 · {TAG_CATALOG_DATE} · 任务：{family}",
@@ -186,28 +200,15 @@ def render_annotated_incar(
         lines.insert(1, f"# 注释目录参考 VASP {DEFAULT_VASP_VERSION}；未核验目标 {version} 的版本兼容性。")
         # Version-specific implicit defaults are only established for the catalog version.
         notes = {tag: f"本次省略：{reason}" for tag, reason in reasons.items() if tag not in active}
-    template_sections = (
-        _RELAXATION_SECTIONS if use_relaxation_template and not display_full_catalog else ()
-    )
-    if template_sections:
-        lines.insert(1, f"# 组内弛豫模板 {RELAXATION_INCAR_TEMPLATE_VERSION}")
-        for tag, note in _RELAXATION_TEMPLATE_NOTES.items():
-            if tag not in active:
-                notes[tag] = f"{notes[tag]} {note}" if tag in notes else note
-        for tag in notes.keys() & _RELAXATION_ENGLISH_COMMENTS.keys():
-            notes[tag] = f"{_RELAXATION_ENGLISH_COMMENTS[tag]} | {notes[tag]}"
     emitted: set[str] = set()
     noted: set[str] = set()
-    for index, (heading, omitted, tag_text) in enumerate((*template_sections, *INCAR_TAG_GROUPS)):
+    for heading, omitted, tag_text in INCAR_TAG_GROUPS:
         catalog_tags = tag_text.split()
         catalog_lookup = {tag.upper() for tag in catalog_tags}
-        if index < len(template_sections):
-            group_active = [tag for tag in catalog_tags if tag in active]
-        else:
-            group_active = [
-                tag for tag in active
-                if tag not in emitted and _lookup_group_tag(tag).upper() in catalog_lookup
-            ]
+        group_active = [
+            tag for tag in active
+            if tag not in emitted and _lookup_group_tag(tag).upper() in catalog_lookup
+        ]
         group_notes = [
             tag for tag in notes if tag not in noted and _lookup_group_tag(tag).upper() in catalog_lookup
         ]
@@ -217,12 +218,7 @@ def render_annotated_incar(
             lines.extend(("", f"# ── {heading} ──"))
         for tag in group_active:
             lines.append(
-                _active_line(
-                    tag, active[tag], task_family, reasons, sources.get(tag, source),
-                    english_comment=(
-                        _RELAXATION_ENGLISH_COMMENTS.get(tag) if template_sections else None
-                    ),
-                )
+                _active_line(tag, active[tag], task_family, reasons, sources.get(tag, source))
             )
         emitted.update(group_active)
         if display_full_catalog:
@@ -245,6 +241,56 @@ def render_annotated_incar(
                 _active_line(tag, active[tag], task_family, reasons, sources.get(tag, source))
             )
         lines.extend(f"# {tag}  # {notes[tag]}" for tag in sorted(remaining_notes))
+    return "\n".join(lines) + "\n"
+
+
+def _render_teacher_incar(
+    active: Mapping[str, str],
+    *,
+    task_family: str,
+    reasons: Mapping[str, str],
+    sources: Mapping[str, str],
+    source: str,
+) -> str:
+    lines = []
+    template_tags: set[str] = set()
+    for line in _TEACHER_INCAR_TEMPLATE.splitlines():
+        match = re.match(r"^(?P<indent>\s*)(?P<comment>#\s*)?(?P<assignment>.*)$", line)
+        if match is None:
+            lines.append(line)
+            continue
+        assignment = match["assignment"]
+        left, separator, right = assignment.partition("=")
+        template_tag = left.strip()
+        tag = "MAXMIX" if template_tag == "MAXMIX|" else template_tag
+        if not separator or not _TAG.fullmatch(tag):
+            lines.append(line)
+            continue
+        template_tags.add(tag)
+        if tag not in active:
+            lines.append(
+                line if match["comment"] else f"{match['indent']}#{assignment}"
+            )
+            continue
+        value_text, comment_marker, inline_comment = right.partition("#")
+        value_match = re.fullmatch(r"(?P<prefix>\s*)(?P<value>.*?)(?P<suffix>\s*)", value_text)
+        if value_match is None:
+            lines.append(line)
+            continue
+        rendered_left = left.replace("|", "", 1) if template_tag == "MAXMIX|" else left
+        rendered_assignment = (
+            f"{rendered_left}={value_match['prefix']}{active[tag]}{value_match['suffix']}"
+            f"{comment_marker}{inline_comment}"
+        )
+        lines.append(f"{match['indent']}{rendered_assignment}")
+
+    extra_tags = [tag for tag in active if tag not in template_tags]
+    if extra_tags:
+        lines.append("")
+        lines.extend(
+            _active_line(tag, active[tag], task_family, reasons, sources.get(tag, source))
+            for tag in extra_tags
+        )
     return "\n".join(lines) + "\n"
 
 

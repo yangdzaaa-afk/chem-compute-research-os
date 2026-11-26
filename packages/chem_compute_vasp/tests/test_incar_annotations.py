@@ -3,6 +3,8 @@ import re
 
 from chem_compute_vasp.daily_science import incar_values
 from chem_compute_vasp.incar_annotations import (
+    _TEACHER_INCAR_TEMPLATE,
+    TEACHER_INCAR_TEMPLATE_VERSION,
     annotation_is_incomplete,
     missing_task_parameter_reasons,
     render_annotated_incar,
@@ -68,3 +70,51 @@ def test_missing_override_reason_is_visible_without_inventing_evidence():
     assert missing_task_parameter_reasons({"ENCUT": 400, "ISIF": 2}, {"isif": "固定参考晶胞"}) == (
         "ENCUT",
     )
+
+
+def test_teacher_template_preserves_source_layout_and_appends_unlisted_tags():
+    text = render_annotated_incar(
+        {
+            "SYSTEM": "RuO2 Cell opt",
+            "ENCUT": 520,
+            "ISPIN": 1,
+            "PREC": "Accurate",
+            "MAXMIX": 40,
+            "LDAU": True,
+            "LDAUU": "4",
+            "IMAGES": 4,
+        },
+        task_family="relax",
+        parameter_reasons={"IMAGES": "路径计算使用四个中间图像。"},
+        use_teacher_template=True,
+    )
+
+    template_lines = _TEACHER_INCAR_TEMPLATE.splitlines()
+    rendered_lines = text.splitlines()[: len(template_lines)]
+    assert TEACHER_INCAR_TEMPLATE_VERSION == "teacher-al2o3-v1"
+    assert [index for index, line in enumerate(rendered_lines) if not line] == [
+        index for index, line in enumerate(template_lines) if not line
+    ]
+    assert rendered_lines[0] == "##### initial parameters I/O #####"
+    assert rendered_lines[1] == "SYSTEM = RuO2 Cell opt"
+    assert rendered_lines[2] == (
+        "#NCORE = 16 # number of compute cores that work on an individual orbital"
+    )
+    assert rendered_lines[13] == "ENCUT = 520 # cutoff energy for the planewave basis set in eV"
+    assert rendered_lines[22] == "PREC = Accurate # specifies the \"precision\"-mode"
+    assert rendered_lines[32] == "ISPIN = 1"
+    assert rendered_lines[46] == "LDAU = .TRUE."
+    assert rendered_lines[49] == "LDAUU = 4"
+    assert rendered_lines[23] == "# ADDGRID = .TRUE. # whether an additional support grid is used for the evaluation of the augmentation charges"
+    assert rendered_lines[29] == "MAXMIX = 40"
+    assert text.endswith("\nIMAGES = 4  # 路径计算使用四个中间图像。\n")
+    assert incar_values(text) == {
+        "SYSTEM": "RuO2 Cell opt",
+        "ENCUT": "520",
+        "ISPIN": "1",
+        "PREC": "Accurate",
+        "MAXMIX": "40",
+        "LDAU": ".TRUE.",
+        "LDAUU": "4",
+        "IMAGES": "4",
+    }

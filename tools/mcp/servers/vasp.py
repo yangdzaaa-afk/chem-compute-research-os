@@ -53,7 +53,7 @@ from chem_compute_vasp.diagnostic_trends import analyze_md_temperature, summariz
 from chem_compute_vasp.dos import parse_vasp_dos, render_vaspkit_pdos_png, vaspkit_projected_dos_sum
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.incar_annotations import (
-    RELAXATION_INCAR_TEMPLATE_VERSION,
+    TEACHER_INCAR_TEMPLATE_VERSION,
     missing_task_parameter_reasons,
     render_annotated_incar,
 )
@@ -2626,10 +2626,10 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
     mp_strategies = {"monkhorst", "monkhorst-pack", "mp"}
     kspacing = arguments.get("vaspkit_kspacing")
     incar_template = optional_string(arguments.get("vaspkit_incar_template"))
-    use_relaxation_template = not incar_template and profile in _GROUP_RELAXATION_PROFILES
+    use_teacher_template = not incar_template
     incar_template_metadata = (
-        {"incar_template_version": RELAXATION_INCAR_TEMPLATE_VERSION}
-        if use_relaxation_template else {}
+        {"incar_template_version": TEACHER_INCAR_TEMPLATE_VERSION}
+        if use_teacher_template else {}
     )
     prefer_vaspkit = arguments.get("prefer_vaspkit") is True
     vaspkit_found = False
@@ -2761,7 +2761,7 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
                 source="template",
                 parameter_sources={key: "explicit" for key in overrides},
                 vasp_version=vasp_version,
-                use_relaxation_template=use_relaxation_template,
+                use_teacher_template=use_teacher_template,
             )
         ),
         "KPOINTS": kpoints_plan["content"],
@@ -14096,7 +14096,6 @@ INCAR_PROFILES: dict[str, JsonDict] = {
 
 DEFAULT_BAND_LINE_PATH = ["G 0.0 0.0 0.0", "X 0.5 0.0 0.0", "M 0.5 0.5 0.0", "G 0.0 0.0 0.0"]
 
-_GROUP_RELAXATION_PROFILES = {"relax", "slab", "adsorption"}
 _GROUP_RELAXATION_SCF_DEFAULTS = {"NELMIN": "5", "NELM": "200"}
 
 INCAR_PROFILE_DEFAULTS: dict[str, dict[str, str]] = {

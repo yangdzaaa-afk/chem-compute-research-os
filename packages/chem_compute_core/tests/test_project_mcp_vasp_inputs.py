@@ -1495,7 +1495,7 @@ def test_vasp_input_bundle_compile_emits_submit_handoff_summary(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("family", ["relax", "slab", "adsorption", "static"])
-def test_vasp_bundle_preview_uses_group_relaxation_template(tmp_path: Path, family: str) -> None:
+def test_vasp_bundle_preview_uses_teacher_incar_template(tmp_path: Path, family: str) -> None:
     from chem_compute_vasp.daily_science import incar_values
 
     source = tmp_path / "source"
@@ -1512,20 +1512,30 @@ def test_vasp_bundle_preview_uses_group_relaxation_template(tmp_path: Path, fami
     preview = server.vasp_input_bundle_compile(arguments)
     assert preview["status"] == "preview", preview
     text = preview["files"]["INCAR"]["content"]
+    assert preview["incar_template_version"] == "teacher-al2o3-v1"
+    values = incar_values(text)
+    assert "##### initial parameters I/O #####" in text
+    assert "#### Electronic Relaxation ####" in text
+    assert "#### Magnetic parameters ####" in text
+    assert "#### Geometry opt parameters ####" in text
+    assert "#### DFT +U ####" in text
+    assert "#IVDW = 11" in text
+    assert "# MAXMIX| = 40" in text
     if family == "static":
-        assert "incar_template_version" not in preview
-        assert "NELM" not in incar_values(text)
+        assert values["NSW"] == "0"
+        assert "NELM" not in values
+        assert "#NELM = 200 # maximum number of electronic SC (selfconsistency) steps" in text
+        assert not destination.exists()
         return
 
-    assert preview["incar_template_version"] == "group-relaxation-v1"
-    values = incar_values(text)
     assert values["NELMIN"] == "5"
     assert values["NELM"] == "200"
     assert {"POTIM", "MAGMOM", "IVDW", "NCORE", "LDAU"}.isdisjoint(values)
-    assert "# POTIM  # Step-width scaling for ionic relaxation or time step for MD" in text
+    assert "#POTIM = 0.2 # POTIM sets the time step (MD) or step width scaling (ionic relaxations)." in text
     headings = (
-        "Initial parameters / I/O", "Electronic Relaxation", "Magnetic parameters",
-        "Geometry opt parameters", "DFT +U", "Dispersion",
+        "##### initial parameters I/O #####", "#### Electronic Relaxation ####",
+        "#### Magnetic parameters ####", "#### Geometry opt parameters ####",
+        "#### DFT +U ####", "IVDW = 11",
     )
     positions = [text.index(heading) for heading in headings]
     assert positions == sorted(positions)
@@ -1539,10 +1549,8 @@ def test_vasp_bundle_preview_uses_group_relaxation_template(tmp_path: Path, fami
     })
     changed = overridden["files"]["INCAR"]["content"]
     assert incar_values(changed) == {**values, "NELM": "120", "POTIM": "0.2"}
-    nelm_line = next(line for line in changed.splitlines() if line.startswith("NELM = 120"))
-    assert "Maximum number of electronic SCF steps" in nelm_line
-    assert "参数说明\uff1a规定每个电子自洽循环允许的最大迭代步数" in nelm_line
-    assert "选值依据\uff1a该测试沿用此前已验证的电子步数上限。" in nelm_line
+    assert "NELM = 120 # maximum number of electronic SC (selfconsistency) steps" in changed
+    assert "该测试沿用此前已验证的电子步数上限。" not in changed
     assert not destination.exists()
 
 
