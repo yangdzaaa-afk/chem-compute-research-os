@@ -223,7 +223,7 @@ Sn 的历史任务暴露了准备预检与真实执行检查不一致的问题�
 
 10. **执行、回收、解析和科学资格没有统一证据链。** MCP、SSH、SCP 和 Slurm 各自有作业号、路径、退出码和 hash，旧链路中这些事实没有总是汇聚到同一个任务状态。结果可能已经回收，却无法通过 MCP 分析入口完成资格确认，或者状态摘要与底层 `sacct` 冲突。
 
-11. **VASPKIT 能力、封装假设和实际输出没有完全对齐。** 本机 VASPKIT 1.5.0 的 task 402 实测有 64 原子菜单上限，并写出约定文件名 `POSCAR_FIX.vasp`。此前封装没有稳定绑定绝对工作目录、默认输出文件和已有 Selective Dynamics 约束，固定层审计还把交错排列的底层原子误当成连续编号。源码和本机补丁二进制已有针对性修复，但独立 MCP 项目入口仍需复验。
+11. **VASPKIT 能力、封装假设和实际输出曾未完全对齐。** 早期用户实测反馈记录了本机 VASPKIT 1.5.0 task 402 在 64 原子 Cu slab 上的选择菜单及 `POSCAR_FIX.vasp` 输出。此前封装没有稳定绑定绝对工作目录、默认输出文件和已有 Selective Dynamics 约束，固定层审计还把交错排列的底层原子误当成连续编号。源码和本机补丁二进制已有针对性修复；2026-11-26 已通过源码 MCP router 和独立项目 prepare 入口，对正式 Cu64/N1/O3 共 68 原子的隔离副本完成 task 402、底两层策略、原约束保留与精确掩码读回，详见第十节。当前菜单实际显示选择范围至 68，不能继续把 64 写作该补丁二进制的已知当前上限。
 
 本节所列跨引擎实测和修复状态以反馈账本为依据，保留“源码已修复”和“正式项目入口已复验”的区分。[MCP 实测反馈账本](/Users/yangz/Codex/氨基酸电催化机器学习/work/chem_compute_mcp_feedback.md:53)
 
@@ -563,13 +563,21 @@ Cu111 精简回执子阶段仍出现重复发现、重复准备、完整结构�
 | 3.6.3，3.6.5，3.6.8，5.9 暂存 | 80% | VASP、Gaussian、MLIP 和 candidate sidecar 已在隔离目录完成暂存、读回、hash 核验和受限回收；Gaussian `44833` 的一次 `collect(parse=true)` 返回 `parser_status=ok`、正常终止和 SCF 摘要，VASP `44831` 完成受限 collect。 | GROMACS/MD 专项暂存和跨引擎统一传输仍待真实验收；工程解析摘要不等于科学资格。 |
 | 3.6.4 | 95% | 源码 MCP 新进程通过 stdio 握手，按阶段发现和固定 schema 查询正常。最新真实工程路径包含 MLIP `44830` 的 status/collect、VASP `44831` 的 submit/reuse/status/collect、array fallback `44832_0` 和 Gaussian `44833` 的一次 submit/collect+parse；回执 schema、task-only `project_root` 恢复和输入身份问题均有聚焦回归。 | native array 公共 reviewed 入口和 MLIP batch MCP assist 的能力限制仍在；安装副本同步、站点 `sstat`、远端 XML 读根和科学资格仍待通过隔离范围实机验收。 |
 | 3.6.6–7，3.6.9，5.9 授权 | 65% | 现有 lease 继续覆盖普通操作。顶层和嵌套 resources 共存时保留 `UNLIMITED`，已在正常入口测试。 | 当前实际站点 lease、跨引擎排除节点和无时限授权的执行账单待验收。 |
-| 3.6.11 | 30% | 仓库保留本机 VASPKIT 路由、固定掩码审计和公开入口回归。 | 本轮未运行用户 VASPKIT 补丁二进制，也未重放真实固定层结构。 |
+| 3.6.11 | 100%（本项工程验收） | 用户本机 VASPKIT 1.5.0 经源码 MCP router 的本地 PTY 入口完成真实 Cu64/N1/O3 共 68 原子的 POSCAR task 402 重放。三组隔离案例均退出码 0：保留交错的 32 原子底层固定掩码、从无约束副本重新生成完全相同的掩码、以及在原固定掩码上保留额外 `F T T` 单方向约束。菜单实际读回显示可选择至第 68 个原子；输出几何、晶胞、元素顺序和完整 Selective Dynamics 标记均逐项核验。源码 `chem_compute_project_prepare` 还通过 task 402 在隔离 bundle 中按 `bottom_layers(layer_count=2)` 重新生成并完成 POSCAR 策略审计，临时 VASPKIT sidecar 清理，正式源 POSCAR 未修改。 | 原始 task 402 用户补丁的独立构建来源尚未找到；验收依赖已安装二进制路径与 SHA-256。真实验证证明当前源码入口与该二进制对这一 68 原子结构及给定掩码工作，不推断补丁内部改动原因，不扩展为全部 VASPKIT 菜单、桌面已安装 Chem Compute 副本、VASP 计算或科学资格通过。 |
 
 历史基线提交 `ed9130b` 的两组聚焦测试（407 和 48 项）、Ruff、Git diff 检查、仓库契约及临时安装副本握手记录继续保留，但不覆盖本轮交付。用户层和仓库层配置中仍未发现显式的数值或布尔压缩覆盖，生效的模型默认阈值及真实压缩后的桌面回合尚未测定。
 
 本轮源码入口与隔离集群证据已完成更新。只读探路确认 `yzw-cluster` 的 `gengzi` 身份、专用根归属、节点健康和已有作业排除；实际 smoke 固定到实时空闲健康的 `cn2`，所有任务均位于用户专用隔离根。作业 `44830`（MLIP batch）、`44831`（VASP project facade）、`44832_0`（array fallback）和 `44833`（Gaussian project facade）均为 `COMPLETED 0:0`；`44828`、`44829` 为辅助 MLIP runtime 证据。VASP 重提交返回 `submission_reused=true` 且无副作用，Gaussian 一次 collect+parse 返回 `parser_status=ok`。`final-remote-observations.json` 记录作业、路径、命令、退出码和 57 个逐一 SHA-256，`cleanup.json` 记录四个隔离远端根的清理结果；完整报告为 `/Users/yangz/Chem_Compute/evidence/optimization-20261126/REAL_CLUSTER_SMOKE_REPORT.md`。
 
 公共 native array reviewed 入口仍返回 `reviewed_slurm_script_requires_individual_submission`，MLIP batch MCP assist 仍返回 `execution_mode_requires_controlled`。按当前授权，分别用源码 fallback 和 SSH/SRUN 在同一隔离范围完成了工程验证；这两个结果只证明 fallback 链路可用，不能写成公共 MCP 入口已无能力限制。早期源码 MCP 作业 `44824` 的 `PENDING`/取消记录保留为调度保护和状态恢复证据，不替代本轮已完成作业的终态证据。所有 smoke 均只证明工程链路，未证明科学资格。
+
+### VASPKIT task 402 真实固定层重放
+
+本轮已补做真实验证，原“本轮未运行用户 VASPKIT 补丁二进制，也未重放真实固定层结构”状态已过时。此前将“未定位到”说成“本机没有”的判断也已纠正。用户本机命令 `/Users/yangz/.local/bin/vaspkit` 指向 `/Users/yangz/.local/opt/vaspkit-1.5.0/bin/vaspkit`，实测版本 `VASPKIT Standard Edition 1.5.0 (01 Jan. 2024)`，SHA-256 `e8457cf8afcbccf3d81ce0e4bf9dc8667fd0c687c991146cf91691787663f551`。通过 `CHEM_COMPUTE_COMMAND_VASPKIT` 将验证固定到该绝对二进制路径。
+
+真实输入为用户项目 `/Users/yangz/Codex/氨基酸电催化机器学习/work/AgCu_NO3RR_20261122/formal/Cu-NO3-bridge-00-a000/POSCAR`，SHA-256 `4ffac0549ec7d9ccf0ceaba287e13d8e997d9f93e1357f22c161ca9792ee3d87`。同目录 `structure_rebuild_receipt.json` 将 64 个 Cu 基底原子绑定到验收洁净面并记录 `fixed_Cu_count=32`、`mobile_Cu_count=32`；四个 NO₃ 原子可动。固定的 Cu 索引交错分布，未以连续“前 32 个原子”替代策略。独立验证 evidence root 为 `/Users/yangz/Chem_Compute/evidence/vaspkit-402-replay-20261126-ykollg/`，其中 `identity.json`、`checks.json`、三组 task 402 回执、`inside-project-prepare.json` 和 `inside-project-checks.json` 保存入口、版本、路径、输入/输出 hash、PTY 输出与逐项核验。
+
+三组直接 task 402 重放和一次源码 MCP 项目准备均在本机隔离副本执行；正式 POSCAR 和 VASPKIT 二进制未修改。真实工程结果确认 task 402 可在该 68 原子结构中写出 `POSCAR_FIX.vasp`，其固定掩码、几何、晶胞及元素顺序符合预期，退出码均为 0。此项只验证用户给定输入上的 VASPKIT/MCP 工程链路，不代表随后 VASP 作业运行或科学资格已经通过；补丁原始构建脚本/独立源码未定位，故不对补丁内部修复机制作结论。
 
 ### 已有作业 44820 的终态与产物
 
