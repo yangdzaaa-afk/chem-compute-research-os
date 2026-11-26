@@ -39,6 +39,20 @@ This skill applies before any real:
 - remote file mutation or artifact transfer
 - database, object-store, vector-store, or queue-worker side effect
 
+## Background Follow-Up
+
+Choose monitor notification policy as the Agent; do not ask the user to choose from a menu.
+On submit use `monitor_options` with `notification_profile`, a short `notification_reason`, and a readable `display_name`.
+Default `auto` resolves to `quiet_science` for VASP and `quiet_end` for scheduler-only monitoring.
+`monitoring_intent=short/at_risk/diagnostic/milestones/queue` selects quiet_end/balanced/debug/milestones/queue_watch.
+Routine checkpoints, initial SCF progress and one-off identity suspicions stay in the database without waking the chat.
+Use debug only for an actual diagnostic task. Use `action=update` to tune an existing supported worker in place,
+retaining its ID, deadline, bindings, snapshots and delivery/handled history. Status records the effective policy and counters.
+An already-running legacy worker reports `worker_upgrade_required`; do not claim it adopted new behavior or stop it implicitly.
+Wake messages start with readable Chinese facts and a next step; retain tool hints and exact references below.
+Read details only when needed, then acknowledge handled events. A `scientific_converged` event confirms the supported
+monitoring criteria, not formal result qualification; terminal notifications with unknown convergence need output review.
+
 ## Project Material Layout
 
 For MCP-managed projects, keep the existing project root and use only these local top-level names:

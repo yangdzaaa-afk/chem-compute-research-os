@@ -120,6 +120,7 @@ MONITOR_FRAME_SOURCES = {
     "parser_guard",
     "parser_file",
     "image_file",
+    "convergence",
 }
 MONITOR_FRAME_STATUSES = {"observed", "missing", "failed", "not_applicable"}
 SOURCE_KINDS = {
@@ -134,6 +135,7 @@ SOURCE_KINDS = {
     "parser_guard": MonitorSourceKind.TRANSPORT_PROTOCOL,
     "parser_file": MonitorSourceKind.LOG,
     "image_file": MonitorSourceKind.LOG,
+    "convergence": MonitorSourceKind.VASP_PROGRESS,
     "protocol": MonitorSourceKind.TRANSPORT_PROTOCOL,
 }
 
@@ -286,6 +288,7 @@ def _monitor_request_batches(
     *,
     include_parser_files: bool,
     include_structure_files: bool = False,
+    include_convergence_evidence: bool = False,
 ) -> list[tuple[list[str], list[str]]]:
     """Pack monitor inputs into command-size-bounded remote batches."""
     items = [("job_id", value) for value in job_ids] + [("workdir", value) for value in workdirs]
@@ -305,6 +308,7 @@ def _monitor_request_batches(
                     lines,
                     include_parser_files=include_parser_files,
                     include_structure_files=include_structure_files,
+                    include_convergence_evidence=include_convergence_evidence,
                 )
             )
             + 128
@@ -440,6 +444,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         parser_scope_failure = MONITOR_PARSER_SCOPE_FAILURE_CLASS
         include_parser_files = False
     include_structure_files = bool(arguments.get("include_structure_files", False))
+    include_convergence_evidence = bool(arguments.get("include_convergence_evidence", False))
     observed_at = datetime.now(UTC)
     blockers: dict[str, str] = {}
     transport_workdirs = list(workdirs)
@@ -463,6 +468,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             monitor_lines,
             include_parser_files=include_parser_files,
             include_structure_files=include_structure_files,
+            include_convergence_evidence=include_convergence_evidence,
         ):
             batch_execution = run_snapshot_process(
                 target=target,
@@ -474,6 +480,7 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                         monitor_lines,
                         include_parser_files=include_parser_files,
                         include_structure_files=include_structure_files,
+                        include_convergence_evidence=include_convergence_evidence,
                     )
                 ),
                 timeout_seconds=int(arguments.get("timeout_seconds") or 60),
@@ -759,7 +766,19 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         warning_classes=warnings,
         fatal_markers=fatals,
     )
-    return snapshot.model_dump(mode="json")
+    result = snapshot.model_dump(mode="json")
+    if include_convergence_evidence:
+        evidence = {}
+        for frame in frames:
+            if frame["source"] == "convergence" and frame["status"] == "observed":
+                try:
+                    value = json.loads(frame["payload"])
+                    if isinstance(value, dict) and value.get("workdir") == frame["key"]:
+                        evidence[frame["key"]] = value
+                except (ValueError, TypeError):
+                    continue
+        result["convergence_evidence"] = evidence
+    return result
 
 
 def build_remote_vasp_monitor_snapshot_script(
@@ -769,6 +788,7 @@ def build_remote_vasp_monitor_snapshot_script(
     *,
     include_parser_files: bool = False,
     include_structure_files: bool = False,
+    include_convergence_evidence: bool = False,
 ) -> str:
     from servers import remote_cluster as cluster
 
@@ -808,7 +828,7 @@ def build_remote_vasp_monitor_snapshot_script(
                     "scheduler_accounting_lookup_failed",
                     "sacct -j "
                     + quote_linux(job_id)
-                    + " --format=JobID,JobName,State,ExitCode,NodeList,WorkDir,AllocCPUS,AllocTRES,ElapsedRaw,NTasks,TotalCPU,MaxRSS --units=M -P",
+                    + " --format=JobID,JobName,State,ExitCode,NodeList,WorkDir,Start,Submit,AllocCPUS,AllocTRES,ElapsedRaw,NTasks,TotalCPU,MaxRSS --units=M -P",
                 ),
             ]
         )
@@ -848,6 +868,21 @@ def build_remote_vasp_monitor_snapshot_script(
             commands.append(_guarded_image_parser_file_frames_script(workdir))
         if include_structure_files:
             commands.append(_guarded_structure_file_frames_script(workdir))
+        if include_convergence_evidence:
+            from chem_compute_vasp.monitor_convergence import remote_convergence_program
+
+            command = "\n".join([
+                *_guarded_workdir_prefix(workdir),
+                "if command -v python3 >/dev/null 2>&1; then",
+                f"  python3 -c {quote_linux(remote_convergence_program())} {quote_linux(workdir)}",
+                "else",
+                "  printf '%s\\n' " + quote_linux(json.dumps({
+                    "schema": "chem.compute.vasp.monitor-convergence.v1", "workdir": workdir,
+                    "status": "unknown", "blocker": "remote_python3_unavailable",
+                })),
+                "fi",
+            ])
+            commands.append(_emit_command("convergence", workdir, "convergence_evidence_unavailable", command))
     return "\n".join(
         [
             "set +e",
@@ -1225,7 +1260,7 @@ def _source_observation(frame: JsonDict) -> MonitorSourceObservation:
     return MonitorSourceObservation(
         source_id=str(frame["source_id"]),
         kind=SOURCE_KINDS[str(frame["source"])],
-        required=str(frame["source"]) not in {"log", "images", "parser_file", "image_file"},
+        required=str(frame["source"]) not in {"log", "images", "parser_file", "image_file", "convergence"},
         status=status,
         raw_started_at=frame.get("raw_started_at"),
         raw_completed_at=frame.get("raw_completed_at"),

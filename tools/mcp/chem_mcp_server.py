@@ -155,6 +155,7 @@ from project_background import (
     background_monitor_tools,
     recover_background_monitors,
     sdk_monitor_thread_binding,
+    submission_monitor_options_schema,
 )
 from project_tasks import TASK_INTENT_SCHEMA, latest_task, project_task_call, project_task_tools
 from pydantic import ValidationError
@@ -820,7 +821,9 @@ async def _handle_sdk_call_tool(
                 ),
             }
         )
-    if canonical_tool in _REQUEST_CONTEXT_BINDING_TOOLS:
+    if canonical_tool in _REQUEST_CONTEXT_BINDING_TOOLS and not (
+        canonical_tool == "chem_compute_background_monitor" and call_arguments.get("action") != "start"
+    ):
         call_arguments["codex_thread_id"] = thread_id
     elif nested_arguments is not None and binding_tool in _REQUEST_CONTEXT_BINDING_TOOLS:
         nested_arguments["codex_thread_id"] = thread_id
@@ -950,8 +953,9 @@ def mcp_tool_input_schema(
                     "type": "integer",
                     "minimum": 15,
                     "maximum": 3600,
-                    "default": 60,
+                    "default": 180,
                 },
+                "monitor_options": submission_monitor_options_schema(),
             }
         )
     schema_mode = configured_execution_mode() if mode is None else normalize_execution_mode(mode)
@@ -3508,9 +3512,10 @@ def compute_router_tools() -> list[ToolSpec]:
                         "type": "integer",
                         "minimum": 15,
                         "maximum": 3600,
-                        "default": 60,
+                        "default": 180,
                         "description": "Seconds between read-only Slurm observations.",
                     },
+                    "monitor_options": submission_monitor_options_schema(),
                     "execution_mode": {
                         "type": "string",
                         "enum": [item.value for item in ExecutionMode],
@@ -3756,6 +3761,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "codex_thread_id": {"type": "string"},
                     "monitor_max_seconds": {"type": "integer", "minimum": 60, "maximum": 604800},
                     "monitor_poll_seconds": {"type": "integer", "minimum": 15, "maximum": 3600},
+                    "monitor_options": submission_monitor_options_schema(),
                 },
                 required=["engine"],
             ),
@@ -18418,6 +18424,10 @@ def remote_cluster_tools() -> list[ToolSpec]:
                     "queue_workdir_prefix": {"type": "string"},
                     "include_parser_files": {"type": "boolean", "default": False},
                     "include_structure_files": {"type": "boolean", "default": False},
+                    "include_convergence_evidence": {
+                        "type": "boolean", "default": False,
+                        "description": "Read compact full-cycle VASP convergence evidence only after a native convergence/end marker. Requires remote stdlib python3; missing evidence remains unknown.",
+                    },
                     "walltime_minimum_loops": {
                         "type": "integer",
                         "minimum": 1,
@@ -18427,7 +18437,13 @@ def remote_cluster_tools() -> list[ToolSpec]:
                 }
             ),
             handler=remote_cluster_tool_handler("remote_vasp_monitor_snapshot"),
-            output_schema=MonitorSnapshotReceipt.model_json_schema(),
+            output_schema={
+                **MonitorSnapshotReceipt.model_json_schema(),
+                "properties": {
+                    **MonitorSnapshotReceipt.model_json_schema()["properties"],
+                    "convergence_evidence": {"type": "object", "additionalProperties": {"type": "object"}},
+                },
+            },
             annotations={
                 "readOnlyHint": True,
                 "destructiveHint": False,

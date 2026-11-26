@@ -3229,6 +3229,7 @@ def test_remote_cluster_publishes_strict_vasp_monitor_snapshot_contract() -> Non
             "queue_workdir_prefix",
             "include_parser_files",
             "include_structure_files",
+            "include_convergence_evidence",
             "walltime_minimum_loops",
         }
         assert tool["inputSchema"]["properties"]["job_ids"]["uniqueItems"] is True

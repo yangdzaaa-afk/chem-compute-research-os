@@ -15,7 +15,7 @@ import sys
 import time
 import uuid
 from contextvars import ContextVar
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 if __name__ == "__main__":
@@ -52,6 +52,17 @@ from chem_mcp_shared import (
     ToolSpec,
     object_schema,
     remote_read_path_blocker,
+)
+from monitor_notifications import (
+    NOTIFICATION_FIELDS,
+    POLICY_VERSION,
+    SCIENCE_EVENTS,
+    WAKEUP_EVENT_TYPES,
+    apply_notification_policy,
+    notification_schema,
+    notification_settings,
+    readable_wakeup,
+    record_delivery,
 )
 from servers.authorization import assert_no_reparse_path, configured_authorization_context
 from servers.remote_monitor_snapshot import DEFAULT_MONITOR_LINES
@@ -103,65 +114,9 @@ TERMINAL_STATES = {
     "TIMEOUT",
 }
 FAILED_TERMINAL_STATES = TERMINAL_STATES - {"COMPLETED"}
-WAKEUP_EVENT_TYPES = frozenset(
-    {
-        "abnormal",
-        "checkpoint_updated",
-        "monitor_blocked",
-        "monitor_completed",
-        "monitor_observation_failed",
-        "parse_empty",
-        "permission_denied",
-        "progress_scope_ambiguous",
-        "remote_unreachable",
-        "scheduler_mismatch",
-        "scheduler_state_changed",
-        "scientific_identity_violation_persistent",
-        "scientific_identity_suspect",
-        "scientific_monitor_unavailable",
-        "scientific_progress_needs_diagnosis",
-        "stalled",
-        "walltime_budget_risk",
-        "terminal",
-        "worker_failed",
-    }
-)
 WAKEUP_EVENT_TYPE_NAMES = tuple(sorted(WAKEUP_EVENT_TYPES))
-DEFAULT_WAKEUP_EVENT_TYPES = frozenset(
-    {
-        "terminal",
-        "abnormal",
-        "checkpoint_updated",
-        "stalled",
-        "parse_empty",
-        "scheduler_mismatch",
-        "scheduler_state_changed",
-        "remote_unreachable",
-        "permission_denied",
-        "progress_scope_ambiguous",
-        "scientific_identity_suspect",
-        "scientific_identity_violation_persistent",
-        "scientific_monitor_unavailable",
-        "scientific_progress_needs_diagnosis",
-        "walltime_budget_risk",
-        "monitor_blocked",
-        "monitor_completed",
-        "worker_failed",
-    }
-)
-DEFAULT_SLURM_WAKEUP_EVENT_TYPES = frozenset(
-    {
-        "terminal",
-        "monitor_blocked",
-        "monitor_completed",
-        "monitor_observation_failed",
-        "permission_denied",
-        "remote_unreachable",
-        "scheduler_mismatch",
-        "scheduler_state_changed",
-        "worker_failed",
-    }
-)
+DEFAULT_WAKEUP_EVENT_TYPES = SCIENCE_EVENTS
+DEFAULT_SLURM_WAKEUP_EVENT_TYPES = frozenset(notification_settings({}, monitor_kind="slurm")["wake_on"])
 WAKEUP_TIMEOUT_SECONDS = 30
 MAX_WAKEUP_ATTEMPTS = 3
 WAKEUP_ATTEMPT_LEASE_SECONDS = 120
@@ -305,24 +260,11 @@ def _validated_start(arguments: JsonDict) -> JsonDict:
         queue_prefix, remote_root=remote_root
     ):
         raise ValueError("monitor_queue_prefix_outside_remote_root")
-    poll_seconds = arguments.get("poll_seconds", 60)
     max_seconds = arguments.get("max_seconds", 86400)
+    poll_seconds = arguments.get("poll_seconds", min(180, max_seconds) if type(max_seconds) is int else 180)
     stall_after = arguments.get("stall_after", 6)
     walltime_minimum_loops = arguments.get("walltime_minimum_loops", 10)
-    wake_on = arguments.get("wake_on")
-    if wake_on is None:
-        wake_on = sorted(
-            DEFAULT_SLURM_WAKEUP_EVENT_TYPES
-            if monitor_kind == "slurm"
-            else DEFAULT_WAKEUP_EVENT_TYPES
-        )
-    elif type(wake_on) is not list or len(wake_on) > len(WAKEUP_EVENT_TYPE_NAMES):
-        raise ValueError("monitor_wake_on_invalid")
-    else:
-        if any(type(value) is not str or value not in WAKEUP_EVENT_TYPES for value in wake_on):
-            raise ValueError("monitor_wake_on_invalid")
-        if len(set(wake_on)) != len(wake_on):
-            raise ValueError("monitor_wake_on_invalid")
+    notifications = notification_settings(arguments, monitor_kind=monitor_kind)
     if type(poll_seconds) is not int or not 15 <= poll_seconds <= MAX_POLL_SECONDS:
         raise ValueError("monitor_poll_seconds_out_of_range")
     if type(max_seconds) is not int or not poll_seconds <= max_seconds <= MAX_RUNTIME_SECONDS:
@@ -384,7 +326,7 @@ def _validated_start(arguments: JsonDict) -> JsonDict:
         "max_seconds": max_seconds,
         "stall_after": stall_after,
         "walltime_minimum_loops": walltime_minimum_loops,
-        "wake_on": wake_on,
+        **notifications,
         "scientific_profile": (
             scientific_profile.model_dump(mode="json")
             if scientific_profile is not None
@@ -401,6 +343,7 @@ def _source_fingerprint() -> str:
     paths = [
         root / "project_background.py",
         root / "monitor_storage.py",
+        root / "monitor_notifications.py",
         root / "chem_mcp_shared.py",
         root / "servers" / "authorization.py",
         root / "servers" / "remote_monitor_snapshot.py",
@@ -410,6 +353,10 @@ def _source_fingerprint() -> str:
         repo / "packages/chem_compute_vasp/src/chem_compute_vasp/scientific_monitor.py",
         repo / "packages/chem_compute_vasp/src/chem_compute_vasp/custodian_vasp_signatures.py",
         repo / "packages/chem_compute_vasp/src/chem_compute_vasp/walltime_monitor.py",
+        repo / "packages/chem_compute_vasp/src/chem_compute_vasp/monitor_convergence.py",
+        repo / "packages/chem_compute_vasp/src/chem_compute_vasp/text_output.py",
+        repo / "packages/chem_compute_vasp/src/chem_compute_vasp/force_metrics.py",
+        repo / "packages/chem_compute_vasp/src/chem_compute_vasp/daily_science.py",
     ]
     digest = hashlib.sha256()
     for path in paths:
@@ -608,6 +555,13 @@ def _start(arguments: JsonDict) -> JsonDict:
             "wake_on": settings["wake_on"],
         },
         "poll_count": 0,
+        "notification_policy_version": POLICY_VERSION,
+        "settings_revision": 0,
+        "sampled_count": 0,
+        "suppressed_event_count": 0,
+        "wake_count": 0,
+        "last_sampled_at": None,
+        "last_notified_at": None,
         "consecutive_observation_failures": 0,
         "last_snapshot_sha256": None,
         "last_event_id": None,
@@ -638,6 +592,8 @@ def _start(arguments: JsonDict) -> JsonDict:
         "pid": child_pid,
         "monitor_dir": str(directory),
         "poll_seconds": settings["poll_seconds"],
+        "effective_notification_profile": settings["effective_notification_profile"],
+        "notification_reason": settings["notification_reason"],
         "deadline": datetime.fromtimestamp(state["deadline"], UTC).isoformat(),
         "side_effects": "bounded read-only SSH snapshots; no submit/cancel/remote writes",
         "codex_wakeup": {
@@ -713,12 +669,20 @@ def register_submission_monitor(arguments: JsonDict, result: JsonDict) -> JsonDi
             result[key] for key in ("task_record_ref", "task_record_path") if result.get(key)
         ],
         "codex_thread_id": arguments.get("codex_thread_id") or current_sdk_monitor_thread() or "",
-        "poll_seconds": arguments.get("monitor_poll_seconds", 60),
+        "poll_seconds": arguments.get("monitor_poll_seconds", min(180, arguments.get("monitor_max_seconds", 86400)) if type(arguments.get("monitor_max_seconds", 86400)) is int else 180),
         "max_seconds": arguments.get("monitor_max_seconds", 86400),
         "background_monitor": True,
     }
     if exact_vasp_workdir:
         start_arguments.update(remote_root=remote_root, workdirs=[workdir])
+    for field in NOTIFICATION_FIELDS:
+        if field in arguments:
+            start_arguments[field] = arguments[field]
+    options = arguments.get("monitor_options")
+    if isinstance(options, dict):
+        start_arguments.update({key: value for key, value in options.items() if key in {
+            *NOTIFICATION_FIELDS, "wake_on", "scientific_profile", "stall_after", "walltime_minimum_loops",
+        }})
     if arguments.get("evidence_root"):
         start_arguments["evidence_root"] = arguments["evidence_root"]
     try:
@@ -738,6 +702,8 @@ def register_submission_monitor(arguments: JsonDict, result: JsonDict) -> JsonDi
         "thread_id": (receipt.get("codex_wakeup") or {}).get("thread_id")
         or receipt.get("thread_id"),
         "registration_reused": receipt.get("registration_reused", False),
+        "effective_notification_profile": receipt.get("effective_notification_profile"),
+        "notification_reason": receipt.get("notification_reason"),
         "submission_preserved": True,
         "next_wait_point": "background_monitor_events",
     }
@@ -767,29 +733,13 @@ def _codex_wakeup_message(
     event_types: list[str],
     *,
     state: JsonDict,
+    events: list[JsonDict] | None = None,
 ) -> str:
-    settings = state.get("settings") or {}
-    target = str(settings.get("target") or "unknown")
-    job_ids = [str(value) for value in settings.get("job_ids") or []]
-    task_refs = settings.get("task_refs")
-    if not isinstance(task_refs, list):
-        task_refs = [settings.get("task_ref")] if settings.get("task_ref") else []
-    task_refs = [str(value) for value in task_refs if isinstance(value, str) and value]
-    task_reference_text = ", ".join(task_refs) if task_refs else "not_recorded"
-    engine_instruction = (
-        "按任务记录中的计算引擎和原定步骤核验并继续收集、解析或分析; 调度终态不代表科学成功。"
-        if settings.get("monitor_kind") == "slurm"
-        else "按任务记录中的计算引擎核验输出; 调度终态不代表科学成功。"
-    )
-    return (
-        f"Chem Compute 后台监视器 {monitor_id} 发现新事件。"
-        f"event_id: {', '.join(event_ids)}; 类型: {', '.join(event_types)}。"
-        f"target: {target}; job_ids: {', '.join(job_ids)}。"
-        f"项目目录: {project_root}; 任务记录: {task_reference_text}; 本地证据目录: {evidence_directory}。"
-        "请调用后台监视工具 action=events 和 action=snapshot 读取数据库事件与哈希核验的证据, 复核当前作业状态。"
-        f"{engine_instruction}遵循原会话中的最新用户指令与授权。"
-        "后台监视器自身只读, 不执行任何后续计算操作。处理完成或遇到阻塞后 acknowledge 对应 event_id。"
-    )
+    if events is None:
+        events = [event for event in _load_events(Path(evidence_directory), limit=10000) if event.get("event_id") in event_ids]
+        if not events:
+            events = [{"event_id": value, "event_type": event_types[min(index, len(event_types) - 1)], "details": {}} for index, value in enumerate(event_ids) if event_types]
+    return readable_wakeup({**state, "monitor_id": monitor_id, "project_root": project_root}, events)
 
 
 def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | None:
@@ -797,9 +747,10 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
     if not isinstance(binding, dict) or not binding.get("enabled"):
         return None
     with _file_lock(directory / "wakeup.lock"):
+        _reload_monitor_settings(directory, state)
         configured_wake_on = (state.get("settings") or {}).get("wake_on")
         wake_on = (
-            DEFAULT_WAKEUP_EVENT_TYPES
+            WAKEUP_EVENT_TYPES - {"scientific_converged", "recovered"}
             if configured_wake_on is None
             else frozenset(str(value) for value in configured_wake_on)
         )
@@ -809,6 +760,7 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
             if not event.get("handled")
             and event.get("event_type") in wake_on
             and event.get("event_id")
+            and (event.get("notification") or {}).get("eligible", True)
         ]
         if not events:
             return None
@@ -852,7 +804,7 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
             for event in events
             if str(event["event_id"]) not in protected
             and failed_attempts.get(str(event["event_id"]), 0) < MAX_WAKEUP_ATTEMPTS
-        ]
+        ][:100]
         if not pending:
             return None
         event_ids = [str(event["event_id"]) for event in pending]
@@ -873,6 +825,15 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
             },
             "attempted_at": _utc_now(),
             "status": "attempting",
+            "notification_items": [
+                {"scope": event["notification"]["scope"], "episode": event["notification"]["episode"],
+                 "event_type": event["event_type"], "details": {
+                     key: (event.get("details") or {}).get(key)
+                     for key in ("job_id", "allocation_epoch", "scheduler_state")
+                 }}
+                for event in pending if event.get("notification")
+            ],
+            "notified_at_epoch": time.time(),
         }
         _append_wakeup_receipt(directory, receipt)
         command = [
@@ -888,6 +849,7 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
                 event_ids,
                 event_types,
                 state=state,
+                events=pending,
             ),
             "--resume",
         ]
@@ -913,6 +875,7 @@ def _dispatch_pending_wakeups(directory: Path, state: JsonDict) -> JsonDict | No
             )
         receipt["finished_at"] = _utc_now()
         _append_wakeup_receipt(directory, receipt)
+        _refresh_notification_delivery(directory, state)
         return receipt
 
 
@@ -949,6 +912,7 @@ def _finish_delivery_if_settled(
         event
         for event in _load_events(directory, limit=10000)
         if event.get("event_type") in wake_on and event.get("event_id")
+        and (event.get("notification") or {}).get("eligible", True)
     ]
     if not binding.get("enabled"):
         outcome = "delivery_failed"
@@ -995,7 +959,41 @@ def _read_state(directory: Path) -> JsonDict:
         raise ValueError("monitor_not_found")
     if state.get("schema_version") != MONITOR_SCHEMA:
         raise ValueError("monitor_state_version_unsupported")
+    _reload_monitor_settings(directory, state)
     return state
+
+
+def _reload_monitor_settings(directory: Path, state: JsonDict) -> bool:
+    """Read only the independent settings component, avoiding worker/update lost writes."""
+    update = _stored_json(directory / "settings.json")
+    if not update or int(update["revision"]) <= int(state.get("settings_revision") or 0):
+        return False
+    state.update(settings=update["settings"], settings_revision=update["revision"])
+    state["notification_policy_version"] = POLICY_VERSION
+    state["codex_wakeup"]["wake_on"] = update["settings"]["wake_on"]
+    return True
+
+
+def _save_worker_state(directory: Path, state: JsonDict) -> None:
+    with _file_lock(directory / "settings.lock"):
+        _reload_monitor_settings(directory, state)
+        persisted = _stored_json(directory / "state.json") or {}
+        if persisted.get("stop_requested"):
+            state["stop_requested"] = True
+        _atomic_json(directory / "state.json", state)
+
+
+def _refresh_notification_delivery(directory: Path, state: JsonDict) -> None:
+    latest = {}
+    for receipt in _load_wakeup_receipts(directory):
+        latest[receipt.get("attempt_id") or receipt.get("batch_id")] = receipt
+    queued = []
+    for receipt in latest.values():
+        record_delivery(state, receipt)
+        if receipt.get("status") == "queued":
+            queued.append(receipt)
+    state["wake_count"] = len(queued)
+    state["last_notified_at"] = max((str(row.get("finished_at") or row.get("attempted_at") or "") for row in queued), default=None)
 
 
 def _windows_pid_is_alive(pid: int) -> bool | None:
@@ -1129,8 +1127,11 @@ def _load_events(directory: Path, *, limit: int = 100) -> list[JsonDict]:
                 item = json.loads(line)
                 if isinstance(item, dict) and item.get("event_id"):
                     handled.add(str(item["event_id"]))
+    decisions = {str(row["event_id"]): row for row in monitor_storage.rows(directory, "notification:")}
     for item in rows:
         item["handled"] = item.get("handled", False) or item.get("event_id") in handled
+        if decision := decisions.get(str(item.get("event_id"))):
+            item["notification"] = decision
     return sorted(rows, key=lambda item: (
         str(item.get("observed_at") or ""), item.get("recorded_at_ns", 0),
         str(item.get("event_id") or ""),
@@ -1143,7 +1144,18 @@ def _append_event(
     with _file_lock(directory / "events.lock"):
         existing = _load_events(directory, limit=10000)
         dedupe_key = event["dedupe_key"]
-        if any(item.get("dedupe_key") == dedupe_key for item in existing):
+        previous = next((item for item in existing if item.get("dedupe_key") == dedupe_key), None)
+        notification = event.pop("notification", None)
+        if previous:
+            event["event_id"] = previous["event_id"]
+        if notification is not None:
+            notification.update(
+                event_id=event["event_id"],
+                ever_suppressed=not notification["eligible"] or bool(((previous or {}).get("notification") or {}).get("ever_suppressed")),
+            )
+            monitor_storage.write(directory, "notification:" + event["event_id"], notification)
+            event["notification"] = notification
+        if previous:
             return False
         event["recorded_at_ns"] = time.time_ns()
         if snapshot is not None:
@@ -1156,7 +1168,7 @@ def _append_event(
             event["snapshot_ref"] = "chem-monitor://" + directory.name + "/" + event["snapshot_sha256"]
         else:
             event.pop("snapshot_path", None)
-        monitor_storage.write(directory, "event:" + event["event_id"], event, immutable=True)
+        monitor_storage.write(directory, "event:" + event["event_id"], {key: value for key, value in event.items() if key != "notification"}, immutable=True)
     return True
 
 
@@ -1350,6 +1362,12 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
     previous_progress = {
         item["job_id"]: item for item in (state.get("last_summary") or {}).get("scientific_progress", [])
     }
+    for job_id, convergence in (snapshot.get("scientific_convergence") or {}).items():
+        if convergence.get("status") == "converged":
+            add("scientific_converged", "info", f"{job_id}:{convergence.get('allocation_epoch')}", {
+                "job_id": job_id, "allocation_epoch": convergence.get("allocation_epoch"),
+                "qualification": convergence,
+            })
     diagnosis_counts = state.setdefault("first_scf_observations", {})
     previous_counts = dict(diagnosis_counts)
     diagnosis_counts.clear()
@@ -1462,9 +1480,10 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                 {
                     "job_id": job_id,
                     "scheduler_state": scheduler_state,
-                    "allocation_epoch": record.get("allocation_epoch") if isinstance(record, dict) else None,
+                    "allocation_epoch": (record.get("allocation_epoch") or record.get("StartTime")) if isinstance(record, dict) else None,
                     "exit_code": record.get("ExitCode") if isinstance(record, dict) else None,
                     "scientific_success": False,
+                    "scientific_converged": (snapshot.get("scientific_convergence") or {}).get(job_id, {}).get("status") == "converged",
                 },
             )
         elif record is None:
@@ -1555,6 +1574,8 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
     science = snapshot.get("scientific_classification")
     if isinstance(science, dict):
         trigger = science.get("trigger")
+        if (state.get("scientific_monitoring") or {}).get("confirmed_episode_id") == science.get("episode_id") and science.get("episode_id"):
+            trigger = "persistent_criterion_violation"
         event_type = {
             "suspect": "scientific_identity_suspect",
             "persistent_criterion_violation": "scientific_identity_violation_persistent",
@@ -1696,6 +1717,8 @@ def monitor_tick(
     now: float | None = None,
 ) -> JsonDict:
     now = time.time() if now is None else now
+    _reload_monitor_settings(directory, state)
+    _refresh_notification_delivery(directory, state)
     if (
         state.get("stop_requested") is True or (directory / "stop").exists()
         or (_stored_json(directory / "state.json") or {}).get("stop_requested")
@@ -1737,6 +1760,7 @@ def monitor_tick(
             },
             "handled": False,
         }
+        apply_notification_policy(state, [event], now=now)
         _append_event(directory, event, latest_snapshot)
         final_status = "delivery_pending" if needs_delivery_window else "expired"
         state.update(
@@ -1760,6 +1784,7 @@ def monitor_tick(
             include_parser_files=False,
             include_structure_files=bool(state["settings"].get("scientific_profile")),
             lines=DEFAULT_MONITOR_LINES,
+            include_convergence_evidence=bool(settings.get("notification_policy_version")),
         )
     try:
         snapshot = snapshot_provider(arguments)
@@ -1770,12 +1795,18 @@ def monitor_tick(
     if state["settings"].get("monitor_kind", "vasp") == "vasp":
         _apply_scientific_profile(state, snapshot)
         snapshot["scientific_progress"] = _vasp_scientific_progress(snapshot, state["settings"])
+        if settings.get("notification_policy_version"):
+            _apply_convergence_evidence(state, snapshot)
     serialized = _json_bytes(snapshot)
     snapshot_sha256 = hashlib.sha256(serialized).hexdigest()
     _atomic_json(directory / "latest_snapshot.json", snapshot)
     state["poll_count"] = int(state.get("poll_count") or 0) + 1
+    state["sampled_count"] = state["poll_count"]
     state["last_snapshot_sha256"] = snapshot_sha256
     state["last_observed_at"] = snapshot.get("observed_at") or _utc_now()
+    state["last_sampled_at"] = state["last_observed_at"]
+    if snapshot.get("status") == "completed":
+        state["last_valid_sampled_at"] = state["last_sampled_at"]
     summary = _snapshot_summary(snapshot)
     state["last_snapshot_status"] = snapshot.get("status")
     if snapshot.get("status") in {"failed", "partial", "blocked"}:
@@ -1784,6 +1815,7 @@ def monitor_tick(
         state["consecutive_observation_failures"] = 0
     emitted = []
     candidates = _candidate_events(state, snapshot, snapshot_sha256)
+    apply_notification_policy(state, candidates, now=now)
     state["last_summary"] = summary
     terminal_jobs = state.setdefault("terminal_jobs", {})
     lookup = (snapshot.get("jobs") or {}).get("lookup_by_job") or {}
@@ -1808,7 +1840,8 @@ def monitor_tick(
             state["last_event_id"] = event["event_id"]
     state["updated_at"] = _utc_now()
     unhandled_events = _load_events(directory, limit=10000)
-    has_unhandled_events = any(not event.get("handled") for event in unhandled_events)
+    state["suppressed_event_count"] = sum(bool((e.get("notification") or {}).get("ever_suppressed")) for e in unhandled_events)
+    has_unhandled_events = any(not event.get("handled") and (event.get("notification") or {}).get("eligible", True) for event in unhandled_events)
     if terminal_event_detected:
         state["completion_reason"] = "all_jobs_terminal"
         if needs_delivery_window:
@@ -1827,6 +1860,38 @@ def monitor_tick(
         state["last_wakeup"] = wakeup
     _finish_delivery_if_settled(directory, state, now=now)
     return state
+
+
+def _apply_convergence_evidence(state: JsonDict, snapshot: JsonDict) -> None:
+    from chem_compute_vasp.monitor_convergence import assess_monitor_convergence
+
+    settings = state["settings"]
+    results = {}
+    for job_id in settings["job_ids"]:
+        job = ((snapshot.get("jobs") or {}).get("lookup_by_job") or {}).get(job_id) or {}
+        workdir = job.get("WorkDir")
+        evidence = (snapshot.get("convergence_evidence") or {}).get(workdir) or {}
+        result = {"status": "unknown", "blockers": ["exact_allocation_evidence_unavailable"]}
+        started = None
+        with contextlib.suppress(ValueError, TypeError):
+            started = datetime.fromisoformat(str(job.get("StartTime") or "").replace("Z", "+00:00"))
+            if started.tzinfo is None:
+                offset = evidence.get("timezone_offset_seconds")
+                started = started.replace(tzinfo=timezone(timedelta(seconds=offset))) if type(offset) is int else None
+        mtime = evidence.get("outcar_mtime")
+        if (
+            workdir in settings.get("workdirs", []) and started is not None
+            and isinstance(mtime, (float, int)) and mtime >= started.timestamp()
+            and evidence.get("workdir") == workdir
+        ):
+            result = assess_monitor_convergence(
+                evidence, identity=snapshot.get("scientific_classification"),
+                require_identity=bool(settings.get("scientific_profile")),
+            )
+        result["allocation_epoch"] = job.get("allocation_epoch") or job.get("StartTime")
+        results[job_id] = result
+    snapshot["scientific_convergence"] = results
+    state["scientific_convergence"] = results
 
 
 def _snapshot_provider(arguments: JsonDict) -> JsonDict:
@@ -1957,6 +2022,7 @@ def _apply_scientific_profile(state: JsonDict, snapshot: JsonDict) -> None:
         classification["violation_consecutive_observations"] = state_profile.get(
             "violation_consecutive_observations", 0
         )
+        classification["episode_id"] = state_profile.get("active_episode_id")
         snapshot["scientific_classification"] = classification
         return
     state_profile["last_contcar_sha256"] = geometry_sha256
@@ -2068,7 +2134,7 @@ def run_worker(directory: Path) -> None:
                 and state["settings"].get("monitor_kind") in {"slurm", "vasp"}
             ):
                 state.update(source_sha256=fingerprint, updated_at=_utc_now())
-                _atomic_json(directory / "state.json", state)
+                _save_worker_state(directory, state)
             else:
                 _block_changed_worker(directory, state)
                 return
@@ -2079,10 +2145,10 @@ def run_worker(directory: Path) -> None:
                 if state.get("status") == "delivery_pending":
                     delivery_status = _finish_delivery_if_settled(directory, state)
                     if delivery_status == "delivery_pending":
-                        _atomic_json(directory / "state.json", state)
+                        _save_worker_state(directory, state)
                         time.sleep(DELIVERY_RETRY_INTERVAL_SECONDS)
                         continue
-                _atomic_json(directory / "state.json", state)
+                _save_worker_state(directory, state)
                 if state["status"] in {
                     "stopped",
                     "expired",
@@ -2096,6 +2162,8 @@ def run_worker(directory: Path) -> None:
                 interval = int(state["settings"]["poll_seconds"])
                 for _ in range(interval):
                     if (
+                        _reload_monitor_settings(directory, state)
+                        or
                         (directory / "stop").exists()
                         or (_stored_json(directory / "state.json") or {}).get("stop_requested")
                         or time.time() >= float(state["deadline"])
@@ -2127,8 +2195,47 @@ def run_worker(directory: Path) -> None:
             wakeup = _dispatch_pending_wakeups(directory, state)
             if wakeup is not None:
                 state["last_wakeup"] = wakeup
-            _atomic_json(directory / "state.json", state)
+            _save_worker_state(directory, state)
             raise
+
+
+def _update_monitor(directory: Path, arguments: JsonDict) -> JsonDict:
+    allowed = {*NOTIFICATION_FIELDS, "wake_on", "poll_seconds", "scientific_profile", "stall_after", "walltime_minimum_loops"}
+    unexpected = set(arguments) - allowed - {"action", "monitor_id", "project_root", "evidence_root"}
+    if unexpected:
+        raise ValueError("monitor_update_immutable_fields:" + ",".join(sorted(unexpected)))
+    with _file_lock(directory / "wakeup.lock"), _file_lock(directory / "settings.lock"):
+        state = _read_state(directory)
+        if not state.get("notification_policy_version") and _worker_is_alive(directory) is not False:
+            return {"status": "worker_upgrade_required", "monitor_id": state["monitor_id"],
+                    "reason": "正在运行的旧版进程不支持热更新; 保留其控制与读取, 升级工作进程后可使用同一监视器 ID。"}
+        changes = {key: value for key, value in arguments.items() if key in allowed}
+        merged = {**state["settings"], **changes}
+        # Re-select profile defaults only when policy selection changes, never replay old events.
+        if {"notification_profile", "monitoring_intent"} & changes.keys() and "wake_on" not in changes:
+            merged.pop("wake_on", None)
+            for field in ("abnormal_min_consecutive", "stalled_min_consecutive", "identity_violation_min_consecutive", "cooldown_seconds", "notification_reason"):
+                if field not in changes:
+                    merged.pop(field, None)
+        elif "wake_on" in changes and "notification_profile" not in changes:
+            merged["notification_profile"] = "custom"
+        original_max = merged["max_seconds"]
+        merged["max_seconds"] = max(original_max, merged.get("poll_seconds", 180))
+        settings = _validated_start(merged)
+        settings["max_seconds"] = original_max
+        if state["settings"].get("submission_followup"):
+            settings["submission_followup"] = True
+        revision = int(state.get("settings_revision") or 0) + 1
+        _atomic_json(directory / "settings.json", {
+            "revision": revision, "settings": settings, "updated_at": _utc_now(),
+        })
+        _reload_monitor_settings(directory, state)
+        return {
+            "status": "updated", "monitor_id": state["monitor_id"], "settings_revision": revision,
+            "deadline": datetime.fromtimestamp(state["deadline"], UTC).isoformat(),
+            "settings": settings, "worker_reload": "next_poll_or_sleep_check",
+            "remote_job_changed": False,
+        }
 
 
 def background_monitor_control(arguments: JsonDict) -> JsonDict:
@@ -2140,6 +2247,8 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
     monitor_id = str(arguments.get("monitor_id") or "")
     directory = _monitor_directory(arguments, monitor_id)
     state = _read_state(directory)
+    if action == "update":
+        return _update_monitor(directory, arguments)
     if action != "recover":
         state = _refresh_worker_state(directory, state)
     if action == "recover":
@@ -2182,6 +2291,8 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
             _append_registry_event(directory, action="recovered", pid=pid)
             return {"status": "recovered", "monitor_id": monitor_id, "pid": pid, "can_promote_to_success": False}
     if action == "status":
+        _refresh_notification_delivery(directory, state)
+        state["effective_notification_profile"] = state["settings"].get("effective_notification_profile", "legacy")
         return {
             "status": "ok",
             "monitor": state,
@@ -2282,7 +2393,7 @@ def _guarded(arguments: JsonDict) -> JsonDict:
         }
 
 
-def _scientific_profile_schema() -> JsonDict:
+def _scientific_profile_schema(*, schema_path: str = "#/properties/scientific_profile") -> JsonDict:
     schema = IntactAdsorbateMonitorProfile.model_json_schema()
 
     def rebase(value):
@@ -2290,7 +2401,7 @@ def _scientific_profile_schema() -> JsonDict:
             return {
                 key: (
                     child.replace(
-                        "#/$defs/", "#/properties/scientific_profile/$defs/"
+                        "#/$defs/", schema_path + "/$defs/"
                     )
                     if key == "$ref" and isinstance(child, str)
                     else rebase(child)
@@ -2312,14 +2423,16 @@ def background_monitor_tools() -> list[ToolSpec]:
                 "Start or control a bounded detached read-only monitor. The default vasp mode observes "
                 "Slurm plus VASP progress and markers; monitor_kind=slurm observes exact Slurm job IDs "
                 "for any engine without reading calculation files. Selected events queue a message to "
-                "the bound Codex thread. Sampling is silent; the worker never submits, cancels, restarts, "
+                "the bound Codex thread after notification policy and debounce. Agent chooses notification_profile "
+                "without a user menu; auto records its effective choice. update preserves ID, deadline and bindings. "
+                "Chinese wake messages put readable progress first and tool references below. Sampling is silent; the worker never submits, cancels, restarts, "
                 "or writes to remote calculation directories. Scheduler completion does not establish "
                 "scientific success."
             ),
             input_schema={
                 **object_schema(
                     {
-                    "action": {"type": "string", "enum": ["start", "status", "events", "snapshot", "acknowledge", "stop", "recover", "recover_all"]},
+                    "action": {"type": "string", "enum": ["start", "update", "status", "events", "snapshot", "acknowledge", "stop", "recover", "recover_all"]},
                     "monitor_id": {"type": "string"},
                     "event_id": {"type": "string"},
                     "evidence_root": {"type": "string"},
@@ -2341,7 +2454,8 @@ def background_monitor_tools() -> list[ToolSpec]:
                         "uniqueItems": True,
                     },
                     "workdirs": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_WORKDIRS, "uniqueItems": True},
-                    "poll_seconds": {"type": "integer", "minimum": 15, "maximum": MAX_POLL_SECONDS, "default": 60},
+                    "poll_seconds": {"type": "integer", "minimum": 15, "maximum": MAX_POLL_SECONDS, "default": 180},
+                    **notification_schema(),
                     "max_seconds": {"type": "integer", "minimum": 60, "maximum": MAX_RUNTIME_SECONDS, "default": 86400},
                     "stall_after": {
                         "type": "integer",
@@ -2359,7 +2473,7 @@ def background_monitor_tools() -> list[ToolSpec]:
                         "type": "array",
                         "items": {"type": "string", "enum": list(WAKEUP_EVENT_TYPE_NAMES)},
                         "uniqueItems": True,
-                        "description": "Event types that wake the bound Codex thread. When omitted, the runtime selects defaults for the chosen monitor_kind; use an explicit list to narrow or [] to record without automatic wakeup.",
+                        "description": "Candidate wake types, further filtered by debounce/cooldown. Omitted uses the effective profile; explicit list without a profile selects custom. [] records without waking.",
                     },
                     "scientific_profile": {
                         "description": (
@@ -2369,6 +2483,7 @@ def background_monitor_tools() -> list[ToolSpec]:
                             "one exact remote workdir. It only alerts; it never stops or repairs jobs."
                         ),
                         **_scientific_profile_schema(),
+                        "type": ["object", "null"],
                     },
                     "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
                     "unhandled_only": {"type": "boolean", "default": True},
@@ -2414,6 +2529,16 @@ def background_monitor_tools() -> list[ToolSpec]:
             },
         )
     ]
+
+
+def submission_monitor_options_schema() -> JsonDict:
+    return object_schema({
+        **notification_schema(),
+        "wake_on": {"type": "array", "items": {"type": "string", "enum": list(WAKEUP_EVENT_TYPE_NAMES)}, "uniqueItems": True},
+        "scientific_profile": _scientific_profile_schema(schema_path="#/properties/monitor_options/properties/scientific_profile"),
+        "stall_after": {"type": "integer", "minimum": 3, "maximum": 128},
+        "walltime_minimum_loops": {"type": "integer", "minimum": 1, "maximum": 100},
+    })
 
 
 if __name__ == "__main__":

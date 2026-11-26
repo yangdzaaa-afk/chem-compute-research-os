@@ -36,6 +36,19 @@ Use the default `assist` mode for daily work; `reproducible` also does not requi
 
 Deletion, overwrite, cancellation, or work outside the existing scope needs appropriate authorization. Resolve technical blockers using the best available route; MCP-specific blockers do not require pausing an otherwise authorized ordinary calculation. Do not use SSH to bypass a requirement that applies to the selected `controlled` workflow. A missing publication or claim approval does not block an exploratory calculation.
 
+## Background Notifications
+
+The Agent selects notification policy without a user menu. For routine relaxation use default
+`notification_profile=auto` (effective `quiet_science`); use `balanced` for an observed convergence/walltime risk,
+`quiet_end` for a short SCF, `milestones` when start/convergence/end are useful, and `debug` only for diagnosis.
+Pass choices in submit `monitor_options`, including a readable `display_name` and `notification_reason`.
+Use monitor `action=update` to change a supported running worker's settings without replacing its ID or deadline.
+Ordinary checkpoint updates and advancing first-SCF output do not require a wake or a new user question.
+Read the Chinese summary first; use the lower tool references for details and acknowledge handled events.
+Full-cycle EDIFF evidence, active-force EDIFFG, frozen geometry and any enabled identity profile determine supported
+SCF/fixed-cell relaxation monitoring convergence. Missing evidence, MD/NEB, energy-based EDIFFG and changing cells
+remain unconfirmed; Slurm COMPLETED never substitutes for scientific qualification.
+
 ## Remote Inspection and Developer Validation
 
 Read-only remote inspection and input snapshots do not need a run write ticket. Prefer the current VASP MCP snapshot/audit path to check remote inputs; if transport or snapshot support fails, use authorized SSH inspection for an ordinary calculation rather than treating the MCP failure as a stop condition. Snapshot evidence must preserve the distinction between original remote POTCAR metadata (hash, byte size, dataset terminator count) and the local redacted `POTCAR.symbols` proxy. Use the proxy only for element order and safe family/mapping summaries; never treat its hash, byte size, or missing terminator lines as evidence about the original POTCAR.

@@ -598,7 +598,9 @@ def test_vasp_submission_registers_scientific_monitor_at_bound_workdir(monitor_c
     monitor = background._read_state(state_path.parent)
     assert monitor["settings"]["monitor_kind"] == "vasp"
     assert monitor["settings"]["workdirs"] == [arguments["remote_workdir"]]
-    assert "walltime_budget_risk" in monitor["settings"]["wake_on"]
+    assert monitor["settings"]["effective_notification_profile"] == "quiet_science"
+    assert "scientific_converged" in monitor["settings"]["wake_on"]
+    assert "scientific_progress_needs_diagnosis" not in monitor["settings"]["wake_on"]
     assert registration["next_wait_point"] == "background_monitor_events"
     assert background.register_submission_monitor(arguments, submitted)["registration_reused"]
     assert len(calls) == 1
@@ -693,7 +695,7 @@ def test_slurm_monitor_preserves_all_task_refs_for_array_wakeup(
         ["terminal"],
         state={"settings": settings},
     )
-    assert "任务记录: /project/tasks/array-0.json, /project/tasks/array-1.json" in message
+    assert "task_ref=/project/tasks/array-0.json;/project/tasks/array-1.json" in message
 
 
 def test_array_submission_registration_passes_all_task_record_paths(

@@ -891,6 +891,7 @@ def project_vasp_tools(executor, *, facade=None):
                 "codex_thread_id",
                 "monitor_max_seconds",
                 "monitor_poll_seconds",
+                "monitor_options",
             )
             if key in values
         }
@@ -1066,6 +1067,7 @@ def project_vasp_tools(executor, *, facade=None):
             "codex_thread_id": {"type": "string"},
             "monitor_max_seconds": {"type": "integer", "minimum": 60, "maximum": 604800},
             "monitor_poll_seconds": {"type": "integer", "minimum": 15, "maximum": 3600},
+            "monitor_options": {"type": "object", "description": "Agent-selected notification_profile, reason, debounce and wake_on for the submitted stage monitor."},
         }
     )
     return [

@@ -234,7 +234,48 @@ VASP 常规新任务提交示例，所有路径和软件名均由实际环境确
 
 回收和远端 VASP 分析可显式传入 `remote_root`。同一根目录用于解析远端路径、读取文件和核对下载哈希；文件必须位于该根目录内。解析后的收敛结论与 Slurm 的终态分别返回。
 
-通过 `chem_compute_project_submit` 提交单个远端 Slurm 任务时，若返回了已确认的 job ID 并保存了任务记录，项目入口会在当前 Codex 会话可绑定时自动启动只读后台监视器。可用 `background_monitor=false` 关闭，或用 `background_monitor=true` 明确开启；SDK 调用从每次请求的宿主元数据读取会话 ID，`codex_thread_id` 参数不能替代缺失的宿主绑定，`monitor_max_seconds` 和 `monitor_poll_seconds` 可调整监视时限与查询间隔。预览、本机任务、非 Slurm 后端、提交状态不确定或没有可靠 job ID 时不会建立 Slurm 监视。返回的 `background_monitor` 状态与 `monitor_id` 用于查看和管理监视器。监视注册失败不会重提作业，应保留 job ID 并单独修复监视；Slurm 终态不等于结果解析、科学收敛或科学资格通过。原生数组按精确子任务 ID 登记，`chem_compute_real_run_submit` 可复用相同登记函数；直接 domain 或 SSH 提交后，调用方必须取得精确 job ID 并显式注册。后台监视只查询 Slurm 并向注册会话排入事件消息，不提交、取消或重启作业。MCP 启动时扫描外部证据目录中的活动注册，恢复已死亡的 worker；可用 `recover`/`recover_all` 显式触发恢复。到期表示监控结束且任务未确认完成，不表示作业完成。
+通过 `chem_compute_project_submit` 提交单个远端 Slurm 任务时，若返回了已确认的 job ID 并保存了任务记录，项目入口会在当前 Codex 会话可绑定时自动启动只读后台监视器。可用 `background_monitor=false` 关闭，或用 `background_monitor=true` 明确开启；SDK 调用从每次请求的宿主元数据读取会话 ID，`codex_thread_id` 参数不能替代缺失的宿主绑定，`monitor_max_seconds` 和 `monitor_poll_seconds` 可调整监视时限与查询间隔。预览、本机任务、非 Slurm 后端、提交状态不确定或没有可靠 job ID 时不会建立 Slurm 监视。返回的 `background_monitor` 状态与 `monitor_id` 用于查看和管理监视器。监视注册失败不会重提作业，应保留 job ID 并单独修复监视；Slurm 终态不等于结果解析、科学收敛或科学资格通过。原生数组按精确子任务 ID 登记，`chem_compute_real_run_submit` 可复用相同登记函数；直接 domain 或 SSH 提交后，调用方必须取得精确 job ID 并显式注册。后台监视按任务类型只读查询 Slurm 与所需引擎输出，通知策略选中的事件才进入注册会话，不提交、取消或重启作业。MCP 启动时扫描外部证据目录中的活动注册，恢复已死亡的 worker；可用 `recover`/`recover_all` 显式触发恢复。到期表示监控结束且任务未确认完成，不表示作业完成。
+
+后台监控默认每 180 秒采样，Agent 自行选择通知模式，无需让用户逐次选择。提交时可传
+`monitor_options={"notification_profile":"auto","display_name":"Cu111四层模型结构优化","notification_reason":"常规弛豫，只提醒收敛、终止及持续异常"}`。
+精确绑定目录的单个 VASP 作业读取进度、结构身份和收敛证据；其他引擎或数组默认跟踪精确 Slurm 作业号。
+采样、后台事件和会话唤醒分别处理，普通检查点或输出增长继续入库。
+
+| 模式 | 用途与默认提醒 |
+| --- | --- |
+| `auto` | Agent 未显式指定时，VASP 选 `quiet_science`，调度跟踪选 `quiet_end`；状态保存实际选择和理由。 |
+| `quiet_end` | 作业终止、监视到期、监视故障或访问被拒绝。 |
+| `quiet_science` | 安静结束模式，加科学收敛、持续计算异常、停滞、持续结构身份违例、连续采样或连接失败。 |
+| `balanced` | 安静科学模式，加墙时风险、调度信息冲突、结构监视证据不可用。 |
+| `milestones` | 标准异常模式，加首次观察到从其他调度状态进入运行；普通状态反复变化保持静默。 |
+| `queue_watch` | 排队与调度阶段变化、终止及监视异常，适合只关注队列的任务。 |
+| `debug` | 各类诊断、检查点和普通进度事件；用于明确的诊断工作，默认阈值为 1、冷却为 0。 |
+| `custom` | 指定 `wake_on` 和阈值；显式 `wake_on` 且未给模式时使用此模式，`[]` 只记录不唤醒。 |
+
+`auto` 可结合 `monitoring_intent`：`short` → 安静结束，`at_risk` → 标准异常，`diagnostic` → 调试，
+`milestones` → 里程碑，`queue` → 队列监控。不会根据一次观察悄悄改变模式。
+常规默认配置为异常连续 3 次、停滞连续 6 次、身份违例至少 2 次确认、同类异常冷却 1800 秒，恢复消息默认关闭。
+已有趋势与身份确认计数直接复用，不再叠加相同等待窗口。持续同一异常只提醒一次；恢复后的同类异常仍受冷却限制。
+科学收敛及终止分别去重，已报告收敛后的正常结束合并；失败、超时等终态仍提醒。
+`status` 返回 `sampled_count`、`suppressed_event_count`（曾被抑制的独立事件数）、`wake_count`（确认入队次数）、
+`last_sampled_at`、`last_notified_at` 和 `effective_notification_profile`。
+
+调用 `chem_compute_background_monitor(action="update",monitor_id=...,notification_profile="quiet_science",poll_seconds=180)`
+可原地修改模式、事件、轮询、去抖、冷却、恢复消息及 `scientific_profile`。保留原 ID、deadline、任务/会话绑定、
+最近快照、事件及投递/处理去重状态，不触碰远端作业。修改模式时未明确传入的阈值采用新模式默认值。
+工作进程在下一次采样或每秒等待检查时读取新配置；并发采样保存不会覆盖更新。
+正在运行的旧版进程会明确返回 `worker_upgrade_required`，仍保留原有停止和读取兼容，不伪称热更新成功。
+
+唤醒消息上方用中文说明任务、当前状态、提醒原因、最后有效采样和下一步，下方保留 Agent 所需的 monitor/job/event ID、
+任务与快照引用及工具提示，不嵌入完整快照。Agent 按需读取 `events`/`snapshot` 后 `acknowledge`。
+事件、快照、通知决策、投递和更新配置继续使用现有数据库；`.json` 组件名不表示另建磁盘事件文件。
+
+科学收敛由 VASP 解析器确认，绝不从 Slurm `COMPLETED` 推断。普通采样只检查有界输出，出现 VASP 原生收敛/结束标记时，
+远端用标准库 Python 复用本机电子循环和有效力解析器，流式扫描后只返回摘要及文件身份；不下载完整 OUTCAR。
+扫描有时间/单行大小边界，读取过程中变化的文件不作为收敛证据。
+固定几何 SCF 需要完整末态 EDIFF 证据；固定晶胞、力标准弛豫还核验所有电子循环、可动自由度最大力、EDIFFG、冻结方向及结构身份。
+启用了吸附物身份规则时必须通过该检查。缺少远端 `python3`、当前 allocation/精确目录证据、支持范围外的 MD/NEB、变胞或
+能量标准弛豫时，收敛保持未确认，终态仍通知复核。监控收敛不替代完整结果验收。
 
 Gaussian 使用同一提交入口，改 `engine=gaussian`，提供任务内输入名 `input_file`、明确 `resources.mem`（例如 `2G`）以及与资源一致的 `%nprocshared` 和 `%mem`。已有远端输入时直接检查并提交；完整分子来源和科学设置也可在一次调用内生成、暂存、读回并提交。当前支持新目录中的单段笛卡尔坐标输入，方法和基组仍须明确指定。
 

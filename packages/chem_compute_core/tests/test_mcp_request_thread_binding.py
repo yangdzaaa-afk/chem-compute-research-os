@@ -355,10 +355,30 @@ def test_sdk_handler_injects_metadata_before_invocation(monkeypatch):
         "compute",
         {"chem_compute_background_monitor": SimpleNamespace(input_schema={})},
         "chem_compute_background_monitor",
-        {},
+        {"action": "start"},
     )
 
     assert captured["arguments"]["codex_thread_id"] == "thread.host"
+
+
+def test_sdk_monitor_update_does_not_inject_a_new_recipient(monkeypatch):
+    server = load_chem_mcp_server()
+    app = _RequestApp({"codex_thread_id": "thread.new"})
+    captured = {}
+
+    def fake_invoke(_server, _tool, _tools, arguments, **_kwargs):
+        captured.update(arguments)
+        return {"call_status": "ok", "result_status": "ok", "payload": {"status": "updated"}}
+
+    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    anyio.run(
+        server._handle_sdk_call_tool, app, "compute",
+        {"chem_compute_background_monitor": SimpleNamespace(input_schema={})},
+        "chem_compute_background_monitor",
+        {"action": "update", "monitor_id": "one", "notification_profile": "quiet_end"},
+    )
+    assert "codex_thread_id" not in captured
+    assert captured["action"] == "update"
 
 
 def test_sdk_handler_propagates_metadata_through_compute_router(monkeypatch):
@@ -454,7 +474,7 @@ anyio.run(main)
         await client.initialize()
         result = await client.call_tool(
             "chem_compute_background_monitor",
-            {},
+            {"action": "start"},
             meta={"threadId": "thread.protocol", "turnId": "ignored-turn"},
         )
 

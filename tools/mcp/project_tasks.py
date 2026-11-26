@@ -1484,6 +1484,7 @@ def project_task_call(handler):
             "codex_thread_id",
             "monitor_max_seconds",
             "monitor_poll_seconds",
+            "monitor_options",
         )
         background_monitor_options = {
             key: arguments[key] for key in background_monitor_fields if key in arguments

@@ -976,6 +976,8 @@ def parse_sacct_jobs(stdout: str) -> list[JsonDict]:
                 "WorkDir": raw.get("WorkDir", ""),
                 "SubmitLine": raw.get("SubmitLine", ""),
                 "detail_source": "sacct",
+                **({"StartTime": raw["Start"]} if "Start" in raw else {}),
+                **({"SubmitTime": raw["Submit"]} if "Submit" in raw else {}),
                 **{
                     key: raw[key] for key in (
                         "AllocCPUS", "AllocTRES", "ElapsedRaw", "NTasks", "TotalCPU", "MaxRSS"
