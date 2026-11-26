@@ -59,6 +59,7 @@ def test_observation_before_first_ionic_step_is_running_and_replaced_with_new_by
         "backend": "remote",
         "job_ids": ["123"],
         "execute": True,
+        "include_intermediate": True,
         "execution_mode": "assist",
     }
     first = server.chem_compute_project_status(values)

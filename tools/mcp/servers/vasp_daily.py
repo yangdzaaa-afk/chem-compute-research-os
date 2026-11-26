@@ -312,6 +312,30 @@ def _json_digest(value) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _active_queue_guard(workdir: str, logical_id: str) -> tuple[str, ...]:
+    """Recheck this task under the remote workdir reservation."""
+    requested_workdir = quote_linux(workdir.rstrip("/"))
+    return (
+        "submission_blocker=scheduler_observation_failed",
+        "queue_rows=$(squeue --noheader --states=PENDING,RUNNING,CONFIGURING,COMPLETING --format='%j|%Z')",
+        'while IFS= read -r queue_row; do',
+        '    if [[ -z "$queue_row" ]]; then continue; fi',
+        '    [[ "$queue_row" == *"|"* ]] || exit 1',
+        '    active_name=${queue_row%%|*}',
+        '    active_workdir=${queue_row#*|}',
+        '    active_workdir=${active_workdir%/}',
+        f'    if [[ "$active_workdir" == "$path" || "$active_workdir" == {requested_workdir} ]]; then',
+        '        submission_blocker=existing_active_job_same_workdir',
+        '        exit 1',
+        '    fi',
+        f'    if [[ "$active_name" == {quote_linux(logical_id)} ]]; then',
+        '        submission_blocker=existing_active_job_same_logical_task_id',
+        '        exit 1',
+        '    fi',
+        'done <<< "$queue_rows"',
+    )
+
+
 def daily_vasp_submit(
     arguments: JsonDict, *, render_only: bool = False, plan_only: bool = False,
     expected_plan: JsonDict | None = None,
@@ -876,17 +900,19 @@ def daily_vasp_submit(
         result["dependency_dag"] = dependencies
         if dependencies.get("status") in {"BLOCK", "FAIL"}:
             blockers.append("dependency_dag_failed")
+    scheduler_snapshot = vasp.collect_vasp_scheduler_snapshot(checked, "remote", target)
+    nodes, _jobs, scheduler = scheduler_snapshot
     conflict = vasp.vasp_active_submit_conflict(
         checked,
         backend="remote",
         target=target,
         workdir=workdir,
         logical_task_id=logical_id,
+        scheduler_snapshot=scheduler_snapshot,
     )
     result["active_job_conflict"] = conflict
     if conflict.get("status") != "PASS":
         blockers.extend(conflict.get("blockers") or ["active_job_conflict"])
-    nodes, _jobs, scheduler = vasp.collect_vasp_scheduler_snapshot(checked, "remote", target)
     result["scheduler"] = scheduler
     if not dry_run and any(
         (observation.get(key) or {}).get("status") != "completed"
@@ -971,6 +997,7 @@ def daily_vasp_submit(
             ),
             requested_nodes=resources["nodes"],
             scheduler_dependency=dependency,
+            pre_submit_guard=_active_queue_guard(workdir, logical_id),
             **({"reviewed_script_sha256": reviewed_sha256} if reviewed_sha256 else {}),
         )
     except Exception as error:
@@ -986,14 +1013,16 @@ def daily_vasp_submit(
         raise
     result.update(submission)
     if execution_record_args is not None:
-        event = "completed" if submission.get("status") == "completed" else "failed"
+        event = "completed" if submission.get("submission_performed") else "failed"
         result["execution_record"] = record_project_execution(
             {
                 **execution_record_args,
                 "event": event,
                 "status": submission.get("status") or "failed",
                 "job_id": submission.get("job_id"),
-                "job_ids": submission.get("job_ids") or [],
+                "job_ids": submission.get("job_ids") or (
+                    [str(submission["job_id"])] if submission.get("job_id") else []
+                ),
                 "result_summary": submission.get("status"),
             }
         )

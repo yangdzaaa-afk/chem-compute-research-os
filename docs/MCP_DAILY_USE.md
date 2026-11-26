@@ -111,15 +111,18 @@ Codex 可启动随程序提供的只读科研工作台，结果到达即更新�
 
 ## 日常调用
 
-已有项目入口的 schema 可以直接调用并在同一工作流复用。需要查找域工具时，用 `chem_compute_list_tools` 查询相关域。daily 配置默认返回工具名、必填字段和字段清单，需核对完整参数时可定向传 `tool="工具名", detail="full"`。工具版本或配置变动、出现参数校验错误时再更新发现结果。普通任务计划使用 `chem_compute_real_run_plan`。VASP 的 `assist` 模式默认返回精简的准备、提交和状态回执，诊断时可传 `receipt_detail="full"` 查看对应调用的完整细节。
+输入和执行要求完整、用户已要求计算时，直接调用 `chem_compute_project_submit(execute=true)`。检查、输入身份、授权范围、资源计划、防重复提交、记录和 monitor 注册由服务端完成。用户明确要求预览、科学选择未定或需要诊断时才单独运行 preview。取得可信 job ID 后等待监控事件，不固定追加 status、queue、detail 或 progress 调用。
+
+已有项目入口的 schema 可以直接调用并在同一工作流复用。需要查找域工具时，用 `chem_compute_list_tools` 按工具名或 modeling、prepare、submit、status、collect、analyze 阶段查询相关域；复用 `schema_version`，仅在版本变化或参数错误时刷新。daily 配置默认返回工具名、必填字段和字段清单，需核对完整参数时可定向传 `tool="工具名", detail="full"`。日常成功回执返回 status、task ID、job ID 和必要的 monitor 状态，诊断时可传 `receipt_detail="full"` 查看完整记录。
 
 | 目的 | 接口 | 实际行为 |
 |---|---|---|
 | 准备和检查 | `chem_compute_project_prepare` | 生成或检查输入；远端准备可传 `execute=true`，不提交作业 |
-| 提交前检查 | `chem_compute_project_submit` + `execute=false` | 检查已上传输入并返回资源和阻塞原因，使用 `receipt_detail="full"` 查看脚本 |
+| 按需预览 | `chem_compute_project_submit` + `execute=false` | 用户要求预览或诊断时检查输入、资源和阻塞原因，使用 `receipt_detail="full"` 查看脚本 |
 | 提交 | `chem_compute_project_submit` + `execute=true` | 复用不可变项目 lease，副作用前重新核对目标、路径、引擎、操作和资源，先向租约旁的项目执行日志追加 started，再提交并追加终态，返回作业编号；当前会话可绑定时自动注册 Slurm 后台终态跟进 |
-| 查看进度 | `chem_compute_project_status` + `execute=true` | 查询真实调度和引擎进度，原始观察放在返回的 `details` 中 |
+| 查看进度 | `chem_compute_project_status` | 轻量查询真实调度状态；显式 `include_progress=true` 或 `include_intermediate=true` 才读取深度进度或中间产物 |
 | 收回结果 | `chem_compute_project_collect` + `execute=true` | 收回声明的产物，检查路径、覆盖和哈希 |
+| 收回并解析 | `chem_compute_project_collect` + `execute=true, parse=true` | 在一次调用内回收 VASP 产物或单个 Gaussian 日志，再解析已校验的本地文件 |
 | 解释结果 | `chem_compute_project_analyze` | 解析结果并返回观察、科学警告和下一步 |
 
 VASP 常规新任务提交示例，所有路径和软件名均由实际环境确定：
@@ -136,11 +139,17 @@ VASP 常规新任务提交示例，所有路径和软件名均由实际环境确
   "task_family": "static",
   "module": "site-specific-vasp-module",
   "resources": {"nodes": 1, "ntasks": 4, "partition": "compute", "walltime": "00:10:00"},
-  "execute": false
+  "execute": true
 }
 ```
 
-先准备并上传完整的 `INCAR`、`POSCAR`、`KPOINTS`、`POTCAR`。POTCAR 必须来自用户合法可用的软件环境，不分发或输出其全文。预检通过后再将 `execute` 改为 `true`。程序自动保存内部授权和执行记录，不需要输入研究计划、任务中心、状态中心或签名审查证明。
+已有远端完整的 `INCAR`、`POSCAR`、`KPOINTS`、`POTCAR` 时，以上调用直接检查并提交。POTCAR 来自用户已有的软件环境，回执只保存摘要。需要先生成输入时，使用本地 bundle 引用或已确定的建模参数，避免重复在请求中展开 POSCAR。程序自动保存授权和执行记录。
+
+同一 task、输入和资源已绑定可信 job ID 时，重复提交返回 `already_running` 和原 job ID，不重新投递。只有提交回执丢失或身份冲突等实际不确定状态需要 reconcile；`uncertain` 回执的 `next_action` 为 `reconcile`，不能直接重投。输入修正保留原目标和未受影响的执行设置，准备成功后恢复 `submit_ready`。提交、调度完成、回收、解析和科学资格分别记录。
+
+显式重复 prepare 时，输入、资源计划、脚本和项目 lease 身份不变就复用已有 preparation revision，并在最终提交边界重新校验；身份变化时保存新 revision 与修改原因。选中的候选结构保留 candidate identity 和文件 hash，后续优先传本地 bundle 或结构文件引用。
+
+已选定的远端 MLIP 批次也使用 `chem_compute_project_submit(engine="ml", execute=true)`：提供 `structures` 中的远端结构路径、新的 `manifest_path`，以及 `parameters` 中明确的 `model`、`weight_ref` 和 `operation`（`score` 或 `relax_short`）。服务端在同一次调用内生成 manifest 并执行 CPU 批次，返回 manifest 身份、任务数和结果摘要；同步完成的批次没有 Slurm job ID。旧 manifest 的续跑省略 `structures`，状态和结果读取沿用该 manifest。批次复用项目授权范围；训练 preview 和 training manifest 仍不训练、不 dispatch。
 
 单个日常 VASP 作业已有核验过的 Slurm 脚本时，可传 `reviewed_slurm_script` 的完整 UTF-8 文本及其 `reviewed_slurm_script_sha256`，同时将相同节点名集合传给 `authorized_nodes`。脚本可列出多于 `resources.nodes` 的候选节点，Slurm 按请求节点数从该集合调度。入口核对脚本哈希、资源、分区、候选节点可用性和授权范围后，将原文提交给 Slurm，保留脚本内的物理核、输入哈希和 MPI 启动检查。脚本需使用 `#SBATCH --name=value` 格式显式声明作业名、分区、节点数、任务数、时限和节点名；需要内存时同时声明 `--mem`。此路径仍执行输入完整性、目录和防重复提交检查，启动时的输入检查由已核验脚本提供。
 
@@ -152,7 +161,7 @@ VASP 常规新任务提交示例，所有路径和软件名均由实际环境确
 
 通过 `chem_compute_project_submit` 提交单个远端 Slurm 任务时，若返回了已确认的 job ID 并保存了任务记录，项目入口会在当前 Codex 会话可绑定时自动启动只读后台监视器。可用 `background_monitor=false` 关闭，或用 `background_monitor=true` 明确开启；SDK 调用从每次请求的宿主元数据读取会话 ID，`codex_thread_id` 参数不能替代缺失的宿主绑定，`monitor_max_seconds` 和 `monitor_poll_seconds` 可调整监视时限与查询间隔。预览、本机任务、非 Slurm 后端、提交状态不确定或没有可靠 job ID 时不会建立 Slurm 监视。返回的 `background_monitor` 状态与 `monitor_id` 用于查看和管理监视器。监视注册失败不会重提作业，应保留 job ID 并单独修复监视；Slurm 终态不等于结果解析、科学收敛或科学资格通过。原生数组按精确子任务 ID 登记，`chem_compute_real_run_submit` 可复用相同登记函数；直接 domain 或 SSH 提交后，调用方必须取得精确 job ID 并显式注册。后台监视只查询 Slurm 并向注册会话排入事件消息，不提交、取消或重启作业。MCP 启动时扫描外部证据目录中的活动注册，恢复已死亡的 worker；可用 `recover`/`recover_all` 显式触发恢复。到期表示监控结束且任务未确认完成，不表示作业完成。
 
-Gaussian 使用同一提交入口，改 `engine=gaussian`，提供任务内输入名 `input_file`、明确 `resources.mem`（例如 `2G`）以及与资源一致的 `%nprocshared` 和 `%mem`。当前支持新目录中的单段笛卡尔坐标输入。输入由已有渲染工具生成或用户提供；此入口只检查、提交已上传文件，不自动替用户决定方法和基组。
+Gaussian 使用同一提交入口，改 `engine=gaussian`，提供任务内输入名 `input_file`、明确 `resources.mem`（例如 `2G`）以及与资源一致的 `%nprocshared` 和 `%mem`。已有远端输入时直接检查并提交；完整分子来源和科学设置也可在一次调用内生成、暂存、读回并提交。当前支持新目录中的单段笛卡尔坐标输入，方法和基组仍须明确指定。
 
 VASP 的 MPI 配置必须匹配集群。Intel MPI 可能需要显式 `mpi_library` 和 `mpi_type`，也可配置 `CHEM_COMPUTE_VASP_PMI_LIBRARY`、`CHEM_COMPUTE_VASP_MPI_TYPE`。路径由安装环境提供，程序不固定某台机器的库位置。依据见 [Slurm 官方 MPI 指南](https://slurm.schedmd.com/mpi_guide.html)。
 
@@ -160,7 +169,7 @@ VASP 可显式设置 `resources.mem`，例如 `2G`，检查值会实际写入调
 
 ## 从分子直接准备 Gaussian 输入
 
-`chem_compute_project_prepare` 在日常远端模式支持两条来源路径：保留已有远端
+用户要求生成并计算时，`chem_compute_project_submit(execute=true)` 会复用下述准备流程并直接提交；只需准备输入时单独调用 `chem_compute_project_prepare`。日常远端准备支持两条来源路径：保留已有远端
 `input_file` 预检，或提供 `input_bundle_arguments={"smiles":"O"}`；已有结构使用
 `input_bundle_arguments={"structure_path":"molecules/water.xyz"}`，也可用顶层
 `structure_path`。来源二选一，所有本机输入限于明确项目内。
@@ -632,7 +641,7 @@ Codex 将已准备输入作为 `materials` 列表交给同一入口。例如根�
 
 底层查询返回 `ok` 只表示查询成功。项目状态入口对 VASP/Gaussian 返回实际作业观察状态；原始查询封装保留在 `details.scheduler`，紧凑的逐作业观察在 `details.scheduler_observation`。只接受与请求完整编号一致的唯一记录；完成还要求明确的 `0:0` 退出码。数组子任务与父作业、`.batch/.extern` 步骤分开识别，缺失、重复、冲突和查询失败均不能推断作业终止。多作业在全部确认终止前不会整体完成；工作台结果表分别显示各作业状态。Gaussian 已离开队列的作业自动使用已有记账查询回退。
 
-确认失败或取消后，状态入口自动只读检查固定的任务日志：GROMACS 使用 `{deffnm}.slurm.err`、`{deffnm}.slurm.out` 和 `{deffnm}.log`；VASP 使用 `OUTCAR`、`stdout`、`stderr`；Gaussian 使用已保存输入名对应的 `.log`，加 `stdout`、`stderr`，没有输入名时只读后两项。每项至多末尾 32768 字节；调度目录与任务目录冲突时不额外读取。返回读取范围/哈希和固定症状代码，不保存任意日志文本、不触发重投。工作台复用结果说明给出已观察事实和下一步；段错误、迭代错误、输入解析错误等标记不直接确定根因。日志只能绑定当前任务目录，尚未独立证明属于所查询作业；读取缺失、变化、符号链接等问题和截断范围保持可见，不能据此排除更早错误，也不影响已确认的调度终态。
+确认失败或取消后，VASP/Gaussian 项目状态在显式 `include_progress=true` 时只读检查固定的任务日志；GROMACS 保留既有的有界失败诊断。GROMACS 使用 `{deffnm}.slurm.err`、`{deffnm}.slurm.out` 和 `{deffnm}.log`；VASP 使用 `OUTCAR`、`stdout`、`stderr`；Gaussian 使用已保存输入名对应的 `.log`，加 `stdout`、`stderr`，没有输入名时只读后两项。每项至多末尾 32768 字节；调度目录与任务目录冲突时不额外读取。返回读取范围/哈希和固定症状代码，不保存任意日志文本、不触发重投。工作台复用结果说明给出已观察事实和下一步；段错误、迭代错误、输入解析错误等标记不直接确定根因。日志只能绑定当前任务目录，尚未独立证明属于所查询作业；读取缺失、变化、符号链接等问题和截断范围保持可见，不能据此排除更早错误，也不影响已确认的调度终态。
 
 - 返回阻塞原因时，修正真实缺失项，不编造审批或检查通过的记录。
 - 提交结果不确定时，先检查返回的作业编号、队列和任务目录里的提交锁；不要自动重试。已尝试提交的目录会保留锁。

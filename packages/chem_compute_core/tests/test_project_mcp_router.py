@@ -3423,7 +3423,12 @@ def test_compute_router_real_run_plan_lists_required_vasp_sequence() -> None:
         ):
             output_schema = listed_by_name[facade_name]["outputSchema"]
             assert output_schema["properties"]["execute_requested"] == {"type": "boolean"}
-            assert "execute_requested" in output_schema["required"]
+            full_schema = (
+                output_schema["anyOf"][0]
+                if facade_name == "chem_compute_project_submit"
+                else output_schema
+            )
+            assert "execute_requested" in full_schema["required"]
             assert output_schema["additionalProperties"] is True
         analyze_schema = listed_by_name["chem_compute_project_analyze"]["inputSchema"]
         assert analyze_schema["properties"]["analysis_kind"]["enum"] == [
@@ -3532,6 +3537,7 @@ def test_compute_router_project_facades_hide_internal_binding_and_do_not_submit(
             "project_root": str(project_root),
             "task_id": "vasp-relax-01",
             "engine": "vasp",
+            "execute": False,
         }
     )
     assert status["contract_version"] == "chem.mcp.project-facade.v1"
@@ -5339,9 +5345,11 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
     assert call_order == ["remote_collect_gaussian_outputs", "gaussian_parse_log_summary"]
 
 
+@pytest.mark.parametrize("collect_and_parse", [False, True])
 def test_compute_router_project_gaussian_assist_analyze_reads_declared_log_per_file(
     monkeypatch,
     tmp_path: Path,
+    collect_and_parse: bool,
 ) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
@@ -5406,20 +5414,34 @@ def test_compute_router_project_gaussian_assist_analyze_reads_declared_log_per_f
     monkeypatch.setattr(mcp_server, "remote_checksum", fake_checksum)
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
 
-    result = mcp_server.chem_compute_project_analyze(
-        {
-            "project_root": str(project_root),
-            "task_id": "gaussian-assist-read",
-            "engine": "gaussian",
-            "backend": "remote",
-            "execution_mode": "assist",
-            "target": "yzw-cluster",
-            "remote_workdir": remote_workdir,
-            "gaussian_log_name": "job.log",
-            "local_dir": "results/gaussian-assist",
-            "execute": True,
-        }
-    )
+    arguments = {
+        "project_root": str(project_root),
+        "task_id": "gaussian-assist-read",
+        "engine": "gaussian",
+        "backend": "remote",
+        "execution_mode": "assist",
+        "target": "yzw-cluster",
+        "remote_workdir": remote_workdir,
+        "local_dir": "results/gaussian-assist",
+        "execute": True,
+    }
+    if collect_and_parse:
+        outcome = mcp_server.invoke_mcp_tool(
+            "compute",
+            "chem_compute_project_collect",
+            mcp_server.build_tools("compute"),
+            arguments | {"parse": True, "artifact_names": ["job.log"]},
+        )
+        assert outcome["call_status"] == "ok", outcome["error"]
+        result = outcome["payload"]
+        assert result["action"] == "collect"
+        receipt = mcp_server.mcp_success_call_result(result).structuredContent
+        assert receipt["analysis_result"]["last_scf_energy_hartree"] == -20.0
+        assert receipt["collection"]["artifact_count"] == 1
+    else:
+        result = mcp_server.chem_compute_project_analyze(
+            arguments | {"gaussian_log_name": "job.log"}
+        )
 
     assert result["status"] == "ok"
     assert result["gaussian_collection"]["collection_status"] == "completed"
@@ -8384,6 +8406,55 @@ def test_compute_router_project_facade_planned_preview_is_allowed_when_safe(
     assert result["execute_requested"] is False
 
 
+def test_compute_router_project_submit_accepts_opaque_safe_job_id_only() -> None:
+    mcp_server = load_chem_mcp_server()
+
+    assert mcp_server._project_submission_job_id({"scheduler_job_id": "job-123"}) == "job-123"
+    assert mcp_server._project_submission_job_id({"job_ids": ["123_4"]}) == "123_4"
+    assert mcp_server._project_submission_job_id({"job_id": "job-123_4.step:1+1"}) == (
+        "job-123_4.step:1+1"
+    )
+    assert mcp_server._project_submission_job_id({"job_id": 123}) == "123"
+    assert mcp_server._project_submission_job_id({"scheduler_job_id": "job;rm -rf /"}) is None
+    assert mcp_server._project_submission_job_id({"scheduler_job_id": ""}) is None
+
+
+class _NonPrimitiveJobId:
+    def __bool__(self) -> bool:
+        pytest.fail("a scheduler job ID must be type-checked before truth testing")
+
+    def __str__(self) -> str:
+        return "looks-like-a-job"
+
+
+@pytest.mark.parametrize("field", ["job_id", "scheduler_job_id", "job_ids"])
+@pytest.mark.parametrize("invalid_job", [None, False, True, _NonPrimitiveJobId()])
+def test_compute_router_untrusted_submit_job_keeps_submission_uncertain(
+    tmp_path: Path, field: str, invalid_job: object,
+) -> None:
+    mcp_server = load_chem_mcp_server()
+
+    result = mcp_server._project_facade_projection(
+        action="submit",
+        project_root=tmp_path,
+        task_id="vasp-01",
+        engine="vasp",
+        workdir=tmp_path / "task",
+        backend="remote",
+        delegated={
+            "status": "submitted",
+            field: [invalid_job] if field == "job_ids" else invalid_job,
+        },
+        execution_allowed=True,
+        execute_requested=True,
+    )
+
+    assert result["status"] == "uncertain"
+    assert result["next_action"] == "reconcile"
+    assert "job_id" not in result
+    assert "job_ids" not in result
+
+
 def test_compute_router_auto_binding_does_not_forge_project_lease_reference() -> None:
     mcp_server = load_chem_mcp_server()
     binding = mcp_server._auto_execution_binding(
@@ -9587,6 +9658,7 @@ def test_compute_router_project_status_forwards_explicit_remote_root(
             "remote_root": remote_root,
             "remote_workdir": workdir,
             "include_scheduler": False,
+            "include_progress": True,
             "include_intermediate": False,
             "execute": True,
         },

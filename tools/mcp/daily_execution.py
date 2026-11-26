@@ -291,12 +291,13 @@ def submit_daily_script(
     reviewed_script_sha256: str | None = None,
 ) -> JsonDict:
     """Atomically reserve a fresh workdir and submit without replacing any output."""
-    input_guard = [
-        "set -euo pipefail",
+    workdir_guard = [
         f"root=$(readlink -f -- {quote_linux(remote_root)})",
         f"path=$(readlink -f -- {quote_linux(workdir)})",
         'case "$path" in "$root"/*) ;; *) echo REMOTE_PATH_OUTSIDE_ROOT >&2; exit 64;; esac',
         'cd -- "$path"',
+    ]
+    input_guard = [
         *[
             f"{{ test ! -e {quote_linux(name)} && test ! -L {quote_linux(name)}; }} || {{ echo EXISTING_OUTPUT >&2; exit 66; }}"
             for name in protected_outputs
@@ -313,7 +314,7 @@ def submit_daily_script(
     # Queue waiting must not turn a previously checked input into an unchecked run.
     transport_guard = []
     if reviewed_script_sha256 is None:
-        startup = "set -euo pipefail\n" + "\n".join(input_guard) + "\n"
+        startup = "set -euo pipefail\n" + "\n".join([*workdir_guard, *input_guard]) + "\n"
         if "set -euo pipefail\n" not in script:
             raise ValueError("daily submission script lacks the startup guard marker")
         script = script.replace("set -euo pipefail\n", startup, 1)
@@ -336,16 +337,56 @@ def submit_daily_script(
         else ["project_dependency=''"]
     )
     guard = [
-        *input_guard,
+        r"""set -euo pipefail
+submission_blocker=remote_submit_workdir_invalid
+submission_started=0
+previous_submission=0
+acquired_locks=()
+acquire_submit_lock() {
+    local lock="$1/.chem-compute-daily-submit.lock"
+    if mkdir -- "$lock"; then
+        acquired_locks+=("$lock")
+    else
+        if test -e "$lock" || test -L "$lock"; then
+            previous_submission=1
+            printf '%s\n' SUBMISSION_ALREADY_ATTEMPTED >&2
+        fi
+        exit 65
+    fi
+}
+finish_submit() {
+    local exit_status=$? lock
+    if (( exit_status == 0 || submission_started )); then
+        return
+    fi
+    for lock in ${acquired_locks[@]+"${acquired_locks[@]}"}; do
+        rmdir -- "$lock" || return
+    done
+    if (( ! previous_submission )); then
+        printf 'CHEM_COMPUTE_SUBMIT_BLOCKED:%s\n' "$submission_blocker" >&2
+        exit 69
+    fi
+}
+trap finish_submit EXIT""",
+        *workdir_guard,
+        'guarded_workdir="$path"',
+        "submission_blocker=remote_submit_lock_failed",
+        'acquire_submit_lock "$guarded_workdir"',
+        "submission_blocker=submit_queue_guard_failed",
         *queue_guard,
+        "submission_blocker=pre_submit_guard_failed",
         *pre_submit_guard,
-        f"path=$(readlink -f -- {quote_linux(workdir)})",
-        'cd -- "$path"',
+        "submission_blocker=remote_submit_workdir_invalid",
+        *workdir_guard,
+        'test "$path" = "$guarded_workdir"',
+        "submission_blocker=submit_input_or_output_guard_failed",
+        *input_guard,
         f"dependency={quote_linux(scheduler_dependency)}",
         'if test -n "$project_dependency"; then dependency="${dependency:+$dependency,}$project_dependency"; fi',
         'sbatch_args=(--parsable --chdir="$path"); if test -n "$dependency"; then sbatch_args+=("--dependency=$dependency" "--kill-on-invalid-dep=yes"); fi',
+        "submission_blocker=submit_script_guard_failed",
         *transport_guard,
-        "mkdir -- .chem-compute-daily-submit.lock || { echo SUBMISSION_ALREADY_ATTEMPTED >&2; exit 65; }",
+        "submission_started=1",
         'job=$(printf %s "$reviewed_payload" | sbatch "${sbatch_args[@]}")'
         if reviewed_script_sha256 is not None
         else f'job=$(printf %s {quote_linux(script)} | sbatch "${{sbatch_args[@]}}")',
@@ -360,17 +401,30 @@ def submit_daily_script(
         side_effect_level="P5_remote_scheduler_write",
     )
     match = re.fullmatch(r"([0-9]+)(?:;[^\s]+)?", str(execution.get("stdout") or "").strip())
-    submitted = execution.get("status") == "completed" and match is not None
-    return {
-        "status": "submitted" if submitted else "BLOCK",
+    blocked = re.search(
+        r"^CHEM_COMPUTE_SUBMIT_BLOCKED:([a-z_]+)$",
+        str(execution.get("stderr") or ""),
+        re.MULTILINE,
+    )
+    job_id = match.group(1) if execution.get("status") == "completed" and match else None
+    if job_id is not None:
+        status, blockers = "submitted", []
+    elif execution.get("exit_code") == 69 and blocked is not None:
+        status, blockers = "blocked", [blocked.group(1)]
+    else:
+        status, blockers = "uncertain", ["submission_not_confirmed_check_remote_lock_before_retry"]
+    result = {
+        "status": status,
         "slurm_script": script,
         "execution": execution,
-        "submission_attempted": True,
-        "submission_performed": submitted,
-        "job_id": match.group(1) if submitted else None,
-        "can_submit": submitted,
+        "submission_attempted": status != "blocked",
+        "submission_performed": status == "submitted",
+        "submission_uncertain": status == "uncertain",
+        "job_id": job_id,
+        "can_submit": status == "submitted",
         "side_effect_level": "P5_remote_scheduler_write",
-        "blockers": []
-        if submitted
-        else ["submission_not_confirmed_check_remote_lock_before_retry"],
+        "blockers": blockers,
     }
+    if status == "uncertain":
+        result.update(retry_permitted=False, next_action="reconcile")
+    return result

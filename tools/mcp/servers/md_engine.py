@@ -63,7 +63,10 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="md_system_preflight",
-            description="Check MD system/topology/force-field/backend readiness before execution-style use.",
+            description=(
+                "Check whether MD system/topology/force-field/backend references are declared. "
+                "Does not validate referenced files or system runnability; not required before GROMACS submit."
+            ),
             input_schema=object_schema(
                 {
                     "system_asset_ref": {"type": "string"},
@@ -89,8 +92,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="md_engine_gromacs_run",
             description=(
-                "Prepare, submit, inspect, or collect one GROMACS run on the configured "
-                "remote cluster. The local machine never runs GROMACS."
+                "Submit one complete GROMACS TPR with operation=submit and execute=true in one call. "
+                "Use preview only when a plan is requested; no prior md_system_preflight call is required. "
+                "Also inspect, collect or analyze a remote run. The local machine never runs GROMACS."
             ),
             input_schema=object_schema(
                 {
@@ -218,6 +222,9 @@ def md_system_preflight(arguments: JsonDict) -> JsonDict:
     return md_engine_boundary_payload(
         {
             "status": "PASS" if not blockers else "BLOCK",
+            "references_declared": not blockers,
+            "references_validated": False,
+            "runnable_system_verified": False,
             **refs,
             "missing_refs": missing,
             "blockers": blockers,
@@ -226,14 +233,12 @@ def md_system_preflight(arguments: JsonDict) -> JsonDict:
                 "trajectory_ref": trajectory_ref,
                 "blockers": trajectory_blockers,
                 "qualification_boundary": (
-                    "MD system preflight can check refs before execution-style use; "
-                    "it does not prove a trajectory exists unless trajectory_ref is supplied"
+                    "Checks trajectory_ref presence only; the referenced trajectory is not read or validated"
                 ),
             },
             "qualification_boundary": (
-                "MD execution-style use requires system, topology, coordinates, force-field, "
-                "box, and backend profile refs; this MCP preflight does not run MD, "
-                "validate force-field science, or release claim evidence"
+                "Checks reference presence only; does not read referenced files, verify a runnable system, "
+                "run MD, validate force-field science, or release claim evidence"
             ),
         },
         evidence_ceiling="developer_tool_md_system_readiness_only",

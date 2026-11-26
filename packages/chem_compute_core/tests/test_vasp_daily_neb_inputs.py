@@ -102,6 +102,8 @@ def neb_inputs(tmp_path, monkeypatch):
     )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
+    (bin_dir / "squeue").write_text("#!/bin/sh\ntest -d .chem-compute-daily-submit.lock\nexit 0\n")
+    (bin_dir / "squeue").chmod(0o755)
     (bin_dir / "sbatch").write_text("#!/bin/sh\ncat > received-script\nprintf '1234\\n'\n")
     (bin_dir / "sbatch").chmod(0o755)
     # macOS readlink lacks GNU -m; preserve the production command and provide
@@ -123,6 +125,7 @@ def neb_inputs(tmp_path, monkeypatch):
         )
         return {
             "status": "completed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
             "stdout": completed.stdout,
             "stderr": completed.stderr,
         }

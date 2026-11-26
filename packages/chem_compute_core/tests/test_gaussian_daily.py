@@ -64,6 +64,28 @@ def test_gaussian_daily_preview_without_molecule_or_research_tickets(daily, monk
     assert not result["publication_ready"]
 
 
+def test_gaussian_daily_submitted_job_records_completed_execution(daily, monkeypatch):
+    module, args, _ = daily
+    recorded = []
+    monkeypatch.setattr(module, "validate_project_lease_scope", lambda *a, **k: {"status": "authorized"})
+    monkeypatch.setattr(
+        module, "record_project_execution",
+        lambda values: recorded.append(values) or {"status": "ok"},
+    )
+    monkeypatch.setattr(module, "submit_daily_script", lambda **k: {
+        "status": "submitted", "submission_performed": True, "job_id": "23456",
+    })
+
+    result = module.daily_gaussian_submit({
+        **args, "dry_run": False, "project_lease_path": "/tmp/lease.json",
+    })
+
+    assert result["status"] == "submitted", result
+    assert recorded[-1]["event"] == "completed"
+    assert recorded[-1]["status"] == "submitted"
+    assert recorded[-1]["job_ids"] == ["23456"]
+
+
 def test_gaussian_daily_rejects_input_changed_since_prepare(daily, monkeypatch):
     module, args, _ = daily
     monkeypatch.setattr(module, "submit_daily_script", lambda **_: pytest.fail("changed input submitted"))
@@ -147,6 +169,7 @@ def test_gaussian_daily_executes_real_guard_with_fake_scheduler(
         )
         return {
             "status": "completed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
             "stdout": completed.stdout,
             "stderr": completed.stderr,
         }
@@ -156,7 +179,16 @@ def test_gaussian_daily_executes_real_guard_with_fake_scheduler(
     assert result["submission_performed"] is (damage == "normal"), result
     if damage == "normal":
         assert result["job_id"] == "23456"
-        assert not module.daily_gaussian_submit(args)["submission_performed"]
+        second = module.daily_gaussian_submit(args)
+        assert second["status"] == "uncertain"
+        assert second["retry_permitted"] is False
+    elif damage == "duplicate":
+        assert result["status"] == "uncertain"
+        assert result["retry_permitted"] is False
+    else:
+        assert result["status"] == "blocked"
+        assert result["submission_attempted"] is False
+        assert not (workdir / ".chem-compute-daily-submit.lock").exists()
     if damage == "output":
         assert (workdir / "water.log").read_text() == "preserve\n"
 

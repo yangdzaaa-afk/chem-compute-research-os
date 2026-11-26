@@ -77,8 +77,18 @@ def neb_facade(monkeypatch, tmp_path):
     )
 
 
-def test_neb_prepare_preview_runs_real_compiler_and_review_without_input_writes(neb_facade):
+def test_neb_prepare_preview_runs_real_compiler_and_review_without_input_writes(neb_facade, monkeypatch):
     case = neb_facade
+    generated_incar = []
+    delegate = case.server.lifecycle_delegate_tool
+
+    def capture_compiler(**kwargs):
+        result = delegate(**kwargs)
+        if kwargs["tool"] == "vasp_input_bundle_compile":
+            generated_incar.append(result["result"]["files"]["INCAR"]["content"])
+        return result
+
+    monkeypatch.setattr(case.server, "lifecycle_delegate_tool", capture_compiler)
     result = case.server.chem_compute_project_prepare(case.arguments)
     assert result["status"] == "planned", result
     assert result["execution_performed"] is False
@@ -88,7 +98,8 @@ def test_neb_prepare_preview_runs_real_compiler_and_review_without_input_writes(
     assert stages["neb_review"]["path_sha256"] == case.path.content_sha256
     assert stages["local_generation"]["profile"] == "neb"
     assert stages["local_generation"]["files"]["INCAR"]["written"] is False
-    assert "IMAGES = 1" in stages["local_generation"]["files"]["INCAR"]["content"]
+    assert "IMAGES = 1" in generated_incar[0]
+    assert "content" not in stages["local_generation"]["files"]["INCAR"]
     assert "IMAGES" not in stages["local_generation"]["missing_incar_parameter_reasons"]
     assert "ENCUT" in stages["local_generation"]["missing_incar_parameter_reasons"]
 

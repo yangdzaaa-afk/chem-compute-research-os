@@ -90,6 +90,129 @@ def linux_executor(tmp_path):
     return execute
 
 
+@pytest.mark.parametrize("case", ["smiles", "structure", "named", "preview", "missing_basis"])
+def test_project_submit_can_prepare_and_stage_molecular_input(
+    setup, monkeypatch, linux_executor, case
+):
+    from servers import authorization, gaussian_daily
+
+    server, args = setup
+    if case != "named":
+        args.pop("input_file")
+    name = args.get("input_file", "input.gjf")
+    executing_cases = {"smiles", "structure", "named"}
+    args["background_monitor"] = False
+    if case == "structure":
+        source = Path(args["project_root"]) / "water.xyz"
+        source.write_text("3\nWater\nO 0 0 0\nH 0.96 0 0\nH -0.24 0.93 0\n")
+        args["input_bundle_arguments"] = {"structure_path": source.name}
+    if case == "preview":
+        args["execute"] = False
+    if case == "missing_basis":
+        args["scientific_spec"].pop("basis")
+    lease = authorization.authorization_create_project_lease(
+        {
+            **args,
+            "resource_budget": "nodes<=1; ntasks<=1; mem<=1G",
+            "walltime_budget": "00:01:00",
+            "ttl_seconds": 600,
+            "engines": ["gaussian"],
+            "allowed_operations": ["prepare", "submit"],
+        }
+    )
+    assert lease["status"] == "ok", lease
+    args["project_lease_path"] = lease["lease_path"]
+    calls = []
+
+    def run_daily(values):
+        assert case in executing_cases, "preflight requires staged inputs"
+        assert values["input_file"] == name
+        contents = (Path(values["workdir"]) / name).read_bytes()
+        identity = {name: {"sha256": hashlib.sha256(contents).hexdigest()}}
+        if values["dry_run"]:
+            calls.append("preflight")
+            return {"status": "planned", "can_submit": True, "input_identity": identity}
+        calls.append("submit")
+        assert values["expected_input_identity"][name]["sha256"] == identity[name]["sha256"]
+        return {"status": "submitted", "job_id": "job-123", "submission_performed": True}
+
+    def execute(**kwargs):
+        assert case in executing_cases, "remote contact requires complete executing inputs"
+        return linux_executor(**kwargs)
+
+    monkeypatch.setattr(server, "run_remote_process", execute)
+    monkeypatch.setattr(gaussian_daily, "daily_gaussian_submit", run_daily)
+    outcome = server.invoke_mcp_tool(
+        "compute", "chem_compute_project_submit", server.build_tools("compute"), args
+    )
+    assert outcome["call_status"] == "ok", outcome
+    result = outcome["payload"]
+    if case in executing_cases:
+        assert result["status"] == "submitted", result.get("blockers")
+        assert result["job_id"] == "job-123"
+        assert result["details"]["preparation"]["readback_verified"]
+        assert result["input_identity"][name]["sha256"]
+        assert calls == ["preflight", "submit"]
+        from project_tasks import latest_task
+
+        record = latest_task(args)
+        assert record["context"]["input_file"] == name
+        assert record["context"]["scientific_spec"] == args["scientific_spec"]
+        bundle = Path(result["details"]["preparation"]["input_path"]).parent
+        assert result["prepare_stages"]["local_bundle_dir"] == str(bundle)
+        assert record["input_identity"][name]["sha256"] == hashlib.sha256((bundle / name).read_bytes()).hexdigest()
+        assert record["submission_prepare_request_sha256"]
+        reused = server.chem_compute_project_submit(args)
+        assert reused["status"] == "already_running", reused
+        assert calls == ["preflight", "submit"]
+        (bundle / name).write_bytes((bundle / name).read_bytes() + b"changed\n")
+        changed = server.chem_compute_project_submit(args)
+        assert changed["status"] == "blocked", changed
+        assert changed["blockers"] == ["task_submission_requires_reconciliation"]
+        assert calls == ["preflight", "submit"]
+
+        def observe(values):
+            assert values["input_file"] == name
+            assert values["job_ids"] == ["job-123"]
+            return {"status": "ok", "scheduler_observation": {"status": "running"}}
+
+        def collect(**values):
+            restored = values["arguments"]
+            assert restored["input_file"] == name
+            assert restored["scientific_spec"] == args["scientific_spec"]
+            assert values["expected_artifacts"] == [Path(name).stem + ".log"]
+            local = values["local_dir"]
+            local.mkdir(parents=True, exist_ok=True)
+            output = local / (Path(name).stem + ".log")
+            output.write_text("Normal termination of Gaussian 16\n")
+            digest = hashlib.sha256(output.read_bytes()).hexdigest()
+            return {
+                "status": "collected", "collection_performed": True,
+                "artifacts": [{
+                    "name": output.name, "path": str(output), "local_sha256": digest,
+                    "remote_sha256": digest, "size": output.stat().st_size,
+                }],
+            }
+
+        monkeypatch.setattr(server, "chem_compute_real_run_status", observe)
+        monkeypatch.setattr(server, "_project_facade_collect_vasp_read_only_outputs", collect)
+        restored = {"project_root": args["project_root"], "task_id": args["task_id"]}
+        status = server.chem_compute_project_status(restored)
+        assert status["status"] == "running", status
+        collected = server.chem_compute_project_collect({
+            **restored, "execute": True, "artifact_names": [Path(name).stem + ".log"],
+        })
+        assert collected["status"] == "collected", collected
+    else:
+        assert calls == []
+        assert not list(Path(args["project_root"]).rglob("*.gjf"))
+        if case == "preview":
+            assert result["status"] == "planned", result
+        else:
+            assert result["status"] == "blocked", result
+            assert result["blockers"] == ["explicit_gaussian_method_and_basis_or_route_required"]
+
+
 @pytest.mark.parametrize("explicit_name", [True, False])
 def test_smiles_prepares_real_geometry_and_verified_gaussian_input(
     setup, monkeypatch, linux_executor, explicit_name

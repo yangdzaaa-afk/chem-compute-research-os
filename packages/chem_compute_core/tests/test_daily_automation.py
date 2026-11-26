@@ -14,6 +14,7 @@ pytest_plugins = ["test_daily_project_flow", "test_vasp_daily"]
 
 
 def test_native_array_dispatch_has_separate_directories_and_startup_hashes(project, tmp_path):
+    from daily_execution import submit_daily_script
     from project_array import render_array
 
     entries = []
@@ -33,7 +34,7 @@ def test_native_array_dispatch_has_separate_directories_and_startup_hashes(proje
                 },
             )
         )
-    script, _ = render_array(entries, 1)
+    script, guards = render_array(entries, 1)
     assert "#SBATCH --array=0-1%1" in script
     for index in (0, 1):
         outcome = subprocess.run(
@@ -62,6 +63,41 @@ def test_native_array_dispatch_has_separate_directories_and_startup_hashes(proje
         != 0
     )
     assert not (tmp_path / "0" / "result").exists()
+
+    (tmp_path / "0" / "INCAR").write_text("test input")
+    (tmp_path / "1" / "result").unlink()
+    (tmp_path / "1" / "INCAR").write_text("tampered")
+    control = tmp_path / "control"
+    control.mkdir()
+
+    def execute(**request):
+        completed = subprocess.run(
+            ["bash", "-c", shlex.split(request["remote_command"])[2]],
+            capture_output=True,
+            text=True,
+        )
+        return {
+            "status": "completed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
+            "stdout": completed.stdout,
+            "stderr": completed.stderr,
+        }
+
+    blocked = submit_daily_script(
+        target="test-cluster",
+        workdir=str(control),
+        remote_root=str(tmp_path),
+        script=script,
+        input_hashes={},
+        protected_outputs=[],
+        timeout_seconds=30,
+        executor=execute,
+        pre_submit_guard=("sbatch() { return 99; }", *guards),
+    )
+    assert blocked["status"] == "blocked", blocked["execution"]
+    assert blocked["execution"]["exit_code"] == 69, blocked["execution"]
+    assert blocked["blockers"] == ["pre_submit_guard_failed"]
+    assert not list(tmp_path.glob("*/.chem-compute-daily-submit.lock"))
 
 
 def initial_task(args):
@@ -291,6 +327,68 @@ def test_shared_submit_transport_uses_its_actual_signature(daily, monkeypatch):
     assert result["job_id"] == "456"
 
 
+@pytest.mark.parametrize(
+    ("queue_check", "scheduler_reply", "status"),
+    [
+        ('printf changed > INCAR', 'printf "12345\\n"', "blocked"),
+        ("true", 'printf "accepted\\n"', "uncertain"),
+        ("true", "exit 1", "uncertain"),
+        ("true", 'printf "12345;cluster\\n"', "submitted"),
+    ],
+)
+def test_shared_submit_distinguishes_guard_and_scheduler_results(
+    daily, tmp_path, queue_check, scheduler_reply, status
+):
+    from daily_execution import submit_daily_script
+
+    workdir = tmp_path / "task"
+    workdir.mkdir()
+    (workdir / "INCAR").write_text("input")
+    lock = workdir / ".chem-compute-daily-submit.lock"
+    sbatch = tmp_path / "sbatch"
+    sbatch.write_text(f"#!/bin/sh\ncat >/dev/null\ntouch sbatch-invoked\n{scheduler_reply}\n")
+    sbatch.chmod(0o755)
+
+    def execute(**request):
+        completed = subprocess.run(
+            ["bash", "-c", shlex.split(request["remote_command"])[2]],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"]},
+        )
+        return {
+            "status": "completed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
+            "stdout": completed.stdout,
+            "stderr": completed.stderr,
+        }
+
+    result = submit_daily_script(
+        target="test-cluster",
+        workdir=str(workdir),
+        remote_root=str(tmp_path),
+        script="#!/bin/bash\nset -euo pipefail\ntrue\n",
+        input_hashes={"INCAR": hashlib.sha256(b"input").hexdigest()},
+        protected_outputs=[],
+        timeout_seconds=30,
+        executor=execute,
+        pre_submit_guard=("test -d .chem-compute-daily-submit.lock", queue_check),
+    )
+
+    assert result["status"] == status, result["execution"]
+    assert result["submission_attempted"] == (status != "blocked")
+    assert result["submission_performed"] == (status == "submitted")
+    assert result["submission_uncertain"] == (status == "uncertain")
+    assert lock.exists() == (status != "blocked")
+    assert (workdir / "sbatch-invoked").exists() == (status != "blocked")
+    if status == "uncertain":
+        assert result["retry_permitted"] is False
+        assert result["next_action"] == "reconcile"
+    if status == "submitted":
+        assert result["job_id"] == "12345"
+        assert (lock / "job-id").read_text() == "12345;cluster\n"
+
+
 def test_daily_automation_never_downgrades_controlled_mode(project):
     from project_array import submit_project_array
     from project_worker import workflow_control
@@ -309,9 +407,14 @@ def test_daily_automation_never_downgrades_controlled_mode(project):
         )
 
 
-def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, monkeypatch):
+@pytest.mark.parametrize(
+    "submit_state", ["submitted", "blocked", "uncertain", "creation_blocked", "start_blocked"]
+)
+def test_array_uses_real_scoped_tickets_and_strict_transport_signature(
+    project, monkeypatch, submit_state
+):
+    import project_array
     import project_background
-    from project_array import submit_project_array
     from project_tasks import latest_task
     from servers import authorization, vasp_daily
 
@@ -325,6 +428,7 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, 
             "max_concurrent_nodes": 1,
             "walltime_budget": "00:02:00",
             "ttl_seconds": 600,
+            "expected_artifacts": ["OUTCAR", "OSZICAR", "vasprun.xml", "CONTCAR"],
         }
     )
     monitor_calls = []
@@ -354,10 +458,11 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, 
 
     def preview(request, *, render_only):
         assert render_only
-        checked = authorization.validate_authorization_ticket_scope(
-            ticket_path=request["authorization_ticket_path"],
-            command_candidates=["submit_canonical_vasp_task"],
+        checked = authorization.validate_project_lease_scope(
+            request,
             target=request["target"],
+            engine="vasp",
+            operation="submit",
             remote_paths=[request["workdir"]],
             resources=request["resources"],
             expected_artifacts=["OUTCAR", "OSZICAR", "vasprun.xml", "CONTCAR"],
@@ -370,15 +475,69 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, 
             "slurm_script": "#!/bin/bash\n#SBATCH --nodes=1\nset -euo pipefail\ntrue\n",
         }
 
+    scheduler_calls = []
+
     def executor(
         *, target, remote_command, timeout_seconds, tool_id, side_effect_level, expected_outputs
     ):
+        if tool_id == "sbatch":
+            scheduler_calls.append(remote_command)
+        if submit_state == "creation_blocked":
+            return {"status": "failed"}
         return {"status": "completed", "stdout": "999\n" if tool_id == "sbatch" else ""}
 
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", preview)
-    result = submit_project_array(values, executor, {"prepare": lambda _: {"status": "prepared"}})
+    if submit_state == "start_blocked":
+        def deny_second_start(record):
+            if record["event"] == "started" and record["task_path"].endswith("/b"):
+                return {"status": "denied"}
+            return authorization.record_project_execution(record)
+
+        monkeypatch.setattr(project_array, "record_project_execution", deny_second_start)
+    if submit_state in {"blocked", "uncertain"}:
+        monkeypatch.setattr(
+            project_array,
+            "submit_daily_script",
+            lambda **_: {
+                "status": submit_state,
+                "submission_attempted": submit_state == "uncertain",
+                "submission_performed": False,
+                "job_id": None,
+            },
+        )
+    result = project_array.submit_project_array(
+        values, executor, {"prepare": lambda _: {"status": "prepared"}}
+    )
+    expected_status = "blocked" if submit_state.endswith("_blocked") else submit_state
+    assert result["status"] == expected_status
+    log_path = Path(lease["lease_path"]).with_name(f"{lease['lease_id']}.project-execution.jsonl")
+    terminal_events = [
+        (entry["event"], entry["status"], entry["job_id"])
+        for line in log_path.read_text().splitlines()
+        if (entry := json.loads(line))["operation"] == "submit" and entry["event"] != "started"
+    ]
+    if submit_state != "submitted":
+        assert result["submission_performed"] is False
+        assert result["retry_permitted"] is False
+        assert result["background_monitor"] is None
+        assert [row["job_id"] for row in result["tasks"]] == [None, None]
+        assert not monitor_calls
+        assert not scheduler_calls
+        for task_id in ("a", "b"):
+            task = latest_task({**args, "task_id": task_id})
+            assert task["status"] == expected_status
+            assert task["submission_uncertain"] is (submit_state == "uncertain")
+        assert terminal_events == [("failed", expected_status, None)] * (
+            1 if submit_state == "start_blocked" else 2
+        )
+        return
+
     assert result["submission_performed"], result
     assert [row["job_id"] for row in result["tasks"]] == ["999_0", "999_1"]
+    assert terminal_events == [
+        ("completed", "submitted", "999_0"),
+        ("completed", "submitted", "999_1"),
+    ]
     assert len(monitor_calls) == 1
     monitor_arguments, monitor_result = monitor_calls[0]
     assert monitor_arguments["codex_thread_id"] == "thread.array"
@@ -403,7 +562,7 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(project, 
     monkeypatch.setattr(
         project_background, "register_submission_monitor", raise_register_monitor
     )
-    failed_registration = submit_project_array(
+    failed_registration = project_array.submit_project_array(
         {
             **values,
             "array_workdir": args["remote_root"] + "/control-second",

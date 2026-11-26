@@ -157,6 +157,8 @@ def test_daily_json_chain_without_authority_process_or_writes(
     for value in (result, evaluation):
         assert value["side_effects_executed"] is False
         assert value["training_executed"] is False
+        assert value["runner_dispatch_permitted"] is False
+        assert value["training_backend_available"] is False
         assert value["evaluation_executed"] is False
         assert value["qualification_ceiling"] == "fixture_validated_only"
         assert value["preview_sha256"] == durable_state_payload_sha256(value["preview"])

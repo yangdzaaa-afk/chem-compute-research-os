@@ -43,7 +43,7 @@ def md_entry(tmp_path, monkeypatch):
 
 def test_daily_prepare_validates_prepared_input_without_research_refs(md_entry):
     server, args, calls, _ = md_entry
-    result = server.chem_compute_project_prepare(args)
+    result = server.chem_compute_project_prepare({**args, "execute": False})
 
     assert result["status"] == "planned", result.get("blockers")
     assert result["execution_performed"] is False
@@ -115,7 +115,12 @@ def test_project_status_preserves_md_scheduler_evidence(
             "exit_code": 0,
         },
     )
-    result = server.chem_compute_project_status({**args, "job_ids": ["123"]})
+    result = server.chem_compute_project_status({
+        key: value for key, value in {**args, "job_ids": ["123"]}.items() if key != "execute"
+    })
+    assert result["status"] == observed
+    assert result["job_id"] == "123"
+    assert result["observed_at"]
     assert result["details"]["scheduler"]["status"] == observed
     assert result["scheduler_terminal_confirmed"] is terminal
     if observed == "failed":

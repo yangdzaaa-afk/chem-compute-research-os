@@ -47,6 +47,7 @@ CONTEXT_FIELDS = (
     "mpi_library",
     "launcher",
     "scheduler_dependency",
+    "reviewed_slurm_script_sha256",
     "authorized_nodes",
     "scientific_spec",
     "remote_input_sources",
@@ -202,6 +203,8 @@ def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
             return "failed"
         if status == "running":
             return "running"
+    if record.get("mlip_batch"):
+        return "completed"
     if record.get("job_ids"):
         return "submitted"
     if action in {"prepare", "recover_inputs"} and status in {
@@ -264,6 +267,7 @@ def task_recovery_card(record: JsonDict) -> JsonDict:
         "task_id": record.get("task_id"),
         "stage": stage,
         "next_action": next_action,
+        "submission_state": "submit_ready" if stage == "prepared" and next_action == "submit" else stage,
         "input_revision": record.get("input_revision", int(bool(record.get("input_identity")))),
         "input_identity": _safe_input_identity(record),
         "job_ids": record.get("job_ids") or [],
@@ -347,7 +351,8 @@ def _calculation_id(record: JsonDict) -> str | None:
     context = record.get("context") or {}
     inputs = _authority_payload(record)["input_identity"]
     jobs = sorted({str(value) for value in record.get("job_ids", [])})
-    if not jobs and not inputs:
+    batch = record.get("mlip_batch") or {}
+    if not jobs and not inputs and not batch:
         return None
     identity = {
         "version": "chem.compute.calculation-identity.v1",
@@ -375,6 +380,10 @@ def _calculation_id(record: JsonDict) -> str | None:
         "directory": context.get("remote_workdir") or context.get("workdir"),
         "jobs": jobs,
         "inputs": inputs,
+        **({"mlip_batch": {
+            "request_sha256": batch["request_sha256"],
+            "manifest_sha256": batch["result_summary"].get("manifest_sha256"),
+        }} if batch else {}),
     }
     digest = hashlib.sha256(
         json.dumps(identity, sort_keys=True, ensure_ascii=True, allow_nan=False).encode("utf-8")
@@ -778,15 +787,29 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     directory, project = task_directory(arguments)
     directory.mkdir(parents=True, exist_ok=True)
     previous = latest_task(arguments) or {}
+    prepared_inputs = (action == "prepare" and not result.get("blockers")) or (
+        action == "submit"
+        and (result.get("prepare_stages") or {}).get("readback_verified") is True
+        and (
+            result.get("preparation_plan")
+            or (
+                arguments.get("engine") == "gaussian"
+                and result.get("input_file")
+                and (result.get("input_identity") or {}).get(result["input_file"])
+            )
+        )
+    )
+    request = _submission_request_arguments(arguments) if action == "submit" else arguments
     context = {
         **previous.get("context", {}),
-        **{key: arguments[key] for key in CONTEXT_FIELDS if arguments.get(key) is not None},
+        **{key: request[key] for key in CONTEXT_FIELDS if request.get(key) is not None},
     }
     if previous.get("preparation_plan") and (
         action == "submit_intent"
         or (action == "prepare" and result.get("blockers"))
         or (
             action == "submit"
+            and not prepared_inputs
             and result.get("status") in {"block", "blocked", "denied"}
             and not (result.get("job_id") or result.get("job_ids") or result.get("submission_uncertain"))
         )
@@ -798,7 +821,7 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         "recover_inputs",
     }:
         context["backend"] = previous["context"]["backend"]
-    if action == "prepare":
+    if action == "prepare" or prepared_inputs:
         for key in ("input_file", "engine", "backend"):
             if result.get(key):
                 context[key] = result[key]
@@ -876,22 +899,21 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         intent = _safe_task_intent(previous.get("task_intent"))
     if intent:
         record["task_intent"] = intent
-    if action == "prepare" and not record["blockers"] and result.get("preparation_plan"):
+    if prepared_inputs and result.get("preparation_plan"):
         plan = result["preparation_plan"]
         record["preparation_plan"] = deepcopy(plan)
         if "authorized_nodes" in plan:
             context["authorized_nodes"] = list(plan["authorized_nodes"])
     elif (action != "prepare" or record["blockers"]) and previous.get("preparation_plan"):
         record["preparation_plan"] = previous["preparation_plan"]
-    if action == "prepare" and not record["blockers"] and result.get("model_identity"):
+    if prepared_inputs and result.get("model_identity"):
         record["model_identity"] = deepcopy(result["model_identity"])
     elif (action != "prepare" or record["blockers"]) and previous.get("model_identity"):
         record["model_identity"] = previous["model_identity"]
     refresh_local_inputs = action == "recover_inputs" or (
         action == "submit_intent" and not previous.get("preparation_plan")
     ) or (
-        action == "prepare"
-        and not record["blockers"]
+        prepared_inputs
         and bool(result.get("preparation_plan"))
     )
     workdir = Path(context.get("workdir") or project / record["task_id"]).resolve()
@@ -927,6 +949,26 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
                         else {}
                     ),
                 }
+    bundle = (result.get("prepare_stages") or {}).get("local_bundle_dir")
+    if prepared_inputs and bundle:
+        record["prepared_local_bundle_dir"] = bundle
+    elif previous.get("prepared_local_bundle_dir"):
+        record["prepared_local_bundle_dir"] = previous["prepared_local_bundle_dir"]
+    if action == "submit":
+        request_identity = _submission_prepare_request_identity(arguments, record)
+        if request_identity:
+            record["submission_prepare_request_sha256"] = request_identity
+    elif previous.get("submission_prepare_request_sha256"):
+        record["submission_prepare_request_sha256"] = previous["submission_prepare_request_sha256"]
+    if action == "submit" and _completed_mlip_batch(result, context):
+        fields = _mlip_request_fields(arguments)
+        record["mlip_batch"] = {
+            "request_sha256": _request_digest(fields),
+            "request_fields": fields,
+            "result_summary": deepcopy(result["result_summary"]),
+        }
+    elif previous.get("mlip_batch"):
+        record["mlip_batch"] = deepcopy(previous["mlip_batch"])
     record["calculation_id"] = _calculation_id(record)
     from vasp_retained_collection import retain_vasp_collection
 
@@ -1134,6 +1176,145 @@ def hydrate_task(
     return hydrated, record
 
 
+def _submission_request_arguments(arguments: JsonDict) -> JsonDict:
+    requested = dict(arguments)
+    nested = arguments.get("submit_arguments")
+    if isinstance(nested, dict):
+        # Match the facade's nested overrides: resources/parameters replace the
+        # top-level objects, with only explicit walltime aliases carried over.
+        protected = {
+            "engine", "project_root", "workdir", "manifest_path", "input_file", "structure_path",
+            "campaign_root", "remote_root", "remote_workdir", "local_dir", "backend", "target",
+            "task_family", "logical_task_id", "task_id", "request_id", "submission_locator",
+            "submission_ref", "expected_remote_hashes", "remote_input_sources",
+            "_project_preparation_plan", "project_lease_path", "lease_id", "authorization_ticket",
+            "authorization_ticket_path", "execute",
+        }
+        requested.update({
+            key: deepcopy(value) for key, value in nested.items()
+            if key not in protected or (
+                key not in requested
+                and key not in {"project_root", "workdir", "backend", "task_id", "logical_task_id"}
+            )
+        })
+        top_resources, nested_resources = arguments.get("resources"), nested.get("resources")
+        if isinstance(top_resources, dict) and isinstance(nested_resources, dict):
+            for key in ("walltime", "walltime_seconds", "walltime_minutes", "time_limit_minutes"):
+                if key in top_resources and key not in nested_resources:
+                    requested["resources"][key] = top_resources[key]
+    return requested
+
+
+def _request_digest(value: object) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _mlip_request_fields(arguments: JsonDict) -> JsonDict:
+    request = _submission_request_arguments(arguments)
+    keys = (*CONTEXT_FIELDS, "structures", "model", "weight_ref", "operation", "steps", "fmax", "task")
+    return {key: _request_digest(request[key]) for key in keys if request.get(key) is not None}
+
+
+def _completed_mlip_batch(result: JsonDict, context: JsonDict) -> bool:
+    return bool(
+        context.get("engine") == "ml"
+        and result.get("mlip_batch_completed") is True
+        and result.get("execution_performed") is True
+        and result.get("status") in {"ok", "completed"}
+        and not (result.get("blockers") or result.get("submission_uncertain"))
+        and isinstance(result.get("result_summary"), dict)
+        and result["result_summary"].get("manifest_path") == context.get("manifest_path")
+    )
+
+
+def _submission_prepare_request_identity(arguments: JsonDict, record: JsonDict) -> str | None:
+    requested = _submission_request_arguments(arguments)
+    source = {
+        key: requested[key]
+        for key in (
+            "input_bundle_arguments", "local_bundle_dir", "preflight_arguments",
+            "candidate_source", "reviewed_slurm_script", "structure_path",
+        )
+        if requested.get(key) is not None
+    }
+    if not source:
+        return None
+    project = Path(record["project_root"])
+    paths = []
+    bundle_arguments = source.get("input_bundle_arguments") or {}
+    bundle = source.get("local_bundle_dir") or bundle_arguments.get("workdir") or (
+        record.get("preparation_plan") or {}
+    ).get("local_bundle_dir") or record.get("prepared_local_bundle_dir")
+    if bundle:
+        paths.extend(Path(bundle) / name for name in _input_hashes(record))
+    if source.get("structure_path"):
+        paths.append(Path(source["structure_path"]))
+    for options in (bundle_arguments, source.get("preflight_arguments") or {}):
+        for key in ("poscar_path", "potcar_path", "structure_path"):
+            if options.get(key):
+                paths.append(Path(options[key]))
+    files = {}
+    try:
+        for path in paths:
+            path = path if path.is_absolute() else project / path
+            if path.is_symlink():
+                return None
+            if path.is_file():
+                with path.open("rb") as handle:
+                    files[str(path)] = hashlib.file_digest(handle, "sha256").hexdigest()
+            else:
+                files[str(path)] = None
+        encoded = json.dumps({"request": source, "files": files}, sort_keys=True, separators=(",", ":"))
+    except (OSError, TypeError, ValueError):
+        return None
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _same_submission_request(arguments: JsonDict, record: JsonDict) -> bool:
+    """Reuse confirmed jobs only for the persisted input and execution request."""
+    context = record.get("context") or {}
+    requested = _submission_request_arguments(arguments)
+    if any(requested.get(key) is not None for key in (
+        "input_bundle_arguments", "local_bundle_dir", "preflight_arguments",
+        "candidate_source", "reviewed_slurm_script", "structure_path",
+    )):
+        identity = _submission_prepare_request_identity(requested, record)
+        if not identity or identity != record.get("submission_prepare_request_sha256"):
+            return False
+    for key in CONTEXT_FIELDS:
+        if key in requested and requested[key] is not None and requested[key] != context.get(key):
+            return False
+    jobs = {str(job) for job in record.get("job_ids") or []}
+    requested_jobs = requested.get("job_ids") or (
+        [requested["job_id"]] if requested.get("job_id") else []
+    )
+    if requested_jobs and {str(job) for job in requested_jobs} != jobs:
+        return False
+    expected = requested.get("expected_input_identity")
+    if expected is not None and safe_file_identity(expected) != safe_file_identity(
+        _safe_input_identity(record)
+    ):
+        return False
+    if requested.get("input_revision_reason"):
+        return False
+    workdir = Path(
+        record.get("prepared_local_bundle_dir")
+        or context.get("workdir") or Path(record["project_root"]) / record["task_id"]
+    )
+    for name, digest in _input_hashes(record).items():
+        path = workdir / name
+        if path.is_symlink():
+            return False
+        if path.exists():
+            if not path.is_file():
+                return False
+            with path.open("rb") as handle:
+                if hashlib.file_digest(handle, "sha256").hexdigest() != digest:
+                    return False
+    return True
+
+
 def project_task_call(handler):
     @wraps(handler)
     def tracked(arguments):
@@ -1262,7 +1443,7 @@ def project_task_call(handler):
                 blockers = ["project_operation_blocked"]
             return {
                 "contract_version": "chem.mcp.project-facade.v1",
-                "status": "blocked",
+                "status": result.get("status", "blocked"),
                 "action": action,
                 "project_root": project_root,
                 "task_id": task_id,
@@ -1279,7 +1460,13 @@ def project_task_call(handler):
                 "scientific_warnings": [],
                 "evidence_level": "none",
                 "blockers": [str(value) for value in blockers],
-                "next_step": "先处理阻塞原因, 再重复当前项目入口。",
+                "next_step": (
+                    "沿用已确认的作业编号，等待监控事件或按需查看状态。"  # noqa: RUF001
+                    if result.get("status") == "already_running"
+                    else "提交结果尚未确认，先对账，不要重复提交。"  # noqa: RUF001
+                    if result.get("status") == "uncertain"
+                    else "先处理阻塞原因, 再重复当前项目入口。"
+                ),
                 "details": {
                     "task_card": result.get("task_card"),
                     "job_ids": result.get("job_ids") or [],
@@ -1329,21 +1516,71 @@ def project_task_call(handler):
             return finish(arguments, early_failure(exc))
         if hydrated.get("backend") == "local" and action in {"analyze", "collect"}:
             hydrated.pop("remote_workdir", None)
+        if action == "submit" and execute and record and record.get("mlip_batch"):
+            batch = record["mlip_batch"]
+            supplied = _mlip_request_fields(arguments)
+            same_request = all(batch["request_fields"].get(key) == value for key, value in supplied.items())
+            card = task_recovery_card(record)
+            return finish(hydrated, blocked_projection(hydrated, {
+                "status": card["stage"] if same_request else "blocked",
+                "blockers": [] if same_request else ["completed_mlip_batch_request_changed"],
+                "submission_reused": same_request,
+                "retry_permitted": False,
+                "next_action": card["next_action"] if same_request else "new_task",
+                "task_card": card,
+                **({"result_summary": batch["result_summary"]} if same_request else {}),
+                "calculation_id": _calculation_id(record),
+            }, execution_mode=mode))
         if (
             action in {"prepare", "submit"}
             and execute
             and record
             and (record.get("job_ids") or record.get("submission_uncertain"))
         ):
+            if (
+                action == "submit"
+                and record.get("job_ids")
+                and not record.get("submission_uncertain")
+                and _same_submission_request(arguments, record)
+            ):
+                jobs = [str(job) for job in record["job_ids"]]
+                card = task_recovery_card(record)
+                reused_status = (
+                    card["stage"] if record.get("scheduler_terminal_confirmed") else "already_running"
+                )
+                return finish(
+                    hydrated,
+                    blocked_projection(
+                        hydrated,
+                        {
+                            "status": reused_status,
+                            "job_id": jobs[0],
+                            "job_ids": jobs,
+                            "blockers": [],
+                            "submission_reused": True,
+                            "submission_uncertain": False,
+                            "scheduler_terminal_confirmed": record.get("scheduler_terminal_confirmed", False),
+                            "retry_permitted": False,
+                            "task_card": card,
+                            "input_identity": _safe_input_identity(record),
+                            "calculation_id": _calculation_id(record),
+                            "background_monitor": record.get("background_monitor"),
+                            "next_action": card["next_action"],
+                        },
+                        execution_mode=mode,
+                    ),
+                )
             return finish(
                 hydrated,
                 blocked_projection(
                     hydrated,
                     {
-                        "status": "blocked",
+                        "status": "uncertain" if record.get("submission_uncertain") else "blocked",
                         "blockers": ["task_submission_requires_reconciliation"],
                         "job_ids": record.get("job_ids", []),
                         "retry_permitted": False,
+                        "next_action": "reconcile",
+                        "submission_uncertain": bool(record.get("submission_uncertain")),
                         "task_card": {**task_recovery_card(record), "next_action": "reconcile"},
                     },
                     execution_mode=mode,
@@ -1362,9 +1599,11 @@ def project_task_call(handler):
                     blocked_projection(
                         hydrated,
                         {
-                            "status": "blocked",
+                            "status": "uncertain",
                             "blockers": ["task_submission_requires_reconciliation"],
                             "retry_permitted": False,
+                            "next_action": "reconcile",
+                            "submission_uncertain": True,
                         },
                         execution_mode=mode,
                     ),
@@ -1394,6 +1633,10 @@ def project_task_call(handler):
         result.pop("calculation_id", None)
         retained_pin = result.pop("_retained_vasp_collection_pin", None)
         if execute:
+            if action == "submit" and _completed_mlip_batch(
+                result, _submission_request_arguments(hydrated)
+            ):
+                result["status"] = "completed"
             outcome = dict(result)
             if retained_pin is not None:
                 outcome["_retained_vasp_collection_pin"] = retained_pin
@@ -1408,7 +1651,9 @@ def project_task_call(handler):
                 if submission.get("input_identity"):
                     outcome["input_identity"] = submission["input_identity"]
                 outcome["submission_uncertain"] = bool(
-                    submission.get("submission_attempted") and not result.get("job_id")
+                    result.get("submission_uncertain")
+                    or result.get("status") == "uncertain"
+                    or (submission.get("submission_attempted") and not result.get("job_id"))
                 )
                 if (
                     not result.get("job_id")
@@ -1446,6 +1691,8 @@ def project_task_call(handler):
                     result[key] = saved.get(key)
                 result["event_id"] = saved.get("event_id")
                 result["task_event_recorded_at_ns"] = saved["recorded_at_ns"]
+                if action == "submit" and saved.get("mlip_batch"):
+                    reservation.unlink(missing_ok=True)
             except (ValueError, OSError) as exc:
                 result["recording_error"] = str(exc)
                 result["retry_permitted"] = False
@@ -1463,7 +1710,7 @@ def project_task_call(handler):
                 "recording_error"
             ):
                 monitor_arguments = {
-                    **hydrated,
+                    **_submission_request_arguments(hydrated),
                     **background_monitor_options,
                     "task_record_path": result["task_record_path"],
                 }
@@ -1527,7 +1774,7 @@ def project_task_call(handler):
                             try:
                                 result["submission_task_record_path"] = submission_record_path
                                 result["task_record_path"] = save_task_event(
-                                    hydrated,
+                                    monitor_arguments,
                                     action=(
                                         "monitor_registered"
                                         if monitor_status

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from chem_mcp_shared import quote_linux
 from daily_execution import daily_automation_mode, daily_input_guard, submit_daily_script
 from project_tasks import hydrate_task, save_task_event
@@ -49,7 +51,7 @@ def render_array(entries, concurrency):
         )
         # Rendered engine scripts contain a fixed cwd; guards bind this same directory.
         lines.extend([f"{index})", *guard, "exec bash -c " + quote_linux(body), ";;"])
-        guards.extend([*guard, "mkdir -- .chem-compute-daily-submit.lock"])
+        guards.extend([*guard, 'acquire_submit_lock "$path"'])
     lines.extend(["*) exit 64;;", "esac"])
     return "\n".join(lines) + "\n", guards
 
@@ -72,6 +74,7 @@ def _submit_project_array(arguments, executor, facade):
     execute = arguments.get("execute") is True
     prepared, entries, records = [], [], []
     ids, paths = set(), set()
+    attempt_id = uuid.uuid4().hex
     # Validate the full manifest before the first preparation side effect.
     for task in tasks:
         values = {**arguments, **task, "engine": "vasp", "backend": "remote", "execute": execute}
@@ -152,7 +155,7 @@ def _submit_project_array(arguments, executor, facade):
                         "task_path": values["remote_workdir"],
                         "remote_paths": array_remote_paths,
                         "resources": values.get("resources"),
-                        "run_id": "array." + values["task_id"],
+                        "run_id": f"array.{values['task_id']}.{attempt_id}",
                     }
                 )
             elif execute:
@@ -172,7 +175,7 @@ def _submit_project_array(arguments, executor, facade):
                     {
                         "ticket_path": ticket["ticket_path"],
                         "target": values["target"],
-                        "run_id": "array." + values["task_id"],
+                        "run_id": f"array.{values['task_id']}.{attempt_id}",
                         "command": "submit_canonical_vasp_task",
                     }
                 )
@@ -210,41 +213,53 @@ def _submit_project_array(arguments, executor, facade):
                 "input_identity": preview["input_identity"],
             },
         )
+    result = {
+        "status": "blocked",
+        "submission_attempted": False,
+        "submission_performed": False,
+    }
+    started_count = 0
     for record in records:
         if record.get("project_lease_path"):
             started = record_project_execution({**record, "event": "started", "status": "started"})
         else:
             started = authorization_record_execution({**record, "status": "started"})
         if started.get("status") != "ok":
-            return {"status": "blocked", "blockers": ["array_execution_record_failed"]}
-    # Control directory creation is itself recorded with the existing prepare operation.
-    from project_vasp import mutation
+            result["blockers"] = ["array_execution_record_failed"]
+            break
+        started_count += 1
+    else:
+        # The existing prepare operation records control-directory creation.
+        from project_vasp import mutation
 
-    created = mutation(
-        prepared[0],
-        executor,
-        "set -euo pipefail\n"
-        + f"root=$(readlink -f -- {quote_linux(prepared[0]['remote_root'])})\npath=$(readlink -m -- {quote_linux(control)})\n"
-        + 'case "$path" in "$root"/*) ;; *) exit 64;; esac\n'
-        + f"mkdir -- {quote_linux(control)}",
-        paths=[control],
-    )
-    if created.get("status") != "completed":
-        return {"status": "blocked", "creation": created}
-    result = submit_daily_script(
-        target=prepared[0]["target"],
-        workdir=control,
-        remote_root=prepared[0]["remote_root"],
-        script=script,
-        input_hashes={},
-        protected_outputs=[],
-        timeout_seconds=120,
-        executor=lambda **values: executor(**values, expected_outputs=[]),
-        maximum_project_nodes=cap,
-        requested_nodes=concurrency * nodes,
-        scheduler_dependency=prepared[0].get("scheduler_dependency", ""),
-        pre_submit_guard=tuple(guards),
-    )
+        created = mutation(
+            prepared[0],
+            executor,
+            "set -euo pipefail\n"
+            + f"root=$(readlink -f -- {quote_linux(prepared[0]['remote_root'])})\npath=$(readlink -m -- {quote_linux(control)})\n"
+            + 'case "$path" in "$root"/*) ;; *) exit 64;; esac\n'
+            + f"mkdir -- {quote_linux(control)}",
+            paths=[control],
+        )
+        if created.get("status") == "completed":
+            result = submit_daily_script(
+                target=prepared[0]["target"],
+                workdir=control,
+                remote_root=prepared[0]["remote_root"],
+                script=script,
+                input_hashes={},
+                protected_outputs=[],
+                timeout_seconds=120,
+                executor=lambda **values: executor(**values, expected_outputs=[]),
+                maximum_project_nodes=cap,
+                requested_nodes=concurrency * nodes,
+                scheduler_dependency=prepared[0].get("scheduler_dependency", ""),
+                pre_submit_guard=tuple(guards),
+            )
+        else:
+            result["creation"] = created
+            result["blockers"] = created.get("blockers") or ["array_control_directory_creation_failed"]
+    result["submission_uncertain"] = result["status"] == "uncertain"
     job = result.get("job_id")
     children = []
     for index, ((values, preview), record) in enumerate(zip(entries, records, strict=True)):
@@ -254,14 +269,22 @@ def _submit_project_array(arguments, executor, facade):
             "job_id": child,
             "job_ids": [child] if child else [],
             "input_identity": preview["input_identity"],
-            "submission_uncertain": not bool(child),
         }
         task_record_paths.append(save_task_event(values, action="submit", result=event))
+        children.append(
+            {
+                "task_id": values["task_id"],
+                "remote_workdir": values["remote_workdir"],
+                "job_id": child,
+            }
+        )
+        if index >= started_count:
+            continue
         if record.get("project_lease_path"):
             record_project_execution(
                 {
                     **record,
-                    "event": "completed" if result.get("status") == "completed" else "failed",
+                    "event": "completed" if result.get("submission_performed") else "failed",
                     "status": result["status"],
                     "job_id": child,
                     "job_ids": [child] if child else [],
@@ -270,13 +293,6 @@ def _submit_project_array(arguments, executor, facade):
             )
         else:
             authorization_record_execution({**record, "status": result["status"], "job_id": child})
-        children.append(
-            {
-                "task_id": values["task_id"],
-                "remote_workdir": values["remote_workdir"],
-                "job_id": child,
-            }
-        )
     monitor_result = {
         **result,
         "scheduler": "slurm",

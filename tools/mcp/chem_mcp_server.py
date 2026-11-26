@@ -846,8 +846,9 @@ async def _handle_sdk_call_tool(
             )
     if outcome["call_status"] == "error":
         return mcp_error_call_result(outcome)
+    receipt_arguments = nested_arguments if nested_arguments is not None else call_arguments
     return mcp_success_call_result(
-        outcome["payload"], full_receipt=call_arguments.get("receipt_detail") == "full"
+        outcome["payload"], full_receipt=receipt_arguments.get("receipt_detail") == "full"
     )
 
 
@@ -2592,13 +2593,55 @@ def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
     return receipt
 
 
+def _daily_project_receipt(payload: JsonDict) -> JsonDict:
+    if payload.get("contract_version") != PROJECT_FACADE_CONTRACT_VERSION or payload.get(
+        "execution_mode"
+    ) not in {"assist", "reproducible"}:
+        return dict(payload)
+    status = payload.get("status")
+    if payload.get("action") == "submit":
+        reused = payload.get("submission_reused") is True
+        if payload.get("job_id") and (status in {"submitted", "already_running"} or reused):
+            receipt = {key: payload[key] for key in ("status", "task_id", "job_id")}
+            if reused and status != "already_running":
+                receipt["submission_reused"] = True
+            monitor = payload.get("background_monitor")
+            if isinstance(monitor, dict) and (monitor.get("status") or monitor.get("monitor_id")):
+                receipt["background_monitor"] = {
+                    key: monitor[key] for key in ("status", "monitor_id") if key in monitor
+                }
+                reason = monitor.get("reason")
+                if monitor.get("status") in {"failed", "skipped"} and isinstance(reason, str):
+                    receipt["background_monitor"]["reason"] = reason.split("\n", 1)[0][:160]
+            return receipt
+        if payload.get("engine") == "ml" and (
+            (payload.get("execution_performed") and status in {"ok", "completed"})
+            or (reused and status == "completed" and isinstance(payload.get("result_summary"), dict))
+        ):
+            receipt = {
+                key: payload[key]
+                for key in ("status", "task_id", "result_summary")
+                if key in payload
+            }
+            if reused:
+                receipt["submission_reused"] = True
+            return receipt
+    if payload.get("parse_requested") is True and status == "ok":
+        return _project_collect_parse_receipt(payload)
+    return dict(payload)
+
+
 def mcp_success_call_result(
     payload: JsonDict, *, full_receipt: bool = False
 ) -> mcp_types.CallToolResult:
-    structured_content = dict(payload)
+    structured_content = dict(payload) if full_receipt else _daily_project_receipt(payload)
+    if not full_receipt and payload.get("contract_version") == "chem.mcp.invocation.v1":
+        result = payload.get("result")
+        if isinstance(result, dict):
+            structured_content["result"] = _daily_project_receipt(result)
     if (
         not full_receipt
-        and payload.get("contract_version") == PROJECT_FACADE_CONTRACT_VERSION
+        and structured_content.get("contract_version") == PROJECT_FACADE_CONTRACT_VERSION
         and payload.get("engine") == "vasp"
         and payload.get("execution_mode") == "assist"
     ):
@@ -2920,10 +2963,10 @@ def mcp_discovery_output_schema() -> JsonDict:
     )
 
 
-def project_facade_output_schema() -> JsonDict:
+def project_facade_output_schema(*, compact_submit: bool = False) -> JsonDict:
     """Describe the stable user-facing fields shared by project facades."""
 
-    return passthrough_object_schema(
+    schema = passthrough_object_schema(
         {
             "contract_version": {
                 "type": "string",
@@ -2954,6 +2997,7 @@ def project_facade_output_schema() -> JsonDict:
             "input_identity": {"type": "object"},
             "scientific_warnings": {"type": "array", "items": {"type": "string"}},
             "evidence_level": {"type": "string"},
+            "observed_at": {"type": "string", "format": "date-time"},
             "blockers": {"type": "array", "items": {"type": "string"}},
             "next_step": {"type": "string"},
             "details": {"type": "object"},
@@ -2972,6 +3016,22 @@ def project_facade_output_schema() -> JsonDict:
             "can_promote_to_success",
         ],
     )
+    if compact_submit:
+        schema["properties"].update(
+            job_id={"type": "string", "minLength": 1},
+            background_monitor={"type": ["object", "null"]},
+            result_summary={"type": "object"},
+        )
+        schema["anyOf"] = [
+            {"required": schema["required"]},
+            {"required": ["task_id", "job_id"]},
+            {
+                "required": ["task_id", "result_summary"],
+                "properties": {"status": {"enum": ["ok", "completed"]}},
+            },
+        ]
+        schema["required"] = ["status"]
+    return schema
 
 
 def compute_router_tools() -> list[ToolSpec]:
@@ -3287,10 +3347,10 @@ def compute_router_tools() -> list[ToolSpec]:
         ToolSpec(
             name="chem_compute_project_status",
             description=(
-                "Read one task's scheduler and engine progress through a compact project facade. "
-                "By default this returns a read-only plan; explicit execution keeps the existing "
-                "remote authorization and ownership checks. Running single VASP/Gaussian tasks "
-                "also attempt a bounded provisional result read unless include_intermediate=false."
+                "Observe one task's live scheduler state with a lightweight read-only query. "
+                "Use execute=false for a preview. Set include_progress=true for bounded "
+                "VASP/Gaussian engine progress and failure diagnostics, or "
+                "include_intermediate=true for a provisional result from one running job."
             ),
             input_schema=object_schema(
                 {
@@ -3312,11 +3372,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "target": {"type": "string"},
                     "job_ids": {"type": "array", "items": {"type": "string"}},
                     "include_scheduler": {"type": "boolean"},
-                    "include_progress": {"type": "boolean"},
-                    "include_intermediate": {"type": "boolean", "default": True},
+                    "include_progress": {"type": "boolean", "default": False},
+                    "include_intermediate": {"type": "boolean", "default": False},
                     "require_authenticated_source": {"type": "boolean"},
                     "manifest_path": {"type": "string"},
-                    "execute": {"type": "boolean"},
+                    "execute": {"type": "boolean", "default": True},
                     "execution_mode": {
                         "type": "string",
                         "enum": [item.value for item in ExecutionMode],
@@ -3340,7 +3400,10 @@ def compute_router_tools() -> list[ToolSpec]:
             description=(
                 "Submit one project task through the engine-specific runner. The user supplies "
                 "project/task/engine inputs; internal authorization and lifecycle fields are generated "
-                "by the router, while remote submission remains explicitly opt-in."
+                "by the router, while remote submission remains explicitly opt-in. Daily remote "
+                "VASP can prepare, stage and submit complete local inputs in one call. Daily remote "
+                "Gaussian can generate, stage and submit a molecular input when its source and "
+                "scientific settings are complete."
             ),
             input_schema=object_schema(
                 {
@@ -3358,6 +3421,14 @@ def compute_router_tools() -> list[ToolSpec]:
                     "submission_locator": {"type": "string"},
                     "remote_workdir": {"type": "string"},
                     "remote_root": {"type": "string"},
+                    "local_bundle_dir": {
+                        "type": "string",
+                        "description": "Daily remote VASP input bundle directory inside the project.",
+                    },
+                    "input_bundle_arguments": {
+                        "type": "object",
+                        "description": "Daily remote VASP bundle compiler options, including poscar_content or poscar_path and explicit INCAR, k-point and potential choices. For daily remote Gaussian, supply exactly one smiles or structure_path molecular source with explicit scientific_spec settings.",
+                    },
                     "expected_input_identity": {
                         "type": "object",
                         "description": "Prepared VASP/Gaussian/GROMACS input hashes used to stop submission if remote files changed after preparation.",
@@ -3390,6 +3461,12 @@ def compute_router_tools() -> list[ToolSpec]:
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
                     "manifest_path": {"type": "string"},
+                    "structures": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"type": "string"},
+                        "description": "New MLIP batch structure references. manifest_path selects the new manifest output; no separate prepare call is needed.",
+                    },
                     "logical_task_id": {"type": "string"},
                     "parameters": {"type": "object"},
                     "resources": {"type": "object", "description": "Explicit Slurm resources. For one heterogeneous whole node use nodes=1, whole_node=true, max_ntasks=<CPU ceiling>, partition=<comma-separated allowed partitions>, and optional exclude_nodes=[...], omitting ntasks. MPI ranks come from SLURM_CPUS_ON_NODE at runtime."},
@@ -3426,7 +3503,7 @@ def compute_router_tools() -> list[ToolSpec]:
                 required=["task_id", "engine"],
             ),
             handler=chem_compute_project_submit,
-            output_schema=project_facade_output_schema(),
+            output_schema=project_facade_output_schema(compact_submit=True),
             annotations={
                 "title": "Submit a project task",
                 "readOnlyHint": False,
@@ -3439,8 +3516,8 @@ def compute_router_tools() -> list[ToolSpec]:
             name="chem_compute_project_collect",
             description=(
                 "Collect outputs for one project task through the engine-specific transfer boundary. "
-                "By default this returns a dry-run preview; set execute=true to opt into "
-                "project-scoped collection."
+                "Use execute=true to collect, or omit it to preview. Add parse=true to collect "
+                "remote VASP outputs or one Gaussian log and parse them in the same call."
             ),
             input_schema={
                 **object_schema(
@@ -3466,6 +3543,17 @@ def compute_router_tools() -> list[ToolSpec]:
                         "backend": {"type": "string"},
                         "target": {"type": "string"},
                         "artifact_names": {"type": "array", "items": {"type": "string"}},
+                        "parse": {"type": "boolean", "default": False},
+                        "analysis_kind": {
+                            "type": "string",
+                            "enum": ["output", "convergence", "dos", "neb", "log"],
+                            "description": "Parser choice with parse=true. Defaults to VASP output or Gaussian log.",
+                        },
+                        "gaussian_log_name": {
+                            "type": "string",
+                            "description": "Gaussian log to collect and parse. A single artifact_names entry also selects the log.",
+                        },
+                        "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
                         "project_lease_path": {"type": "string"},
                         "lease_id": {"type": "string"},
                         "manifest_path": {"type": "string"},
@@ -5833,7 +5921,7 @@ def _project_facade_engine_call(
                     "status": "blocked",
                     "blockers": ["mlip_manifest_path_required"],
                     "warnings": [
-                        "ML 批处理入口需要已生成的 manifest 文件, 没有伪造提交或收集成功。"
+                        "MLIP 批处理需要 manifest_path; 新批次同时提供 structures 即可生成并执行, 旧 manifest 可直接续跑。"
                     ],
                 }
             call_arguments = {
@@ -5841,6 +5929,15 @@ def _project_facade_engine_call(
                 "target": arguments.get("target"),
                 "dry_run": _project_facade_dry_run(arguments),
             }
+            if action == "submit":
+                if "structures" in arguments:
+                    call_arguments["structures"] = arguments["structures"]
+                parameters = arguments.get("parameters")
+                parameters = parameters if isinstance(parameters, dict) else {}
+                for key in ("model", "operation", "weight_ref", "steps", "fmax", "task"):
+                    value = arguments.get(key, parameters.get(key))
+                    if value is not None:
+                        call_arguments[key] = value
             for key in ("parameters", "resources", "task_id"):
                 if arguments.get(key) is not None:
                     call_arguments[key] = arguments[key]
@@ -5850,6 +5947,8 @@ def _project_facade_engine_call(
             for key in ("authorization_ticket", "authorization_ticket_path", "timeout_seconds"):
                 if arguments.get(key) is not None:
                     call_arguments[key] = arguments[key]
+            if action == "submit" and call_arguments.get("project_lease_path"):
+                call_arguments["project_operation"] = "submit"
             return lifecycle_delegate_tool(
                 server="mlip",
                 tool=tool,
@@ -6277,10 +6376,33 @@ def _project_facade_vasp_prepare(
     candidate_source = arguments.get("candidate_source")
     if candidate_source is not None:
         try:
-            if remote_input_sources or not isinstance(inline_poscar, str):
-                raise ValueError("candidate_source_requires_inline_poscar_bundle")
+            if remote_input_sources:
+                raise ValueError("candidate_source_requires_local_poscar_bundle")
             source_bytes = _project_facade_candidate_source_bytes(candidate_source)
-            normalized_poscar = inline_poscar.replace("\r\n", "\n").replace("\r", "\n")
+            if inline_poscar is not None:
+                if not isinstance(inline_poscar, str):
+                    raise ValueError("inline_poscar_content_invalid")
+                if explicit_local_poscar:
+                    raise ValueError("inline_poscar_source_conflict")
+                candidate_poscar = inline_poscar
+            else:
+                if not explicit_local_poscar:
+                    assert_no_reparse_path(project_root, local_bundle_path / "POSCAR")
+                candidate_poscar_path, candidate_poscar_error = _project_facade_resolve_local_path(
+                    explicit_local_poscar or str(local_bundle_path / "POSCAR"),
+                    project_root=project_root,
+                    field="poscar_path",
+                    allow_external_source=True,
+                )
+                if candidate_poscar_error is not None:
+                    raise ValueError(candidate_poscar_error["blockers"][0])
+                if candidate_poscar_path is None or not candidate_poscar_path.is_file():
+                    raise ValueError("candidate_source_requires_local_poscar_bundle")
+                assert_no_reparse_path(project_root, candidate_poscar_path)
+                candidate_poscar = candidate_poscar_path.read_text(encoding="utf-8")
+                if explicit_local_poscar:
+                    input_bundle_arguments["poscar_path"] = str(candidate_poscar_path)
+            normalized_poscar = candidate_poscar.replace("\r\n", "\n").replace("\r", "\n")
             if not normalized_poscar.endswith("\n"):
                 normalized_poscar += "\n"
             if hashlib.sha256(normalized_poscar.encode("utf-8")).hexdigest() != candidate_source[
@@ -6958,6 +7080,24 @@ def _project_facade_vasp_prepare(
                     or not stage_info["readback_verified"]
                 ):
                     return materialize_result, stage_info, None
+                stage_info["input_identity"] = {
+                    row["name"]: {"sha256": row["sha256"], "bytes": row["byte_size"]}
+                    for row in materialize_payload.get("files", [])
+                    if isinstance(row, dict)
+                    and row.get("name") in (*VASP_INPUT_BUNDLE_FILES, "candidate-source.json")
+                    and isinstance(row.get("sha256"), str)
+                    and type(row.get("byte_size")) is int
+                }
+                if candidate_source_hash is not None and (
+                    stage_info["input_identity"].get("candidate-source.json", {}).get("sha256")
+                    != candidate_source_hash
+                ):
+                    stage_info["readback_verified"] = False
+                    return (
+                        {"status": "blocked", "blockers": ["candidate_source_readback_mismatch"]},
+                        stage_info,
+                        None,
+                    )
         else:
             stage_info["remote_staging"] = {"status": "planned"}
             stage_info["readback_verified"] = False
@@ -7118,6 +7258,26 @@ def _project_facade_candidate_source_bytes(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
+def _project_submission_job_id(result: JsonDict) -> str | None:
+    job_id = result.get("job_id")
+    if job_id is None or (type(job_id) is str and job_id == ""):
+        job_id = result.get("scheduler_job_id")
+    if job_id is None:
+        job_ids = result.get("job_ids")
+        if isinstance(job_ids, list) and len(job_ids) == 1:
+            job_id = job_ids[0]
+    if type(job_id) not in (str, int):
+        return None
+    candidate = str(job_id)
+    # Scheduler adapters may return opaque IDs, while the value must remain a
+    # single shell-safe token before it is bound to the project task record.
+    return (
+        candidate
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:+-]{0,255}", candidate)
+        else None
+    )
+
+
 def _project_facade_projection(
     *,
     action: str,
@@ -7208,17 +7368,72 @@ def _project_facade_projection(
         execution_performed = execution_performed or remote_execution.get("status") == "completed"
     mode = active_execution_mode() or configured_execution_mode()
     extra_payload = dict(extra or {})
-    job_id = job_context.get("job_id") or (
-        job_context.get("scheduler_job_id") if action == "submit" else None
-    )
-    raw_job_ids = job_context.get("job_ids")
-    job_ids = (
-        [str(value) for value in raw_job_ids if isinstance(value, (str, int))]
-        if isinstance(raw_job_ids, list)
-        else []
-    )
-    if isinstance(job_id, (str, int)) and str(job_id) not in job_ids:
-        job_ids.insert(0, str(job_id))
+    if action == "submit":
+        job_id = _project_submission_job_id(job_context)
+        reused = raw_status == "already_running" or job_context.get("submission_reused") is True
+        confirmed = (
+            reused or raw_status == "submitted"
+            or job_context.get("submission_performed") is True
+            or delegated.get("scheduler_submission_confirmed") is True
+        )
+        attempted = (
+            confirmed or job_context.get("submission_attempted") is True
+            or delegated.get("scheduler_submit_attempted") is True
+            or "gromacs_scheduler_submit_failed_check_lock_before_retry" in blockers
+        )
+        if job_id and confirmed:
+            job_ids = [job_id]
+            status = "already_running" if reused else "submitted"
+            if reused:
+                extra_payload["submission_reused"] = True
+                if job_context.get("scheduler_terminal_confirmed") is True:
+                    status = raw_status
+            extra_payload["scheduler_accepted"] = True
+            extra_payload["submit_executed"] = not reused
+        else:
+            job_id, job_ids = None, []
+            extra_payload.pop("job_id", None)
+            if attempted or raw_status in {"submission_result_unknown", "uncertain"}:
+                status = "uncertain"
+                extra_payload.update(
+                    submission_uncertain=True, next_action="reconcile", retry_permitted=False,
+                    scheduler_accepted=False, submit_executed=False,
+                )
+            elif status == "ok" and engine == "ml":
+                batch = job_context.get("result")
+                batch = batch if isinstance(batch, dict) else {}
+                extra_payload["result_summary"] = {
+                    key: job_context.get(key, batch.get(key))
+                    for key in (
+                        "manifest_path", "manifest_sha256", "task_count", "summary_path",
+                        "results_path", "status_counts", "model", "operation",
+                    )
+                    if key in job_context or key in batch
+                }
+                counts = batch.get("status_counts") or {}
+                extra_payload["mlip_batch_completed"] = bool(
+                    execution_performed
+                    and isinstance(remote_execution, dict)
+                    and remote_execution.get("status") == "completed"
+                    and batch.get("status") in {"completed", "ok"}
+                    and not (blockers or batch.get("blockers"))
+                    and not any(batch.get(key) for key in ("failed", "unknown", "errors"))
+                    and isinstance(counts, dict)
+                    and not any(
+                        count for state, count in counts.items()
+                        if str(state).lower() in {"failed", "error", "unknown", "blocked"}
+                    )
+                )
+    else:
+        job_id = job_context.get("job_id") or None
+        raw_job_ids = job_context.get("job_ids")
+        job_ids = (
+            [str(value) for value in raw_job_ids if isinstance(value, (str, int))]
+            if isinstance(raw_job_ids, list)
+            else []
+        )
+        if isinstance(job_id, (str, int)) and str(job_id) not in job_ids:
+            job_ids.insert(0, str(job_id))
     if action == "collect" and execute_requested and isinstance(result, dict):
         from output_identity import collected_file_identity
 
@@ -7252,7 +7467,7 @@ def _project_facade_projection(
         "execution_mode": mode.value,
         "run_id": run_id,
         "execution_allowed": bool(
-            execution_allowed and status not in {"blocked", "invalid", "unknown"}
+            execution_allowed and status not in {"blocked", "invalid", "unknown", "uncertain"}
         ),
         "execute_requested": bool(
             execute_requested
@@ -7266,9 +7481,7 @@ def _project_facade_projection(
         "blockers": sorted(set(blockers)),
         "next_step": (
             "提交结果尚未确认, 先查询远端锁和队列, 不要重复提交。"
-            if isinstance(result, dict)
-            and result.get("submission_attempted")
-            and not result.get("submission_performed")
+            if status == "uncertain"
             else "作业已提交, 使用返回的作业编号查看进度, 完成后收回结果。"
             if status == "submitted"
             else "结果文件已收回并核对哈希, 可以继续解析和检查计算质量。"
@@ -7292,16 +7505,7 @@ def _project_facade_projection(
         "details": {
             **(
                 {
-                    "submission": {
-                        key: result[key]
-                        for key in (
-                            "job_id",
-                            "submission_attempted",
-                            "submission_performed",
-                            "input_identity",
-                        )
-                        if key in result
-                    }
+                    "submission": result
                 }
                 if action == "submit" and isinstance(result, dict)
                 else {}
@@ -7479,6 +7683,10 @@ def chem_compute_project_structure_screen(arguments: JsonDict) -> JsonDict:
 def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
     """Prepare one project task through the existing engine preflight facade."""
 
+    return _project_facade_prepare(arguments)
+
+
+def _project_facade_prepare(arguments: JsonDict) -> JsonDict:
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
     backend = optional_string(arguments.get("backend")) or (
@@ -7775,11 +7983,14 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
     )
 
 
+def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
+    """Observe a project task, recording the observation by default."""
+    return _tracked_project_status({"execute": True, **arguments})
+
+
 @project_authorization_call
 @project_task_call
-def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
-    """Read one project task's scheduler/progress state through the existing facade."""
-
+def _tracked_project_status(arguments: JsonDict) -> JsonDict:
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
     backend = optional_string(arguments.get("backend")) or "remote"
@@ -7832,7 +8043,11 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
             execution_allowed=False,
             execute_requested=arguments.get("execute") is True,
         )
-    arguments = normalized_arguments
+    observe = (
+        normalized_arguments.get("execute") is not False
+        and normalized_arguments.get("dry_run") is not True
+    )
+    arguments = {**normalized_arguments, "execute": observe}
     require_authenticated_source = arguments.get("require_authenticated_source", False)
     if type(require_authenticated_source) is not bool:
         return _project_facade_projection(
@@ -7855,6 +8070,17 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
             action="status",
             arguments=arguments,
         )
+        payload = _project_facade_result_payload(engine_result)
+        scheduler = payload.get("scheduler")
+        extra: JsonDict = {}
+        if observe and engine == "md" and isinstance(scheduler, dict):
+            extra["observed_at"] = scheduler.get("observed_at") or datetime.now(UTC).isoformat()
+            if (
+                payload.get("status") == "ok"
+                and scheduler.get("job_id") == payload.get("job_id")
+                and scheduler.get("status")
+            ):
+                extra["status"] = scheduler["status"]
         return _project_facade_projection(
             action="status",
             project_root=project_root,
@@ -7864,7 +8090,8 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
             backend=backend,
             delegated=engine_result,
             execution_allowed=False,
-            execute_requested=arguments.get("execute") is True,
+            execute_requested=observe,
+            extra=extra,
         )
     remote_workdir = optional_string(arguments.get("remote_workdir"))
     status_arguments: JsonDict = {
@@ -7879,12 +8106,33 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
         "timeout_seconds": arguments.get("timeout_seconds"),
         "backend": backend,
         "include_scheduler": arguments.get("include_scheduler", True),
-        "include_progress": arguments.get("include_progress", True),
-        "execute": bool(arguments.get("execute", False)),
+        "include_progress": arguments.get("include_progress") is True,
+        "include_failure_diagnosis": arguments.get("include_progress") is True,
+        "execute": observe,
     }
     if arguments.get("manifest_path") is not None:
         status_arguments["manifest_path"] = arguments["manifest_path"]
     delegated = chem_compute_real_run_status(status_arguments)
+    status_extra: JsonDict = {"status_executed": observe}
+    observation = delegated.get("scheduler_observation")
+    if observe and isinstance(observation, dict):
+        status_extra["observed_at"] = observation.get("observed_at") or datetime.now(UTC).isoformat()
+        evidence_blockers = delegated.get("status_evidence_blockers")
+        if isinstance(evidence_blockers, list):
+            ignored = {
+                blocker
+                for enabled, blocker in (
+                    (status_arguments["include_scheduler"], "scheduler_evidence_missing"),
+                    (status_arguments["include_progress"], "engine_progress_evidence_missing"),
+                )
+                if not enabled
+            }
+            delegated = {
+                **delegated,
+                "status_evidence_blockers": [
+                    blocker for blocker in evidence_blockers if blocker not in ignored
+                ],
+            }
     projected = _project_facade_projection(
         action="status",
         project_root=project_root,
@@ -7894,8 +8142,8 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
         backend=backend,
         delegated=delegated,
         execution_allowed=False,
-        execute_requested=arguments.get("execute") is True,
-        extra={"status_executed": bool(arguments.get("execute", False))},
+        execute_requested=observe,
+        extra=status_extra,
     )
     return _project_facade_observe_running(
         arguments,
@@ -7926,8 +8174,7 @@ def _project_facade_observe_running(
     if (
         arguments.get("execute") is not True
         or arguments.get("dry_run") is True
-        or arguments.get("include_progress") is False
-        or arguments.get("include_intermediate") is False
+        or arguments.get("include_intermediate") is not True
         or mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         or result.get("status") != "running"
         or len(arguments.get("job_ids") or []) != 1
@@ -8152,10 +8399,11 @@ def _project_facade_daily_submit(
             else submit(daily_arguments)
         )
     except Exception as exc:
+        submission_attempted = ticket is not None or project_authorization is not None
         result = {
-            "status": "BLOCK",
+            "status": "uncertain" if submission_attempted else "BLOCK",
             "blockers": ["daily_execution_error_check_remote_before_retry"],
-            "submission_attempted": ticket is not None or project_authorization is not None,
+            "submission_attempted": submission_attempted,
             "submission_performed": False,
             "exception_type": type(exc).__name__,
             "retry_permitted": False,
@@ -8206,11 +8454,145 @@ def _project_facade_daily_submit(
             ),
             "scheduler_accepted": result.get("submission_performed") is True and bool(result.get("job_id")),
             "scheduler": "slurm",
-            "job_id": result.get("job_id"),
             "run_id": run_id,
             "details": {"submission": result},
         },
     )
+
+
+def _project_facade_prepare_and_submit_vasp(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    backend: str,
+) -> JsonDict:
+    # The caller already holds the submit reservation. Reuse the prepare handler
+    # without recording a second project operation under that reservation.
+    prepare_arguments = {key: value for key, value in arguments.items() if key != "preflight_arguments"}
+    prepared = _project_facade_prepare(prepare_arguments)
+    execute = arguments.get("execute") is True
+    stages = prepared.get("prepare_stages") or {}
+    plan = prepared.get("preparation_plan") or {}
+    matched_identity = prepared.get("input_identity") or {}
+    staged_identity = stages.get("input_identity") or {}
+    evidence = {
+        key: prepared[key]
+        for key in ("prepare_stages", "files_written", "input_identity", "model_identity")
+        if key in prepared
+    }
+    if execute and prepared["status"] == "planned" and (
+        stages.get("readback_verified") is not True
+        or not set(VASP_INPUT_BUNDLE_FILES) <= set(staged_identity)
+        or not plan
+        or any(
+            identity.get("sha256") != matched_identity.get(name, {}).get("sha256")
+            or (
+                identity.get("bytes") is not None
+                and identity["bytes"] != matched_identity.get(name, {}).get("bytes")
+            )
+            for name, identity in staged_identity.items()
+        )
+    ):
+        prepared = {
+            **prepared,
+            "status": "blocked",
+            "blockers": ["prepared_vasp_input_readback_changed"],
+        }
+    if not execute or prepared["status"] != "planned":
+        return _project_facade_projection(
+            action="submit",
+            project_root=project_root,
+            task_id=task_id,
+            engine="vasp",
+            workdir=workdir,
+            backend=backend,
+            delegated=prepared,
+            execution_allowed=not execute and prepared["status"] == "planned",
+            execute_requested=execute,
+            extra=evidence,
+        )
+    submitted = _project_facade_daily_submit(
+        {
+            **arguments,
+            "_project_preparation_plan": plan,
+            "expected_input_identity": matched_identity,
+        },
+        project_root=project_root,
+        task_id=task_id,
+        engine="vasp",
+        workdir=workdir,
+        backend=backend,
+    )
+    return {**submitted, **evidence, "preparation_plan": plan}
+
+
+def _project_facade_prepare_and_submit_gaussian(
+    arguments: JsonDict,
+    *,
+    project_root: Path,
+    task_id: str,
+    workdir: Path,
+    backend: str,
+) -> JsonDict:
+    # Reuse molecular prepare within the caller's existing submit reservation.
+    prepared = _project_facade_prepare(arguments)
+    execute = arguments.get("execute") is True
+    details = prepared.get("details") or {}
+    preflight = details.get("preflight") or {}
+    preparation = details.get("preparation") or {}
+    name = prepared.get("input_file")
+    identity = prepared.get("input_identity") or {}
+    evidence = {
+        key: prepared[key]
+        for key in ("input_file", "input_identity", "visualization_structures")
+        if key in prepared
+    }
+    if preparation.get("input_path"):
+        evidence["prepare_stages"] = {
+            "readback_verified": preparation.get("readback_verified") is True,
+            "local_bundle_dir": str(Path(preparation["input_path"]).parent),
+            "input_file": name,
+            "input_identity": identity,
+        }
+    if execute and prepared["status"] == "planned" and (
+        preparation.get("readback_verified") is not True
+        or preflight.get("can_submit") is not True
+        or not name
+        or not identity.get(name, {}).get("sha256")
+    ):
+        prepared = {
+            **prepared,
+            "status": "blocked",
+            "blockers": ["prepared_gaussian_input_not_submit_ready"],
+        }
+    if not execute or prepared["status"] != "planned":
+        return _project_facade_projection(
+            action="submit",
+            project_root=project_root,
+            task_id=task_id,
+            engine="gaussian",
+            workdir=workdir,
+            backend=backend,
+            delegated=prepared,
+            execution_allowed=not execute and prepared["status"] == "planned",
+            execute_requested=execute,
+            extra={**evidence, "details": details},
+        )
+    submitted = _project_facade_daily_submit(
+        {**arguments, "input_file": name, "expected_input_identity": identity},
+        project_root=project_root,
+        task_id=task_id,
+        engine="gaussian",
+        workdir=workdir,
+        backend=backend,
+    )
+    return {
+        **submitted,
+        **evidence,
+        "details": {**details, **submitted.get("details", {})},
+    }
 
 
 @project_authorization_call
@@ -8282,12 +8664,33 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         and execution_mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
         and arguments.get("execute") is True
     )
+    inline_vasp = engine == "vasp" and bool(
+        arguments.get("local_bundle_dir") or arguments.get("input_bundle_arguments")
+    )
     if (
         engine in {"vasp", "gaussian"}
         and backend != "local"
         and execution_mode is not ExecutionMode.CONTROLLED
     ):
         with project_authorization_scope(str(project_root)):
+            if inline_vasp:
+                return _project_facade_prepare_and_submit_vasp(
+                    arguments,
+                    project_root=project_root,
+                    task_id=task_id,
+                    workdir=workdir,
+                    backend=backend,
+                )
+            if engine == "gaussian" and (
+                arguments.get("structure_path") or arguments.get("input_bundle_arguments")
+            ):
+                return _project_facade_prepare_and_submit_gaussian(
+                    arguments,
+                    project_root=project_root,
+                    task_id=task_id,
+                    workdir=workdir,
+                    backend=backend,
+                )
             return _project_facade_daily_submit(
                 arguments,
                 project_root=project_root,
@@ -8296,6 +8699,18 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
                 workdir=workdir,
                 backend=backend,
             )
+    if inline_vasp and backend != "local":
+        return _project_facade_projection(
+            action="submit",
+            project_root=project_root,
+            task_id=task_id,
+            engine=engine,
+            workdir=workdir,
+            backend=backend,
+            delegated={"status": "blocked", "blockers": ["controlled_vasp_explicit_prepare_required"]},
+            execution_allowed=False,
+            execute_requested=arguments.get("execute") is True,
+        )
     if engine in {"vasp", "gaussian"} and backend == "local" and arguments.get("execute") is True:
         return _project_facade_projection(
             action="submit",
@@ -8324,6 +8739,8 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
             submit_remote_paths.append(str(value))
     if engine == "ml" and optional_string(arguments.get("manifest_path")):
         submit_remote_paths.append(str(arguments["manifest_path"]))
+    if engine == "ml" and isinstance(arguments.get("structures"), list):
+        submit_remote_paths.extend(str(path) for path in arguments["structures"])
     lease_block = None
     if not daily_bounded_md_submit:
         lease_block = _project_facade_remote_lease_block(
@@ -8461,9 +8878,60 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
     )
 
 
+def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
+    """Collect project outputs, optionally parsing the verified bytes in the same call."""
+
+    if arguments.get("parse") is not True:
+        return _project_facade_collect(arguments)
+    analyze_arguments = {
+        **arguments,
+        "execute": arguments.get("execute") is True and not _project_facade_dry_run(arguments),
+    }
+    result = chem_compute_project_analyze(analyze_arguments)
+    return {**result, "action": "collect", "parse_requested": True}
+
+
+def _project_collect_parse_receipt(payload: JsonDict) -> JsonDict:
+    receipt = {
+        key: payload[key]
+        for key in (
+            "contract_version", "action", "status", "engine", "task_id", "execution_mode",
+            "run_id", "execute_requested", "execution_allowed", "execution_performed",
+            "parse_requested", "scientific_warnings", "can_promote_to_success",
+            "output_collected", "output_parsed",
+        )
+        if key in payload
+    }
+    collection = payload.get("vasp_collection") or payload.get("gaussian_collection")
+    if isinstance(collection, dict):
+        receipt["collection"] = {
+            "status": collection.get("collection_status"),
+            "artifact_count": len(collection.get("artifacts") or []),
+            "local_dir": collection.get("local_dir"),
+        }
+    analysis = payload.get("analysis_result")
+    if isinstance(analysis, dict):
+        receipt["analysis_result"] = {
+            key: analysis[key]
+            for key in (
+                "status", "parser_status", "energy_ev", "max_force_ev_per_ang",
+                "normal_termination", "error_termination", "last_scf_energy_hartree",
+                "imaginary_frequency_count", "failure_class",
+            )
+            if key in analysis
+        }
+        convergence = analysis.get("convergence")
+        if isinstance(convergence, dict) and "status" in convergence:
+            receipt["analysis_result"]["convergence"] = convergence["status"]
+        images = analysis.get("images")
+        if isinstance(images, list):
+            receipt["analysis_result"]["image_count"] = len(images)
+    return receipt
+
+
 @project_authorization_call
 @project_task_call
-def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
+def _project_facade_collect(arguments: JsonDict) -> JsonDict:
     """Collect project artifacts while keeping transfer details behind the facade."""
 
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
@@ -9173,6 +9641,40 @@ def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
             "evidence_level": "none",
             "can_promote_to_success": False,
         }
+    if arguments.get("parse") is True:
+        blockers = []
+        if engine not in {"vasp", "gaussian"} or backend == "local":
+            blockers.append("collect_parse_requires_remote_vasp_or_gaussian")
+        if any(
+            arguments.get(key) is not None
+            for key in (
+                "collector", "submission_output", "source_attestation", "collect_arguments",
+                "manifest_path",
+            )
+        ):
+            blockers.append("collect_parse_requires_standard_collection")
+        if engine == "gaussian":
+            if arguments.get("analysis_kind") not in {None, "log"}:
+                blockers.append("collect_parse_gaussian_analysis_kind_must_be_log")
+            names = arguments.get("artifact_names")
+            if names:
+                log_name = arguments.get("gaussian_log_name")
+                if len(names) != 1 or (log_name is not None and log_name != names[0]):
+                    blockers.append("collect_parse_requires_one_gaussian_log")
+                else:
+                    arguments = {**arguments, "gaussian_log_name": names[0]}
+        if blockers:
+            return _project_facade_projection(
+                action="analyze",
+                project_root=project_root,
+                task_id=task_id,
+                engine=engine,
+                workdir=workdir,
+                backend=backend,
+                delegated={"status": "blocked", "blockers": blockers},
+                execution_allowed=False,
+                execute_requested=execute_requested,
+            )
     require_authenticated_source = arguments.get("require_authenticated_source", False)
     if type(require_authenticated_source) is not bool:
         return _project_facade_projection(
@@ -13444,13 +13946,15 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
         progress=progress,
     )
     observation = scheduler_observation(scheduler, job_ids)
-    diagnosis = quantum_failure_diagnosis(
-        engine=engine,
-        observation=observation,
-        arguments=arguments,
-        remote_root=REMOTE_PROJECT_ROOT,
-        run_remote=run_remote_process,
-    )
+    diagnosis = None
+    if arguments.get("include_failure_diagnosis", True):
+        diagnosis = quantum_failure_diagnosis(
+            engine=engine,
+            observation=observation,
+            arguments=arguments,
+            remote_root=REMOTE_PROJECT_ROOT,
+            run_remote=run_remote_process,
+        )
     return {
         "status": monitoring["status"],
         "schema_version": "chem_compute_real_run_status.v1",
@@ -26242,7 +26746,7 @@ VASP_INPUT_BUNDLE_FILES = ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
 
 def _vasp_materialization_files(source: Path) -> list[JsonDict]:
     files: list[JsonDict] = []
-    for name in VASP_INPUT_BUNDLE_FILES:
+    for name in (*VASP_INPUT_BUNDLE_FILES, "candidate-source.json"):
         path = source / name
         if not path.is_file() or path.is_symlink():
             continue
@@ -26555,7 +27059,7 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             target=target,
             remote_paths=[requested_workdir],
             resources=dict(arguments.get("resources") or {}),
-            expected_artifacts=list(VASP_INPUT_BUNDLE_FILES),
+            expected_artifacts=[str(item["name"]) for item in expected_files],
             require_exact_command=False,
         )
         if ticket_path

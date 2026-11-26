@@ -138,6 +138,9 @@ def test_md_system_preflight_blocks_missing_system_topology_force_field_box_refs
     assert missing["publication_ready"] is False
 
     assert passing["status"] == "PASS"
+    assert passing["references_declared"] is True
+    assert passing["references_validated"] is False
+    assert passing["runnable_system_verified"] is False
     assert passing["trajectory_readiness"]["status"] == "BLOCK"
     assert "trajectory_not_produced" in passing["trajectory_readiness"]["blockers"]
     assert passing["evidence_ceiling"] == "developer_tool_md_system_readiness_only"

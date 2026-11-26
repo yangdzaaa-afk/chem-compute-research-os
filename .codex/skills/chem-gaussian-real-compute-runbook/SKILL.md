@@ -15,7 +15,9 @@ Use `assist` for ordinary calculations; `reproducible` also does not require the
 
 - Read-only status, log reading, and local parsing need no write ticket. `chem_compute_project_collect` defaults to a preview; `execute=true` performs collection under the applicable project authorization scope.
 - Apply later user-authorized resource/action changes before consulting old ticket limits. Create a new ID through the existing `authorization_create_project_lease`, preserve the previous execution record, and pass the returned `lease_path` explicitly as `project_lease_path`; do not reuse a stale ticket or ask for the same permission again. Reconcile the new scheduler resources with `%nprocshared` and `%mem`. Retain constraints the user did not change; an agent's earlier resource choice is not itself a user limit.
-- Prepare and submit through `chem_compute_project_prepare` and `chem_compute_project_submit`, with an explicit target, project work directory, input, and resource limits. For remote generated input, preparation may write/stage only when `execute=true`; it does not submit. Submit uses `execute=false` for preflight and `execute=true` for an explicit submission. Reuse the existing project authorization scope for remote writes and calculation; the router derives the operation ticket.
+- With complete input and execution choices, call `chem_compute_project_submit(execute=true)` directly when the user requests calculation. Keep explicit target, project work directory, input and resource limits; the service performs preflight internally. Use `execute=false` only when the user requests a preview, scientific choices remain unresolved or diagnosis needs it. `chem_compute_project_prepare(execute=true)` remains available for preparing/staging inputs independently. Reuse the existing project lease for ordinary remote writes and calculation.
+- Once submission returns a trusted job ID, wait for monitor events; do not immediately run a fixed sequence of status, queue, detail and progress. The same persisted task/input/resources reuse the confirmed job; only an uncertain response or conflicting identity requires reconcile. Input corrections preserve the original delivery goal and return to `submit_ready` after preparation succeeds.
+- `chem_compute_project_status` defaults to lightweight scheduler observation. Request progress or intermediate logs explicitly when needed for diagnosis. Requested collection runs once with `execute=true`; a file-list preview is only needed when explicitly requested.
 - Daily molecular preparation can use `input_bundle_arguments` with exactly one `smiles` or read-only XYZ/MOL/SDF `structure_path`, plus explicit `scientific_spec` values for method+basis or route, integer charge and multiplicity, and resource limits. The supported preparation path renders a single-section Cartesian input, stages it, verifies readback, and runs submission preflight; custom basis/ECP, Link1, or checkpoint-read cases need their specialized path. `execute=false` does not render or stage files.
 - Check actual geometry, charge, multiplicity, method, basis, route, Link0 resources, scratch, and executable availability. A technical problem remains a blocker; absent research paperwork is not one.
 - Protect existing inputs, outputs, and checkpoints. Preserve original checkpoint evidence during recovery; do not silently change method, basis, charge, or multiplicity.
@@ -89,7 +91,7 @@ Task-family additions:
 
 ## Monitoring Rule
 
-Never report Gaussian status from scheduler state alone. Pair scheduler state with bounded log evidence:
+Use scheduler state for ordinary status requests. Diagnose Gaussian progress or termination with bounded log evidence when requested or when monitor events indicate a problem:
 
 - `remote_gaussian_status`
 - `remote_gaussian_tail_log`

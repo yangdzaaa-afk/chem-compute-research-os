@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -321,10 +322,20 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_submit_batch",
-            description="Execute a prepared MLIP batch manifest on the configured target without Slurm.",
+            description=(
+                "Create and execute a CPU-only MLIP batch in one call when structures are supplied. "
+                "Omit structures to resume a prepared manifest. Runs on the configured target without Slurm."
+            ),
             input_schema=object_schema(
                 {
                     "manifest_path": {"type": "string"},
+                    "structures": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                    "operation": {"type": "string", "enum": ["score", "relax_short"]},
+                    "model": {"type": "string"},
+                    "weight_ref": {"type": "string"},
+                    "task": {"type": "string"},
+                    "steps": {"type": "integer", "minimum": 0, "maximum": 50},
+                    "fmax": {"type": "number", "minimum": 0.001, "maximum": 1.0},
                     "target": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "dry_run": {"type": "boolean"},
@@ -522,16 +533,10 @@ def mlip_relax_short(arguments: JsonDict) -> JsonDict:
     )
 
 
-def mlip_prepare_batch_manifest(arguments: JsonDict) -> JsonDict:
-    selection = mlip_select_model_weight(arguments)
-    if selection["status"] != "ok":
-        return selection
+def _mlip_batch_manifest(arguments: JsonDict, selection: JsonDict) -> JsonDict:
     structures = [str(item) for item in arguments.get("structures") or []]
     manifest_path = str(arguments["manifest_path"])
-    path_check = _validate_mlip_paths([manifest_path, *structures])
-    if path_check:
-        return path_check
-    manifest = {
+    return {
         "schema_version": "chem_mlip_batch_manifest.v1",
         "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "operation": str(arguments.get("operation") or "score"),
@@ -545,19 +550,41 @@ def mlip_prepare_batch_manifest(arguments: JsonDict) -> JsonDict:
         "summary_path": manifest_path + ".summary.json",
         "evidence_boundary": EVIDENCE_BOUNDARY,
     }
-    script = "\n".join(
+
+
+def _mlip_batch_manifest_script(manifest_path: str, manifest: JsonDict, *, new: bool) -> str:
+    contents = json.dumps(manifest, indent=2, sort_keys=True)
+    write = (
+        "with path.open('x', encoding='utf-8') as stream: stream.write(contents)"
+        if new
+        else "path.write_text(contents, encoding='utf-8')"
+    )
+    return "\n".join(
         [
             "set -euo pipefail",
             f"mkdir -p {quote_linux(str(Path(manifest_path).parent))}",
             "python3 - <<'PY'",
             "import json, pathlib",
             f"path = pathlib.Path({manifest_path!r})",
-            f"payload = json.loads({json.dumps(json.dumps(manifest, ensure_ascii=False))!r})",
-            "path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding='utf-8')",
+            f"contents = {contents!r}",
+            write,
+            "payload = json.loads(contents)",
             "print(json.dumps({'status':'ok','manifest_path':str(path),'task_count':len(payload['structures']),'summary_path':payload['summary_path'],'results_path':payload['results_path']}))",
             "PY",
         ]
     )
+
+
+def mlip_prepare_batch_manifest(arguments: JsonDict) -> JsonDict:
+    selection = mlip_select_model_weight(arguments)
+    if selection["status"] != "ok":
+        return selection
+    manifest = _mlip_batch_manifest(arguments, selection)
+    manifest_path = str(arguments["manifest_path"])
+    path_check = _validate_mlip_paths([manifest_path, *manifest["structures"]])
+    if path_check:
+        return path_check
+    script = _mlip_batch_manifest_script(manifest_path, manifest, new=False)
     return _run_mlip_remote_shell_script(
         arguments=arguments,
         script=script,
@@ -572,9 +599,21 @@ def mlip_prepare_batch_manifest(arguments: JsonDict) -> JsonDict:
 
 def mlip_submit_batch(arguments: JsonDict) -> JsonDict:
     manifest_path = str(arguments["manifest_path"])
+    selection = None
+    manifest = None
+    preparation_script = ""
+    if "structures" in arguments:
+        if not arguments.get("structures"):
+            return {"status": "blocked", "blockers": ["mlip_batch_structures_required"]}
+        selection = mlip_select_model_weight(arguments)
+        if selection["status"] != "ok":
+            return selection
+        manifest = _mlip_batch_manifest(arguments, selection)
+        preparation_script = _mlip_batch_manifest_script(manifest_path, manifest, new=True)
     script = "\n".join(
         [
             "set -euo pipefail",
+            preparation_script,
             "model=$(python3 - <<'PY'",
             "import json",
             f"payload=json.load(open({manifest_path!r}, encoding='utf-8'))",
@@ -592,7 +631,7 @@ def mlip_submit_batch(arguments: JsonDict) -> JsonDict:
             f'$env_prefix "$py" {quote_linux(REMOTE_RUNTIME_ROOT + "/scripts/mlip_batch.py")} run {quote_linux(manifest_path)}',
         ]
     )
-    return _run_mlip_remote_shell_script(
+    result = _run_mlip_remote_shell_script(
         arguments=arguments,
         script=script,
         timeout_seconds=_bounded_int(
@@ -600,8 +639,17 @@ def mlip_submit_batch(arguments: JsonDict) -> JsonDict:
         ),
         tool_id="mlip_submit_batch",
         side_effect_level="P4_remote_file_write",
-        selection=None,
+        selection=selection,
     )
+    if manifest is not None:
+        result.update({
+            "manifest_path": manifest_path,
+            "manifest_sha256": hashlib.sha256(
+                json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+            "task_count": len(manifest["structures"]),
+        })
+    return result
 
 
 def mlip_batch_status(arguments: JsonDict) -> JsonDict:
@@ -1151,7 +1199,10 @@ def _run_mlip_remote_command(
         }
     if mode in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
         assist_check = _validate_assist_remote_score_request(
-            arguments=arguments, tool_id=tool_id, side_effect_level=side_effect_level
+            arguments=arguments,
+            tool_id=tool_id,
+            side_effect_level=side_effect_level,
+            project_authorized=project_record_args is not None,
         )
         if assist_check:
             assist_check.update(
@@ -1223,13 +1274,20 @@ def _run_mlip_remote_command(
 
 
 def _validate_assist_remote_score_request(
-    *, arguments: JsonDict, tool_id: str, side_effect_level: str
+    *, arguments: JsonDict, tool_id: str, side_effect_level: str,
+    project_authorized: bool = False,
 ) -> JsonDict | None:
     # Read-only remote operations (runtime probe, scoring) are daily inspection,
     # not research-governed work; only the target scope is checked here.
     if side_effect_level == "P3_remote_read":
         allowed_target_error = _validate_assist_remote_target(arguments)
         return allowed_target_error
+    if (
+        tool_id == "mlip_submit_batch"
+        and side_effect_level == "P4_remote_file_write"
+        and project_authorized
+    ):
+        return _validate_assist_remote_target(arguments)
     if tool_id == "mlip_relax_short" and side_effect_level == "P4_remote_file_write":
         allowed_target_error = _validate_assist_remote_target(arguments)
         if allowed_target_error:
@@ -1319,7 +1377,8 @@ def _mlip_requested_paths(arguments: JsonDict) -> list[str]:
         value = optional_string(arguments.get(key))
         if value:
             values.append(value)
-    return values
+    values.extend(str(item) for item in arguments.get("structures") or [])
+    return list(dict.fromkeys(values))
 
 
 def _validate_mlip_paths(paths: list[str]) -> JsonDict | None:

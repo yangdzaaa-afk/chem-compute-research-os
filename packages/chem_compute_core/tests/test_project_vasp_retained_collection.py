@@ -147,6 +147,57 @@ def test_collect_then_analyze_reuses_original_collection(retained_case):
     assert case.calls[len(before) :] == ["parser"]
 
 
+def test_collect_and_parse_binds_one_transfer_and_one_parse_to_task(retained_case):
+    case = retained_case
+    arguments = case.arguments | {"parse": True}
+    outcome = case.server.invoke_mcp_tool(
+        "compute", "chem_compute_project_collect", case.server.build_tools("compute"), arguments
+    )
+    assert outcome["call_status"] == "ok", outcome["error"]
+    result = outcome["payload"]
+    _parsed(result)
+    assert result["action"] == "collect"
+    assert result["parse_requested"] is True
+    assert case.calls.count("transfer") == case.calls.count("parser") == 1
+    assert case.calls.index("transfer") < case.calls.index("parser")
+    record = case.tasks.latest_task(arguments)
+    assert record["analysis_id"] == result["analysis_id"]
+    assert record["action"] == "analyze"
+    assert record["retained_vasp_collection"]
+    receipt = case.server.mcp_success_call_result(result).structuredContent
+    assert receipt["analysis_result"]["energy_ev"] == -22.0
+    assert receipt["collection"]["status"] == "completed"
+    assert receipt["collection"]["artifact_count"] == 1
+    assert Path(receipt["collection"]["local_dir"]) == case.file.parent
+    assert "vasp_collection" not in receipt
+    assert "output_identity" not in receipt
+    assert "task_record_path" not in receipt
+    full_receipt = case.server.mcp_success_call_result(result, full_receipt=True)
+    assert full_receipt.structuredContent["output_identity"] == result["output_identity"]
+
+
+def test_collect_and_parse_preview_does_not_transfer_parse_or_record(retained_case):
+    case = retained_case
+    before = case.tasks.latest_task(case.arguments)
+    for flags in ({"execute": False}, {"dry_run": True}, {"execute": False, "dry_run": False}):
+        result = case.server.chem_compute_project_collect(case.arguments | flags | {"parse": True})
+        assert result["status"] == "planned", result
+        assert result["execute_requested"] is False
+        assert not case.calls
+        assert case.tasks.latest_task(case.arguments) == before
+
+
+def test_collect_and_parse_does_not_bypass_specialized_collector(retained_case):
+    case = retained_case
+    result = case.server.chem_compute_project_collect(
+        case.arguments | {"parse": True, "collector": "vasp_submission"}
+    )
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["collect_parse_requires_standard_collection"]
+    assert not case.calls
+    assert not result.get("analysis_id")
+
+
 def test_retained_collection_reaches_actual_local_parser(retained_case, monkeypatch):
     case = retained_case
     first = _analyze(case)

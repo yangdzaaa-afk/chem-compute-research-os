@@ -2,16 +2,18 @@
 
 import inspect
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 from test_project_mcp_router import load_chem_mcp_server
+from test_quantum_job_status import gaussian, row, vasp
 
 pytest_plugins = ["test_daily_project_flow"]
 
 
 def status_call(server, root, **extra):
-    return inspect.unwrap(server.chem_compute_project_status)(
+    return inspect.unwrap(server._tracked_project_status)(
         {
             "project_root": str(root),
             "task_id": "water",
@@ -20,7 +22,6 @@ def status_call(server, root, **extra):
             "target": "fixture",
             "remote_workdir": "/project/water",
             "job_ids": ["123"],
-            "execute": True,
             "execution_mode": "assist",
             **extra,
         }
@@ -56,9 +57,67 @@ def running(tmp_path, monkeypatch):
     return server, tmp_path, seen
 
 
+@pytest.mark.parametrize(
+    ("engine", "scheduler_tool"),
+    [("vasp", "remote_vasp_monitor_snapshot"), ("gaussian", "remote_gaussian_status")],
+)
+def test_default_status_observes_scheduler_without_reading_calculation_outputs(
+    project, monkeypatch, engine, scheduler_tool
+):
+    server, args, _ = project
+    observation_count = []
+    diagnosis_count = []
+
+    def observe(**request):
+        observation_count.append(request)
+        job = row(state="FAILED", exit_code="1:0")
+        if engine == "vasp":
+            snapshot = vasp(job)
+            return {
+                **snapshot,
+                "result": {
+                    "status": "ok",
+                    "jobs": snapshot["result"],
+                    "transport_receipt": snapshot["result"]["execution"],
+                },
+            }
+        return gaussian(job)
+
+    def diagnose(**request):
+        diagnosis_count.append(request)
+        return {"reason": "terminal_job"}
+
+    monkeypatch.setattr(server, "lifecycle_delegate_tool", observe)
+    monkeypatch.setattr(server, "quantum_failure_diagnosis", diagnose)
+    values = {**args, "engine": engine, "job_ids": ["123"]}
+    values.pop("execute", None)
+    result = server.chem_compute_project_status(values)
+
+    (call,) = observation_count
+    assert call["tool"] == scheduler_tool
+    if engine == "vasp":
+        assert call["arguments"]["workdirs"] == []
+    assert result["status"] == "failed"
+    assert result["job_id"] == "123"
+    assert datetime.fromisoformat(result["observed_at"]).tzinfo is not None
+    assert result["blockers"] == []
+    assert result["scheduler_terminal_confirmed"] is True
+    assert result.get("task_record_path")
+    assert diagnosis_count == []
+
+    plan = server.chem_compute_project_status({**values, "execute": False})
+    assert plan["status"] == "planned"
+    assert len(observation_count) == 1
+    assert "observed_at" not in plan
+
+    detailed = server.chem_compute_project_status({**values, "include_progress": True})
+    assert detailed["details"]["failure_diagnosis"] == {"reason": "terminal_job"}
+    assert len(diagnosis_count) == 1
+
+
 def test_running_query_parses_once_without_changing_lifecycle(running):
     server, root, seen = running
-    result = status_call(server, root)
+    result = status_call(server, root, include_intermediate=True, include_progress=False)
     assert result["status"] == "running"
     assert result["scheduler_terminal_confirmed"] is False
     assert result["intermediate_observation"] is True
@@ -69,15 +128,14 @@ def test_running_query_parses_once_without_changing_lifecycle(running):
     assert seen[0]["timeout_seconds"] <= 15
     assert seen[0]["_observation_max_bytes"] == 8_000_000
     assert Path(seen[0]["local_dir"]).is_relative_to(root)
-    status_call(server, root)
+    status_call(server, root, include_intermediate=True)
     assert seen[0]["local_dir"] != seen[1]["local_dir"]
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"include_intermediate": False},
-        {"include_progress": False},
+        {"include_intermediate": False, "include_progress": True},
         {"execute": False},
         {"dry_run": True},
         {"execution_mode": "controlled"},
@@ -87,7 +145,7 @@ def test_running_query_parses_once_without_changing_lifecycle(running):
 )
 def test_disabled_or_ambiguous_queries_do_not_collect(running, overrides):
     server, root, seen = running
-    status_call(server, root, **overrides)
+    status_call(server, root, **{"include_intermediate": True, **overrides})
     assert seen == []
 
 
@@ -99,7 +157,7 @@ def test_nonrunning_queries_do_not_collect(running, monkeypatch, state):
         "chem_compute_real_run_status",
         lambda _: {"scheduler_observation": {"status": state, "terminal_confirmed": False}},
     )
-    assert status_call(server, root)["status"] == state
+    assert status_call(server, root, include_intermediate=True)["status"] == state
     assert seen == []
 
 
@@ -115,7 +173,7 @@ def test_interim_read_failure_keeps_running_state(running, monkeypatch, failure)
         return {"status": "blocked", "blockers": ["output_changed_during_capture"]}
 
     monkeypatch.setattr(server, "_project_facade_gaussian_analyze", fail)
-    result = status_call(server, root)
+    result = status_call(server, root, include_intermediate=True)
     assert result["status"] == "running"
     assert result["blockers"] == []
     assert result["intermediate_observation_status"] == "unavailable"
@@ -145,7 +203,11 @@ def test_vasp_reads_only_available_outputs_with_same_size_limit(running, monkeyp
 
     monkeypatch.setattr(server, "resolve_remote_transfer_source", probe)
     monkeypatch.setattr(server, "_project_facade_vasp_analyze", analyze)
-    result = status_call(server, root, engine="vasp")
+    default = status_call(server, root, engine="vasp")
+    assert default["status"] == "running"
+    assert "intermediate_observation" not in default
+    assert probes == []
+    result = status_call(server, root, engine="vasp", include_intermediate=True)
     assert result["intermediate_observation"] is True
     assert result["status"] == "running"
     assert seen[0]["artifact_names"] == ["OSZICAR"]
@@ -171,6 +233,7 @@ def test_authenticated_source_requirement_blocks_running_remote_probe(running, m
     result = status_call(
         server,
         root,
+        include_intermediate=True,
         require_authenticated_source=True,
     )
     assert result["status"] == "running"
@@ -185,7 +248,9 @@ def test_authenticated_source_requirement_blocks_running_remote_probe(running, m
 def test_status_contract_exposes_optional_intermediate_read():
     server = load_chem_mcp_server()
     tool = server.build_tools("compute")["chem_compute_project_status"]
-    assert tool.input_schema["properties"]["include_intermediate"]["default"] is True
+    assert tool.input_schema["properties"]["execute"]["default"] is True
+    assert tool.input_schema["properties"]["include_intermediate"]["default"] is False
+    assert tool.input_schema["properties"]["include_progress"]["default"] is False
     assert tool.input_schema["properties"]["require_authenticated_source"] == {"type": "boolean"}
 
 

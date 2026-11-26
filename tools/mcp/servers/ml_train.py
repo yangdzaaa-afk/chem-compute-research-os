@@ -166,7 +166,8 @@ def tools() -> list[ToolSpec]:
             description=(
                 "Prepare a read-only ML input preview from a frozen project-local dataset. "
                 "Daily assist/reproducible modes only; omitted request execution_mode uses "
-                "the active route. No training, writes or scientific qualification."
+                "the active route. No training, dispatch, writes or scientific qualification. "
+                "The current helper has no training execution backend."
             ),
             input_schema=_preview_schema(evaluation=False),
             handler=ml_train_prepare_inputs,
@@ -177,7 +178,7 @@ def tools() -> list[ToolSpec]:
             description=(
                 "Recheck daily ML inputs and package preview metrics, optionally recomputed "
                 "from a complete prediction_evaluation receipt, "
-                "with frozen data, group and budget bindings. Does not train, evaluate a model "
+                "with frozen data, group and budget bindings. Does not train, dispatch, evaluate a model "
                 "or write results. The input preview mode must match the active daily route. "
                 "Explicit artifact_read_root admits historical model/prediction files, never dataset sources."
             ),
@@ -201,7 +202,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="ml_train_create_run_manifest",
-            description="Create a lightweight training run manifest JSON.",
+            description="Create a planned training manifest JSON file; does not train or dispatch a run.",
             input_schema=object_schema(
                 {
                     "output_path": {"type": "string"},
@@ -319,6 +320,8 @@ def _preview_result(operation: str, mode: ExecutionMode, **values: object) -> Js
         "side_effects_executed": False,
         "side_effect_level": "P0",
         "training_executed": False,
+        "runner_dispatch_permitted": False,
+        "training_backend_available": False,
         "evaluation_executed": False,
         "qualification_ceiling": "fixture_validated_only",
         **values,
@@ -776,6 +779,8 @@ def _preview_operation(arguments: JsonDict, *, evaluation: bool) -> JsonDict:
 def ml_train_profile(_arguments: JsonDict) -> JsonDict:
     return {
         "status": "ok",
+        "training_backend_available": False,
+        "runner_dispatch_permitted": False,
         "python": MAIN_PYTHON,
         "libraries": {"mlflow": "main-python", "dvc": "main-python", "torch": "main-python"},
     }
@@ -812,7 +817,14 @@ def ml_train_create_run_manifest(arguments: JsonDict) -> JsonDict:
     write_new_text(
         output_path, json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    return {"status": "ok", "manifest_path": str(output_path), "manifest": manifest}
+    return {
+        "status": "ok",
+        "manifest_path": str(output_path),
+        "manifest": manifest,
+        "training_executed": False,
+        "runner_dispatch_permitted": False,
+        "training_backend_available": False,
+    }
 
 
 def ml_train_inspect_metrics(arguments: JsonDict) -> JsonDict:

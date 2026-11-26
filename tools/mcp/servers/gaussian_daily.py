@@ -355,14 +355,16 @@ def daily_gaussian_submit(arguments: JsonDict) -> JsonDict:
             raise
         result.update(submission)
         if execution_record_args is not None:
-            event = "completed" if submission.get("status") == "completed" else "failed"
+            event = "completed" if submission.get("submission_performed") else "failed"
             result["execution_record"] = record_project_execution(
                 {
                     **execution_record_args,
                     "event": event,
                     "status": submission.get("status") or "failed",
                     "job_id": submission.get("job_id"),
-                    "job_ids": submission.get("job_ids") or [],
+                    "job_ids": submission.get("job_ids") or (
+                        [str(submission["job_id"])] if submission.get("job_id") else []
+                    ),
                     "result_summary": submission.get("status"),
                 }
             )

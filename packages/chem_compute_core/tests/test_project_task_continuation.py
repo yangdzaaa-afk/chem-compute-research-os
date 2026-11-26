@@ -244,7 +244,7 @@ def test_prepare_revision_restores_original_goal_and_next_action(project, monkey
 
 def test_submit_reconciliation_block_uses_project_facade_output_contract(project):
     server, args, _ = project
-    args = seed(args)
+    args = seed(args, job=False)
     result = server.invoke_mcp_tool(
         "compute",
         "chem_compute_project_submit",
@@ -256,11 +256,11 @@ def test_submit_reconciliation_block_uses_project_facade_output_contract(project
     payload = result["payload"]
     assert payload["contract_version"] == "chem.mcp.project-facade.v1"
     assert payload["action"] == "submit"
-    assert payload["status"] == "blocked"
+    assert payload["status"] == "uncertain"
     assert payload["execution_mode"] == "assist"
     assert payload["execution_performed"] is False
     assert "task_submission_requires_reconciliation" in payload["blockers"]
-    assert payload["details"]["job_ids"] == ["123"]
+    assert payload["details"]["job_ids"] == []
 
 
 def test_explicit_task_intent_update_overrides_old_goal_and_omission_preserves_it(project):

@@ -328,6 +328,9 @@ def test_gromacs_assist_submit_uses_bounded_daily_record_without_ticket(
         return {"status": "completed", "stdout": "JOB_ID=12345\n", "stderr": "", "exit_code": 0}
 
     monkeypatch.setattr(module, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(
+        module, "md_system_preflight", lambda *_: pytest.fail("submit requested a separate preflight")
+    )
     records: list[dict[str, Any]] = []
 
     def record_daily(values=None, **kwargs):
@@ -351,7 +354,7 @@ def test_gromacs_assist_submit_uses_bounded_daily_record_without_ticket(
     assert payload["job_id"] == "12345"
     assert [item["status"] for item in records] == ["started", "submitted"]
     assert {item["execution_mode"] for item in records} == {mode}
-    assert calls
+    assert len(calls) == 1
 
 
 def test_gromacs_assist_submit_blocks_over_cap_before_transport(monkeypatch: Any) -> None:

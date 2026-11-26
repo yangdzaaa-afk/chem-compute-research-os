@@ -717,6 +717,8 @@ def test_public_tools_are_discoverable_in_assist_mode(project):
         execution_mode="assist",
     )
     assert result["call_status"] == "ok", result
+    assert result["payload"]["steps"] == ["chem_compute_project_submit(execute=true)"]
+    assert "no mandatory status" in result["payload"]["after_submit"]
 
 
 STATIC_PARAMETER_REASONS = {

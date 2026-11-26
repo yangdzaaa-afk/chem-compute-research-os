@@ -9820,8 +9820,13 @@ def vasp_active_submit_conflict(
     target: str | None,
     workdir: str,
     logical_task_id: str,
+    scheduler_snapshot: tuple[list[JsonDict], list[JsonDict], JsonDict] | None = None,
 ) -> JsonDict:
-    _nodes, jobs, execution = collect_vasp_scheduler_snapshot(arguments, backend, target)
+    _nodes, jobs, execution = (
+        scheduler_snapshot
+        if scheduler_snapshot is not None
+        else collect_vasp_scheduler_snapshot(arguments, backend, target)
+    )
     if execution.get("status") == "missing_fixture":
         return {"status": "PASS", "blockers": [], "jobs": [], "execution": execution}
     active_states = {"RUNNING", "PENDING", "CONFIGURING", "COMPLETING", "R", "PD"}

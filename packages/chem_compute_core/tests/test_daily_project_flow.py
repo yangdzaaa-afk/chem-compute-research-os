@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from _mcp_test_helpers import write_completed_vasp_task
+from jsonschema import Draft202012Validator
 from test_project_mcp_router import load_chem_mcp_server
 
 
@@ -93,6 +94,130 @@ def test_assist_vasp_mcp_receipt_preserves_decision_fields_and_hashes(project):
     assert status["details"]["scheduler_observation"] == scheduler
     assert status["details"]["progress"]["tasks"] == [{"workdir": "/scratch/task"}]
     assert "monitor_snapshot" not in status["details"]
+
+
+@pytest.mark.parametrize("engine", ["vasp", "gaussian", "md", "ml"])
+@pytest.mark.parametrize("mode", ["assist", "reproducible"])
+@pytest.mark.parametrize("status", ["submitted", "already_running", "completed"])
+def test_daily_submit_mcp_receipt_only_exposes_job_and_monitor(project, engine, mode, status):
+    server, _, _ = project
+    payload = {
+        "contract_version": server.PROJECT_FACADE_CONTRACT_VERSION,
+        "action": "submit", "engine": engine, "execution_mode": mode,
+        "status": status, "task_id": "daily-1", "job_id": "123",
+        "run_id": "test-run", "execution_allowed": True, "execute_requested": True,
+        "can_promote_to_success": False,
+        "submission_reused": status != "submitted",
+        "details": {"submission": {"slurm_script": "scheduler script"}},
+        "background_monitor": {
+            "status": "registered", "monitor_id": "monitor.1", "thread_id": "internal",
+        },
+    }
+    result = server.mcp_success_call_result(payload)
+    submit_tool = server.build_tools("compute")["chem_compute_project_submit"]
+    schema = server.mcp_sdk_tool("compute", submit_tool).outputSchema
+    validator = Draft202012Validator(schema)
+    validator.validate(result.structuredContent)
+    assert result.structuredContent == json.loads(result.content[0].text) == {
+        "status": status, "task_id": "daily-1", "job_id": "123",
+        "background_monitor": {"status": "registered", "monitor_id": "monitor.1"},
+        **({"submission_reused": True} if status == "completed" else {}),
+    }
+    full = server.mcp_success_call_result(payload, full_receipt=True).structuredContent
+    validator.validate(full)
+    assert full == payload
+
+
+@pytest.mark.parametrize("status,reused", [("ok", False), ("completed", False), ("completed", True)])
+def test_ml_batch_mcp_receipt_without_scheduler_job(project, status, reused):
+    server, _, _ = project
+    summary = {"manifest_path": "outputs/manifest.json", "manifest_sha256": "a" * 64, "task_count": 3}
+    receipt = {
+        "status": status,
+        "task_id": "daily-ml-batch",
+        "result_summary": summary,
+        **({"submission_reused": True} if reused else {}),
+    }
+    payload = {
+        **receipt,
+        "contract_version": server.PROJECT_FACADE_CONTRACT_VERSION,
+        "action": "submit",
+        "engine": "ml",
+        "execution_mode": "assist",
+        "run_id": "test-run",
+        "execution_allowed": True,
+        "execute_requested": True,
+        "execution_performed": not reused,
+        "can_promote_to_success": False,
+        "details": {"submission": {"metadata": "full batch receipt"}},
+    }
+
+    compact = server.mcp_success_call_result(payload).structuredContent
+    full = server.mcp_success_call_result(payload, full_receipt=True).structuredContent
+    assert compact == receipt
+    assert {key: full[key] for key in payload} == payload
+    submit_tool = server.build_tools("compute")["chem_compute_project_submit"]
+    validator = Draft202012Validator(server.mcp_sdk_tool("compute", submit_tool).outputSchema)
+    validator.validate(compact)
+    validator.validate(full)
+
+
+@pytest.mark.parametrize("monitor_status", ["failed", "skipped"])
+def test_daily_submit_mcp_receipt_exposes_monitor_without_id(project, monitor_status):
+    server, _, _ = project
+    payload = {
+        "contract_version": server.PROJECT_FACADE_CONTRACT_VERSION,
+        "action": "submit", "engine": "gaussian", "execution_mode": "assist",
+        "status": "submitted", "task_id": "daily-1", "job_id": "job-123",
+        "background_monitor": {
+            "status": monitor_status, "reason": "monitor_unavailable", "error": "internal",
+            "details": {"thread_id": "internal"},
+        },
+    }
+    receipt = server.mcp_success_call_result(payload).structuredContent
+    assert receipt["background_monitor"] == {"status": monitor_status, "reason": "monitor_unavailable"}
+    assert server.mcp_success_call_result(payload, full_receipt=True).structuredContent == payload
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
+def test_submit_projection_preserves_reused_terminal_status(project, status):
+    server, args, _ = project
+    root = Path(args["project_root"])
+    result = server._project_facade_projection(
+        action="submit", project_root=root, task_id=args["task_id"], engine="gaussian",
+        workdir=root / "task", backend="remote", execution_allowed=True,
+        delegated={"result": {
+            "status": status, "job_id": "job-123", "scheduler_terminal_confirmed": True,
+            "submission_reused": True,
+        }},
+    )
+    assert result["status"] == status
+    assert result["job_id"] == "job-123"
+    assert result["submission_reused"] is True
+    assert result["submit_executed"] is False
+
+
+@pytest.mark.parametrize(
+    ("job_id", "accepted"),
+    [("job-123", True), (123, True), (True, False), ("123;exit", False), ("123 456", False)],
+)
+def test_submit_projection_requires_a_single_safe_job_id(project, job_id, accepted):
+    server, args, _ = project
+    root = Path(args["project_root"])
+    result = server._project_facade_projection(
+        action="submit", project_root=root, task_id=args["task_id"], engine="gaussian",
+        workdir=root / "task", backend="remote", execution_allowed=True,
+        delegated={"result": {
+            "status": "submitted", "job_id": job_id, "submission_performed": True,
+        }},
+    )
+    if accepted:
+        assert result["status"] == "submitted"
+        assert result["job_id"] == str(job_id)
+    else:
+        assert result["status"] == "uncertain"
+        assert not result.get("job_id")
+        assert result["next_action"] == "reconcile"
 
 
 @pytest.mark.parametrize("engine", ["vasp", "gaussian"])
@@ -320,7 +445,7 @@ def test_vasp_daily_submit_keeps_unlimited_walltime_when_nested_resources_are_pa
         captured.append(values)
         return {
             "status": "submitted",
-            "job_id": "unlimited-123",
+            "job_id": "123",
             "can_submit": True,
             "submission_attempted": True,
             "submission_performed": True,
@@ -572,7 +697,8 @@ def test_daily_unknown_submission_explains_retry_risk(project, monkeypatch):
         },
     )
     result = server.chem_compute_project_submit(args)
-    assert result["status"] == "blocked"
+    assert result["status"] == "uncertain"
+    assert result["next_action"] == "reconcile"
     assert result["execution_performed"] is True
     assert "不要重复提交" in result["next_step"]
 
@@ -741,7 +867,8 @@ def test_daily_submit_exception_is_recorded_and_cannot_be_blindly_retried(projec
 
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", uncertain)
     result = server.chem_compute_project_submit({**args, "execute": True})
-    assert result["status"] == "blocked"
+    assert result["status"] == "uncertain"
+    assert result["next_action"] == "reconcile"
     assert result["execution_performed"] is True
     assert "不要重复提交" in result["next_step"]
     assert result["details"]["submission"]["retry_permitted"] is False
@@ -750,4 +877,4 @@ def test_daily_submit_exception_is_recorded_and_cannot_be_blindly_retried(projec
         for path in evidence.rglob("*.jsonl")
         for line in path.read_text().splitlines()
     ]
-    assert {row["status"] for row in records} == {"started", "BLOCK"}
+    assert {row["status"] for row in records} == {"started", "uncertain"}

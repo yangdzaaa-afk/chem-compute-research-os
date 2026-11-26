@@ -4,6 +4,7 @@ import json
 import sys
 from typing import Any
 
+import pytest
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
@@ -86,6 +87,67 @@ def test_mlip_exposes_new_runtime_root_and_reports_verified_mace_matgl() -> None
         assert m3gnet["weight_ref"] == "m3gnet-mp-2021.2.8-pes"
     finally:
         process.kill()
+
+
+def test_mlip_batch_submit_prepares_and_runs_in_one_remote_operation(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import mlip
+
+    calls: list[dict[str, Any]] = []
+
+    def run_batch(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "ok", "result": {"status": "completed", "completed": 2}}
+
+    monkeypatch.setattr(mlip, "_run_mlip_remote_shell_script", run_batch)
+    structures = [f"{mlip.REMOTE_MLIP_ROOT}/candidate-{index}.cif" for index in range(2)]
+    manifest = f"{mlip.REMOTE_MLIP_ROOT}/batch/manifest.json"
+    result = mlip.mlip_submit_batch({
+        "structures": structures,
+        "manifest_path": manifest,
+        "model": "chgnet",
+        "operation": "score",
+    })
+
+    assert len(calls) == 1
+    script = calls[0]["script"]
+    assert "'structures':" not in script  # input is serialized JSON, not Python repr
+    assert script.index("path = pathlib.Path") < script.index("/scripts/mlip_batch.py")
+    assert "open('x'" in script
+    assert result["manifest_path"] == manifest
+    assert result["task_count"] == 2
+    assert len(result["manifest_sha256"]) == 64
+    assert set(mlip._mlip_requested_paths(calls[0]["arguments"])) == {manifest, *structures}
+
+
+def test_mlip_batch_submit_keeps_prepared_manifest_resume_path(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import mlip
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        mlip, "_run_mlip_remote_shell_script",
+        lambda **kwargs: calls.append(kwargs) or {"status": "ok", "result": {"status": "ok"}},
+    )
+    result = mlip.mlip_submit_batch({"manifest_path": f"{mlip.REMOTE_MLIP_ROOT}/saved.json"})
+    assert result["status"] == "ok"
+    assert len(calls) == 1
+    assert "path = pathlib.Path" not in calls[0]["script"]
+
+
+def test_mlip_batch_submit_blocks_empty_new_batch_before_remote_execution(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    from servers import mlip
+
+    monkeypatch.setattr(
+        mlip, "_run_mlip_remote_shell_script",
+        lambda **_: pytest.fail("empty batch reached remote executor"),
+    )
+    result = mlip.mlip_submit_batch({
+        "structures": [], "manifest_path": f"{mlip.REMOTE_MLIP_ROOT}/empty.json"
+    })
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["mlip_batch_structures_required"]
 
 
 def test_mcp_runtime_schema_blocks_invalid_tool_arguments() -> None:

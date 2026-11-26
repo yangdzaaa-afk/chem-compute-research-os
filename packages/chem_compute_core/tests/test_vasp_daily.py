@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -91,6 +92,15 @@ def _update_snapshot_identity(snapshot: dict, workdir: Path, name: str) -> None:
     rows.append(next_row)
 
 
+def _write_squeue_fixture(bindir: Path, steps: str = "") -> None:
+    squeue = bindir / "squeue"
+    squeue.write_text(
+        "#!/bin/sh\nset -eu\ntest -d .chem-compute-daily-submit.lock\n"
+        "touch squeue-called\n" + steps
+    )
+    squeue.chmod(0o755)
+
+
 def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> None:
     module, arguments, _, _ = daily
     result = module.daily_vasp_submit(arguments)
@@ -100,13 +110,53 @@ def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> No
     assert not result["publication_ready"]
 
 
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_daily_vasp_reuses_one_scheduler_snapshot_for_conflict_and_resources(daily, monkeypatch, dry_run):
+    module, arguments, _, _ = daily
+    snapshot = module.vasp.collect_vasp_scheduler_snapshot
+    calls = []
+
+    def observed(*args, **kwargs):
+        calls.append((args, kwargs))
+        return snapshot(*args, **kwargs)
+
+    monkeypatch.setattr(module.vasp, "collect_vasp_scheduler_snapshot", observed)
+    monkeypatch.setattr(module, "submit_daily_script", lambda **kwargs: {
+        "status": "submitted", "submission_performed": True, "job_id": "12345",
+    })
+    result = module.daily_vasp_submit({**arguments, "dry_run": dry_run})
+
+    assert result["status"] == ("planned" if dry_run else "submitted"), result
+    assert len(calls) == 1
+
+
+def test_daily_vasp_submitted_job_records_completed_execution(daily, monkeypatch):
+    module, arguments, _, _ = daily
+    recorded = []
+    monkeypatch.setattr(module, "validate_project_lease_scope", lambda *a, **k: {"status": "authorized"})
+    monkeypatch.setattr(
+        module, "record_project_execution",
+        lambda values: recorded.append(values) or {"status": "ok"},
+    )
+    monkeypatch.setattr(module, "submit_daily_script", lambda **k: {
+        "status": "submitted", "submission_performed": True, "job_id": "12345",
+    })
+
+    result = module.daily_vasp_submit({
+        **arguments, "dry_run": False, "project_lease_path": "/tmp/lease.json",
+    })
+
+    assert result["status"] == "submitted", result
+    assert recorded[-1]["event"] == "completed"
+    assert recorded[-1]["status"] == "submitted"
+    assert recorded[-1]["job_ids"] == ["12345"]
+
+
 @pytest.mark.parametrize("job_name", [None, "ZRT_PHE_END_R1"])
 @pytest.mark.parametrize("candidate_count", [1, 4])
 def test_daily_vasp_submits_reviewed_script_without_rewriting(
     daily, monkeypatch, tmp_path, job_name, candidate_count
 ):
-    import shlex
-
     module, arguments, workdir, _ = daily
     script = """#!/bin/bash -l
 #SBATCH --job-name=daily-relax
@@ -154,6 +204,7 @@ mpirun -np "${SLURM_NTASKS}" vasp_std
     )
     bindir = tmp_path / "bin"
     bindir.mkdir()
+    _write_squeue_fixture(bindir)
     sbatch = bindir / "sbatch"
     sbatch.write_text(
         '#!/bin/bash\ntest -z "${SBATCH_NTASKS:-}" || exit 1\n'
@@ -176,6 +227,7 @@ mpirun -np "${SLURM_NTASKS}" vasp_std
         )
         return {
             "status": "completed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
             "stdout": completed.stdout,
             "stderr": completed.stderr,
         }
@@ -551,6 +603,11 @@ def test_daily_vasp_keeps_family_scientific_checks(daily) -> None:
         "stdout_log",
         "broken_output_link",
         "changed_input",
+        "changed_input_during_queue_check",
+        "late_workdir_conflict",
+        "late_logical_task_conflict",
+        "unrelated_queue_entry",
+        "queue_failed",
         "symlink",
         "duplicate",
         "normal",
@@ -579,15 +636,25 @@ def test_daily_vasp_remote_guard_and_submission(daily, monkeypatch, tmp_path, da
         workdir.symlink_to(relocated, target_is_directory=True)
     bindir = tmp_path / "bin"
     bindir.mkdir()
+    logical_id = arguments["logical_task_id"]
+    queue_rows = {
+        "late_workdir_conflict": f"other-job|{workdir.resolve()}",
+        "late_logical_task_conflict": f"{logical_id}|{workdir}-other",
+        "unrelated_queue_entry": f"{logical_id}-other|{workdir}-other",
+    }
+    queue_steps = {
+        "changed_input_during_queue_check": "printf '%s\\n' 'late input change' > POTCAR\n",
+        "queue_failed": "exit 1\n",
+        **{case: f"printf '%s\\n' {shlex.quote(row)}\n" for case, row in queue_rows.items()},
+    }
+    _write_squeue_fixture(bindir, queue_steps.get(damage, ""))
     sbatch = bindir / "sbatch"
-    sbatch.write_text("#!/bin/sh\ncat >/dev/null\nprintf '12345;test-cluster\\n'\n")
+    sbatch.write_text("#!/bin/sh\ntouch sbatch-called\ncat >/dev/null\nprintf '12345;test-cluster\\n'\n")
     sbatch.chmod(0o755)
 
     def execute(**kwargs):
         command = kwargs["remote_command"]
         # The production path uses SSH; execute only its generated shell in this sandbox.
-        import shlex
-
         script = shlex.split(command)[2]
         completed = subprocess.run(
             ["bash", "-c", script],
@@ -597,19 +664,37 @@ def test_daily_vasp_remote_guard_and_submission(daily, monkeypatch, tmp_path, da
         )
         return {
             "status": "completed" if completed.returncode == 0 else "failed",
+            "exit_code": completed.returncode,
             "stdout": completed.stdout,
             "stderr": completed.stderr,
         }
 
     monkeypatch.setattr(module, "run_remote_process", execute)
     result = module.daily_vasp_submit(arguments)
-    assert result["submission_performed"] is (damage == "normal"), result
+    submitted = damage in {"normal", "unrelated_queue_entry"}
+    assert result["submission_performed"] is submitted, result
+    assert (workdir / "sbatch-called").exists() is submitted
+    if damage in queue_steps or damage == "normal":
+        assert (workdir / "squeue-called").is_file()
+    blockers = {
+        "changed_input_during_queue_check": "submit_input_or_output_guard_failed",
+        "late_workdir_conflict": "existing_active_job_same_workdir",
+        "late_logical_task_conflict": "existing_active_job_same_logical_task_id",
+        "queue_failed": "scheduler_observation_failed",
+    }
+    if damage in blockers:
+        assert result["status"] == "blocked", result
+        assert blockers[damage] in result["blockers"]
+    if damage in queue_steps and not submitted:
+        assert not (workdir / ".chem-compute-daily-submit.lock").exists()
     if damage == "normal":
         assert result["job_id"] == "12345"
         assert (
             workdir / ".chem-compute-daily-submit.lock" / "job-id"
         ).read_text().strip() == "12345;test-cluster"
-        assert not module.daily_vasp_submit(arguments)["submission_performed"]
+        duplicate = module.daily_vasp_submit(arguments)
+        assert duplicate["status"] == "uncertain", duplicate
+        assert not duplicate["retry_permitted"]
     if damage == "existing_output":
         assert (workdir / "OUTCAR").read_text() == "preserve\n"
 
