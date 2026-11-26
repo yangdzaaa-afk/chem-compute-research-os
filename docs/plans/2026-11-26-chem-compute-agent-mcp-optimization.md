@@ -4,6 +4,8 @@
 
 本文记录真实 Codex 会话、当前源码、外部协议与本轮验证。第十节列出源码实现、已验证入口和未验收项目。修复验收使用本地源码、测试替身和独立启动的 MCP 进程。作业 `44820` 的终态与回收产物另外作为指定历史任务的实机证据。作业号账本以用户补充核对为准，MatterSim 启动器故障为 `44814`（`cn8`），SevenNet 为 `44812`（`cn6`），旧记录中的 `44813` 仍是待复核编号。
 
+2026-11-26 最新交付基线为提交 `c7c333624da78f14e4cf92103b520fbd2ccf78f3`：5.10 P0–P2 源码修复与聚焦测试已完成，隔离工程 smoke 已执行；第十节保留 MCP 公共入口限制、未完成的广计划项目及科学资格边界。
+
 本文的目标是让 Chem Compute 的日常任务能够连续完成建模、输入修正、准备、提交、监控、回收和科学资格判断。方案沿用仓库已有任务记录、输入身份、提交防重放、作业接管和后台监控能力，改动集中在 Agent 的任务续接、工具发现与输入复用、预检一致性和历史作业衔接。
 
 本版已经把原独立的“日常工作流减步修复方案”合并进来。后续执行者以本文为唯一执行计划，第二份独立计划不再作为交接入口。本文同时保留历史会话证据、源码核查、科学资格边界和面向日常操作的最短产品路径。
@@ -428,7 +430,7 @@ VASP、Gaussian、MD 和 ML 的远端暂存统一使用安全幂等语义。目�
 
 #### 5.10.8 P0–P2 测试和用户验收
 
-先用 fake scheduler / remote runner 和现有聚焦测试验证，不为本修复启动用户计算。生产变更按仓库规则跑目标聚焦测试、改动文件 Ruff 和 repo contract，随后才在已有授权覆盖的隔离测试目录做最小 smoke。
+先用 fake scheduler / remote runner 和现有聚焦测试验证；本轮不运行生产科研目标计算。源码改动通过目标聚焦测试、改动文件 Ruff 和 repo contract 后，在已有授权覆盖的隔离测试目录执行最小工程 smoke，只验证提交、状态读取、回收和解析链路，不据此判断科学资格。
 
 必须覆盖以下行为。
 
@@ -532,39 +534,42 @@ VASP、Gaussian、MD 和 ML 的远端暂存统一使用安全幂等语义。目�
 
 Cu111 精简回执子阶段仍出现重复发现、重复准备、完整结构传输和任务终点丢失。全线程重抓记录提供了更长时间范围的工具调用和压缩次数。Ag111 旧会话记录了更密集的重复发现。Zn、Sn 和历史作业案例暴露出任务恢复、预检一致性、监控解释和项目统计的跨引擎问题。
 
-最短实施路径是先把原始目标、阶段、下一步动作、输入修订号和作业号写入现有任务记录，并让压缩后会话先恢复这份短状态。随后实现 schema cache、按阶段发现、prepare 与 submit 的输入和资源快照复用，再补齐旧作业接管和监控摘要。每一项改动都以真实隔离任务验证，并把提交、完成、回收和科学资格分开报告。
+本轮已按这条最短路径完成 5.10 的 P0、P1、P2 日常工作流修复：任务恢复、一次调用提交、重复 job 复用与 uncertain reconcile、统一回执和事件状态、VASP scheduler snapshot 复用、轻量 status、collect+parse、按阶段工具发现、输入与候选引用、GROMACS submit 和 MLIP batch 均已落到源码和聚焦回归。真实验收仍把提交、完成、回收和科学资格分开报告；历史统计、科学收敛和跨任务资格工作继续按下表保留为未完成项。
 
 ## 十、本轮源码与验收记录
 
-下表百分比按方案列出的行为和验证范围估算，满分包含有关的真实工作流复验。产品验证使用源码 MCP/CLI 及本地测试替身。用户补充的 Cu111 会话数据构成历史证据，Slurm 调度账单和本轮真实计算验收仍待确认。
+下表百分比按方案列出的行为和验证范围估算，满分包含有关的真实工作流复验。当前交付基线为 `fix/daily-gaps` 的 `c7c333624da78f14e4cf92103b520fbd2ccf78f3`：39 个文件（其中 34 个 Python 文件）已提交，27 个直接相关测试文件共 979 passed、70 个既有 ASE 弃用警告；改动文件 Ruff、repo contract 和 `git diff --check` 均通过。真实隔离工程 smoke 使用 `CHEM_COMPUTE_EVIDENCE_ROOT=/Users/yangz/Chem_Compute/evidence/optimization-20261126`，6 个自有作业均为 `COMPLETED 0:0`，57 个回收文件 hash 已核对，4 个隔离远端根已清理。工程 smoke 只证明链路可运行，不等于 VASP、Gaussian、MD 或 MLIP 的科学资格。
 
 | 方案条目 | 完成度 | 已验证路径和源码 | 未验收路径或具体限制 |
 | --- | ---: | --- | --- |
+| 5.10 P0–P2 日常工作流交付 | 100%（源码与聚焦测试）；工程 smoke 完成 | 已完成一次调用提交、已知 job 直接复用、真正 uncertain 才 reconcile、统一提交回执和事件状态、VASP scheduler snapshot 复用、task-only status/collect 恢复、collect+parse、按阶段工具发现、Gaussian 实际 `input_file`/默认 bundle 身份、候选 sidecar、历史作业发现/adopt/reconcile/cancel facade、GROMACS submit、MLIP batch 及 ML training 无后端时的准确只读语义。27 个测试文件 979 passed；真实作业 `44830`（MLIP）、`44831`（VASP）、`44832_0`（array fallback）和 `44833`（Gaussian）完成并回收，证据见 `REAL_CLUSTER_SMOKE_REPORT.md`。 | native array 公共入口仍返回 `reviewed_slurm_script_requires_individual_submission`；MLIP batch MCP assist 仍要求 `execution_mode_requires_controlled`。两条路径均已在授权隔离目录通过 SSH/SRUN fallback 验证，但不能写成公共 MCP 入口全通。历史生产目录/真实数组映射和科学资格不在本行验收结论内。 |
 | 3.1.1–3，3.1.7，5.1 | 80% | `chem_compute_project_tasks` 从现有任务事件恢复目标、终点、阶段、下一步、输入修订号和作业号。任务续接回归覆盖重载、改输入后的提交和已有作业时转对账。仓库 hook 使用 `SessionStart` 的 `compact`，模拟 SDK 测试按会话 ID 恢复短卡。本机 Codex 0.171 App Server 识别 hook，返回 `untrusted`。 | 桌面会话实际触发 compact、已安装副本和有效压缩阈值待复验。CC Switch 的 `call_id` 错误属于独立代理行为。 |
-| 3.1.4，3.4.4 | 80% | 任务卡区分 prepared、submitted、running、completed、collected、scientifically qualified。Slurm 监控、回收与科学评估测试各自给出来源。新增回归覆盖已确认的 `FAILED`、`TIMEOUT`、`CANCELLED` 终态在同一 calculation 的后续 running 读取中保持不降级。 | 真实完整计算及各引擎统一回执待验收。 |
+| 3.1.4，3.4.4 | 85% | 任务卡区分 prepared、submitted、running、completed、collected、scientifically qualified。VASP、Gaussian、MLIP 和 array fallback 的真实隔离作业均取得调度终态；源码回归覆盖统一回执、回收、解析和已确认 `FAILED`、`TIMEOUT`、`CANCELLED` 终态在后续 running 读取中保持不降级。 | 各引擎真实科学计算、科学资格和完整研究闭环仍未验收。 |
 | 3.1.5，3.1.10 | 30% | 现有项目任务列表和任务卡可先读历史记录，按会话恢复减少跨项目串用。 | 尚未以完整 Cu、Ag、Sn 历史资产核对项目统计。不同状态、尝试、历史结果与筛选总数的全项目口径尚未统一。 |
 | 3.1.6，3.5.11 | 40% | POSCAR 输入、化学键和周期表示的检查与科学评估分开。任务卡可以保留待审阅问题。 | 尚未重放实际修饰界面并核验研究意图延续。 |
 | 3.1.8–9，3.4.1–3，5.6 | 75% | `project_background.py` 自动给路径已绑定的单 VASP 作业选择进展采样，回执覆盖电子步、离子步、最大力、NELM、检查点和剩余墙时。测试覆盖停滞、墙时、重启和终态去重。 | 动态数组仍按通用 Slurm 观察，真实 Codex 唤醒和 Zn 日志阈值未校准。 |
 | 3.2.1–4，3.2.10，5.2 | 80% | `chem_compute_list_tools` 支持项目 facade 按名读取、六阶段索引、版本复用和刷新。源码 stdio 实测 VASP prepare 索引 7 项，固定 schema 查询返回 `not_modified=true`，完整目录仍保持稳定排序。`authorized_nodes` 已进入 prepare plan、submit schema 和提交回执。 | 当前 MCP SDK 1.28.0 协商 2025-11-25，原生发现公布 `listChanged=false`。Codex 自动持有版本、真实会话 95% 命中率和回执 p95 待测。 |
-| 3.2.5–6，5.3 输入复用 | 65% | 现有 `local_bundle_dir` 和 POSCAR 路径可传引用。VASP 的已准备本地文件和远端快照匹配时，测试证明第二次准备跳过写入，保持同一准备计划和输入身份。 | inline POSCAR 编译、远端 VASPKIT 与 NEB 的复用仍依原有暂存路径，实际 Cu/Ag 请求体积待测。 |
+| 3.2.5–6，5.3 输入复用 | 80% | 现有 `local_bundle_dir`、POSCAR 路径、Gaussian 实际 `input_file`、默认 bundle 和 candidate sidecar 均可传引用并参与 identity/hash；VASP 已准备输入匹配时重复 prepare 跳过写入，真实 VASP/Gaussian/candidate smoke 完成暂存、读回和 hash 核验。 | inline POSCAR 编译、远端 VASPKIT 与 NEB 的复用仍依原有暂存路径，实际 Cu/Ag 请求体积和科学输入复用收益待测。 |
 | 3.2.7–9，3.6.2，5.3 资源和脚本 | 80% | 普通 VASP 在写入前解析提供的资源，并在预览显示候选节点、分区、rank、启动器、模块、可执行文件和脚本哈希。聚焦回归比较准备到提交的输入、资源、脚本和租约范围，拒绝漂移。 | 不附资源参数的建模预览仍可用。真实节点环境、应用侧部署和跨引擎脚本复用待验收。 |
 | 3.3.6，5.4 | 85% | 任务修订记录旧新哈希、原因和下一步动作。模拟调度测试覆盖确定性预检失败后续提、补改 POSCAR 后重新绑定到独立租约范围内目录，以及已有作业或不确定提交时转对账。 | Cu111 实际修正和提交的完整重放待验收。 |
 | 3.3.1–3，5.5 | 85% | 同一 facade 串接历史作业的只读发现、adopt、reconcile 与 cancel。测试核验 owner、job ID、应用及调度 workdir，覆盖同目录其他作业和取消范围不足。 | 真实 squeue/sacct 和历史数组目录映射待验收。 |
-| 3.3.4，3.6.1 | 80% | 准备回执显示计划启动器、模块、可执行文件和资源。生成脚本在启动节点检查 launcher、可执行文件和指定的 MPI 库。真实隔离提交 `44823` 固定到空闲 `cn8`，Slurm 返回 `FAILED 97:0`，stderr 为 `CHEM_FAILURE_CODE=vasp_launcher_missing`，源码诊断与聚焦回归均将其归类为 `cluster_environment`，不自动重投。成功自有 smoke 作业 `44821` 在空闲 `cn1` 完成并清理，证明同一隔离根的提交、状态读取和清理链路可用。 | 尚未通过项目 facade 的真实 VASP 作业重投验证异构节点选择。真实证据只证明节点环境故障识别和直接 SSH/Slurm 路径，不代表 MCP 已替用户自动选择节点或完成科学计算。 |
-| 3.3.5，3.6.10，5.7 | 75% | SSH 回退通过既有 `chem_compute_real_run_record` 核对授权记录、输入身份、Slurm 作业与项目任务。SCP 产物声明会复算本地项目内文件的 SHA-256 并写入同一证据链。测试覆盖新旧 lease/票据、并发重放、错 hash 和链接。 | 真实 SCP、清理证据和 MD/ML 专项覆盖待验收。 |
+| 3.3.4，3.6.1 | 90% | 准备回执显示计划启动器、模块、可执行文件和资源；生成脚本在启动节点检查 launcher、可执行文件和指定的 MPI 库。旧的 `44823` launcher 缺失故障仍被准确归类为 `cluster_environment`，新 VASP `44831`、array fallback `44832_0`、MLIP `44830` 和 Gaussian `44833` 在隔离目录完成工程 smoke。 | native array 公共 reviewed 入口仍需逐项提交，MLIP batch MCP assist 仍需 controlled fallback；异构节点自动选择和科学资格仍未验收。 |
+| 3.3.5，3.6.10，5.7 | 90% | SSH/SRUN fallback 通过既有 `chem_compute_real_run_record` 核对授权记录、输入身份、Slurm 作业与项目任务；VASP、Gaussian、MLIP 和 array smoke 的回收产物均复算 SHA-256，57 个文件与远端一致，四个隔离远端根按记录清理。 | GROMACS/MD 专项远端传输和跨引擎真实科学资格仍待验收；fallback 证据不冒充公共 MCP facade 已全通。 |
 | 3.4.5–6，3.5.2–3 | 35% | 已有输入身份、输出来源和独立科学评估，验证未达力阈值、SCF 未收敛与结果缺失。 | MLIP、DFT 与 MD 的配对资格尚未在原项目验收。 |
 | 3.5.1，3.5.6，5.8 模型身份与比较 | 60% | 显式声明的吸附物、覆盖度、slab 与固定层、晶格、真空和方法版本随经核验的输入哈希保存，VASP 准备、提交及科学评估复核同一身份。测试拒绝替换方法版本和原地修改 K 点。 | 跨任务的配对参数自动锁定、真实覆盖度和层策略复核、下游 MD 配对仍待验收。 |
 | 3.5.4，3.5.9–10，5.8 几何 | 65% | POSCAR 解析检查非空尾部与坐标，领域入口读取最终 Selective Dynamics 掩码。周期几何评估保留原始输入、变换来源和哈希。 | Cu111、NO3 和原 MCP-024 候选的数据复验待完成。 |
-| 3.5.5 | 0% | 已有几何真空量度。 | 真空厚度、能量、力和偶极策略的收敛对照需要新的计算，本轮授权排除真实提交。 |
+| 3.5.5 | 0% | 已有几何真空量度。 | 尚未执行真空厚度、能量、力和偶极策略的收敛对照；本轮工程 smoke 不属于科学收敛计算。 |
 | 3.5.7–8，5.8 续算与资格 | 75% | 绑定 checkpoint 和父输入、错误几何回归、正常终止、活动原子力及最后 SCF 检查均可本地验证。科学入口增加完整 `vasprun.xml` 检查和哈希，要求 XML 的任务可设 `require_vasprun_xml`。 | 旧流程仍支持 OUTCAR-only。真实 Zn checkpoint、实际 XML 和最终 MD 初始结构待确认。 |
-| 3.6.3，3.6.5，3.6.8，5.9 暂存 | 60% | VASP 路径显式传入暂存和读回。已有 Gaussian/VASP 文件树和哈希重试语义，源码测试覆盖。 | Gaussian、MD、ML 与 VASP 使用的暂存实现和真实传输验收尚未统一。 |
-| 3.6.4 | 90% | 源码 MCP 新进程通过 stdio 握手，协商协议 `2025-11-25`，服务版本 `0.1.0+sha256.69922c34113c`。源码入口按阶段发现 VASP prepare 工具，项目 facade 的阶段索引包含 `chem_compute_project_submit`，固定 schema 查询返回 `not_modified=true`。源码 MCP 在隔离目录通过 `chem_compute_project_submit(execute=true)` 成功取得自有作业 `44824`，随后用仅 `task_id` 的 `chem_compute_project_status(execute=true)` 恢复 `project_root`、输入快照和作业号，并读取真实 Slurm/节点/进度证据。回执 schema 缺失和压缩后 `project_root` 丢失两个真实缺陷已修复并有聚焦回归。 | `44824` 因远端已有自有作业被队列保护加入依赖，解除依赖后仍因授权节点忙而保持 `PENDING`，最终只取消了该自有作业，未触碰 `44812/44817/44826`。本轮没有完成 VASP 运行、回收、解析或科学资格。安装副本同步、站点 `sstat` 和远端 XML 读根仍待通过隔离范围实机验收。 |
+| 3.6.3，3.6.5，3.6.8，5.9 暂存 | 80% | VASP、Gaussian、MLIP 和 candidate sidecar 已在隔离目录完成暂存、读回、hash 核验和受限回收；Gaussian `44833` 的一次 `collect(parse=true)` 返回 `parser_status=ok`、正常终止和 SCF 摘要，VASP `44831` 完成受限 collect。 | GROMACS/MD 专项暂存和跨引擎统一传输仍待真实验收；工程解析摘要不等于科学资格。 |
+| 3.6.4 | 95% | 源码 MCP 新进程通过 stdio 握手，按阶段发现和固定 schema 查询正常。最新真实工程路径包含 MLIP `44830` 的 status/collect、VASP `44831` 的 submit/reuse/status/collect、array fallback `44832_0` 和 Gaussian `44833` 的一次 submit/collect+parse；回执 schema、task-only `project_root` 恢复和输入身份问题均有聚焦回归。 | native array 公共 reviewed 入口和 MLIP batch MCP assist 的能力限制仍在；安装副本同步、站点 `sstat`、远端 XML 读根和科学资格仍待通过隔离范围实机验收。 |
 | 3.6.6–7，3.6.9，5.9 授权 | 65% | 现有 lease 继续覆盖普通操作。顶层和嵌套 resources 共存时保留 `UNLIMITED`，已在正常入口测试。 | 当前实际站点 lease、跨引擎排除节点和无时限授权的执行账单待验收。 |
 | 3.6.11 | 30% | 仓库保留本机 VASPKIT 路由、固定掩码审计和公开入口回归。 | 本轮未运行用户 VASPKIT 补丁二进制，也未重放真实固定层结构。 |
 
-上轮源码与使用说明提交为 `ed9130b`。上轮两组聚焦测试分别通过 407 和 48 项，改动 Python 文件的 Ruff、Git diff 检查和仓库契约校验通过。公开 `chem-compute project prepare` 通过隔离 manager 启动源码 MCP，在任何写入前返回无效核数的具体错误。临时安装副本通过清单完整性检查及独立 MCP SDK 握手。用户层和仓库层配置中未发现显式的数值或布尔压缩覆盖，生效的模型默认阈值及真实压缩后的桌面回合尚未测定。
+历史基线提交 `ed9130b` 的两组聚焦测试（407 和 48 项）、Ruff、Git diff 检查、仓库契约及临时安装副本握手记录继续保留，但不覆盖本轮交付。用户层和仓库层配置中仍未发现显式的数值或布尔压缩覆盖，生效的模型默认阈值及真实压缩后的桌面回合尚未测定。
 
-本轮源码入口与隔离集群证据补充如下。只读探路确认 `yzw-cluster` 用户为 `gengzi`，专用根为 `/home/gengzi/yzw/vasp/codex_remote_command_tests`，空闲节点包含 `cn1`、`cn2`、`cn8` 和 `cn11`，未触碰已有作业。源码 MCP 进程独立完成 `remote_slurm_queue`、`remote_node_status` 只读调用和按阶段工具目录缓存验证，证据文件为 `source_mcp_remote_read.jsonl`、`source_mcp_catalog.jsonl`、`source_mcp_catalog_full_error.json`、`source_mcp_project_submit.json` 和 `source_mcp_project_status_44824_execute.json`。源码 MCP 项目 facade 真实提交取得自有作业 `44824`，Slurm 初始状态为 `PENDING`，队列保护显示依赖 `afterany:44812,44817`，只对 `44824` 清除依赖后仍因授权节点资源不足保持 `PENDING`，最终只取消该自有作业。`44812`、`44817`、`44826` 及其他已有作业没有被取消、调整或写入。此前自有 smoke 作业 `44821` 固定在 `cn1` 完成并清理，自有 launcher 故障作业 `44823` 固定在 `cn8` 返回 `FAILED 97:0`，stderr 记录 `CHEM_FAILURE_CODE=vasp_launcher_missing`。证据写入 `/Users/yangz/Chem_Compute/evidence/source-validation-20261126-20261126T080107/` 和既有源码验证目录。源码 MCP 本轮已完成真实提交封装、任务恢复和真实状态观察验收，但没有完成 VASP 运行、回收、解析或科学资格，调度提交成功也不代表科学成功。
+本轮源码入口与隔离集群证据已完成更新。只读探路确认 `yzw-cluster` 的 `gengzi` 身份、专用根归属、节点健康和已有作业排除；实际 smoke 固定到实时空闲健康的 `cn2`，所有任务均位于用户专用隔离根。作业 `44830`（MLIP batch）、`44831`（VASP project facade）、`44832_0`（array fallback）和 `44833`（Gaussian project facade）均为 `COMPLETED 0:0`；`44828`、`44829` 为辅助 MLIP runtime 证据。VASP 重提交返回 `submission_reused=true` 且无副作用，Gaussian 一次 collect+parse 返回 `parser_status=ok`。`final-remote-observations.json` 记录作业、路径、命令、退出码和 57 个逐一 SHA-256，`cleanup.json` 记录四个隔离远端根的清理结果；完整报告为 `/Users/yangz/Chem_Compute/evidence/optimization-20261126/REAL_CLUSTER_SMOKE_REPORT.md`。
+
+公共 native array reviewed 入口仍返回 `reviewed_slurm_script_requires_individual_submission`，MLIP batch MCP assist 仍返回 `execution_mode_requires_controlled`。按当前授权，分别用源码 fallback 和 SSH/SRUN 在同一隔离范围完成了工程验证；这两个结果只证明 fallback 链路可用，不能写成公共 MCP 入口已无能力限制。早期源码 MCP 作业 `44824` 的 `PENDING`/取消记录保留为调度保护和状态恢复证据，不替代本轮已完成作业的终态证据。所有 smoke 均只证明工程链路，未证明科学资格。
 
 ### 已有作业 44820 的终态与产物
 
