@@ -383,6 +383,15 @@ STDERR_ERROR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("segmentation_fault", re.compile(r"\bsegmentation fault\b|\bSIGSEGV\b", re.I)),
     ("mpi_abort", re.compile(r"\bMPI_Abort\b|\bMPI_ABORT\b|\bmpirun noticed\b", re.I)),
     ("launcher_missing", re.compile(r"\bvasp_launcher_missing\b|\b(?:mpirun|srun): command not found\b", re.I)),
+    (
+        "module_missing",
+        re.compile(
+            r"\bmodule:\s*command not found\b|"
+            r"\b(?:Lmod|Environment Modules).{0,240}"
+            r"\b(?:unknown|not found|cannot locate|is not loaded)\b",
+            re.I | re.S,
+        ),
+    ),
     ("executable_missing", re.compile(r"\bvasp_executable_missing\b", re.I)),
     ("mpi_library_missing", re.compile(r"\bvasp_mpi_library_missing\b", re.I)),
     ("slurm_cancelled", re.compile(r"\bCANCELLED\b|\bDUE TO TIME LIMIT\b", re.I)),

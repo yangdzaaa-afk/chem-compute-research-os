@@ -1716,7 +1716,10 @@ def _validate_ssh_fallback_record(
 
 
 def authorization_record_execution(arguments: JsonDict) -> JsonDict:
-    from execution_authority import internal_execution_scope_active
+    try:
+        from ..execution_authority import internal_execution_scope_active
+    except ImportError:  # Installed MCP imports servers as top-level modules.
+        from execution_authority import internal_execution_scope_active  # type: ignore[no-redef]
 
     execution_source = str(arguments.get("execution_source") or "mcp")
     if arguments.get("scp_artifacts") and (

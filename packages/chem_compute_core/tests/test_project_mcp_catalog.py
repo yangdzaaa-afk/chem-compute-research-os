@@ -47,6 +47,24 @@ def test_compute_router_discovers_facade_and_reuses_phase_schema(tmp_path: Path)
         )
         assert facade["available_tool_count"] == len(specs)
 
+        for request_id, alias in enumerate(("chem_compute", "chem_compute_mcp"), start=8):
+            alias_result = call_mcp_tool(
+                process,
+                "chem_compute_list_tools",
+                {
+                    "server": alias,
+                    "tool": "chem_compute_project_prepare",
+                    "detail": "full",
+                    "if_schema_version": facade["schema_version"],
+                },
+                request_id,
+            )
+            assert alias_result["status"] == "ok"
+            assert alias_result["server"] == "compute"
+            assert alias_result["requested_server"] == alias.replace("_", "-")
+            assert alias_result["server_alias_used"] == alias_result["requested_server"]
+            assert alias_result["not_modified"] is True
+
         args = {"server": "vasp", "stage": "prepare"}
         phase_index = call_mcp_tool(process, "chem_compute_list_tools", args, 4)
         names = [item["name"] for item in phase_index["tools"]]
@@ -80,6 +98,124 @@ def test_compute_router_discovers_facade_and_reuses_phase_schema(tmp_path: Path)
         assert controlled["not_modified"] is False
         assert controlled["schema_version"] != phase_index["schema_version"]
         assert controlled["execution_mode"] == "controlled"
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_vasp_potcar_generation_accepts_project_lease_binding_fields() -> None:
+    process = start_mcp_server("vasp")
+    try:
+        initialize_mcp(process)
+        payload = call_mcp_tool(
+            process,
+            "generate_potcar_default",
+            {
+                "backend": "remote",
+                "target": "yzw-cluster",
+                "remote_root": "/home/gengzi/yzw/vasp",
+                "workdir": "/home/gengzi/yzw/vasp/codex_remote_command_tests/schema-smoke",
+                "write": False,
+                "project_root": "/tmp/chem-compute-schema-smoke",
+                "project_lease_path": "/tmp/chem-compute-schema-smoke/lease.yaml",
+                "lease_id": "lease.schema-smoke",
+                "project_operation": "prepare",
+                "resources": {"nodes": 1, "ntasks": 1, "walltime": "00:01:00"},
+            },
+        )
+        assert payload["status"] == "preview", payload
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_daily_mcp_catalog_exposes_historical_job_recovery(tmp_path: Path) -> None:
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    process = start_mcp_server(
+        "compute",
+        env_overrides={
+            "CHEM_COMPUTE_TOOL_PROFILE": "daily",
+            "CHEM_COMPUTE_PROJECT_ROOT": str(project_root),
+            "CHEM_COMPUTE_EVIDENCE_ROOT": str(tmp_path / "evidence"),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        registered = mcp_request(
+            process,
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )["result"]["tools"]
+        expected = {
+            "chem_compute_project_adopt",
+            "chem_compute_project_recover",
+            "chem_compute_project_reconcile",
+        }
+        assert expected <= {tool["name"] for tool in registered}
+
+        index = call_mcp_tool(
+            process, "chem_compute_list_tools", {"server": "chem-compute", "stage": "monitor"}, 3
+        )
+        assert index["call_with"] == "direct"
+        assert expected <= {row["name"] for row in index["tools"]}
+
+        prepare_index = call_mcp_tool(
+            process, "chem_compute_list_tools", {"server": "chem-compute", "stage": "prepare"}, 4
+        )
+        assert "chem_compute_project_recover" in {row["name"] for row in prepare_index["tools"]}
+
+        arguments = {
+            "project_root": str(project_root),
+            "task_id": "historical",
+            "job_id": "123",
+            "target": "fixture-cluster",
+            "remote_root": "/fixture/project",
+            "remote_workdir": "/fixture/project/historical",
+        }
+        reconcile = call_mcp_tool(process, "chem_compute_project_reconcile", arguments, 5)
+        assert reconcile["blockers"] == ["task_record_missing"]
+        assert reconcile["resume_tool"] == "chem_compute_project_reconcile"
+        next_action = reconcile["next_action"]
+        assert next_action["tool"] == "chem_compute_project_adopt"
+        adopt = call_mcp_tool(
+            process, next_action["tool"], {**next_action["arguments"], "execute": False}, 6
+        )
+        assert adopt["status"] == "planned"
+        assert "--jobs=123" in adopt["remote_command"]
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_daily_mcp_catalog_indexes_existing_gromacs_operations(tmp_path: Path) -> None:
+    process = start_mcp_server(
+        "compute",
+        env_overrides={
+            "CHEM_COMPUTE_TOOL_PROFILE": "daily",
+            "CHEM_COMPUTE_PROJECT_ROOT": str(tmp_path),
+        },
+    )
+    try:
+        initialize_mcp(process)
+        for request_id, stage in enumerate(("prepare", "submit", "monitor", "collect", "analyze"), 2):
+            index = call_mcp_tool(
+                process,
+                "chem_compute_list_tools",
+                {"server": "md-engine", "stage": stage},
+                request_id,
+            )
+            assert index["detail"] == "index"
+            assert index["call_with"] == "chem_compute_call_tool"
+            assert "md_engine_gromacs_run" in {row["name"] for row in index["tools"]}
+
+        index = call_mcp_tool(
+            process, "chem_compute_list_tools", {"server": "md-analysis", "stage": "analyze"}, 7
+        )
+        assert {row["name"] for row in index["tools"]} == {
+            "md_analysis_diffusion_from_msd",
+            "md_analysis_energy_table",
+            "md_analysis_rdf_from_distances",
+        }
     finally:
         process.kill()
         process.wait()

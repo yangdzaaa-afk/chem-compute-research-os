@@ -169,7 +169,7 @@ def test_prepare_revision_restores_original_goal_and_next_action(project, monkey
 
     def call(name, values):
         outcome = server.invoke_mcp_tool("compute", "chem_compute_project_" + name, tools, values)
-        assert outcome["call_status"] == "ok", outcome
+        assert outcome["call_status"] == "ok", outcome.get("error") or outcome
         return outcome["payload"]
 
     key = {"project_root": args["project_root"], "task_id": args["task_id"]}
@@ -222,6 +222,191 @@ def test_prepare_revision_restores_original_goal_and_next_action(project, monkey
         "task_submission_requires_reconciliation"
     ]
     assert latest_task(key)["job_ids"] == ["123"]
+
+
+def test_explicit_task_intent_update_overrides_old_goal_and_omission_preserves_it(project):
+    _, args, _ = project
+    from project_tasks import latest_task, save_task_event
+
+    old_intent = {"goal": "旧目标", "deliverables": ["旧交付物"], "stop_after": "submitted"}
+    new_intent = {"goal": "修正后的目标", "deliverables": ["新交付物"], "stop_after": "collected"}
+
+    save_task_event(
+        {**args, "task_intent": old_intent},
+        action="status",
+        result={"status": "running"},
+    )
+    save_task_event(
+        {**args, "task_intent": new_intent},
+        action="status",
+        result={"status": "running"},
+    )
+    assert latest_task(args)["task_intent"] == new_intent
+
+    save_task_event(args, action="status", result={"status": "running"})
+    assert latest_task(args)["task_intent"] == new_intent
+
+
+def test_blocked_scientific_assessment_restores_review_action(project):
+    _, args, _ = project
+    args = seed(args)
+
+    from project_tasks import latest_task, save_task_event, task_recovery_card
+
+    save_task_event(
+        args,
+        action="assess",
+        result={"status": "blocked", "blockers": ["scientific_assessment_failed"]},
+    )
+
+    recovery = task_recovery_card(latest_task(args))
+
+    assert recovery["stage"] == "submitted"
+    assert recovery["next_action"] == "review"
+
+
+@pytest.mark.parametrize(
+    ("scheduler_state", "terminal", "stage", "next_action"),
+    [
+        ("COMPLETED", True, "completed", "collect"),
+        ("FAILED", True, "failed", "review"),
+        ("CANCELLED", True, "cancelled", "review"),
+        ("TIMEOUT", True, "timeout", "review"),
+        ("RUNNING", False, "running", "monitor"),
+    ],
+)
+def test_ssh_fallback_scheduler_state_persists_and_restores_action(
+    project, scheduler_state, terminal, stage, next_action
+):
+    _, args, _ = project
+    args = seed(args)
+
+    from project_tasks import latest_task, save_task_event, task_recovery_card
+
+    save_task_event(
+        args,
+        action="record_ssh_fallback",
+        result={
+            "status": "observed",
+            "job_id": "123",
+            "scheduler_terminal_confirmed": terminal,
+            "ssh_fallback_execution": {
+                "execution_source": "ssh_fallback",
+                "scheduler_state": scheduler_state,
+            },
+        },
+    )
+
+    saved = latest_task(args)
+    assert saved["scheduler_terminal_confirmed"] is terminal
+    recovery = task_recovery_card(saved)
+    assert recovery["stage"] == stage
+    assert recovery["next_action"] == next_action
+
+
+@pytest.mark.parametrize(
+    ("scheduler_state", "terminal", "stage", "next_action"),
+    [
+        ("COMPLETED", True, "completed", "collect"),
+        ("FAILED", True, "failed", "review"),
+        ("NODE_FAIL", True, "failed", "review"),
+        ("BOOT_FAIL", True, "failed", "review"),
+        ("OUT_OF_MEMORY", True, "failed", "review"),
+        ("PREEMPTED", True, "failed", "review"),
+        ("TIMEOUT", True, "timeout", "review"),
+        ("DEADLINE", True, "timeout", "review"),
+        ("CANCELLED", True, "cancelled", "review"),
+        ("PENDING", False, "submitted", "monitor"),
+    ],
+)
+def test_reconcile_accounting_state_persists_and_restores_action(
+    project, scheduler_state, terminal, stage, next_action
+):
+    _, args, _ = project
+    args = seed(args)
+
+    from project_tasks import latest_task, save_task_event, task_recovery_card
+
+    save_task_event(
+        args,
+        action="reconcile",
+        result={
+            "status": "observed",
+            "job_ids": ["123"],
+            "matching_active_job_ids": [],
+            "scheduler_terminal_confirmed": terminal,
+            "accounting": {"123": {"state": scheduler_state, "exit_code": "1:0"}},
+        },
+    )
+
+    saved = latest_task(args)
+    assert saved["scheduler_terminal_confirmed"] is terminal
+    recovery = task_recovery_card(saved)
+    assert recovery["stage"] == stage
+    assert recovery["next_action"] == next_action
+
+
+def test_terminal_scheduler_observation_is_not_cleared_by_later_running_read(project):
+    _, args, _ = project
+    from project_tasks import latest_task, save_task_event, task_recovery_card
+
+    args = seed(args)
+    save_task_event(
+        args,
+        action="reconcile",
+        result={
+            "status": "observed",
+            "job_ids": ["123"],
+            "scheduler_terminal_confirmed": True,
+            "accounting": {"123": {"state": "COMPLETED", "exit_code": "0:0"}},
+        },
+    )
+    save_task_event(
+        args,
+        action="status",
+        result={
+            "status": "running",
+            "job_ids": ["123"],
+            "scheduler_terminal_confirmed": False,
+        },
+    )
+
+    saved = latest_task(args)
+    assert saved["scheduler_terminal_confirmed"] is True
+    assert task_recovery_card(saved)["stage"] == "completed"
+
+
+@pytest.mark.parametrize("terminal_stage", ["failed", "timeout", "cancelled"])
+def test_failed_terminal_scheduler_observation_is_not_cleared_by_later_running_read(
+    project, terminal_stage
+):
+    _, args, _ = project
+    from project_tasks import latest_task, save_task_event, task_recovery_card
+
+    args = seed(args)
+    save_task_event(
+        args,
+        action="reconcile",
+        result={
+            "status": "observed",
+            "job_ids": ["123"],
+            "scheduler_terminal_confirmed": True,
+            "accounting": {"123": {"state": terminal_stage.upper(), "exit_code": "1:0"}},
+        },
+    )
+    save_task_event(
+        args,
+        action="status",
+        result={
+            "status": "running",
+            "job_ids": ["123"],
+            "scheduler_terminal_confirmed": False,
+        },
+    )
+
+    saved = latest_task(args)
+    assert saved["scheduler_terminal_confirmed"] is True
+    assert task_recovery_card(saved)["stage"] == terminal_stage
 
 
 def test_read_only_observation_cannot_clear_pending_submission(project, monkeypatch):
@@ -301,16 +486,29 @@ def test_compact_hook_resumes_only_tasks_from_its_own_codex_session(project, mon
         {"project_root": args["project_root"], "view": "compact", "session_id": "compact.session"},
     ).structuredContent["hookSpecificOutput"]
     assert output["hookEventName"] == "SessionStart"
-    assert json.loads(output["additionalContext"].removeprefix("Chem Compute 持久任务恢复 ")) == [
-        {
-            "task_id": args["task_id"],
-            "stage": "prepared",
-            "next_action": "submit",
-            "input_revision": 0,
-            "job_ids": [],
-        }
-    ]
+    cards = json.loads(output["additionalContext"].removeprefix("Chem Compute 持久任务恢复 "))
+    assert len(cards) == 1
+    assert cards[0]["task_id"] == args["task_id"]
+    assert cards[0]["stage"] == "prepared"
+    assert cards[0]["next_action"] == "submit"
+    assert cards[0]["input_revision"] == 0
+    assert cards[0]["job_ids"] == []
+    assert cards[0]["input_identity"] == {}
     assert set(evidence.rglob("*.json")) == before
+
+
+def test_recovery_card_contains_short_input_identity(project):
+    _, args, _ = project
+    args = seed(args)
+    from project_tasks import latest_task, task_recovery_card
+
+    identity = task_recovery_card(latest_task(args))["input_identity"]
+    assert set(identity) == {"INCAR", "POSCAR"}
+    assert all(
+        set(details) == {"sha256", "bytes"}
+        and len(details["sha256"]) == 64
+        for details in identity.values()
+    )
 
 
 def test_context_conflict_cannot_redirect_existing_task(project):
@@ -468,7 +666,7 @@ def test_failure_explanation_survives_authority_rebuild_without_raw_diagnostics(
     assert payload["blockers"] == ["scheduler_failure"]
     assert payload["warnings"] == ["[path] output token=[redacted]"]
     assert payload["next_actions"] == ["核查续算文件"]
-    assert payload["qualification_ceiling"] == "engineering_validation"
+    assert payload["qualification_ceiling"] == "not_qualified"
     diagnosis = payload["failure_diagnosis"]
     assert diagnosis["observations"] == [{"code": "gromacs_segmentation_fault"}]
     assert diagnosis["logs"] == [{"status": "observed", "truncated": True}]
@@ -486,8 +684,152 @@ def test_failure_explanation_survives_authority_rebuild_without_raw_diagnostics(
     assert stage.result_note is not None
     assert "段错误" in " ".join(stage.result_note.findings)
     assert "末尾" in " ".join(stage.result_note.findings)
-    assert projection.qualification_ceiling == "engineering_validation"
+    assert projection.qualification_ceiling == "not_qualified"
     assert "secret" not in path.read_text(encoding="utf-8")
+
+
+def test_assessment_from_untrusted_output_origin_cannot_raise_authority_qualification(project):
+    _, args, _evidence = project
+    from project_tasks import latest_task, read_task_authority, save_task_event
+
+    args = seed(args)
+    save_task_event(
+        args,
+        action="assess",
+        result={
+            "status": "accepted",
+            "scientific_qualification_passed": True,
+            "qualification_ceiling": "engineering_validation",
+            "publication_ready": False,
+            "output_origin": "fixture",
+        },
+    )
+
+    record = latest_task(args)
+    authority = read_task_authority(args)
+    assert authority is not None
+    assert record["assessment"] is None
+    assert record["qualification_ceiling"] == "not_qualified"
+    assert record["scientific_qualification_passed"] is False
+    assert record["publication_ready"] is False
+    assert record["lifecycle_stage"] != "scientifically_qualified"
+    assert authority["payload"]["qualification_ceiling"] == "not_qualified"
+    assert authority["payload"]["scientific_qualification_passed"] is False
+    assert authority["payload"]["assessment"] is None
+
+
+def test_non_vasp_assessment_cannot_raise_authority_qualification(project):
+    _, args, _evidence = project
+    from project_tasks import latest_task, read_task_authority, save_task_event
+
+    args = seed({**args, "engine": "gaussian"})
+    save_task_event(
+        args,
+        action="assess",
+        result={
+            "status": "accepted",
+            "scientific_qualification_passed": True,
+            "qualification_ceiling": "engineering_validation",
+            "publication_ready": False,
+            "output_origin": "collected",
+        },
+    )
+
+    record = latest_task(args)
+    authority = read_task_authority(args)
+    assert authority is not None
+    assert record["assessment"] is None
+    assert record["qualification_ceiling"] == "not_qualified"
+    assert authority["payload"]["assessment"] is None
+
+
+def test_status_event_cannot_raise_qualification_without_persisted_assessment(project):
+    _, args, _evidence = project
+    from project_tasks import latest_task, read_task_authority, save_task_event
+
+    args = seed(args)
+    save_task_event(
+        args,
+        action="status",
+        result={
+            "status": "completed",
+            "scientific_qualification_passed": True,
+            "qualification_ceiling": "engineering_validation",
+            "publication_ready": False,
+            "output_origin": "collected",
+        },
+    )
+
+    record = latest_task(args)
+    authority = read_task_authority(args)
+    assert authority is not None
+    assert record["assessment"] is None
+    assert record["qualification_ceiling"] == "not_qualified"
+    assert record["scientific_qualification_passed"] is False
+    assert record["publication_ready"] is False
+    assert record["lifecycle_stage"] != "scientifically_qualified"
+    assert authority["payload"]["qualification_ceiling"] == "not_qualified"
+    assert authority["payload"]["scientific_qualification_passed"] is False
+    assert authority["payload"]["assessment"] is None
+
+
+@pytest.mark.parametrize("failure_code", ["scheduler_boot_failure", "vasp_launcher_missing"])
+def test_cluster_environment_failure_is_persisted_as_review_without_retry(project, failure_code):
+    _, args, _evidence = project
+    from chem_compute_ops.workbench_result_notes import build_status_note
+    from project_tasks import latest_task, read_task_authority, save_task_event, task_recovery_card
+
+    diagnosis = {
+        "schema_version": "chem.compute.vasp.failure-diagnosis.v1",
+        "job_id": "123",
+        "observations": [{"code": failure_code, "source": "scheduler", "certainty": "observed"}],
+        "logs": [],
+        "expected_log_count": 3,
+        "failure_domain": "cluster_environment",
+        "retry_performed": False,
+        "root_cause_confirmed": False,
+    }
+    save_task_event(
+        args,
+        action="status",
+        result={
+            "status": "failed",
+            "job_id": "123",
+            "scheduler_terminal_confirmed": True,
+            "failure_diagnosis": diagnosis,
+        },
+    )
+
+    saved = latest_task(args)
+    assert saved["failure_diagnosis"]["observations"] == [{"code": failure_code}]
+    assert saved["failure_diagnosis"]["failure_domain"] == "cluster_environment"
+    assert saved["failure_diagnosis"].get("retry_performed") is None
+    recovery = task_recovery_card(saved)
+    assert recovery["failure_domain"] == "cluster_environment"
+    assert recovery["failure_codes"] == [failure_code]
+    assert recovery["next_action"] == "review"
+
+    note = build_status_note(
+        status="failed",
+        diagnosis=diagnosis,
+        job_id="123",
+        source_id="status:test",
+        recorded_at="2026-11-26T00:00:00Z",
+    )
+    assert [item.code for item in note.diagnostics] == [failure_code]
+    assert "不直接" in " ".join(note.next_actions)
+    if failure_code == "vasp_launcher_missing":
+        actions = " ".join(note.next_actions)
+        assert "授权范围内选择可用节点" in actions
+        assert "同一输入快照重新准备并提交" in actions
+        assert "MCP 不自动盲重投" in actions
+    assert "不触发重投" in note.use_limit
+
+    authority = read_task_authority(args)
+    assert authority is not None
+    assert authority["payload"]["failure_diagnosis"]["observations"] == [
+        {"code": failure_code}
+    ]
 
 
 def test_stale_daily_task_event_cannot_replace_newer_authority(project):

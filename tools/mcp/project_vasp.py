@@ -7,6 +7,7 @@ import hashlib
 import json
 import posixpath
 import re
+from functools import wraps
 from pathlib import Path, PurePosixPath
 
 from chem_compute_vasp.incar_annotations import (
@@ -496,24 +497,30 @@ def recover_remote_geometry(arguments, source, record, executor):
     return result
 
 
-def verify_project_scheduler_job(arguments, executor, *, project, input_hashes=None):
+def verify_project_scheduler_job(
+    arguments, executor, *, project, input_hashes=None, scheduler_workdir=None
+):
     job = str(arguments.get("job_id") or "")
     if not re.fullmatch(r"\d+(?:_\d+)?", job):
         raise ValueError("concrete_job_id_required")
     workdir = str(arguments.get("remote_workdir") or "")
-    root = scoped_paths(arguments, workdir)
+    scheduler_workdir = str(scheduler_workdir or workdir)
+    root = scoped_paths(arguments, workdir, scheduler_workdir)
     inputs = input_hashes or {}
     command = "\n".join(
         [
             "set -euo pipefail",
             f"root=$(readlink -f -- {quote_linux(root)})",
             f"path=$(readlink -f -- {quote_linux(workdir)})",
+            f"scheduler_path=$(readlink -f -- {quote_linux(scheduler_workdir)})",
             'test -d "$path"',
             'case "$path" in "$root"/*) ;; *) exit 64;; esac',
+            'test -d "$scheduler_path"',
+            'case "$scheduler_path" in "$root"/*) ;; *) exit 64;; esac',
             f"if ! rows=$(squeue --noheader --array --jobs={job} --format='%i|%u|%Z|%T'); then rows=''; fi",
             "source=squeue",
             f'if test -z "$rows"; then source=sacct; rows=$(sacct -n -P -j {job} --format=JobID%64,User,WorkDir,State,ExitCode); fi',
-            'printf "OWNER=%s\\nWORKDIR=%s\\nSOURCE=%s\\n%s\\n" "$(id -un)" "$path" "$source" "$rows"',
+            'printf "OWNER=%s\\nWORKDIR=%s\\nSCHEDULER_WORKDIR=%s\\nSOURCE=%s\\n%s\\n" "$(id -un)" "$path" "$scheduler_path" "$source" "$rows"',
             *(
                 f'file="$path"/{quote_linux(name)}; '
                 'if test -f "$file" && test ! -L "$file" && test "$(readlink -f -- "$file")" = "$file"; '
@@ -535,15 +542,20 @@ def verify_project_scheduler_job(arguments, executor, *, project, input_hashes=N
     lines = str(observed.get("stdout") or "").splitlines()
     owner = next((line[6:] for line in lines if line.startswith("OWNER=")), None)
     path = next((line[8:] for line in lines if line.startswith("WORKDIR=")), None)
+    observed_scheduler_workdir = next(
+        (line[18:] for line in lines if line.startswith("SCHEDULER_WORKDIR=")), None
+    )
     source = next((line[7:] for line in lines if line.startswith("SOURCE=")), None)
     matches = [line.rstrip("|").split("|") for line in lines if line.split("|")[0] == job]
     if (
         observed.get("status") != "completed"
         or not owner
         or path != workdir
+        or not observed_scheduler_workdir
+        or observed_scheduler_workdir != scheduler_workdir
         or len(matches) != 1
         or len(matches[0]) not in ({4, 5} if source == "sacct" else {4})
-        or matches[0][1:3] != [owner, path]
+        or matches[0][1:3] != [owner, observed_scheduler_workdir]
     ):
         return {
             "status": "blocked",
@@ -567,7 +579,7 @@ def verify_project_scheduler_job(arguments, executor, *, project, input_hashes=N
             "project_root": str(project),
             "remote_root": root,
             "remote_workdir": path,
-            "scheduler_workdir": matches[0][2],
+            "scheduler_workdir": observed_scheduler_workdir,
             "source": source if source in {"squeue", "sacct"} else None,
             "history_is_authorization": False,
         },
@@ -583,7 +595,23 @@ def verify_project_scheduler_job(arguments, executor, *, project, input_hashes=N
 
 
 def project_vasp_tools(executor, *, facade=None):
-    from project_tasks import hydrate_task, latest_task, save_task_event, task_directory
+    from project_tasks import (
+        hydrate_task,
+        latest_task,
+        project_task_call,
+        save_task_event,
+        task_directory,
+    )
+
+    def guarded(handler):
+        @wraps(handler)
+        def call(arguments):
+            try:
+                return handler(arguments)
+            except (ValueError, OSError, KeyError, ImportError) as exc:
+                return {"status": "blocked", "blockers": [str(exc)]}
+
+        return call
 
     def adopt(arguments):
         engine = arguments.get("engine") or "vasp"
@@ -592,7 +620,12 @@ def project_vasp_tools(executor, *, facade=None):
         _, project = task_directory(arguments)
         if latest_task(arguments):
             raise ValueError("task_record_already_exists")
-        result = verify_project_scheduler_job(arguments, executor, project=project)
+        result = verify_project_scheduler_job(
+            arguments,
+            executor,
+            project=project,
+            scheduler_workdir=arguments.get("scheduler_workdir"),
+        )
         if result["status"] != "verified":
             return result
         result["status"] = "adopted"
@@ -629,9 +662,19 @@ def project_vasp_tools(executor, *, facade=None):
             "array_policy": "Independent task directories via project_batch; aggregate node budget applies across sessions.",
         }
 
+    @guarded
     def assess(arguments):
         values, record = hydrate_task(arguments)
-        return assess_source(values, record)[0]
+        result, _, _, binding, _ = assess_source(values, record)
+        result["scientific_qualification_passed"] = (
+            binding is not None and result.get("status") == "accepted"
+        )
+        if result["scientific_qualification_passed"]:
+            result["qualification_ceiling"] = "engineering_validation"
+            result["_retained_vasp_collection_pin"] = binding
+        return result
+
+    tracked_assess = project_task_call(assess)
 
     def assess_source(values, record, *, required_inputs=("INCAR", "POSCAR")):
         from chem_compute_vasp.daily_science import assess_directory
@@ -984,15 +1027,6 @@ def project_vasp_tools(executor, *, facade=None):
 
         return workflow_control(arguments)
 
-    def guarded(handler):
-        def call(arguments):
-            try:
-                return handler(arguments)
-            except (ValueError, OSError, KeyError, ImportError) as exc:
-                return {"status": "blocked", "blockers": [str(exc)]}
-
-        return call
-
     common = {
         key: {"type": "string"}
         for key in (
@@ -1073,7 +1107,7 @@ def project_vasp_tools(executor, *, facade=None):
                 },
                 required=["task_id"],
             ),
-            guarded(assess),
+            guarded(tracked_assess),
         ),
         ToolSpec(
             "chem_compute_project_advance",

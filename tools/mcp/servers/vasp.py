@@ -1617,6 +1617,11 @@ def tools() -> list[ToolSpec]:
                     "remote_root": {"type": "string"},
                     "profile": {"type": "string"},
                     "potcar_root": {"type": "string"},
+                    "project_root": {"type": "string"},
+                    "project_lease_path": {"type": "string"},
+                    "lease_id": {"type": "string"},
+                    "project_operation": {"type": "string"},
+                    "resources": {"type": "object"},
                     "potential_family": {"type": "string"},
                     "potential_mapping": {
                         "type": "object",

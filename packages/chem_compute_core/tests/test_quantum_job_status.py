@@ -290,7 +290,54 @@ def test_diagnosis_does_not_probe_conflicting_directory_or_fixture(tmp_path):
     )
 
 
-@pytest.mark.parametrize("state", ["FAILED", "CANCELLED", "COMPLETED", "RUNNING"])
+def test_boot_failure_is_classified_as_scheduler_environment_failure(tmp_path):
+    observation = scheduler_observation(gaussian(row(state="BOOT_FAIL")), ["123"])
+
+    diagnosis = quantum_failure_diagnosis(
+        engine="vasp",
+        observation=observation,
+        remote_root=str(tmp_path),
+        run_remote=lambda **_: pytest.fail("boot failure must not trigger a retry"),
+        arguments={},
+    )
+
+    assert diagnosis["observations"] == [
+        {"code": "scheduler_boot_failure", "source": "scheduler", "certainty": "observed"}
+    ]
+    assert diagnosis["failure_domain"] == "cluster_environment"
+    assert diagnosis["retry_performed"] is False
+
+
+def test_launcher_failure_is_classified_as_cluster_environment_failure(tmp_path):
+    directory = tmp_path / "run"
+    directory.mkdir()
+    (directory / "stderr").write_text("mpirun: command not found\n")
+    observation = scheduler_observation(gaussian(row(state="FAILED")), ["123"])
+
+    def local_reader(**kwargs):
+        result = subprocess.run(
+            ["sh", "-c", kwargs["remote_command"]], capture_output=True, text=True, check=True
+        )
+        return {"status": "completed", "exit_code": 0, "stdout": result.stdout}
+
+    diagnosis = quantum_failure_diagnosis(
+        engine="vasp",
+        observation=observation,
+        remote_root=str(tmp_path),
+        run_remote=local_reader,
+        arguments={"remote_workdir": str(directory)},
+    )
+
+    assert {item["code"] for item in diagnosis["observations"]} >= {
+        "vasp_launcher_missing"
+    }
+    assert diagnosis["failure_domain"] == "cluster_environment"
+    assert diagnosis["retry_performed"] is False
+
+
+@pytest.mark.parametrize(
+    "state", ["FAILED", "CANCELLED", "TIMEOUT", "COMPLETED", "RUNNING"]
+)
 def test_source_project_status_to_workbench_and_durable_task(monkeypatch, tmp_path, state):
     from chem_compute_ops.workbench_projection import workbench_projection_path
     from test_project_mcp_router import load_chem_mcp_server
@@ -326,12 +373,27 @@ def test_source_project_status_to_workbench_and_durable_task(monkeypatch, tmp_pa
         }
     )
     assert calls and result["job_id"] == "123", result
+    expected_status = {
+        "FAILED": "failed",
+        "CANCELLED": "cancelled",
+        "TIMEOUT": "failed",
+        "COMPLETED": "completed",
+        "RUNNING": "running",
+    }[state]
     assert result["scheduler_terminal_confirmed"] is (state != "RUNNING")
-    assert result["details"]["scheduler_observation"]["status"] == state.lower()
+    assert result["details"]["scheduler_observation"]["status"] == expected_status
+    assert result["details"]["scheduler_observation"]["jobs"][0]["raw_state"] == state
     projection = json.loads(workbench_projection_path(project).read_text())
-    assert projection["tasks"][0]["status"] == state.lower()
+    assert projection["tasks"][0]["status"] == expected_status
     assert not projection["figures"]
     assert result.get("task_record_path") and "recording_error" not in result
+    assert result["task_card"]["next_action"] == (
+        "review"
+        if state in {"FAILED", "CANCELLED", "TIMEOUT"}
+        else "collect"
+        if state == "COMPLETED"
+        else "monitor"
+    )
 
 
 def test_monitor_rejects_duplicate_rows_before_lookup_loses_them():

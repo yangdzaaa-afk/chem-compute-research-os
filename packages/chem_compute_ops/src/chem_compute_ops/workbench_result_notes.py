@@ -129,6 +129,9 @@ def safe_failure_diagnosis(value: Any, *, job_ids: Sequence[Any] = ()) -> dict[s
         "observations": observations,
         "logs": logs,
     }
+    failure_domain = value.get("failure_domain")
+    if failure_domain in {"cluster_environment", "input", "software", "resource", "scheduler"}:
+        output["failure_domain"] = failure_domain
     expected = value.get("expected_log_count")
     if type(expected) is int and 0 <= expected <= 32:
         output["expected_log_count"] = expected
@@ -155,6 +158,10 @@ _FAILURE_MESSAGES = {
     "scheduler_node_failure": (
         "调度器报告节点故障。",
         "核查节点与软件环境, 保留原输出后制定恢复方案。",
+    ),
+    "scheduler_boot_failure": (
+        "调度器报告节点启动失败。",
+        "核查节点与软件环境, 在已允许的节点范围内重新准备; 不直接重投。",
     ),
     "scheduler_cancelled": (
         "调度器报告作业已取消。",
@@ -187,6 +194,7 @@ _QUANTUM_FAILURES = {
     "vasp_launcher_missing": "启动节点的环境找不到计划使用的 MPI 启动器。",
     "vasp_executable_missing": "启动节点的环境找不到计划使用的 VASP 可执行文件。",
     "vasp_mpi_library_missing": "启动节点找不到计划使用的 MPI 库文件。",
+    "vasp_module_missing": "启动节点的模块环境找不到计划加载的模块。",
     "vasp_zbrent_fatal_error": "VASP 日志出现 ZBRENT 搜索错误。",
     "vasp_edddav_error": "VASP 日志出现 EDDDAV 对角化错误。",
     "vasp_eddrmm_error": "VASP 日志出现 EDDRMM 迭代错误。",
@@ -219,6 +227,14 @@ _FAILURE_MESSAGES.update(
         )
         for code, message in _QUANTUM_FAILURES.items()
     }
+)
+
+# A missing launcher is an execution-environment failure on the selected node.
+# Keep the recovery instruction actionable while leaving retry orchestration to
+# the caller, which must select a currently authorized node and bind a new plan.
+_FAILURE_MESSAGES["vasp_launcher_missing"] = (
+    "启动节点环境找不到计划使用的 MPI 启动器; 这是集群节点环境故障, 不是 MCP 故障。",
+    "核对失败节点和日志, 在现有授权范围内选择可用节点, 用同一输入快照重新准备并提交; 不直接自动重投, MCP 不自动盲重投。",
 )
 
 

@@ -14,6 +14,26 @@ from test_daily_usability import STATIC_PARAMETER_REASONS, scientific_source
 project = project_cases.project
 
 
+def test_successful_prepare_without_model_identity_clears_previous_binding(project):
+    from project_tasks import latest_task, save_task_event
+
+    _, arguments, _ = project
+    bound_identity = {
+        "schema_version": "chem.compute.vasp-model-identity.v1",
+        "model_sha256": "a" * 64,
+    }
+    save_task_event(
+        arguments,
+        action="prepare",
+        result={"status": "prepared", "model_identity": bound_identity},
+    )
+    assert latest_task(arguments)["model_identity"] == bound_identity
+
+    save_task_event(arguments, action="prepare", result={"status": "prepared"})
+
+    assert "model_identity" not in latest_task(arguments)
+
+
 @pytest.mark.parametrize("override", ["omitted", "same", "none", "empty", "changed", "deleted"])
 def test_saved_remote_hashes_survive_hydration_and_reject_caller_override(project, override):
     from project_tasks import hydrate_task, latest_task, save_task_event
@@ -198,11 +218,23 @@ def test_public_collected_source_reaches_actual_assessment_and_continuation(
     case = science_source_case
     _collect(case, monkeypatch)
     minimal = {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]}
-    assessment = _public(case, "vasp_assess", minimal)
+    assessment = _public(case, "vasp_assess", minimal | {"execute": True})
     assert assessment["status"] == "accepted", assessment
     assert assessment["stage"] == "relax", assessment
     assert assessment["geometry"]["blockers"] == [], assessment
+    assert assessment["scientific_qualification_passed"] is True
+    assert assessment["qualification_ceiling"] == "engineering_validation"
+    assert assessment["publication_ready"] is False
     assert "chem.compute.retained-vasp-collection.v1" not in json.dumps(assessment)
+    from project_tasks import latest_task, save_task_event, task_recovery_card
+
+    record = latest_task(minimal)
+    assert record["action"] == "assess"
+    assert record["lifecycle_stage"] == "scientifically_qualified"
+    assert record["qualification_ceiling"] == "engineering_validation"
+    assert assessment["task_card"]["next_action"] == "done"
+    save_task_event(minimal, action="status", result={"status": "completed"})
+    assert task_recovery_card(latest_task(minimal))["next_action"] == "done"
     continuation = minimal | {
         "new_task_id": "retained-static-next",
         "new_remote_workdir": "/scratch/project/retained-static-next",

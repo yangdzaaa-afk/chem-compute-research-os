@@ -71,6 +71,60 @@ def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch)
     assert result["prepare_stages"]["readback_verified"] is True
 
 
+def test_submit_reuses_authorized_nodes_from_preparation_plan(case, monkeypatch):
+    server, args, project, _ = case
+    captured = {}
+
+    def planned(arguments, *, expected_plan=None):
+        captured["arguments"] = arguments
+        captured["expected_plan"] = expected_plan
+        return {"status": "planned", "can_submit": True, "submission_performed": False}
+
+    from servers import vasp_daily
+
+    monkeypatch.setattr(vasp_daily, "daily_vasp_submit", planned)
+    monkeypatch.setattr(
+        server,
+        "validate_project_lease_scope",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "lease_path": "/tmp/lease.json",
+            "lease_id": "lease-test",
+            "remote_root": "/scratch/test",
+        },
+    )
+    monkeypatch.setattr(server, "record_project_execution", lambda *args, **kwargs: {"status": "ok"})
+    prepared_plan = {
+        "resources": args["resources"],
+        "authorized_nodes": ["n2"],
+        "launcher": "mpirun",
+        "module": None,
+        "executable": "vasp_std",
+        "target": args["target"],
+        "workdir": args["remote_workdir"],
+        "script_sha256": "a" * 64,
+        "resource_plan_sha256": "b" * 64,
+        "input_sha256": "c" * 64,
+    }
+    result = server._project_facade_daily_submit(
+        {
+            **args,
+            "_project_preparation_plan": prepared_plan,
+            "execute": True,
+            "project_lease_path": "/tmp/lease.json",
+        },
+        project_root=project,
+        task_id=args["task_id"],
+        engine="vasp",
+        workdir=project / args["task_id"],
+        backend="remote",
+    )
+
+    assert result["status"] == "planned", result
+    assert captured["arguments"]["authorized_nodes"] == ["n2"]
+    assert captured["expected_plan"] is prepared_plan
+
+
 @pytest.mark.parametrize("execute", [False, True])
 def test_prepare_rejects_invalid_resources_before_staging(case, monkeypatch, execute):
     server, args, project, _ = case
@@ -106,19 +160,27 @@ def test_prepare_preview_resolves_partition_and_script_before_any_write(case, mo
     )
     monkeypatch.setattr(
         vasp_daily.vasp, "collect_vasp_scheduler_snapshot",
-        lambda *a: ([{"node": "n1", "cpus": 16, "eligible_partitions": ["test"]}], [], {}),
+        lambda *a: ([
+            {"node": node, "cpus": 16, "eligible_partitions": ["test"]}
+            for node in ("n1", "n2")
+        ], [], {}),
     )
 
     result = server.invoke_mcp_tool(
         "compute", "chem_compute_project_prepare", server.build_tools("compute"),
-        {**args, "local_bundle_dir": str(bundle), "launcher": "mpirun"},
+        {
+            **args, "local_bundle_dir": str(bundle), "launcher": "mpirun",
+            "authorized_nodes": ["n2"],
+        },
         execution_mode="assist",
-    )["payload"]
+    )
+    assert result["call_status"] == "ok", result
 
-    projected = server.mcp_success_call_result(result).structuredContent
+    projected = server.mcp_success_call_result(result["payload"]).structuredContent
     plan = projected["prepare_stages"]["resource_plan"]
     assert projected["status"] == "planned"
-    assert plan["selected_nodes"] == ["n1"]
+    assert plan["selected_nodes"] == ["n2"]
+    assert plan["authorized_nodes"] == ["n2"]
     assert plan["selected_partition"] == "test"
     assert plan["launcher"] == "mpirun"
     assert len(plan["script_sha256"]) == len(plan["resource_plan_sha256"]) == 64
@@ -131,7 +193,7 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
     case, monkeypatch, revise_workdir,
 ):
     server, args, project, _ = case
-    from project_tasks import latest_task
+    from project_tasks import latest_task, save_task_event
     from servers import authorization, vasp_daily
 
     bundle = project / "bundle"
@@ -171,20 +233,44 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
     )
     monkeypatch.setattr(
         vasp_daily.vasp, "collect_vasp_scheduler_snapshot",
-        lambda *a: ([{"node": "n1", "cpus": 16, "eligible_partitions": ["test"]}], [], observed),
+        lambda *a: ([
+            {"node": node, "cpus": 16, "eligible_partitions": ["test"]}
+            for node in ("n1", "n2", "n3")
+        ], [], observed),
     )
 
     def submit(**values):
         scheduler_calls.append(values)
-        return {"status": "submitted", "job_id": "12345", "submission_performed": True}
+        return {
+            "status": "submitted", "job_id": str(12344 + len(scheduler_calls)),
+            "submission_performed": True,
+        }
 
     monkeypatch.setattr(vasp_daily, "submit_daily_script", submit)
-    request = {**args, "project_lease_path": lease["lease_path"], "execute": True}
-    prepare_args = {**request, "local_bundle_dir": str(bundle), "launcher": "mpirun"}
-    prepared = server.chem_compute_project_prepare(prepare_args)
+    tools = server.build_tools("compute")
+
+    def call(action, values):
+        result = server.invoke_mcp_tool("compute", f"chem_compute_project_{action}", tools, values)
+        assert result["call_status"] == "ok", result
+        return result["payload"]
+
+    request = {
+        **args, "resources": {**args["resources"], "exclude_nodes": ["n3"]},
+        "project_lease_path": lease["lease_path"], "execute": True,
+    }
+    prepare_args = {
+        **request, "local_bundle_dir": str(bundle), "launcher": "mpirun",
+        "authorized_nodes": ["n1", "n2"],
+    }
+    prepared = call("prepare", prepare_args)
     assert prepared["status"] == "planned", prepared.get("blockers")
+    assert prepared["prepare_stages"]["resource_plan"]["selected_nodes"] == ["n1"]
     plan = prepared["preparation_plan"]
-    repeated = server.chem_compute_project_prepare(prepare_args)
+    repeated = call("prepare", {
+        "project_root": request["project_root"], "task_id": request["task_id"],
+        "engine": "vasp", "execute": True,
+    })
+    assert repeated["status"] == "planned", repeated.get("blockers")
     assert repeated["preparation_plan"] == plan
     assert repeated["prepare_stages"]["remote_staging"]["reused_existing_inputs"] is True
     assert len(staged) == 1
@@ -193,6 +279,12 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
     assert "prepared_script_sha256_changed" in changed["blockers"]
     assert scheduler_calls == []
     assert not latest_task(request)["submission_uncertain"]
+    wider = server.chem_compute_project_submit({
+        **request, "authorized_nodes": ["n1", "n3"], "launcher": "mpirun",
+        "background_monitor": False,
+    })
+    assert "prepared_authorized_nodes_changed" in wider["blockers"]
+    assert scheduler_calls == []
 
     if revise_workdir:
         original = plan
@@ -213,9 +305,61 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
         assert plan["input_sha256"] != original["input_sha256"]
         assert staged[-1]["remote_workdir"] == request["remote_workdir"]
 
-    accepted = server.chem_compute_project_submit({**request, "background_monitor": False})
+    accepted = call("submit", {**request, "background_monitor": False})
     assert accepted["job_id"] == "12345", accepted.get("blockers")
     assert hashlib.sha256(scheduler_calls[0]["script"].encode()).hexdigest() == plan["script_sha256"]
+    save_task_event(request, action="status", result={
+        "status": "failed", "scheduler_terminal_confirmed": True,
+        "failure_diagnosis": {
+            "schema_version": "chem.compute.vasp.failure-diagnosis.v1",
+            "job_id": "12345",
+            "observations": [{
+                "code": "vasp_launcher_missing", "source": "stderr", "certainty": "symptom",
+            }],
+            "logs": [],
+            "expected_log_count": 3,
+            "failure_domain": "cluster_environment",
+            "retry_performed": False,
+            "root_cause_confirmed": False,
+        },
+    })
+
+    retry = {"project_root": str(project), "task_id": "retry", "engine": "vasp", "execute": True}
+    new_remote = args["remote_root"] + "/retry"
+    recovered = call("recover", {
+        "project_root": str(project), "task_id": args["task_id"], "new_task_id": retry["task_id"],
+        "new_remote_workdir": new_remote, "execute": True,
+    })
+    assert recovered["status"] == "inputs_recovered", recovered
+    assert len(scheduler_calls) == 1
+    assert latest_task(request)["failure_diagnosis"]["failure_domain"] == "cluster_environment"
+    assert all(
+        (Path(recovered["workdir"]) / item.name).read_bytes() == item.read_bytes()
+        for item in bundle.iterdir()
+    )
+    retry_prepared = call("prepare", {
+        **retry,
+        "resources": {**args["resources"], "exclude_nodes": ["n1"]},
+        "authorized_nodes": ["n1", "n2"],
+        "project_lease_path": lease["lease_path"],
+    })
+    assert retry_prepared["status"] == "planned", retry_prepared.get("blockers")
+    retry_plan = retry_prepared["preparation_plan"]
+    assert retry_plan["authorized_nodes"] == ["n1", "n2"]
+    assert retry_prepared["prepare_stages"]["resource_plan"]["selected_nodes"] == ["n2"]
+    assert retry_plan["lease_id"] == plan["lease_id"]
+    assert retry_plan["input_sha256"] == plan["input_sha256"]
+    assert retry_plan["resource_plan_sha256"] != plan["resource_plan_sha256"]
+    assert staged[-1]["local_bundle_dir"] == recovered["workdir"]
+    assert staged[-1]["project_lease_path"] == lease["lease_path"]
+    assert len(scheduler_calls) == 1
+    resubmitted = call("submit", {**retry, "background_monitor": False})
+    assert resubmitted["job_id"] == "12346", resubmitted.get("blockers")
+    assert scheduler_calls[-1]["workdir"] == new_remote
+    retry_script = scheduler_calls[-1]["script"]
+    assert "#SBATCH --exclude=n1,n3\n" in retry_script
+    assert hashlib.sha256(retry_script.encode()).hexdigest() == retry_plan["script_sha256"]
+    assert latest_task(request)["job_ids"] == ["12345"]
 
 
 @pytest.mark.parametrize("use_request_root", [True, False])

@@ -831,9 +831,18 @@ def test_authorization_records_bounded_ssh_fallback_against_project_lease(tmp_pa
     assert json.loads(lines[-1]) == saved
 
 
-@pytest.mark.parametrize("direct_lease", [False, True])
+@pytest.mark.parametrize(
+    ("direct_lease", "scheduler_state", "expected_stage", "expected_action"),
+    [
+        (False, "RUNNING", "running", "monitor"),
+        (True, "COMPLETED", "completed", "collect"),
+        (True, "FAILED", "failed", "review"),
+        (True, "CANCELLED", "cancelled", "review"),
+        (True, "TIMEOUT", "timeout", "review"),
+    ],
+)
 def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
-    tmp_path, monkeypatch, direct_lease
+    tmp_path, monkeypatch, direct_lease, scheduler_state, expected_stage, expected_action
 ):
     _, _, ticket, receipt = _build_vasp_lease_ticket(tmp_path, monkeypatch)
     import project_tasks
@@ -845,12 +854,18 @@ def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
         "engine": "vasp", "backend": "remote", "task_id": "task-1",
         "project_root": receipt["project_root"], "target": receipt["target"],
         "remote_root": "/scratch/project", "remote_workdir": receipt["remote_workdir"],
+        "scheduler_workdir": "/scratch/project/control",
     }
     save_task_event(task, action="prepare", result={"status": "prepared", "input_identity": identity})
 
     owner = "other-user"
     digest = identity["POSCAR"]["sha256"]
-    scheduler_source, scheduler_status = ("sacct", "COMPLETED|0:0") if direct_lease else ("squeue", "RUNNING")
+    scheduler_path = task["scheduler_workdir"]
+    job_scheduler_path = scheduler_path
+    scheduler_source = "sacct" if direct_lease else "squeue"
+    scheduler_status = (
+        f"{scheduler_state}|0:0" if scheduler_source == "sacct" else scheduler_state
+    )
     calls = []
 
     def observe_job(**kwargs):
@@ -859,8 +874,9 @@ def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
         return {
             "status": "completed",
             "stdout": (
-                f"OWNER=runner\nWORKDIR={path}\nSOURCE={scheduler_source}\n"
-                f"44723|{owner}|{path}|{scheduler_status}\nINPUT|POSCAR|{digest}\n"
+                f"OWNER=runner\nWORKDIR={path}\nSCHEDULER_WORKDIR={scheduler_path}\n"
+                f"SOURCE={scheduler_source}\n"
+                f"44723|{owner}|{job_scheduler_path}|{scheduler_status}\nINPUT|POSCAR|{digest}\n"
             ),
         }
 
@@ -917,6 +933,11 @@ def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
     assert latest_task(task)["job_ids"] == []
 
     digest = identity["POSCAR"]["sha256"]
+    job_scheduler_path = "/scratch/project/unexpected-control"
+    wrong_scheduler_workdir = record_fallback()
+    assert wrong_scheduler_workdir["blockers"] == ["job_owner_or_workdir_not_verified"]
+    assert latest_task(task)["job_ids"] == []
+    job_scheduler_path = scheduler_path
     if direct_lease:
         def attach_concurrently(*args, **kwargs):
             save_task_event(*args, **kwargs)
@@ -929,10 +950,17 @@ def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
     saved = latest_task(task)
     assert saved["job_ids"] == ["44723"]
     assert saved["input_identity"] == identity
+    from project_tasks import task_recovery_card
+
+    recovery = task_recovery_card(saved)
+    assert saved["scheduler_terminal_confirmed"] is direct_lease
+    assert recovery["stage"] == expected_stage
+    assert recovery["next_action"] == expected_action
     evidence = saved["ssh_fallback_execution"]
     assert evidence["execution_source"] == "ssh_fallback"
     assert evidence["job_identity"]["owner"] == "runner"
     assert evidence["job_identity"]["source"] == scheduler_source
+    assert evidence["job_identity"]["scheduler_workdir"] == task["scheduler_workdir"]
     if direct_lease:
         assert evidence["scheduler_exit_code"] == "0:0"
         assert result["task_record_reused"] is True

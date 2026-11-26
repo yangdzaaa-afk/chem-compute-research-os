@@ -463,6 +463,7 @@ def daily_vasp_submit(
         authorized_nodes = []
     if blockers:
         return result
+    result["authorized_nodes"] = sorted(authorized_nodes)
 
     reviewed = arguments.get("reviewed_slurm_script")
     reviewed_sha256 = arguments.get("reviewed_slurm_script_sha256")
@@ -901,6 +902,7 @@ def daily_vasp_submit(
             "script_sha256": result["script_sha256"],
             "resource_plan_sha256": result["resource_plan_sha256"],
             "input_sha256": result["input_sha256"],
+            "authorized_nodes": result["authorized_nodes"],
             "lease_id": authorization.get("lease_id"),
             "lease_scope_sha256": result.get("lease_scope_sha256"),
         }

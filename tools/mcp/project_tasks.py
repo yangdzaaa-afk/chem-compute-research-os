@@ -126,21 +126,80 @@ def _safe_task_intent(value: object) -> JsonDict:
     }
 
 
+def _scheduler_terminal_stage(value: object) -> str | None:
+    state = str(value or "").split(" ", 1)[0].rstrip("+")
+    return {
+        "COMPLETED": "completed",
+        "CANCELLED": "cancelled",
+        "TIMEOUT": "timeout",
+        "DEADLINE": "timeout",
+        "FAILED": "failed",
+        "NODE_FAIL": "failed",
+        "OUT_OF_MEMORY": "failed",
+        "PREEMPTED": "failed",
+        "BOOT_FAIL": "failed",
+    }.get(state)
+
+
+def _canonical_task_stage(value: object) -> str:
+    """Normalize lifecycle names retained by older durable task records."""
+    stage = str(value or "")
+    return {
+        "qualified": "scientifically_qualified",
+        "complete": "completed",
+    }.get(stage, stage)
+
+
+def _task_stage_rank(value: object) -> int:
+    stage = _canonical_task_stage(value)
+    try:
+        return _TASK_STAGES.index(stage)
+    except ValueError:
+        return -1
+
+
 def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
     action, status = record.get("action"), record.get("status")
-    if result.get("scientific_qualification_passed") is True:
+    assessment = record.get("assessment")
+    if (
+        isinstance(assessment, dict)
+        and assessment.get("scientific_qualification_passed") is True
+        and assessment.get("qualification_ceiling") == "engineering_validation"
+        and record.get("output_origin") in {"collected", "local_import"}
+    ):
         return "scientifically_qualified"
     if action == "collect" and status == "collected":
         return "collected"
+    if action == "record_ssh_fallback":
+        fallback = result.get("ssh_fallback_execution") or record.get("ssh_fallback_execution") or {}
+        scheduler_state = str(fallback.get("scheduler_state") or "").split(" ", 1)[0]
+        terminal_stage = _scheduler_terminal_stage(scheduler_state)
+        if record.get("scheduler_terminal_confirmed") and terminal_stage:
+            return terminal_stage
+        if scheduler_state in {"RUNNING", "COMPLETING", "CONFIGURING"}:
+            return "running"
     if action in {"status", "reconcile"}:
         if status == "completed" or (
             record.get("scheduler_terminal_confirmed")
             and result.get("accounting")
-            and all(item.get("state") == "COMPLETED" for item in result["accounting"].values())
+            and all(
+                _scheduler_terminal_stage(item.get("state")) == "completed"
+                for item in result["accounting"].values()
+            )
         ):
             return "completed"
         if status in {"failed", "cancelled", "timeout"}:
             return status
+        accounting = result.get("accounting")
+        if record.get("scheduler_terminal_confirmed") and isinstance(accounting, dict) and accounting:
+            stages = [_scheduler_terminal_stage(item.get("state")) for item in accounting.values()]
+            if "failed" in stages:
+                return "failed"
+            if "timeout" in stages:
+                return "timeout"
+            if all(stage == "cancelled" for stage in stages):
+                return "cancelled"
+            return "failed"
         if status == "running":
             return "running"
     if record.get("job_ids"):
@@ -154,7 +213,7 @@ def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
 
 def task_recovery_card(record: JsonDict) -> JsonDict:
     """Project a short, read-only continuation from an existing task event."""
-    stage = record.get("lifecycle_stage") or _observed_task_stage(record, {})
+    stage = _canonical_task_stage(record.get("lifecycle_stage") or _observed_task_stage(record, {}))
     intent = _safe_task_intent(record.get("task_intent"))
     next_action = {
         "planned": "prepare",
@@ -167,13 +226,14 @@ def task_recovery_card(record: JsonDict) -> JsonDict:
     }.get(stage, "review")
     stop_after = intent.get("stop_after")
     if (
-        stage in _TASK_STAGES
-        and stop_after in _TASK_STAGES
-        and _TASK_STAGES.index(stage) >= _TASK_STAGES.index(stop_after)
+        _task_stage_rank(stage) >= 0
+        and _task_stage_rank(stop_after) >= 0
+        and _task_stage_rank(stage) >= _task_stage_rank(stop_after)
     ):
         next_action = "done"
     if record.get("status") == "review" or (
-        record.get("status") == "blocked" and record.get("action") in {"collect", "analyze"}
+        record.get("status") == "blocked"
+        and record.get("action") in {"collect", "analyze", "assess"}
     ):
         next_action = "review"
     if record.get("status") == "blocked" and record.get("action") == "prepare":
@@ -182,6 +242,17 @@ def task_recovery_card(record: JsonDict) -> JsonDict:
         next_action = "reconcile"
     context = record.get("context") or {}
     preparation = record.get("preparation_plan") or {}
+    diagnosis = record.get("failure_diagnosis") or {}
+    observations = diagnosis.get("observations") if isinstance(diagnosis, dict) else []
+    if not isinstance(observations, list):
+        observations = []
+    failure_codes = sorted(
+        {
+            item["code"]
+            for item in observations if isinstance(item, dict)
+            and isinstance(item.get("code"), str)
+        }
+    )
     scope = {
         key: context[key]
         for key in ("engine", "target", "remote_root", "lease_id")
@@ -194,7 +265,14 @@ def task_recovery_card(record: JsonDict) -> JsonDict:
         "stage": stage,
         "next_action": next_action,
         "input_revision": record.get("input_revision", int(bool(record.get("input_identity")))),
+        "input_identity": _safe_input_identity(record),
         "job_ids": record.get("job_ids") or [],
+        **(
+            {"failure_domain": diagnosis["failure_domain"]}
+            if isinstance(diagnosis, dict) and diagnosis.get("failure_domain")
+            else {}
+        ),
+        **({"failure_codes": failure_codes} if failure_codes else {}),
         **intent,
         "authorization_scope": scope,
         "history_is_authorization": False,
@@ -383,6 +461,54 @@ def _input_hashes(record: JsonDict) -> dict[str, str]:
     return {key: value["sha256"] for key, value in _safe_input_identity(record).items()}
 
 
+def _assessment_summary(record: JsonDict) -> JsonDict | None:
+    """Return the durable assess result that may raise the qualification ceiling."""
+    context = record.get("context")
+    engine = context.get("engine") if isinstance(context, dict) else None
+    if (
+        engine != "vasp"
+        or record.get("action") != "assess"
+        or record.get("status") != "accepted"
+        or record.get("scientific_qualification_passed") is not True
+        or record.get("qualification_ceiling") != "engineering_validation"
+        or record.get("publication_ready") is not False
+        or record.get("output_origin") not in {"collected", "local_import"}
+        or record.get("blockers")
+        or record.get("task_blockers")
+        or not re.fullmatch(r"[a-f0-9]{32}", str(record.get("event_id") or ""))
+        or type(record.get("recorded_at_ns")) is not int
+        or record["recorded_at_ns"] <= 0
+        or not re.fullmatch(r"calculation\.[a-f0-9]{64}", str(record.get("calculation_id") or ""))
+    ):
+        return None
+    return {
+        "action": "assess",
+        "event_id": record["event_id"],
+        "event_recorded_at_ns": record["recorded_at_ns"],
+        "calculation_id": record["calculation_id"],
+        "analysis_id": record.get("analysis_id"),
+        "input_identity": _safe_input_identity(record),
+        "output_identity": safe_file_identity(record.get("output_identity")),
+        "status": "accepted",
+        "qualification_ceiling": "engineering_validation",
+        "scientific_qualification_passed": True,
+        "publication_ready": False,
+        "blockers": [],
+    }
+
+
+def _assessment_matches_record(record: JsonDict, assessment: object) -> bool:
+    if not isinstance(assessment, dict):
+        return False
+    return (
+        assessment.get("calculation_id") == record.get("calculation_id")
+        and assessment.get("analysis_id") == record.get("analysis_id")
+        and assessment.get("input_identity") == _safe_input_identity(record)
+        and assessment.get("output_identity")
+        == safe_file_identity(record.get("output_identity"))
+    )
+
+
 def _authority_payload(record: JsonDict) -> JsonDict:
     """Reduce a detailed task event to safe state needed for recovery."""
     context = record.get("context") if isinstance(record.get("context"), dict) else {}
@@ -409,9 +535,23 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         "blockers": _safe_authority_messages(record.get("blockers")),
         "warnings": _safe_authority_messages(record.get("warnings")),
         "next_actions": _safe_authority_messages(record.get("next_actions")),
-        "qualification_ceiling": record.get("qualification_ceiling")
-        if record.get("qualification_ceiling") in _AUTHORITY_QUALIFICATION_CEILINGS
-        else "not_qualified",
+        "qualification_ceiling": (
+            record.get("assessment", {}).get("qualification_ceiling")
+            if isinstance(record.get("assessment"), dict)
+            and record["assessment"].get("qualification_ceiling") in _AUTHORITY_QUALIFICATION_CEILINGS
+            else "not_qualified"
+        ),
+        "scientific_qualification_passed": bool(
+            record.get("assessment", {}).get("scientific_qualification_passed")
+            if isinstance(record.get("assessment"), dict)
+            else False
+        ),
+        "publication_ready": bool(
+            record.get("assessment", {}).get("publication_ready")
+            if isinstance(record.get("assessment"), dict)
+            else False
+        ),
+        "assessment": deepcopy(record.get("assessment")) if isinstance(record.get("assessment"), dict) else None,
         "failure_diagnosis": _safe_failure_diagnosis(
             record.get("failure_diagnosis"), job_ids=safe_job_ids
         ),
@@ -627,7 +767,7 @@ def save_task_event(
         if expected_record is not None:
             latest = latest_task(arguments) or {}
             if _calculation_id(latest) != _calculation_id(expected_record) or (
-                action in {"prepare", "submit_intent"}
+                action in {"prepare", "submit_intent", "assess"}
                 and latest.get("event_id") != expected_record.get("event_id")
             ):
                 raise ValueError("task_context_changed_during_operation")
@@ -721,6 +861,8 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         if result.get("qualification_ceiling") in _AUTHORITY_QUALIFICATION_CEILINGS
         else "not_qualified"
     )
+    record["scientific_qualification_passed"] = result.get("scientific_qualification_passed") is True
+    record["publication_ready"] = result.get("publication_ready") is True
     record["failure_diagnosis"] = _safe_failure_diagnosis(
         _result_failure_diagnosis(result), job_ids=job_ids
     )
@@ -729,20 +871,29 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     thread_id = current_sdk_monitor_thread() or previous.get("codex_thread_id")
     if thread_id:
         record["codex_thread_id"] = thread_id
-    if intent := _safe_task_intent(previous.get("task_intent") or arguments.get("task_intent")):
+    intent = _safe_task_intent(arguments.get("task_intent"))
+    if not intent:
+        intent = _safe_task_intent(previous.get("task_intent"))
+    if intent:
         record["task_intent"] = intent
     if action == "prepare" and not record["blockers"] and result.get("preparation_plan"):
-        record["preparation_plan"] = deepcopy(result["preparation_plan"])
+        plan = result["preparation_plan"]
+        record["preparation_plan"] = deepcopy(plan)
+        if "authorized_nodes" in plan:
+            context["authorized_nodes"] = list(plan["authorized_nodes"])
     elif (action != "prepare" or record["blockers"]) and previous.get("preparation_plan"):
         record["preparation_plan"] = previous["preparation_plan"]
     if action == "prepare" and not record["blockers"] and result.get("model_identity"):
         record["model_identity"] = deepcopy(result["model_identity"])
     elif (action != "prepare" or record["blockers"]) and previous.get("model_identity"):
         record["model_identity"] = previous["model_identity"]
-    stage = _observed_task_stage(record, result)
     refresh_local_inputs = action == "recover_inputs" or (
         action == "submit_intent" and not previous.get("preparation_plan")
-    ) or (action == "prepare" and stage == "prepared")
+    ) or (
+        action == "prepare"
+        and not record["blockers"]
+        and bool(result.get("preparation_plan"))
+    )
     workdir = Path(context.get("workdir") or project / record["task_id"]).resolve()
     if workdir.is_relative_to(project):
         for name in (
@@ -790,6 +941,25 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     if retained is not None:
         record["retained_vasp_collection"] = retained
     same_calculation = record["calculation_id"] == _calculation_id(previous)
+    if (
+        same_calculation
+        and previous.get("scheduler_terminal_confirmed") is True
+        and action
+        in {
+            "status",
+            "reconcile",
+            "record_ssh_fallback",
+            "collect",
+            "analyze",
+            "assess",
+            "monitor_registered",
+            "monitor_registration_failed",
+        }
+    ):
+        # A later read of the same scheduler allocation cannot revoke an
+        # already confirmed terminal observation. A new submission changes
+        # the calculation identity through its job id and may start fresh.
+        record["scheduler_terminal_confirmed"] = True
     if action == "record_ssh_fallback":
         record["ssh_fallback_execution"] = deepcopy(result["ssh_fallback_execution"])
     elif same_calculation and previous.get("ssh_fallback_execution"):
@@ -858,12 +1028,50 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     ) and "output_identity" in result:
         # Collected bytes without a successful parser cannot inherit an older analysis.
         record["analysis_id"] = None
-    previous_stage = previous.get("lifecycle_stage") or _observed_task_stage(previous, {})
+    previous_stage = _canonical_task_stage(
+        previous.get("lifecycle_stage") or _observed_task_stage(previous, {})
+    )
+    if same_calculation and _assessment_matches_record(record, previous.get("assessment")):
+        record["assessment"] = deepcopy(previous.get("assessment"))
+    else:
+        record["assessment"] = None
+    assessment = _assessment_summary(record)
+    if assessment is not None:
+        record["assessment"] = assessment
+    persisted_assessment = record.get("assessment")
+    record["qualification_ceiling"] = (
+        persisted_assessment.get("qualification_ceiling")
+        if isinstance(persisted_assessment, dict)
+        and persisted_assessment.get("qualification_ceiling")
+        in _AUTHORITY_QUALIFICATION_CEILINGS
+        else "not_qualified"
+    )
+    record["scientific_qualification_passed"] = bool(
+        persisted_assessment.get("scientific_qualification_passed")
+        if isinstance(persisted_assessment, dict)
+        else False
+    )
+    record["publication_ready"] = bool(
+        persisted_assessment.get("publication_ready")
+        if isinstance(persisted_assessment, dict)
+        else False
+    )
+    stage = _observed_task_stage(record, result)
     if (
         same_calculation
-        and stage in {"planned", "submitted", "running"}
-        and previous_stage in _TASK_STAGES
-        and (stage == "planned" or _TASK_STAGES.index(previous_stage) > _TASK_STAGES.index(stage))
+        and (
+            (
+                stage in {"planned", "submitted", "running"}
+                and previous_stage in {"completed", "failed", "timeout", "cancelled"}
+                and previous.get("scheduler_terminal_confirmed") is True
+            )
+            or (
+                stage in {"planned", "submitted", "running"}
+                and _task_stage_rank(previous_stage) >= 0
+                and _task_stage_rank(previous_stage) > _task_stage_rank(stage)
+            )
+            or previous_stage == "scientifically_qualified"
+        )
     ):
         stage = previous_stage
     record["lifecycle_stage"] = stage
@@ -1153,7 +1361,7 @@ def project_task_call(handler):
                     action=action,
                     result=outcome,
                     expected_record=(record or {})
-                    if action in {"prepare", "status", "collect", "analyze"}
+                    if action in {"prepare", "status", "collect", "analyze", "assess"}
                     else None,
                 )
                 saved = _read_task_record(
@@ -1168,10 +1376,14 @@ def project_task_call(handler):
                     "output_origin",
                     "parser_contract",
                     "analysis_id",
+                    "assessment",
                     "analysis_input_identity",
                     "parser_parameters",
+                    "scientific_qualification_passed",
+                    "publication_ready",
                 ):
                     result[key] = saved.get(key)
+                result["event_id"] = saved.get("event_id")
                 result["task_event_recorded_at_ns"] = saved["recorded_at_ns"]
             except (ValueError, OSError) as exc:
                 result["recording_error"] = str(exc)
@@ -1423,7 +1635,14 @@ def project_task_tools(executor, *, facade=None):
                 card = task_recovery_card(record)
                 cards.append({
                     key: card[key]
-                    for key in ("task_id", "stage", "next_action", "input_revision", "job_ids")
+                    for key in (
+                        "task_id",
+                        "stage",
+                        "next_action",
+                        "input_revision",
+                        "input_identity",
+                        "job_ids",
+                    )
                 })
         if not cards:
             return {}
@@ -1842,7 +2061,10 @@ def project_task_tools(executor, *, facade=None):
             or remote == old_remote
         ):
             return blocked("new_remote_workdir_in_project_required")
-        original = Path(source.get("workdir") or project / record["task_id"]).resolve()
+        plan = record.get("preparation_plan") or {}
+        original = Path(
+            plan.get("local_bundle_dir") or source.get("workdir") or project / record["task_id"]
+        ).resolve()
         if not original.is_relative_to(project):
             return blocked("recovery_source_outside_project")
         names = list(record.get("input_identity") or {})

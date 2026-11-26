@@ -1139,13 +1139,15 @@ MCP_DISCOVERY_STAGE_TOOLS = {
     }),
     "prepare": frozenset({
         "chem_compute_project_prepare", "chem_compute_project_advance",
+        "chem_compute_project_recover",
         "chem_compute_text_input_hygiene", "structure_review_vasp",
         "structure_scientific_preflight_by_task_family", "vasp_input_bundle_compile",
         "vasp_validate_input_set", "vasp_task_family_check", "vasp_compute_task_audit",
         "vasp_task_readiness_audit", "preflight_vasp_submission_strategy", "prepare_vasp_restart",
         "remote_cluster_profile", "remote_node_status", "remote_stage_vasp_input_bundle",
         "remote_stage_gaussian_bundle", "gaussian_render_input", "gaussian_audit_input",
-        "gaussian_audit_modredundant", "md_system_preflight", "ml_train_prepare_training_manifest",
+        "gaussian_audit_modredundant", "md_system_preflight", "md_engine_gromacs_run",
+        "ml_train_prepare_training_manifest",
         "ml_train_prepare_vasp_candidate", "ml_train_prepare_inputs",
     }),
     "submit": frozenset({
@@ -1157,14 +1159,17 @@ MCP_DISCOVERY_STAGE_TOOLS = {
     }),
     "monitor": frozenset({
         "chem_compute_project_status", "chem_compute_project_tasks", "chem_compute_background_monitor",
-        "chem_compute_project_adopt", "chem_compute_project_reconcile", "chem_compute_project_cancel",
+        "chem_compute_project_adopt", "chem_compute_project_recover", "chem_compute_project_reconcile",
+        "chem_compute_project_cancel",
         "chem_compute_project_adjust_queue", "remote_slurm_queue", "remote_job_detail",
         "remote_vasp_progress", "remote_vasp_monitor_snapshot", "monitor_vasp_campaign_readonly",
-        "remote_gaussian_status", "remote_gaussian_progress", "ml_train_inspect_metrics",
+        "remote_gaussian_status", "remote_gaussian_progress", "md_engine_gromacs_run",
+        "ml_train_inspect_metrics",
     }),
     "collect": frozenset({
         "chem_compute_project_collect", "remote_collect_vasp_artifacts",
         "remote_collect_gaussian_outputs", "transfer_collect_task_artifacts_with_hash",
+        "md_engine_gromacs_run",
         "ml_train_prepare_published_state_collection", "ml_train_prepare_materialized_state_collection",
     }),
     "analyze": frozenset({
@@ -1172,6 +1177,8 @@ MCP_DISCOVERY_STAGE_TOOLS = {
         "vasp_parse_oszicar", "vasp_parse_outcar_summary", "vasp_parse_vasprun",
         "vasp_acceptance_by_family", "vasp_diagnose_convergence", "vasp_postprocess_route",
         "gaussian_parse_with_cclib", "gaussian_parse_log_summary", "gaussian_gate_minimum",
+        "md_engine_gromacs_run", "md_analysis_energy_table", "md_analysis_rdf_from_distances",
+        "md_analysis_diffusion_from_msd",
         "ml_train_evaluate_predictions", "ml_train_validate_ranking",
     }),
 }
@@ -2556,6 +2563,7 @@ def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
         for key in (
             "status", "blockers", "warnings", "can_submit", "target", "workdir",
             "task_family", "job_id", "job_name", "selected_nodes", "eligible_nodes",
+            "authorized_nodes",
             "selected_partition", "resources", "partition_limits", "input_identity",
             "submission_attempted", "submission_performed", "retry_permitted",
             "recording_error", "reviewed_slurm_script_sha256",
@@ -2749,6 +2757,9 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_project_status",
         "chem_compute_project_collect",
         "chem_compute_project_analyze",
+        "chem_compute_project_adopt",
+        "chem_compute_project_recover",
+        "chem_compute_project_reconcile",
         "chem_compute_project_cancel",
         "chem_compute_project_adjust_queue",
         "chem_compute_project_tasks",
@@ -3186,6 +3197,11 @@ def compute_router_tools() -> list[ToolSpec]:
                     "mpi_library": {"type": "string"},
                     "mpi_type": {"type": "string"},
                     "launcher": {"type": "string", "enum": ["srun", "mpirun"]},
+                    "authorized_nodes": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional VASP node allowlist to carry from prepare into submit.",
+                    },
                     "remote_input_sources": {"type": "object"},
                     "scientific_spec": {
                         "type": "object",
@@ -4278,12 +4294,13 @@ def compute_domain_servers() -> list[str]:
 
 
 def normalize_compute_server_name(value: Any) -> str:
-    text = str(value or "").strip()
+    # Accept the underscore spelling used by MCP tool names before removing
+    # the optional router prefix and suffix.
+    text = str(value or "").strip().replace("_", "-")
     if text.startswith("chem-"):
         text = text[len("chem-") :]
     if text.endswith("-mcp"):
         text = text[: -len("-mcp")]
-    text = text.replace("_", "-")
     aliases = {
         "remote": "remote-cluster",
         "remote-cluster": "remote-cluster",
@@ -6191,9 +6208,12 @@ def _project_facade_vasp_prepare(
         arguments.get("execution_mode"),
         default=active_execution_mode() or configured_execution_mode(),
     ) is not ExecutionMode.CONTROLLED
-    local_bundle_value = optional_string(arguments.get("local_bundle_dir"))
-    if not local_bundle_value:
-        local_bundle_value = optional_string(input_bundle_arguments.get("workdir"))
+    previous_plan = arguments.get("_project_preparation_plan") or {}
+    local_bundle_value = (
+        optional_string(arguments.get("local_bundle_dir"))
+        or optional_string(input_bundle_arguments.get("workdir"))
+        or optional_string(previous_plan.get("local_bundle_dir"))
+    )
     local_bundle_path, local_bundle_error = _project_facade_resolve_local_path(
         local_bundle_value or str(workdir), project_root=project_root, field="local_bundle_dir"
     )
@@ -6303,13 +6323,16 @@ def _project_facade_vasp_prepare(
         if planned.get("resources"):
             arguments = {**arguments, "resources": planned["resources"]}
 
-    previous_plan = arguments.get("_project_preparation_plan") or {}
     if (
         execute and daily_mode and previous_plan.get("input_sha256")
         and previous_plan.get("local_bundle_dir") == str(local_bundle_path)
         and previous_plan.get("local_hashes")
         and resource_plan.get("script_sha256") == previous_plan.get("script_sha256")
         and resource_plan.get("resource_plan_sha256") == previous_plan.get("resource_plan_sha256")
+        and (
+            "authorized_nodes" not in previous_plan
+            or resource_plan.get("authorized_nodes") == previous_plan["authorized_nodes"]
+        )
         and resource_plan.get("lease_scope_sha256") == previous_plan.get("lease_scope_sha256")
         and (resource_plan.get("authorization") or {}).get("lease_id") == previous_plan.get("lease_id")
         and not (input_bundle_arguments or remote_input_sources or arguments.get("materialize_arguments"))
@@ -7633,6 +7656,8 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
             }
             preparation_plan["lease_id"] = (preflight.get("authorization") or {}).get("lease_id")
             preparation_plan["lease_scope_sha256"] = preflight.get("lease_scope_sha256")
+            if "authorized_nodes" in preflight:
+                preparation_plan["authorized_nodes"] = preflight["authorized_nodes"]
             input_identity = {
                 name: {field: identity[field] for field in ("sha256", "bytes") if field in identity}
                 for name, identity in (preflight.get("input_identity") or {}).items()
@@ -8042,7 +8067,7 @@ def _project_facade_daily_submit(
             **arguments,
             "resources": {**prepared_plan["resources"], **(arguments.get("resources") or {})},
         }
-        for field in ("launcher", "module", "executable"):
+        for field in ("launcher", "module", "executable", "authorized_nodes"):
             if field not in arguments and prepared_plan.get(field) is not None:
                 arguments[field] = prepared_plan[field]
     daily_arguments = {
@@ -14203,7 +14228,12 @@ def _ssh_fallback_task_binding(arguments: JsonDict, job_ids: list[str]) -> tuple
         "remote_workdir"
     ) or context.get("backend") != "remote":
         raise ValueError("ssh_fallback_task_remote_context_required")
-    if context.get("scheduler_workdir") not in (None, context["remote_workdir"]):
+    scheduler_workdir = context.get("scheduler_workdir") or context["remote_workdir"]
+    remote_root = str(context.get("remote_root") or "")
+    if (
+        not remote_root.startswith("/")
+        or not scheduler_workdir.startswith(remote_root.rstrip("/") + "/")
+    ):
         raise ValueError("ssh_fallback_task_scheduler_workdir_conflict")
     project_root = Path(record["project_root"])
     scp_artifacts = arguments.get("scp_artifacts") or []
@@ -14228,12 +14258,16 @@ def _ssh_fallback_task_binding(arguments: JsonDict, job_ids: list[str]) -> tuple
         run_remote_process,
         project=project_root,
         input_hashes=input_hashes,
+        scheduler_workdir=scheduler_workdir,
     )
     if checked.get("status") != "verified":
         raise ValueError((checked.get("blockers") or ["ssh_fallback_job_not_verified"])[0])
+    if checked["job_identity"].get("scheduler_workdir") != scheduler_workdir:
+        raise ValueError("ssh_fallback_task_scheduler_workdir_conflict")
     return record, {
         "input_hashes": input_hashes,
         "scheduler_state": checked["scheduler_state"],
+        "scheduler_terminal_confirmed": checked["scheduler_terminal_confirmed"],
         **({"scheduler_exit_code": checked["scheduler_exit_code"]} if "scheduler_exit_code" in checked else {}),
         "job_identity": checked["job_identity"],
         **({"scp_artifacts": verified_artifacts} if verified_artifacts else {}),
@@ -14439,6 +14473,9 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
                     result={
                         "status": task_record["status"] if task_record.get("job_ids") else "observed",
                         "job_id": job_id,
+                        "scheduler_terminal_confirmed": task_binding[
+                            "scheduler_terminal_confirmed"
+                        ],
                         "submission_uncertain": False,
                         "qualification_ceiling": task_record.get("qualification_ceiling"),
                         "failure_diagnosis": task_record.get("failure_diagnosis"),

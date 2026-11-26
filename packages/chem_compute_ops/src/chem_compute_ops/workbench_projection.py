@@ -413,7 +413,15 @@ def rebuild_project_projection_from_authority(
                 "task_warnings": list(payload.get("task_warnings") or [])[:_MAX_LIST_ITEMS],
                 "next_actions": list(payload.get("next_actions") or [])[:_MAX_LIST_ITEMS],
                 "qualification_ceiling": payload.get("qualification_ceiling"),
-                "task_event_recorded_at_ns": payload.get("event_recorded_at_ns", 0),
+                "scientific_qualification_passed": payload.get("scientific_qualification_passed"),
+                "publication_ready": payload.get("publication_ready"),
+                "task_event_recorded_at_ns": payload.get(
+                    "event_recorded_at_ns", payload.get("recorded_at_ns", 0)
+                ),
+                "event_id": payload.get("event_id"),
+                "assessment": payload.get("assessment"),
+                "source_mode": payload.get("source_mode"),
+                "engineering_only_observation": payload.get("engineering_only_observation") is True,
                 "run_id": _safe_reference(
                     f"authority:{task_id}:r{authority.get('revision', 0)}"
                     if isinstance(authority, Mapping)
@@ -438,14 +446,6 @@ def rebuild_project_projection_from_authority(
                 result=result,
             )
             rebuilt = merge_workbench_projection(rebuilt, update)
-            persisted_ceiling = payload.get("qualification_ceiling")
-            if current.qualification_ceiling == "not_qualified" and persisted_ceiling in {
-                "not_qualified",
-                "engineering_validation",
-                "internal_review",
-                "publication_ready",
-            }:
-                rebuilt.qualification_ceiling = persisted_ceiling
         for task in rebuilt.tasks:
             prior = next((item for item in current.tasks if item.task_id == task.task_id), None)
             if prior:
@@ -471,32 +471,31 @@ def rebuild_project_projection_from_authority(
             setattr(rebuilt, field, getattr(current, field))
         rebuilt.evidence_refs = _merge_refs(current.evidence_refs, rebuilt.evidence_refs)
         rebuilt.qualification_ceiling = current.qualification_ceiling
-        if current.qualification_ceiling == "not_qualified":
-            persisted_ceilings = [
-                (
-                    authority.get("payload", {}).get("qualification_ceiling")
-                    if isinstance(authority.get("payload"), Mapping)
-                    else authority.get("qualification_ceiling")
-                )
-                for authority in authority_records
-                if isinstance(authority, Mapping)
-                and (
-                    (
-                        isinstance(authority.get("payload"), Mapping)
-                        and authority["payload"].get("qualification_ceiling")
+        for authority in authority_records:
+            payload = authority.get("payload") if isinstance(authority, Mapping) else None
+            if not isinstance(payload, Mapping):
+                payload = authority
+            if isinstance(payload, Mapping):
+                if payload.get("engineering_only_observation") is True:
+                    candidate = _qualification_ceiling(
+                        rebuilt.qualification_ceiling,
+                        payload,
+                        action="status",
                     )
-                    or authority.get("qualification_ceiling")
+                    if _ceiling_rank(candidate) > _ceiling_rank(rebuilt.qualification_ceiling):
+                        rebuilt.qualification_ceiling = candidate
+                    continue
+                assessment = payload.get("assessment")
+                if not isinstance(assessment, Mapping):
+                    continue
+                candidate = _qualification_ceiling(
+                    rebuilt.qualification_ceiling,
+                    assessment,
+                    action="assess",
+                    engine=str(payload.get("engine") or ""),
                 )
-                in {
-                    "not_qualified",
-                    "engineering_validation",
-                    "internal_review",
-                    "publication_ready",
-                }
-            ]
-            if persisted_ceilings:
-                # Every retained value is one of the string literals filtered above.
-                rebuilt.qualification_ceiling = str(persisted_ceilings[-1])
+                if _ceiling_rank(candidate) > _ceiling_rank(rebuilt.qualification_ceiling):
+                    rebuilt.qualification_ceiling = candidate
         # A queue snapshot may contain several task authority records. Keep the
         # project-level notices as an aggregate instead of exposing only the
         # last task processed by the rebuild loop.
@@ -649,6 +648,8 @@ def build_campaign_workbench_observer(
                     "evidence_refs": list(evidence_refs),
                     "qualification_ceiling": "engineering_validation",
                     "event_recorded_at_ns": 0,
+                    "source_mode": "campaign_queue_observation",
+                    "engineering_only_observation": True,
                 }
             )
         path = rebuild_project_projection_from_authority(
@@ -691,6 +692,10 @@ def _operation_projection_update(
         f"stage.{_identifier(safe_engine)}.{_identifier(safe_task)}.{_identifier(safe_action)}"
     )
     status = _operation_status(result, action=safe_action)
+    if safe_action == "assess" and _trusted_engineering_assessment(
+        result, engine=safe_engine
+    ):
+        status = "completed"
     stage_projection = stage_response_from_payload(
         result,
         default_source_mode="workbench.projection",
@@ -994,7 +999,12 @@ def _operation_projection_update(
     qualification = (
         "not_qualified"
         if simulated_source
-        else _qualification_ceiling(current.qualification_ceiling, result)
+        else _qualification_ceiling(
+            current.qualification_ceiling,
+            result,
+            action=safe_action,
+            engine=safe_engine,
+        )
     )
     next_actions = _safe_messages(_as_list(result.get("next_actions"))) or _next_actions(
         status, blockers
@@ -2132,24 +2142,90 @@ def _free_energy_points(
     ]
 
 
-def _qualification_ceiling(current: str, result: Mapping[str, Any]) -> str:
+def _qualification_ceiling(
+    current: str,
+    result: Mapping[str, Any],
+    *,
+    action: str | None = None,
+    engine: str | None = None,
+) -> str:
     requested = result.get("qualification_ceiling")
     analysis = result.get("analysis_result")
     if isinstance(analysis, Mapping) and isinstance(analysis.get("qualification_ceiling"), str):
         requested = analysis["qualification_ceiling"]
-    rank = {
-        "not_qualified": 0,
-        "engineering_validation": 1,
-        "internal_review": 2,
-        "publication_ready": 3,
-    }
-    current_rank = rank.get(current)
-    if current_rank is None:
-        current = "not_qualified"
-        current_rank = rank[current]
-    if not isinstance(requested, str) or requested not in rank:
-        return current
-    return requested if rank[requested] <= current_rank else current
+    assessment = result.get("assessment")
+    if (
+        action == "assess"
+        and isinstance(assessment, Mapping)
+        and isinstance(assessment.get("qualification_ceiling"), str)
+    ):
+        requested = assessment["qualification_ceiling"]
+    if not isinstance(requested, str) or requested not in _QUALIFICATION_RANK:
+        return current if current in _QUALIFICATION_RANK else "not_qualified"
+    if (
+        action == "status"
+        and result.get("source_mode") == "campaign_queue_observation"
+        and result.get("engineering_only_observation") is True
+    ):
+        return requested if requested == "engineering_validation" else current
+    if action != "assess" or not _trusted_engineering_assessment(result, engine=engine):
+        return current if current in _QUALIFICATION_RANK else "not_qualified"
+    return requested if _ceiling_rank(requested) > _ceiling_rank(current) else current
+
+
+_QUALIFICATION_RANK = {
+    "not_qualified": 0,
+    "engineering_validation": 1,
+    "internal_review": 2,
+    "publication_ready": 3,
+}
+
+
+def _ceiling_rank(value: str) -> int:
+    return _QUALIFICATION_RANK.get(value, 0)
+
+
+def _trusted_engineering_assessment(
+    result: Mapping[str, Any], *, engine: str | None = None
+) -> bool:
+    """Require a durable, real VASP assessment before promoting the projection."""
+    assessment = result.get("assessment")
+    source = assessment if isinstance(assessment, Mapping) else result
+    status = source.get("status")
+    analysis = source.get("analysis_result")
+    if isinstance(analysis, Mapping) and status is None:
+        status = analysis.get("status")
+    source_mode = source.get("source_mode") or result.get("source_mode")
+    assessment_engine = source.get("engine") or result.get("engine") or engine
+    event_id = source.get("event_id") or result.get("event_id")
+    recorded_at = source.get("event_recorded_at_ns")
+    if recorded_at is None:
+        recorded_at = result.get("task_event_recorded_at_ns")
+    if type(recorded_at) is not int:
+        recorded_at = source.get("recorded_at_ns")
+    qualification_ceiling = source.get("qualification_ceiling")
+    scientific_qualification_passed = source.get("scientific_qualification_passed")
+    publication_ready = source.get("publication_ready")
+    blockers = source.get("blockers")
+    if not isinstance(blockers, list):
+        blockers = result.get("blockers")
+    return (
+        assessment_engine == "vasp"
+        and status == "accepted"
+        and scientific_qualification_passed is True
+        and qualification_ceiling == "engineering_validation"
+        and publication_ready is False
+        and not _as_list(blockers)
+        and not _as_list(result.get("task_blockers"))
+        and type(recorded_at) is int
+        and recorded_at > 0
+        and isinstance(event_id, str)
+        and re.fullmatch(r"[a-f0-9]{32}", event_id)
+        and isinstance(result.get("calculation_id"), str)
+        and re.fullmatch(r"calculation\.[a-f0-9]{64}", result["calculation_id"])
+        and result.get("simulation_only") is not True
+        and source_mode not in {"fixture", "mock", "local.fake", "local.fake_runner"}
+    )
 
 
 def _derive_result_state(
@@ -3007,7 +3083,18 @@ def merge_workbench_projection(
         "authoritative_refs",
     ):
         if field_name in update_model.model_fields_set:
-            setattr(merged, field_name, getattr(update_model, field_name))
+            if field_name == "qualification_ceiling":
+                current_ceiling = current_model.qualification_ceiling
+                update_ceiling = update_model.qualification_ceiling
+                setattr(
+                    merged,
+                    field_name,
+                    update_ceiling
+                    if _ceiling_rank(update_ceiling) > _ceiling_rank(current_ceiling)
+                    else current_ceiling,
+                )
+            else:
+                setattr(merged, field_name, getattr(update_model, field_name))
     tasks = {task.task_id: task for task in current_model.tasks}
     for task in update_model.tasks:
         prior = tasks.get(task.task_id)

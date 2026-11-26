@@ -7,7 +7,19 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from remote_log_tail import build_remote_log_tail_command, decode_remote_log_tails
+from remote_log_tail import (
+    build_remote_log_tail_command,
+    decode_remote_log_tails,
+)
+
+_CLUSTER_ENVIRONMENT_FAILURES = {
+    "scheduler_boot_failure",
+    "scheduler_node_failure",
+    "vasp_launcher_missing",
+    "vasp_module_missing",
+    "vasp_executable_missing",
+    "vasp_mpi_library_missing",
+}
 
 
 def quantum_failure_diagnosis(
@@ -65,6 +77,7 @@ def quantum_failure_diagnosis(
         "TIMEOUT": "scheduler_time_limit",
         "OUT_OF_MEMORY": "scheduler_out_of_memory",
         "NODE_FAIL": "scheduler_node_failure",
+        "BOOT_FAIL": "scheduler_boot_failure",
         "CANCELLED": "scheduler_cancelled",
         "PREEMPTED": "scheduler_preempted",
     }.get(job.get("raw_state"))
@@ -94,6 +107,11 @@ def quantum_failure_diagnosis(
             {"code": f"{engine}_{code}", "source": row["name"], "certainty": "symptom"}
             for code in markers
         )
+    failure_domain = (
+        "cluster_environment"
+        if any(item["code"] in _CLUSTER_ENVIRONMENT_FAILURES for item in observations)
+        else None
+    )
     return {
         "schema_version": f"chem.compute.{engine}.failure-diagnosis.v1",
         "job_id": job["job_id"],
@@ -103,6 +121,7 @@ def quantum_failure_diagnosis(
         "expected_log_count": len(names),
         "logs": [{key: value for key, value in row.items() if key != "text"} for row in rows],
         "observations": observations,
+        **({"failure_domain": failure_domain} if failure_domain else {}),
         "retry_performed": False,
         "root_cause_confirmed": False,
     }

@@ -100,7 +100,11 @@ def test_existing_ssh_job_adoption_checks_owner_and_exact_path(project, owner, p
     def executor(**kwargs):
         return {
             "status": "completed",
-            "stdout": f"OWNER=me\nWORKDIR={args['remote_workdir']}\n123|{owner}|{path}|RUNNING\n",
+            "stdout": (
+                f"OWNER=me\nWORKDIR={args['remote_workdir']}\n"
+                f"SCHEDULER_WORKDIR={args['remote_workdir']}\n"
+                f"123|{owner}|{path}|RUNNING\n"
+            ),
         }
 
     result = tool("adopt", executor)({**args, "job_id": "123", "execute": True})
@@ -110,6 +114,32 @@ def test_existing_ssh_job_adoption_checks_owner_and_exact_path(project, owner, p
 
         assert latest_task(args)["job_ids"] == ["123"]
         assert not result["history_is_authorization"]
+
+
+def test_existing_ssh_job_adoption_preserves_independent_scheduler_workdir(project):
+    _, args, _ = project
+    scheduler_workdir = args["remote_root"] + "/control"
+
+    def executor(**kwargs):
+        assert scheduler_workdir in kwargs["remote_command"]
+        return {
+            "status": "completed",
+            "stdout": (
+                f"OWNER=me\nWORKDIR={args['remote_workdir']}\n"
+                f"SCHEDULER_WORKDIR={scheduler_workdir}\n"
+                f"123|me|{scheduler_workdir}|RUNNING\n"
+            ),
+        }
+
+    values = {**args, "job_id": "123", "scheduler_workdir": scheduler_workdir, "execute": True}
+    result = tool("adopt", executor)(values)
+
+    assert result["status"] == "adopted", result
+    assert result["job_identity"]["remote_workdir"] == args["remote_workdir"]
+    assert result["job_identity"]["scheduler_workdir"] == scheduler_workdir
+    from project_tasks import latest_task
+
+    assert latest_task(values)["context"]["scheduler_workdir"] == scheduler_workdir
 
 
 def test_historical_job_continues_through_adopt_reconcile_and_cancel(project, monkeypatch):
@@ -139,7 +169,7 @@ def test_historical_job_continues_through_adopt_reconcile_and_cancel(project, mo
         if "OWNER=" in command:
             return {
                 "status": "completed",
-                "stdout": f"OWNER=me\nWORKDIR={workdir}\nSOURCE=squeue\n123|me|{workdir}|RUNNING\n",
+                "stdout": f"OWNER=me\nWORKDIR={workdir}\nSCHEDULER_WORKDIR={workdir}\nSOURCE=squeue\n123|me|{workdir}|RUNNING\n",
             }
         assert "HISTORICAL_JOB_OWNER_MISMATCH" in command
         return {

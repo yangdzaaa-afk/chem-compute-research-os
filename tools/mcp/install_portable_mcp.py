@@ -38,7 +38,7 @@ verify_mode = sys.argv[1:] == ["--verify-install"]
 
 def fail(error_code, *, manifest_verified=False, installed_verified=False):
     if verify_mode:
-        print(json.dumps({
+        payload = {
             "status": "failed",
             "error_code": error_code,
             "source_integrity_verified": False,
@@ -47,7 +47,9 @@ def fail(error_code, *, manifest_verified=False, installed_verified=False):
             "installed_integrity_verified": installed_verified,
             "runtime_handshake_verified": False,
             "runtime_handshake_status": "not_checked",
-        }))
+        }
+        print(json.dumps(payload))
+        print("installation_integrity_failed: " + error_code, file=sys.stderr)
         raise SystemExit(2)
     raise SystemExit("installation_integrity_failed: " + error_code)
 

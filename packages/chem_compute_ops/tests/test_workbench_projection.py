@@ -105,6 +105,118 @@ def test_rebuild_projection_discards_stale_tasks_and_uses_authority_records(tmp_
     assert projection.projection_state == "live"
 
 
+def test_trusted_durable_assessment_completes_assess_stage(tmp_path: Path) -> None:
+    assessment = {
+        "action": "assess",
+        "event_id": "a" * 32,
+        "event_recorded_at_ns": 1,
+        "calculation_id": "calculation." + "b" * 64,
+        "status": "accepted",
+        "qualification_ceiling": "engineering_validation",
+        "scientific_qualification_passed": True,
+        "publication_ready": False,
+        "blockers": [],
+        "source_mode": "real.local",
+    }
+
+    path = rebuild_project_projection_from_authority(
+        project_root=tmp_path,
+        authority_records=[
+            {
+                "revision": 1,
+                "payload": {
+                    "task_id": "assessment",
+                    "engine": "vasp",
+                    "action": "assess",
+                    "status": "accepted",
+                    "event_id": assessment["event_id"],
+                    "recorded_at_ns": 1,
+                    "calculation_id": assessment["calculation_id"],
+                    "qualification_ceiling": "engineering_validation",
+                    "scientific_qualification_passed": True,
+                    "publication_ready": False,
+                    "assessment": assessment,
+                },
+            }
+        ],
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    task = projection.tasks[0]
+    assert task.status == "completed"
+    assert task.stages[0].status == "completed"
+    assert task.stages[0].completed == 1
+    assert projection.result_state == "engineering_only"
+    assert projection.qualification_ceiling == "engineering_validation"
+
+
+def test_accepted_assessment_without_durable_qualification_stays_review(tmp_path: Path) -> None:
+    path = rebuild_project_projection_from_authority(
+        project_root=tmp_path,
+        authority_records=[
+            {
+                "revision": 1,
+                "payload": {
+                    "task_id": "assessment",
+                    "engine": "vasp",
+                    "action": "assess",
+                    "status": "accepted",
+                    "event_id": "a" * 32,
+                    "recorded_at_ns": 1,
+                },
+            }
+        ],
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    task = projection.tasks[0]
+    assert task.status == "review"
+    assert task.stages[0].status == "review"
+    assert projection.result_state == "needs_review"
+    assert projection.qualification_ceiling == "not_qualified"
+
+
+def test_non_vasp_assessment_cannot_raise_qualification_ceiling(tmp_path: Path) -> None:
+    assessment = {
+        "action": "assess",
+        "event_id": "a" * 32,
+        "event_recorded_at_ns": 1,
+        "calculation_id": "calculation." + "b" * 64,
+        "status": "accepted",
+        "qualification_ceiling": "engineering_validation",
+        "scientific_qualification_passed": True,
+        "publication_ready": False,
+        "blockers": [],
+        "source_mode": "real.local",
+    }
+
+    path = rebuild_project_projection_from_authority(
+        project_root=tmp_path,
+        authority_records=[
+            {
+                "revision": 1,
+                "payload": {
+                    "task_id": "gaussian-assessment",
+                    "engine": "gaussian",
+                    "action": "assess",
+                    "status": "accepted",
+                    "event_id": assessment["event_id"],
+                    "recorded_at_ns": 1,
+                    "calculation_id": assessment["calculation_id"],
+                    "qualification_ceiling": "engineering_validation",
+                    "scientific_qualification_passed": True,
+                    "publication_ready": False,
+                    "assessment": assessment,
+                },
+            }
+        ],
+    )
+
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    assert projection.qualification_ceiling == "not_qualified"
+    assert projection.tasks[0].status == "review"
+
+
 def test_workbench_keeps_legacy_completed_status_separate_from_stage_response(tmp_path) -> None:
     path = record_project_operation_result(
         project_root=tmp_path,
