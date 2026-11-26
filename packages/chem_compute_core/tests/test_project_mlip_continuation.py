@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from pathlib import Path
 
 import pytest
 
@@ -56,7 +55,8 @@ def test_completed_mlip_batch_is_persisted_and_reused_without_dispatch(completed
     assert record["job_ids"] == []
     assert not record["submission_uncertain"]
     assert record["calculation_id"] is not None
-    assert not (Path(first["task_record_path"]).parent / "submit-reservation").exists()
+    from project_tasks import task_directory
+    assert not (task_directory(request)[0] / "submit-reservation").exists()
 
     for values in (request, {
         "project_root": request["project_root"], "task_id": request["task_id"], "execute": True,

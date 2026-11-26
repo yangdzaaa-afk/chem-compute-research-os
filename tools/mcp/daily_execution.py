@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
 import os
 import re
 import shutil
 import tempfile
 import time
-import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -66,14 +64,7 @@ def record_daily_execution(
         raise ValueError("daily_execution_mode_invalid")
 
     context = configured_authorization_context(arguments or {})
-    evidence_root = Path(context["evidence_root"]).resolve()
-    execution_dir = evidence_root / "daily-executions" / run_id
-    assert_no_reparse_path(evidence_root, execution_dir)
-    execution_dir.mkdir(parents=True, exist_ok=True)
-    assert_no_reparse_path(evidence_root, execution_dir)
-
     recorded_at_ns = time.time_ns()
-    receipt_path = execution_dir / f"{recorded_at_ns:020d}-{uuid.uuid4().hex}.json"
     payload: JsonDict = {
         "schema_version": "chem.compute.daily-execution.v1",
         "run_id": run_id,
@@ -84,12 +75,18 @@ def record_daily_execution(
         "execution_mode": mode,
         "recorded_at_ns": recorded_at_ns,
     }
-    with receipt_path.open("x", encoding="utf-8") as handle:
-        json.dump(payload, handle, ensure_ascii=False, allow_nan=False, sort_keys=True)
-        handle.write("\n")
-        handle.flush()
-        os.fsync(handle.fileno())
-    return {"status": "ok", "record_path": str(receipt_path), "record": payload}
+    from datetime import UTC, datetime
+
+    from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
+    from project_tasks import _task_authority_store
+
+    identity = hashlib.sha256(str(context["project_root"]).encode()).hexdigest()
+    key = DurableStateKey(scope="daily_execution", entity_id=f"{identity}:{run_id}:{recorded_at_ns}")
+    _task_authority_store(arguments or {}).compare_and_set(DurableStateWriteRequest(
+        key=key, schema_ref=payload["schema_version"], expected_revision=0,
+        payload=payload, recorded_at=datetime.now(UTC),
+    ), retain_history=False)
+    return {"status": "ok", "record_ref": f"chem-execution://{key.entity_id}", "record": payload}
 
 
 def daily_automation_mode(arguments):

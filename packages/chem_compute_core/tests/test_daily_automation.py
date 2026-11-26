@@ -542,9 +542,9 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(
     monitor_arguments, monitor_result = monitor_calls[0]
     assert monitor_arguments["codex_thread_id"] == "thread.array"
     assert monitor_result["job_ids"] == ["999_0", "999_1"]
-    assert monitor_arguments["task_record_path"] == result["task_record_paths"][0]
-    assert monitor_arguments["task_refs"] == result["task_record_paths"]
-    assert monitor_result["task_record_paths"] == result["task_record_paths"]
+    assert monitor_arguments["task_record_ref"] == result["task_record_refs"][0]
+    assert monitor_arguments["task_refs"] == result["task_record_refs"]
+    assert monitor_result["task_record_refs"] == result["task_record_refs"]
     assert result["background_monitor"]["monitor_id"] == "monitor.array"
     assert latest_task({**args, "task_id": "a"})["job_ids"] == ["999_0"]
     assert (

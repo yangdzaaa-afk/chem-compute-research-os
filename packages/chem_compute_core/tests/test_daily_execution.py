@@ -39,11 +39,9 @@ def test_daily_execution_receipt_is_external_and_redacted(tmp_path, monkeypatch)
     )
 
     assert result["status"] == "ok"
-    path = Path(result["record_path"])
-    assert path.is_file()
-    assert path.is_relative_to(evidence_root)
-    assert not path.is_relative_to(project_root)
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert result["record_ref"].startswith("chem-execution://")
+    assert not list(evidence_root.rglob("*.json"))
+    payload = result["record"]
     assert set(payload) == {
         "schema_version",
         "run_id",

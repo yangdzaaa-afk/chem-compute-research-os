@@ -5,6 +5,8 @@ description: Use when preparing, auditing, submitting, monitoring, collecting, p
 
 # Chem Gaussian Real Compute Runbook
 
+Keep the MCP `task_id` and `task_record_ref`; query existing receipts through `chem_compute_project_tasks`. Save new scientific checks on the same task using `view=annotate`, `note` and `evidence_refs`. Do not duplicate MCP replies into per-call JSON or session caches. Retain actual inputs, logs and checkpoints as files; export a review only when requested. Upload only the selected Gaussian input and its required runtime/checkpoint dependencies, keeping audit JSON and hash manifests local. Read background evidence through `events`/`snapshot` and acknowledge handled events.
+
 ## Core Rule
 
 Prefer `chem_compute_project_*` for ordinary Gaussian work. Discover domains with `chem_compute_list_servers`, inspect the live `gaussian` and `remote-cluster` schemas with `chem_compute_list_tools`, and invoke domain tools through `chem_compute_call_tool`. Generated contract docs and names in this skill are examples, not a complete live inventory. SSH/shell/scp and scheduler commands are also valid routes for a user-requested, authorized calculation when MCP is unavailable, incomplete, or blocked by MCP-specific behavior. Preserve the user's exact target, paths, actions, and resource scope; a tool blocker neither grants nor revokes authority.

@@ -24,6 +24,7 @@ if __name__ == "__main__":
         sys.path.insert(0, str(_package_source))
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import monitor_storage
 from chem_compute_vasp.fixture_replay import IONIC_SUMMARY_PATTERN, SCF_STEP_PATTERN
 from chem_compute_vasp.force_metrics import parse_force_metrics
 from chem_compute_vasp.scientific_monitor import (
@@ -187,12 +188,13 @@ def _json_bytes(value: object) -> bytes:
 
 
 def _atomic_json(path: Path, value: object) -> None:
-    temporary = path.with_name(path.name + "." + uuid.uuid4().hex)
-    with temporary.open("xb") as stream:
-        stream.write(_json_bytes(value))
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    if not isinstance(value, dict):
+        raise ValueError("monitor_storage_object_required")
+    monitor_storage.write(path.parent, path.name, value)
+
+
+def _stored_json(path: Path):
+    return monitor_storage.read(path.parent, path.name)
 
 
 @contextlib.contextmanager
@@ -364,7 +366,7 @@ def _validated_start(arguments: JsonDict) -> JsonDict:
             raise ValueError("monitor_task_refs_invalid")
     else:
         task_ref = str(
-            arguments.get("task_ref") or arguments.get("task_record_path") or ""
+            arguments.get("task_ref") or arguments.get("task_record_ref") or arguments.get("task_record_path") or ""
         ).strip()
         task_refs = [task_ref] if task_ref else []
     if any(len(value) > 4096 for value in task_refs) or sum(map(len, task_refs)) > MAX_TASK_REF_CHARS:
@@ -398,6 +400,7 @@ def _source_fingerprint() -> str:
     repo = root.parents[1]
     paths = [
         root / "project_background.py",
+        root / "monitor_storage.py",
         root / "chem_mcp_shared.py",
         root / "servers" / "authorization.py",
         root / "servers" / "remote_monitor_snapshot.py",
@@ -417,7 +420,10 @@ def _source_fingerprint() -> str:
 
 def _spawn_worker(directory: Path) -> int:
     """Start one detached worker for an already persisted monitor state."""
-    with (directory / "worker.log").open("ab", buffering=0) as log:
+    log_path = directory / "worker.log"
+    if log_path.is_file() and log_path.stat().st_size > 1_048_576:
+        os.replace(log_path, directory / "worker.log.1")
+    with log_path.open("ab", buffering=0) as log:
         options = (
             {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
             if os.name == "nt"
@@ -446,7 +452,6 @@ def _spawn_worker(directory: Path) -> int:
 
 def _append_registry_event(directory: Path, *, action: str, pid: int | None = None) -> None:
     """Append a small durable index entry; monitor state remains authoritative."""
-    registry = directory.parent / "registry.jsonl"
     with _file_lock(directory.parent / "registry.lock"):
         entry = {
             "monitor_id": directory.name,
@@ -455,10 +460,7 @@ def _append_registry_event(directory: Path, *, action: str, pid: int | None = No
             "pid": pid,
             "recorded_at": _utc_now(),
         }
-        with registry.open("ab") as stream:
-            stream.write(_json_bytes(entry))
-            stream.flush()
-            os.fsync(stream.fileno())
+        monitor_storage.registry(directory, entry)
 
 
 def recover_background_monitors(evidence_root: str | Path | None = None) -> JsonDict:
@@ -481,18 +483,20 @@ def recover_background_monitors(evidence_root: str | Path | None = None) -> Json
             candidate = project / "background-monitors"
             if candidate.is_dir() and not candidate.is_symlink():
                 roots.append(candidate)
-    if not roots:
-        return {"status": "ok", "scanned": 0, "restarted": 0}
+    candidates = set(monitor_storage.registered_directories(evidence_path))
+    for root in roots:
+        candidates.update(root.iterdir())
+        candidates.update(monitor_storage.registered_directories(root.parent))
     scanned = restarted = 0
     errors: list[str] = []
     seen: set[Path] = set()
-    for root in roots:
-        for directory in sorted(root.iterdir()):
+    for directories in (sorted(candidates),):
+        for directory in directories:
             if (
                 directory in seen
                 or not directory.is_dir()
                 or directory.is_symlink()
-                or not (directory / "state.json").is_file()
+                or _stored_json(directory / "state.json") is None
             ):
                 continue
             seen.add(directory)
@@ -513,7 +517,7 @@ def recover_background_monitors(evidence_root: str | Path | None = None) -> Json
                 # durable state write and _spawn_worker's PID receipt. During
                 # startup recovery there cannot be a surviving worker to probe.
                 if alive is not False and (
-                    process_path.exists() or process_path.is_symlink()
+                    _stored_json(process_path) is not None or process_path.is_symlink()
                 ):
                     continue
                 try:
@@ -704,8 +708,10 @@ def register_submission_monitor(arguments: JsonDict, result: JsonDict) -> JsonDi
         "project_root": str(arguments["project_root"]),
         "target": arguments.get("target"),
         "job_ids": job_ids,
-        "task_ref": result.get("task_record_path"),
-        "task_refs": result.get("task_record_paths") or ([result["task_record_path"]] if result.get("task_record_path") else []),
+        "task_ref": result.get("task_record_ref") or result.get("task_record_path"),
+        "task_refs": result.get("task_record_refs") or result.get("task_record_paths") or [
+            result[key] for key in ("task_record_ref", "task_record_path") if result.get(key)
+        ],
         "codex_thread_id": arguments.get("codex_thread_id") or current_sdk_monitor_thread() or "",
         "poll_seconds": arguments.get("monitor_poll_seconds", 60),
         "max_seconds": arguments.get("monitor_max_seconds", 86400),
@@ -739,22 +745,18 @@ def register_submission_monitor(arguments: JsonDict, result: JsonDict) -> JsonDi
 
 def _load_wakeup_receipts(directory: Path) -> list[JsonDict]:
     path = directory / "wakeup_receipts.jsonl"
-    if not path.is_file():
-        return []
-    receipts = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    receipts = monitor_storage.rows(directory, "delivery:")
+    for line in (path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []):
         with contextlib.suppress(json.JSONDecodeError):
             value = json.loads(line)
             if isinstance(value, dict):
                 receipts.append(value)
-    return receipts
+    unique = {hashlib.sha256(_json_bytes(item)).hexdigest(): item for item in receipts}
+    return sorted(unique.values(), key=lambda item: str(item.get("recorded_at") or item.get("attempted_at") or ""))
 
 
 def _append_wakeup_receipt(directory: Path, receipt: JsonDict) -> None:
-    with (directory / "wakeup_receipts.jsonl").open("ab") as stream:
-        stream.write(_json_bytes(receipt))
-        stream.flush()
-        os.fsync(stream.fileno())
+    monitor_storage.write(directory, "delivery:" + str(time.time_ns()) + ":" + uuid.uuid4().hex, receipt)
 
 
 def _codex_wakeup_message(
@@ -784,7 +786,7 @@ def _codex_wakeup_message(
         f"event_id: {', '.join(event_ids)}; 类型: {', '.join(event_types)}。"
         f"target: {target}; job_ids: {', '.join(job_ids)}。"
         f"项目目录: {project_root}; 任务记录: {task_reference_text}; 本地证据目录: {evidence_directory}。"
-        "请从该目录的 events.jsonl 定位事件, 校验对应不可变 snapshot-<sha256>.json 并复核当前作业状态。"
+        "请调用后台监视工具 action=events 和 action=snapshot 读取数据库事件与哈希核验的证据, 复核当前作业状态。"
         f"{engine_instruction}遵循原会话中的最新用户指令与授权。"
         "后台监视器自身只读, 不执行任何后续计算操作。处理完成或遇到阻塞后 acknowledge 对应 event_id。"
     )
@@ -988,9 +990,9 @@ def _finish_delivery_if_settled(
 
 def _read_state(directory: Path) -> JsonDict:
     state_path = directory / "state.json"
-    if not state_path.is_file() or state_path.is_symlink():
+    state = _stored_json(state_path)
+    if state is None or state_path.is_symlink():
         raise ValueError("monitor_not_found")
-    state = json.loads(state_path.read_text(encoding="utf-8"))
     if state.get("schema_version") != MONITOR_SCHEMA:
         raise ValueError("monitor_state_version_unsupported")
     return state
@@ -1017,10 +1019,10 @@ def _windows_pid_is_alive(pid: int) -> bool | None:
 
 def _worker_is_alive(directory: Path) -> bool | None:
     process_path = directory / "process.json"
-    if not process_path.is_file() or process_path.is_symlink():
+    process = _stored_json(process_path)
+    if process is None or process_path.is_symlink():
         return None
     try:
-        process = json.loads(process_path.read_text(encoding="utf-8"))
         pid = int(process["pid"])
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         return False
@@ -1089,11 +1091,7 @@ def _refresh_worker_state(directory: Path, state: JsonDict) -> JsonDict:
         "handled": False,
     }
     latest_path = directory / "latest_snapshot.json"
-    latest_snapshot = (
-        json.loads(latest_path.read_text(encoding="utf-8"))
-        if latest_path.is_file() and not latest_path.is_symlink()
-        else None
-    )
+    latest_snapshot = _stored_json(latest_path)
     if latest_snapshot is not None:
         event["snapshot_sha256"] = hashlib.sha256(_json_bytes(latest_snapshot)).hexdigest()
         _append_event(directory, event, latest_snapshot)
@@ -1114,15 +1112,14 @@ def _refresh_worker_state(directory: Path, state: JsonDict) -> JsonDict:
 
 def _load_events(directory: Path, *, limit: int = 100) -> list[JsonDict]:
     path = directory / "events.jsonl"
-    if not path.is_file():
-        return []
-    rows = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]:
+    rows = monitor_storage.rows(directory, "event:")
+    known = {item.get("event_id") for item in rows}
+    for line in (path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []):
         try:
             item = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(item, dict):
+        if isinstance(item, dict) and item.get("event_id") not in known:
             rows.append(item)
     handled = set()
     receipts = directory / "handled.jsonl"
@@ -1133,34 +1130,33 @@ def _load_events(directory: Path, *, limit: int = 100) -> list[JsonDict]:
                 if isinstance(item, dict) and item.get("event_id"):
                     handled.add(str(item["event_id"]))
     for item in rows:
-        item["handled"] = item.get("event_id") in handled
-    return rows
+        item["handled"] = item.get("handled", False) or item.get("event_id") in handled
+    return sorted(rows, key=lambda item: (
+        str(item.get("observed_at") or ""), item.get("recorded_at_ns", 0),
+        str(item.get("event_id") or ""),
+    ))[-limit:]
 
 
 def _append_event(
     directory: Path, event: JsonDict, snapshot: JsonDict | None = None
 ) -> bool:
-    path = directory / "events.jsonl"
     with _file_lock(directory / "events.lock"):
         existing = _load_events(directory, limit=10000)
         dedupe_key = event["dedupe_key"]
         if any(item.get("dedupe_key") == dedupe_key for item in existing):
             return False
+        event["recorded_at_ns"] = time.time_ns()
         if snapshot is not None:
             actual_sha256 = hashlib.sha256(_json_bytes(snapshot)).hexdigest()
             if actual_sha256 != event.get("snapshot_sha256"):
                 raise ValueError("monitor_event_snapshot_hash_mismatch")
             snapshot_name = f"snapshot-{event['snapshot_sha256']}.json"
-            snapshot_path = directory / snapshot_name
-            if snapshot_path.is_symlink():
-                raise ValueError("monitor_snapshot_symlink_forbidden")
-            if not snapshot_path.exists():
-                _atomic_json(snapshot_path, snapshot)
-            event["snapshot_path"] = snapshot_name
-        with path.open("ab") as stream:
-            stream.write(_json_bytes(event))
-            stream.flush()
-            os.fsync(stream.fileno())
+            monitor_storage.write(directory, snapshot_name, snapshot, immutable=True)
+            event.pop("snapshot_path", None)
+            event["snapshot_ref"] = "chem-monitor://" + directory.name + "/" + event["snapshot_sha256"]
+        else:
+            event.pop("snapshot_path", None)
+        monitor_storage.write(directory, "event:" + event["event_id"], event, immutable=True)
     return True
 
 
@@ -1700,7 +1696,10 @@ def monitor_tick(
     now: float | None = None,
 ) -> JsonDict:
     now = time.time() if now is None else now
-    if state.get("stop_requested") is True or (directory / "stop").exists():
+    if (
+        state.get("stop_requested") is True or (directory / "stop").exists()
+        or (_stored_json(directory / "state.json") or {}).get("stop_requested")
+    ):
         state.update(status="stopped", stop_requested=True, updated_at=_utc_now())
         return state
     if state.get("status") == "delivery_pending":
@@ -1713,11 +1712,7 @@ def monitor_tick(
     )
     if now >= float(state["deadline"]):
         latest_path = directory / "latest_snapshot.json"
-        latest_snapshot = (
-            json.loads(latest_path.read_text(encoding="utf-8"))
-            if latest_path.is_file() and not latest_path.is_symlink()
-            else None
-        )
+        latest_snapshot = _stored_json(latest_path)
         event = {
             "event_id": uuid.uuid4().hex,
             "monitor_id": str(state["monitor_id"]),
@@ -2037,11 +2032,7 @@ def _sdk_resume_thread(state: JsonDict) -> str | None:
 def _block_changed_worker(directory: Path, state: JsonDict) -> None:
     error = "worker_source_changed"
     latest_path = directory / "latest_snapshot.json"
-    latest_snapshot = (
-        json.loads(latest_path.read_text(encoding="utf-8"))
-        if latest_path.is_file() and not latest_path.is_symlink()
-        else None
-    )
+    latest_snapshot = _stored_json(latest_path)
     event = {
         "event_id": uuid.uuid4().hex,
         "monitor_id": str(state["monitor_id"]),
@@ -2104,17 +2095,17 @@ def run_worker(directory: Path) -> None:
                     return
                 interval = int(state["settings"]["poll_seconds"])
                 for _ in range(interval):
-                    if (directory / "stop").exists() or time.time() >= float(state["deadline"]):
+                    if (
+                        (directory / "stop").exists()
+                        or (_stored_json(directory / "state.json") or {}).get("stop_requested")
+                        or time.time() >= float(state["deadline"])
+                    ):
                         break
                     time.sleep(1)
         except BaseException as exc:
             error = f"worker_crash:{type(exc).__name__}"
             latest_path = directory / "latest_snapshot.json"
-            latest_snapshot = (
-                json.loads(latest_path.read_text(encoding="utf-8"))
-                if latest_path.is_file() and not latest_path.is_symlink()
-                else None
-            )
+            latest_snapshot = _stored_json(latest_path)
             event = {
                 "event_id": uuid.uuid4().hex,
                 "monitor_id": str(state["monitor_id"]),
@@ -2169,7 +2160,7 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
                     "monitor_status": state.get("status"),
                     "can_promote_to_success": False,
                 }
-            if alive is not False and (directory / "process.json").is_file():
+            if alive is not False and _stored_json(directory / "process.json") is not None:
                 return {
                     "status": "already_running" if alive else "worker_status_unknown",
                     "monitor_id": monitor_id,
@@ -2196,7 +2187,7 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
             "monitor": state,
             "recent_events": _load_events(directory, limit=10),
             "recent_wakeups": _load_wakeup_receipts(directory)[-10:],
-            "latest_snapshot_path": str(directory / "latest_snapshot.json") if (directory / "latest_snapshot.json").exists() else None,
+            "latest_snapshot_ref": "chem-monitor://" + monitor_id + "/latest",
             "can_promote_to_success": False,
         }
     if action == "events":
@@ -2223,15 +2214,15 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
                 "details": event.get("details") or {},
                 "can_promote_to_success": False,
             }
-        snapshot_name = str(event.get("snapshot_path") or "")
+        snapshot_name = str(event.get("snapshot_path") or f"snapshot-{expected_hash}.json")
         snapshot_path = directory / snapshot_name
         if snapshot_path.parent != directory or not re.fullmatch(
             r"snapshot-[0-9a-f]{64}\.json", snapshot_name
         ):
             raise ValueError("monitor_snapshot_path_invalid")
-        if not snapshot_path.is_file() or snapshot_path.is_symlink():
+        snapshot = _stored_json(snapshot_path)
+        if snapshot is None or snapshot_path.is_symlink():
             raise ValueError("monitor_snapshot_missing")
-        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
         digest = hashlib.sha256(_json_bytes(snapshot)).hexdigest()
         if digest != expected_hash:
             raise ValueError("monitor_snapshot_hash_mismatch")
@@ -2243,6 +2234,7 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     if action == "acknowledge":
+        legacy_worker = monitor_storage.legacy_worker_storage(directory)
         event_ids = [str(value) for value in arguments.get("event_ids") or []]
         if not event_ids or len(event_ids) > 100 or len(event_ids) != len(set(event_ids)):
             raise ValueError("monitor_event_ids_required_or_invalid")
@@ -2251,18 +2243,15 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
         if unknown:
             raise ValueError("monitor_event_id_unknown")
         with _file_lock(directory / "handled.lock"):
-            path = directory / "handled.jsonl"
-            existing = {
-                str(item.get("event_id"))
-                for item in _load_events(directory, limit=10000)
-                if item.get("handled")
-            }
-            with path.open("ab") as stream:
-                for event_id in event_ids:
-                    if event_id not in existing:
-                        stream.write(_json_bytes({"event_id": event_id, "handled_at": _utc_now()}))
-                stream.flush()
-                os.fsync(stream.fileno())
+            for event in _load_events(directory, limit=10000):
+                if event["event_id"] in event_ids and not event.get("handled"):
+                    event.update(handled=True, handled_at=_utc_now())
+                    monitor_storage.write(directory, "event:" + event["event_id"], event)
+                    if legacy_worker:
+                        with (directory / "handled.jsonl").open("a", encoding="utf-8") as handle:
+                            handle.write(json.dumps({
+                                "event_id": event["event_id"], "handled_at": event["handled_at"],
+                            }) + "\n")
         return {"status": "acknowledged", "monitor_id": monitor_id, "event_ids": event_ids}
     if action == "stop":
         if state.get("status") in {
@@ -2270,9 +2259,12 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
             "failed", "blocked",
         }:
             return {"status": state.get("status"), "monitor_id": monitor_id, "stop_requested": False}
-        (directory / "stop").touch(exist_ok=True)
+        legacy_worker = monitor_storage.legacy_worker_storage(directory)
         state.update(status="stop_requested", stop_requested=True, updated_at=_utc_now())
-        _atomic_json(directory / "state.json", state)
+        if legacy_worker:
+            (directory / "stop").touch(exist_ok=True)
+        else:
+            _atomic_json(directory / "state.json", state)
         return {"status": "stop_requested", "monitor_id": monitor_id, "remote_job_touched": False}
     raise ValueError("monitor_action_invalid")
 

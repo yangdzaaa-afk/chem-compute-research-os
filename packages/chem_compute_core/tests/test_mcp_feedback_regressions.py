@@ -305,6 +305,9 @@ def test_mcp001_whole_node_queues_across_partitions_and_uses_allocated_cpus(dail
     stub = tmp_path / launcher
     stub.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$RANKS_OUTPUT\"\n")
     stub.chmod(0o755)
+    executable = tmp_path / "vasp_std"
+    executable.write_text("#!/bin/bash\nexit 0\n")
+    executable.chmod(0o755)
     output = tmp_path / "ranks.txt"
     executed = subprocess.run(["bash", "-c", script], env={
         **os.environ, "PATH": str(tmp_path) + ":" + os.environ["PATH"],

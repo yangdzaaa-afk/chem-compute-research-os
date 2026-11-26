@@ -100,5 +100,5 @@ def neb_input_identity_matches(identity, contents):
     return all(
         isinstance(identity.get(name), dict)
         and identity[name].get("sha256") == hashlib.sha256(data).hexdigest()
-        for name, data in contents.items()
+        for name, data in contents.items() if name != "neb-path.json"
     )

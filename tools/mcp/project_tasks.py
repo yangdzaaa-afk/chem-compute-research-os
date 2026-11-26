@@ -22,6 +22,16 @@ from servers.authorization import (
     assert_no_reparse_path,
     configured_authorization_context,
 )
+from task_record_storage import (
+    EVENT_SCHEMA,
+    apply_record_changes,
+    meaningful_task_change,
+    parse_task_record_ref,
+    stored_result,
+    task_event,
+    task_record_receipt,
+    task_record_ref,
+)
 
 CONTEXT_FIELDS = (
     "engine",
@@ -51,6 +61,8 @@ CONTEXT_FIELDS = (
     "reviewed_slurm_script_sha256",
     "authorized_nodes",
     "scientific_spec",
+    "candidate_source",
+    "neb_path",
     "remote_input_sources",
     "expected_remote_hashes",
     "restart_files",
@@ -350,7 +362,7 @@ def _result_failure_diagnosis(result: JsonDict) -> object:
 def _calculation_id(record: JsonDict) -> str | None:
     """Derive a display reference from recorded computation facts, never a call ID."""
     context = record.get("context") or {}
-    inputs = _authority_payload(record)["input_identity"]
+    inputs = _safe_input_identity(record)
     jobs = sorted({str(value) for value in record.get("job_ids", [])})
     batch = record.get("mlip_batch") or {}
     if not jobs and not inputs and not batch:
@@ -588,6 +600,7 @@ def _authority_payload(record: JsonDict) -> JsonDict:
     background_monitor = _safe_background_monitor(record.get("background_monitor"))
     if background_monitor is not None:
         payload["background_monitor"] = background_monitor
+    payload["record"] = deepcopy(record)
     return payload
 
 
@@ -601,7 +614,10 @@ def _authority_recorded_at(record: JsonDict) -> datetime:
     return datetime.now(UTC)
 
 
-def _persist_task_authority(arguments: JsonDict, record: JsonDict) -> dict[str, object]:
+def _persist_task_authority(
+    arguments: JsonDict, record: JsonDict, *, history_payload: JsonDict | None = None,
+    retain_history: bool = True,
+) -> dict[str, object]:
     """Persist the latest safe task state with stale-event protection."""
     from chem_compute_core.durable_state import DurableStateWriteRequest
 
@@ -622,7 +638,9 @@ def _persist_task_authority(arguments: JsonDict, record: JsonDict) -> dict[str, 
         payload=payload,
         recorded_at=_authority_recorded_at(record),
     )
-    receipt = store.compare_and_set(request)
+    receipt = store.compare_and_set(
+        request, retain_history=retain_history, history_payload=history_payload
+    )
     if receipt.status.value == "conflict":
         latest = store.read(key)
         latest_event_ns = int((latest.payload if latest else {}).get("event_recorded_at_ns") or 0)
@@ -635,7 +653,9 @@ def _persist_task_authority(arguments: JsonDict, record: JsonDict) -> dict[str, 
             payload=payload,
             recorded_at=_authority_recorded_at(record),
         )
-        receipt = store.compare_and_set(retry)
+        receipt = store.compare_and_set(
+            retry, retain_history=retain_history, history_payload=history_payload
+        )
     if receipt.status.value == "conflict":
         raise ValueError("task_authority_revision_conflict")
     return {"status": receipt.status.value, "revision": receipt.current_revision}
@@ -699,6 +719,11 @@ def latest_task(arguments: JsonDict) -> JsonDict | None:
     )
     if authority:
         payload = authority["payload"]
+        full_record = payload.get("record")
+        if isinstance(full_record, dict):
+            if full_record.get("project_root") != str(project):
+                raise ValueError("task_record_project_mismatch")
+            return deepcopy(full_record)
         event_id = payload.get("event_id")
         timestamp = payload.get("event_recorded_at_ns")
         if (
@@ -708,17 +733,23 @@ def latest_task(arguments: JsonDict) -> JsonDict | None:
             or timestamp <= 0
         ):
             raise ValueError("task_authority_event_identity_invalid")
-        filename = f"{timestamp:020d}-{event_id}.json"
-        path = directory / filename
-        if not path.exists() and not path.is_symlink():
-            raise ValueError("task_authority_event_missing")
         digest = payload.get("event_sha256")
         if digest and (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
             raise ValueError("task_authority_event_integrity")
-        record = _read_task_record(path, project, expected_sha256=digest or None)
+        record = _read_imported_task_event(arguments, event_id, project, expected_sha256=digest)
+        if record is None:
+            filename = f"{timestamp:020d}-{event_id}.json"
+            path = directory / filename
+            if not path.exists() and not path.is_symlink():
+                raise ValueError("task_authority_event_missing")
+            record = _read_task_record(path, project, expected_sha256=digest or None)
         if not digest and record.get("authority_schema"):
             raise ValueError("task_authority_event_integrity")
-        if record.get("event_id") != event_id or record.get("task_id") != directory.name:
+        if (
+            record.get("event_id") != event_id
+            or record.get("task_id") != directory.name
+            or record.get("recorded_at_ns") != timestamp
+        ):
             raise ValueError("task_authority_event_identity_invalid")
         return record
     files = heapq.nlargest(1, directory.glob("*.json"))
@@ -731,6 +762,74 @@ def latest_task(arguments: JsonDict) -> JsonDict | None:
     return record
 
 
+def _read_imported_task_event(
+    arguments: JsonDict, event_id: str, project: Path, *, expected_sha256: str | None = None
+) -> JsonDict | None:
+    """Resolve compact legacy authority from archived database bytes first."""
+    from chem_compute_core.durable_state import DurableStateKey
+    from task_record_migration import read_imported_document
+
+    key = _task_authority_key(arguments)
+    legacy = _task_authority_store(arguments, read_only=True).read(
+        DurableStateKey(scope="daily_task_legacy_event", entity_id=key.entity_id + ":" + event_id)
+    )
+    if legacy is None:
+        return None
+    raw = read_imported_document(arguments, legacy.payload["source_path"])
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != legacy.payload["source_sha256"] or (expected_sha256 and digest != expected_sha256):
+        raise ValueError("task_authority_event_integrity")
+    record = _task_record_for_project(json.loads(raw), project)
+    if (
+        record.get("event_id") != event_id
+        or record.get("task_id") != key.entity_id.split(":", 1)[1]
+        or record.get("recorded_at_ns") != legacy.payload["recorded_at_ns"]
+    ):
+        raise ValueError("task_authority_event_identity_invalid")
+    return record
+
+
+def read_task_record(reference: str, arguments: JsonDict) -> JsonDict:
+    """Read a database reference or an existing legacy file without exporting."""
+    project = Path(configured_authorization_context(arguments)["project_root"]).resolve()
+    if not reference.startswith("chem-task://"):
+        if Path(reference).is_file():
+            return _read_task_record(Path(reference), project)
+        from task_record_migration import read_imported_document
+
+        return _task_record_for_project(json.loads(read_imported_document(arguments, reference)), project)
+    task_id, event_id = parse_task_record_ref(reference, str(project))
+    values = {**arguments, "task_id": task_id}
+    current = latest_task(values)
+    if current and (event_id is None or current.get("event_id") == event_id):
+        return current
+    key = _task_authority_key(values)
+    legacy = _read_imported_task_event(values, str(event_id), project)
+    if legacy is not None:
+        return legacy
+    reconstructed: JsonDict = {}
+    for event in _task_authority_store(values, read_only=True).read_history(_task_authority_key(values)):
+        payload = event.payload
+        if payload.get("version") == EVENT_SCHEMA:
+            previous_event_id = payload.get("previous_event_id")
+            if (
+                not reconstructed
+                and previous_event_id
+                and previous_event_id != payload.get("event_id")
+            ):
+                # A migrated task starts native deltas from its archived legacy record.
+                reconstructed = read_task_record(
+                    f"chem-task://{key.entity_id.replace(':', '/')}/{previous_event_id}",
+                    values,
+                )
+            reconstructed = apply_record_changes(reconstructed, payload["changes"])
+        elif isinstance(payload.get("record"), dict):
+            reconstructed = deepcopy(payload["record"])
+        if reconstructed.get("event_id") == event_id:
+            return reconstructed
+    raise ValueError("task_record_missing")
+
+
 def _read_task_record(
     path: Path, project: Path | None, *, expected_sha256: str | None = None
 ) -> JsonDict:
@@ -741,11 +840,20 @@ def _read_task_record(
         raise ValueError("task_record_invalid")
     if expected_sha256 is not None and hashlib.sha256(data).hexdigest() != expected_sha256:
         raise ValueError("task_authority_event_integrity")
-    record = json.loads(data)
+    return _task_record_for_project(json.loads(data), project)
+
+
+def _task_record_for_project(record: object, project: Path | None) -> JsonDict:
+    """Keep legacy same-directory aliases readable after the source file is removed."""
     if not isinstance(record, dict):
         raise ValueError("task_record_invalid")
     if project is not None and record.get("project_root") != str(project):
-        raise ValueError("task_record_project_mismatch")
+        source_project = Path(record.get("project_root") or "")
+        if not source_project.is_dir() or not source_project.samefile(project):
+            raise ValueError("task_record_project_mismatch")
+        # Case-insensitive volumes can have historical spellings of the same root.
+        record["project_root"] = str(project)
+        record["project_root_sha256"] = hashlib.sha256(str(project).encode()).hexdigest()
     return record
 
 
@@ -788,6 +896,16 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     directory, project = task_directory(arguments)
     directory.mkdir(parents=True, exist_ok=True)
     previous = latest_task(arguments) or {}
+    result = stored_result(result)
+    if "failure_diagnosis" in result:
+        result["failure_diagnosis"] = _safe_failure_diagnosis(
+            result["failure_diagnosis"], job_ids=result.get("job_ids") or previous.get("job_ids", [])
+        )
+    if isinstance(result.get("details"), dict) and "failure_diagnosis" in result["details"]:
+        result["details"]["failure_diagnosis"] = _safe_failure_diagnosis(
+            result["details"]["failure_diagnosis"],
+            job_ids=result.get("job_ids") or previous.get("job_ids", []),
+        )
     prepared_inputs = (action == "prepare" and not result.get("blockers")) or (
         action == "submit"
         and (result.get("prepare_stages") or {}).get("readback_verified") is True
@@ -877,6 +995,9 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         ),
         "input_identity": identity,
     }
+    for key in ("operation_results", "supplements", "last_observation", "last_queried_at_ns"):
+        if key in previous:
+            record[key] = deepcopy(previous[key])
     record["blockers"] = _safe_authority_messages(result.get("blockers"))
     record["warnings"] = _safe_authority_messages(result.get("warnings"))
     record["next_actions"] = _safe_authority_messages(result.get("next_actions"))
@@ -1118,16 +1239,41 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     ):
         stage = previous_stage
     record["lifecycle_stage"] = stage
+    if action == "supplement":
+        record["supplements"] = {
+            **previous.get("supplements", {}),
+            record["event_id"]: {
+                "recorded_at_ns": record["recorded_at_ns"],
+                "note": result["note"],
+                "evidence_refs": result.get("evidence_refs", []),
+                "codex_thread_id": thread_id,
+            },
+        }
     _record_input_revision(record, previous, arguments.get("input_revision_reason"))
-    path = directory / f"{record['recorded_at_ns']:020d}-{record['event_id']}.json"
-    event_bytes = json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
-    with path.open("xb") as handle:
-        handle.write(event_bytes)
-        handle.flush()
-        os.fsync(handle.fileno())
-    record["event_sha256"] = hashlib.sha256(event_bytes).hexdigest()
-    _persist_task_authority(arguments, record)
-    return str(path)
+    meaningful = meaningful_task_change(previous, record, result)
+    if action in {"status", "reconcile"}:
+        record["last_queried_at_ns"] = time.time_ns()
+        record["last_observation"] = deepcopy(result)
+    else:
+        record["operation_results"] = {
+            **previous.get("operation_results", {}), action: deepcopy({
+                key: value for key, value in result.items()
+                if not key.startswith("_") and key not in {"task_card", "preparation_plan", "input_identity"}
+            }),
+        }
+    if not meaningful:
+        for key in ("event_id", "recorded_at_ns", "action"):
+            record[key] = previous[key]
+        if record.get("status") in {"block", "blocked", "denied"}:
+            record["repeat_count"] = int(previous.get("repeat_count") or 1) + 1
+            record["last_repeated_at_ns"] = time.time_ns()
+    # The first database event is self-contained even when upgrading a legacy task.
+    old = previous if (read_task_authority(arguments) or {}).get("payload", {}).get("record") else {}
+    _persist_task_authority(
+        arguments, record, retain_history=meaningful,
+        history_payload=task_event(record, old) if meaningful else None,
+    )
+    return task_record_ref(record)
 
 
 def hydrate_task(
@@ -1663,7 +1809,7 @@ def project_task_call(handler):
                 ):
                     reservation.unlink(missing_ok=True)
             try:
-                result["task_record_path"] = save_task_event(
+                reference = save_task_event(
                     hydrated,
                     action=action,
                     result=outcome,
@@ -1671,9 +1817,9 @@ def project_task_call(handler):
                     if action in {"prepare", "status", "collect", "analyze", "assess"}
                     else None,
                 )
-                saved = _read_task_record(
-                    Path(result["task_record_path"]), Path(hydrated["project_root"]).resolve()
-                )
+                result.update(task_record_receipt(reference))
+                saved = read_task_record(reference, hydrated)
+                result["task_id"] = saved["task_id"]
                 result["calculation_id"] = _calculation_id(saved)
                 if action != "prepare" or not result.get("input_identity"):
                     result["input_identity"] = _safe_input_identity(saved)
@@ -1707,13 +1853,13 @@ def project_task_call(handler):
                         analysis_id=None,
                     )
                     result["blockers"] = [*(result.get("blockers") or []), str(exc)]
-            if action == "submit" and result.get("task_record_path") and not result.get(
+            if action == "submit" and (result.get("task_record_ref") or result.get("task_record_path")) and not result.get(
                 "recording_error"
             ):
                 monitor_arguments = {
                     **_submission_request_arguments(hydrated),
                     **background_monitor_options,
-                    "task_record_path": result["task_record_path"],
+                    **{key: result[key] for key in ("task_record_ref", "task_record_path") if key in result},
                 }
                 try:
                     from project_background import register_submission_monitor
@@ -1746,7 +1892,8 @@ def project_task_call(handler):
                             or monitor_state.get("monitor_id")
                         )
                     ):
-                        submission_record_path = str(result["task_record_path"])
+                        record_field = "task_record_ref" if result.get("task_record_ref") else "task_record_path"
+                        submission_record_path = str(result[record_field])
                         current = latest_task(hydrated)
                         submitted_jobs = result.get("job_ids") or (
                             [str(result["job_id"])] if result.get("job_id") else []
@@ -1773,8 +1920,8 @@ def project_task_call(handler):
                                 "background_monitor": monitor_state,
                             }
                             try:
-                                result["submission_task_record_path"] = submission_record_path
-                                result["task_record_path"] = save_task_event(
+                                result["submission_" + record_field] = submission_record_path
+                                result[record_field] = save_task_event(
                                     monitor_arguments,
                                     action=(
                                         "monitor_registered"
@@ -1788,7 +1935,7 @@ def project_task_call(handler):
                                 )
                                 result["background_monitor_recording"] = {"status": "saved"}
                             except (ValueError, OSError) as exc:
-                                result["task_record_path"] = submission_record_path
+                                result[record_field] = submission_record_path
                                 result["background_monitor_recording"] = {
                                     "status": "failed",
                                     "reason": str(exc),
@@ -1888,14 +2035,71 @@ def project_task_tools(executor, *, facade=None):
     def listing(arguments):
         if arguments.get("view") == "compact":
             return compact_context(arguments)
+        if arguments.get("record_ref"):
+            if arguments["record_ref"].startswith("chem-file://"):
+                from task_record_migration import read_imported_document
+
+                raw = read_imported_document(arguments, arguments["record_ref"])
+                try:
+                    document = json.loads(raw)
+                except json.JSONDecodeError:
+                    document = [json.loads(line) for line in raw.splitlines() if line.strip()]
+                return {"status": "ok", "record_ref": arguments["record_ref"], "record": document}
+            if not arguments["record_ref"].startswith("chem-task://"):
+                return {
+                    "status": "ok", "record_ref": arguments["record_ref"],
+                    "record": read_task_record(arguments["record_ref"], arguments),
+                }
+            project = str(Path(configured_authorization_context(arguments)["project_root"]).resolve())
+            task_id, _ = parse_task_record_ref(arguments["record_ref"], project)
+            arguments = {**arguments, "task_id": task_id}
         summary = arguments.get("view") == "summary"
         if arguments.get("task_id"):
-            record = latest_task(arguments)
+            record = (
+                read_task_record(arguments["record_ref"], arguments)
+                if arguments.get("record_ref") else latest_task(arguments)
+            )
             if not record:
                 return blocked("task_record_missing")
+            if arguments.get("view") == "annotate":
+                note = str(arguments.get("note") or "").strip()
+                if not note:
+                    return blocked("task_note_required")
+                reference = save_task_event(arguments, action="supplement", result={
+                    "status": record["status"], "note": note,
+                    "evidence_refs": arguments.get("evidence_refs") or [],
+                }, expected_record=record, expected_event_id=record["event_id"])
+                return {"status": "recorded", "task_id": record["task_id"], **task_record_receipt(reference)}
+            if arguments.get("view") == "export":
+                path = Path(arguments.get("export_path") or "")
+                if not path.is_absolute():
+                    return blocked("task_export_absolute_path_required")
+                write_new_bytes(path, json.dumps(record, ensure_ascii=False, indent=2).encode())
+                return {"status": "exported", "task_id": record["task_id"], "task_record_path": str(path)}
+            if arguments.get("view") == "history":
+                events = _task_authority_store(arguments, read_only=True).read_history(
+                    _task_authority_key(arguments)
+                )
+                legacy = _task_authority_store(arguments, read_only=True).read_scope(
+                    "daily_task_legacy_event", entity_prefix=_task_authority_key(arguments).entity_id+":"
+                )
+                combined = {entry.payload["event_id"]: dict(entry.payload) for entry in [*events, *legacy]}
+                ordered = sorted(combined.values(), key=lambda item: item.get("recorded_at_ns") or item.get("event_recorded_at_ns") or 0)
+                return {
+                    "status": "ok", "task_id": record["task_id"],
+                    "task_record_ref": task_record_ref(record, current=True),
+                    "events": ordered[-int(arguments.get("limit", 20)):],
+                    "total": len(ordered),
+                }
+            from task_record_migration import related_documents
+
             return {
                 "status": "ok",
+                "task_id": record["task_id"],
+                "task_record_ref": task_record_ref(record, current=True),
                 "task": record if arguments.get("view") == "full" else task_recovery_card(record),
+                **({"related_records": related_documents(arguments)}
+                   if arguments.get("view") == "full" else {}),
                 "history_is_authorization": False,
             }
         context = configured_authorization_context(arguments)
@@ -1904,11 +2108,19 @@ def project_task_tools(executor, *, facade=None):
         if limit < 1:
             return blocked("limit_invalid")
         records = []
+        if _task_authority_available(arguments):
+            for entry in read_task_authority_scope(arguments, read_only=True):
+                record = entry["payload"].get("record")
+                if not isinstance(record, dict):
+                    record = latest_task({**arguments, "task_id": entry["payload"]["task_id"]})
+                if record:
+                    records.append(record)
+        seen = {record["task_id"] for record in records}
         if root.exists():
             for directory in root.iterdir():
                 if len(records) >= 1000:
                     return blocked("task_index_scan_limit_exceeded")
-                if directory.is_dir() and not directory.is_symlink():
+                if directory.is_dir() and not directory.is_symlink() and directory.name not in seen:
                     record = latest_task({**arguments, "task_id": directory.name})
                     if record:
                         records.append(record)
@@ -2433,7 +2645,7 @@ def project_task_tools(executor, *, facade=None):
             "task_id": new_id,
             "workdir": str(destination),
             "remote_workdir": remote,
-            "task_record_path": receipt,
+            **task_record_receipt(receipt),
             "submission_performed": False,
             "message": "已在新目录恢复原始输入。提交时仍会重新检查许可、资源和远端输入。",
         }
@@ -2493,7 +2705,11 @@ def project_task_tools(executor, *, facade=None):
                 {
                     "project_root": {"type": "string"},
                     "task_id": {"type": "string", "minLength": 1},
-                    "view": {"type": "string", "enum": ["summary", "full", "compact"]},
+                    "record_ref": {"type": "string"},
+                    "view": {"type": "string", "enum": ["summary", "full", "history", "compact", "annotate", "export"]},
+                    "note": {"type": "string", "maxLength": 100000},
+                    "evidence_refs": {"type": "array", "items": {"type": "string"}, "maxItems": 100},
+                    "export_path": {"type": "string", "description": "Only for an explicitly requested export."},
                     "session_id": {
                         "type": "string", "maxLength": 128,
                         "description": "Exact Codex session identity used only by view=compact.",

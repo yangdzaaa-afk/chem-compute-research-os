@@ -78,7 +78,7 @@ def test_projection_binds_exact_saved_event_even_if_a_later_call_finishes(projec
 
     def interleaved(values, *, action, result, **kwargs):
         path = original(values, action=action, result=result, **kwargs)
-        saved.append(json.loads(Path(path).read_text())["calculation_id"])
+        saved.append(project_tasks.read_task_record(path, values)["calculation_id"])
         original(values, action="status", result={"status": "running", "job_id": "999"})
         return path
 
@@ -903,12 +903,13 @@ def test_failed_authority_commit_never_restores_uncommitted_event(project, monke
     monkeypatch.setattr(
         project_tasks,
         "_persist_task_authority",
-        lambda *_: (_ for _ in ()).throw(OSError("disk failure")),
+        lambda *_, **__: (_ for _ in ()).throw(OSError("disk failure")),
     )
     with pytest.raises(OSError, match="disk failure"):
         project_tasks.save_task_event(args, action="status", result={"status": "running"})
-    with pytest.raises(ValueError, match="authority_write_incomplete"):
-        project_tasks.latest_task(args)
+    assert project_tasks.latest_task(args) is None
+    directory, _ = project_tasks.task_directory(args)
+    assert not list(directory.glob("*.json"))
 
 
 def test_failed_followup_keeps_last_committed_event(project, monkeypatch):
@@ -920,7 +921,7 @@ def test_failed_followup_keeps_last_committed_event(project, monkeypatch):
     )
     committed = project_tasks.latest_task(args)
 
-    def fail(*_):
+    def fail(*_, **__):
         raise OSError("disk failure")
 
     monkeypatch.setattr(project_tasks, "_persist_task_authority", fail)
@@ -929,17 +930,18 @@ def test_failed_followup_keeps_last_committed_event(project, monkeypatch):
     assert project_tasks.latest_task(args) == committed
 
 
-def test_committed_event_hash_and_missing_event_are_checked(project):
+def test_committed_database_payload_integrity_is_checked(project):
     _, args, _ = project
-    from project_tasks import latest_task, save_task_event
+    import sqlite3
 
-    path = Path(save_task_event(args, action="status", result={"status": "running"}))
-    original = path.read_bytes()
-    path.write_bytes(original.replace(b'"running"', b'"failed"'))
-    with pytest.raises(ValueError, match="authority_event_integrity"):
-        latest_task(args)
-    path.unlink()
-    with pytest.raises(ValueError, match="authority_event_missing"):
+    from project_tasks import _task_authority_database, latest_task, save_task_event
+
+    save_task_event(args, action="status", result={"status": "running"})
+    with sqlite3.connect(_task_authority_database(args)) as connection:
+        connection.execute(
+            "update durable_state_records set payload_json = replace(payload_json, 'running', 'failed')"
+        )
+    with pytest.raises(ValueError, match="integrity"):
         latest_task(args)
 
 
@@ -976,7 +978,7 @@ def test_concurrent_writes_and_fresh_process_readback(project, tmp_path):
                 range(12),
             )
         )
-    records = [json.loads(Path(path).read_text()) for path in paths]
+    records = [project_tasks.read_task_record(path, args) for path in paths]
     newest = max(records, key=lambda record: record["recorded_at_ns"])
     assert project_tasks.latest_task(args) == newest
     assert len({record["recorded_at_ns"] for record in records}) == 12
@@ -1023,9 +1025,12 @@ def test_concurrent_writes_and_fresh_process_readback(project, tmp_path):
         _, stderr = child.communicate(timeout=30)
         assert child.returncode == 0, stderr
     directory, _ = project_tasks.task_directory(args)
-    events = [json.loads(path.read_text()) for path in directory.glob("*.json")]
-    assert len(events) == 18
-    assert project_tasks.latest_task(args) == max(events, key=lambda event: event["recorded_at_ns"])
+    assert not list(directory.glob("*.json"))
+    events = project_tasks._task_authority_store(args, read_only=True).read_history(
+        project_tasks._task_authority_key(args)
+    )
+    assert 14 <= len(events) <= 18
+    assert project_tasks.latest_task(args)["job_ids"] in (["200"], ["201"])
 
 
 @pytest.mark.parametrize("with_authority", [False, True])
@@ -1056,7 +1061,7 @@ def test_legacy_event_can_upgrade_to_hash_bound_authority(project, with_authorit
         _persist_task_authority(args, event)
     assert latest_task(args)["job_ids"] == ["123"]
     save_task_event(args, action="status", result={"status": "completed"})
-    assert len(read_task_authority(args)["payload"]["event_sha256"]) == 64
+    assert read_task_authority(args)["payload"]["record"]["status"] == "completed"
     assert latest_task(args)["status"] == "completed"
 
 

@@ -39,8 +39,9 @@ def _trusted_task(arguments):
         if exc.code == "evidence_root_not_configured":
             return None
         raise
-    if authority is None or not _DIGEST.fullmatch(
-        str(authority["payload"].get("event_sha256") or "")
+    if authority is None or not (
+        isinstance(authority["payload"].get("record"), dict)
+        or _DIGEST.fullmatch(str(authority["payload"].get("event_sha256") or ""))
     ):
         return None
     record = latest_task(arguments)

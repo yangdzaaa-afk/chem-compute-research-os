@@ -298,8 +298,8 @@ def _submit_project_array(arguments, executor, facade):
         "scheduler": "slurm",
         "job_ids": [child["job_id"] for child in children if child.get("job_id")],
         "submission_performed": bool(job and children),
-        "task_record_path": task_record_paths[0] if task_record_paths else None,
-        "task_record_paths": task_record_paths,
+        "task_record_ref": task_record_paths[0] if task_record_paths else None,
+        "task_record_refs": task_record_paths,
     }
     background_monitor = None
     if execute and monitor_result["job_ids"]:
@@ -313,7 +313,7 @@ def _submit_project_array(arguments, executor, facade):
                     "backend": "remote",
                     "target": prepared[0]["target"],
                     "project_root": prepared[0]["project_root"],
-                    "task_record_path": task_record_paths[0] if task_record_paths else None,
+                    "task_record_ref": task_record_paths[0] if task_record_paths else None,
                     "task_refs": task_record_paths,
                 },
                 monitor_result,
@@ -347,5 +347,5 @@ def _submit_project_array(arguments, executor, facade):
         "batch_is_native_slurm_array": True,
         "retry_permitted": False,
         "background_monitor": background_monitor,
-        "task_record_paths": task_record_paths,
+        "task_record_refs": task_record_paths,
     }

@@ -233,7 +233,6 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
             f"[ \"$path\" = {quote_linux(workdir)} ] || exit 68",
             f"if [ -L {quote_linux(workdir)} ]; then exit 65; fi",
             f"if [ -e {quote_linux(workdir)} ]; then",
-            *(["  exit 63"] if engine != "gaussian" else []),
             f"  [ -d {quote_linux(workdir)} ] || exit 65",
             (
                 f"  for entry in {quote_linux(workdir)}/* "
@@ -244,11 +243,13 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
             "  done",
             *["  " + check for check in existing_checks],
             *["  " + line for line in existing_summaries],
+            "  printf '__CHEM_INPUT_REUSED__ 1\\n'",
             "else",
             f"  mkdir -- {quote_linux(workdir)}",
             "  set -o noclobber",
             *["  " + write for write in writes],
             *new_summaries,
+            "  printf '__CHEM_INPUT_REUSED__ 0\\n'",
             "fi",
         ]
     )
@@ -298,6 +299,13 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
         if verified
         else {},
         "execution": execution,
+        "transfer_summary": {
+            "planned_files": len(expected),
+            "transferred_files": 0 if "__CHEM_INPUT_REUSED__ 1" in str(execution.get("stdout") or "") else len(expected) if verified else None,
+            "transferred_bytes": 0 if "__CHEM_INPUT_REUSED__ 1" in str(execution.get("stdout") or "") else sum(item["size"] for item in expected.values()) if verified else None,
+            "reused_files": len(expected) if "__CHEM_INPUT_REUSED__ 1" in str(execution.get("stdout") or "") else 0,
+            "temporary_cleanup": "not_needed",
+        },
         "blockers": []
         if verified
         else [*(execution.get("blockers") or []), "remote_input_staging_not_verified"],

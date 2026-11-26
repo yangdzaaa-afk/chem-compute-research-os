@@ -30,20 +30,6 @@ def stage_remote_inputs(arguments, executor):
     sources = dict(arguments.get("remote_input_sources") or {})
     if set(sources) - set((*INPUTS, *CHECKPOINTS)):
         raise ValueError("remote_input_name_invalid")
-    candidate_source_path = arguments.get("candidate_source_path")
-    if candidate_source_path is not None:
-        candidate_source_path = Path(candidate_source_path).absolute()
-        if candidate_source_path.is_symlink():
-            raise ValueError("candidate_source_file_missing_or_unsafe")
-        candidate_source_path = candidate_source_path.resolve()
-        project_path = Path(arguments["project_root"]).resolve()
-        if (
-            not candidate_source_path.is_relative_to(project_path)
-            or candidate_source_path.name != "candidate-source.json"
-            or not candidate_source_path.is_file()
-            or candidate_source_path.stat().st_size > 2_000_000
-        ):
-            raise ValueError("candidate_source_file_missing_or_unsafe")
     generate_potcar = arguments.get("generate_remote_potcar") is True
     if generate_potcar and "POTCAR" in sources:
         raise ValueError("remote_potcar_source_conflicts_with_generation")
@@ -54,12 +40,11 @@ def stage_remote_inputs(arguments, executor):
     ):
         raise ValueError("neb_image_count_invalid")
     neb_names = (
-        ("neb-path.json", *(f"{index:02d}/POSCAR" for index in range(neb_count + 2)))
+        tuple(f"{index:02d}/POSCAR" for index in range(neb_count + 2))
         if neb_count is not None
         else ()
     )
     checkpoints = set(sources) & set(CHECKPOINTS)
-    identity_files = ("candidate-source.json",) if candidate_source_path is not None else ()
     identity = arguments.get("restart_identity") or {}
     if checkpoints and (
         set(identity) != checkpoints
@@ -84,7 +69,7 @@ def stage_remote_inputs(arguments, executor):
     checks, writes = [], []
     expected_hashes: dict[str, str] = {}
     expected_hash_commands: list[str] = []
-    staged_names = (*input_names, *sorted(checkpoints), *identity_files, *neb_names)
+    staged_names = (*input_names, *sorted(checkpoints), *neb_names)
     staged_dirs = sorted({
         str(parent) for name in staged_names for parent in PurePosixPath(name).parents
         if str(parent) != "."
@@ -121,11 +106,7 @@ def stage_remote_inputs(arguments, executor):
                 ]
             )
         else:
-            path = (
-                candidate_source_path
-                if name == "candidate-source.json"
-                else local / name
-            )
+            path = local / name
             assert path is not None
             if (
                 path.is_symlink()
@@ -238,6 +219,14 @@ def stage_remote_inputs(arguments, executor):
         "readback_verified": verified,
         "files_written": staging_reused is False,
         "reused_existing_inputs": verified and staging_reused is True,
+        "transfer_summary": {
+            "planned_files": len(staged_names),
+            "transferred_files": sum(name not in sources for name in staged_names) if staging_reused is False else 0,
+            "transferred_bytes": sum(sizes.get(name, 0) for name in staged_names if name not in sources) if staging_reused is False else 0,
+            "reused_files": len(staged_names) if staging_reused is True else 0,
+            "remote_copied_files": len(sources) if staging_reused is False else 0,
+            "temporary_cleanup": "not_needed",
+        },
         "blockers": [] if verified else ["remote_input_staging_not_verified"],
         "workdir": str(local),
         "remote_workdir": workdir,
@@ -310,7 +299,7 @@ def recover_remote_geometry(arguments, source, record, executor):
             result.update(status="blocked", blockers=["remote_geometry_recovery_receipt_invalid"])
         result["execution"] = execution
         if result.get("readback_verified"):
-            result["task_record_path"] = save_task_event(
+            result["task_record_ref"] = save_task_event(
                 next_args, action="recover_inputs", result={**result, "job_ids": []}
             )
         return result
@@ -491,7 +480,7 @@ def recover_remote_geometry(arguments, source, record, executor):
         result["task_id"] = new_id
         result["restart_identity"] = next_args.get("restart_identity", {})
         result["submission_performed"] = False
-        result["task_record_path"] = save_task_event(
+        result["task_record_ref"] = save_task_event(
             next_args, action="recover_inputs", result={**result, "job_ids": []}
         )
     return result
@@ -633,7 +622,7 @@ def project_vasp_tools(executor, *, facade=None):
             key: value for key, value in arguments.items()
             if key not in {"project_lease_path", "lease_id", "array_task_index"}
         }
-        result["task_record_path"] = save_task_event(
+        result["task_record_ref"] = save_task_event(
             {
                 **recorded_context, "engine": engine, "backend": "remote",
                 "scheduler_workdir": result["job_identity"]["scheduler_workdir"],

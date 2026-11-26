@@ -111,7 +111,13 @@ class PostgresqlDurableStateStore:
         )
         return None if row is None else _record_from_row(row, expected_key=checked)
 
-    def compare_and_set(self, request: DurableStateWriteRequest) -> DurableStateWriteReceipt:
+    def compare_and_set(
+        self,
+        request: DurableStateWriteRequest,
+        *,
+        retain_history: bool = True,
+        history_payload: dict[str, object] | None = None,
+    ) -> DurableStateWriteReceipt:
         if self.read_only:
             raise DurableStateIntegrityError("durable state store is read-only")
         checked = DurableStateWriteRequest.model_validate(request.model_dump(mode="python"))
@@ -186,12 +192,18 @@ class PostgresqlDurableStateStore:
                             "durable state compare-and-set lost its row lock"
                         )
                     status = DurableStateWriteStatus.UPDATED
-                cursor.execute(
-                    f"insert into {self.schema}.durable_state_record_history "
-                    "(scope, entity_id, schema_ref, revision, payload_json, "
-                    "payload_sha256, recorded_at) values (%s,%s,%s,%s,%s,%s,%s)",
-                    values,
+                history_json, history_sha256 = (
+                    _payload_json_and_sha256(history_payload)
+                    if history_payload is not None
+                    else (payload_json, record.payload_sha256)
                 )
+                if retain_history:
+                    cursor.execute(
+                        f"insert into {self.schema}.durable_state_record_history "
+                        "(scope, entity_id, schema_ref, revision, payload_json, "
+                        "payload_sha256, recorded_at) values (%s,%s,%s,%s,%s,%s,%s)",
+                        (*values[:4], history_json, history_sha256, values[6]),
+                    )
                 return DurableStateWriteReceipt(
                     status=status, current_revision=record.revision, record=record
                 )
@@ -199,6 +211,22 @@ class PostgresqlDurableStateStore:
             raise
         except (psycopg.Error, ValidationError, TypeError, ValueError) as exc:
             raise DurableStateIntegrityError("durable state write integrity failure") from exc
+
+    def read_history(
+        self, key: DurableStateKey, *, limit: int = 10_000
+    ) -> list[DurableStateRecord]:
+        """Read retained events in revision order; current-only updates leave gaps."""
+        if type(limit) is not int or not 1 <= limit <= 100_000:
+            raise ValueError("durable state history limit invalid")
+        rows = self._fetchall(
+            f"select scope, entity_id, schema_ref, revision, payload_json, payload_sha256, "
+            f"recorded_at from {self.schema}.durable_state_record_history "
+            "where scope = %s and entity_id = %s order by revision limit %s",
+            (key.scope, key.entity_id, limit + 1),
+        )
+        if len(rows) > limit:
+            raise ValueError("durable state history limit exceeded")
+        return [_record_from_row(row, expected_key=key) for row in rows]
 
     # -- internals -------------------------------------------------------------
 

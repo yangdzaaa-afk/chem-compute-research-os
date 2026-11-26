@@ -744,6 +744,8 @@ def _register_direct_slurm_submit_monitor(
         "job_id": job_ids[0],
         "task_record_path": payload.get("task_record_path"),
         "task_record_paths": payload.get("task_record_paths"),
+        "task_record_ref": payload.get("task_record_ref"),
+        "task_record_refs": payload.get("task_record_refs"),
     }
     from project_background import register_submission_monitor
 
@@ -3294,7 +3296,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     },
                     "candidate_source": {
                         "type": "object",
-                        "description": "Hash-bound source identity for an explicitly selected VASP candidate; written as candidate-source.json only during execute=true preparation and included in remote readback checks.",
+                        "description": "Hash-bound source identity for an explicitly selected VASP candidate; retained locally with the task and verified against POSCAR, never uploaded as a runtime file.",
                     },
                     "neb_path": {
                         "type": "object",
@@ -6383,7 +6385,6 @@ def _project_facade_vasp_prepare(
 
     candidate_source_path = None
     candidate_source_hash = None
-    candidate_source_exists = False
     candidate_source = arguments.get("candidate_source")
     if candidate_source is not None:
         try:
@@ -6424,10 +6425,11 @@ def _project_facade_vasp_prepare(
             assert_no_reparse_path(project_root, candidate_source_path)
             if candidate_source_path.is_symlink():
                 raise ValueError("candidate_source_sidecar_conflict")
-            if candidate_source_path.exists():
-                if not candidate_source_path.is_file() or candidate_source_path.read_bytes() != source_bytes:
-                    raise ValueError("candidate_source_sidecar_conflict")
-                candidate_source_exists = True
+            if candidate_source_path.exists() and (
+                not candidate_source_path.is_file()
+                or candidate_source_path.read_bytes() != source_bytes
+            ):
+                raise ValueError("candidate_source_sidecar_conflict")
             candidate_source_hash = hashlib.sha256(source_bytes).hexdigest()
         except (OSError, TypeError, ValueError) as exc:
             return (
@@ -6655,11 +6657,9 @@ def _project_facade_vasp_prepare(
         **(
             {
                 "candidate_source": {
-                    "path": str(candidate_source_path),
                     "sha256": candidate_source_hash,
-                    "would_write": arguments.get("execute") is not True
-                    and not candidate_source_exists,
-                    "written": False,
+                    "source_record": candidate_source,
+                    "recorded_in_task": True,
                 }
             }
             if candidate_source_path is not None
@@ -6737,20 +6737,6 @@ def _project_facade_vasp_prepare(
         except (OSError, TypeError, ValueError) as exc:
             return (
                 {"status": "blocked", "blockers": [str(exc) or "neb_candidate_write_failed"]},
-                stage_info,
-                None,
-            )
-    if candidate_source_path is not None and execute and not candidate_source_exists:
-        try:
-            publish_new_bytes(
-                candidate_source_path,
-                _project_facade_candidate_source_bytes(candidate_source),
-            )
-            candidate_source_exists = True
-            stage_info["candidate_source"]["written"] = True
-        except (FileExistsError, OSError, TypeError, ValueError):
-            return (
-                {"status": "blocked", "blockers": ["candidate_source_sidecar_write_failed"]},
                 stage_info,
                 None,
             )
@@ -6945,7 +6931,7 @@ def _project_facade_vasp_prepare(
                         **({"bytes": details["bytes"]} if type(details.get("bytes")) is int else {}),
                     }
                     for name, details in staged_identity.items()
-                    if (name in {"INCAR", "POSCAR", "KPOINTS", "candidate-source.json"} or name in neb_contents)
+                    if (name in {"INCAR", "POSCAR", "KPOINTS"} or name in neb_contents)
                     and isinstance(details, dict)
                     and re.fullmatch(r"[a-fA-F0-9]{64}", str(details.get("sha256") or ""))
                 }
@@ -6966,11 +6952,6 @@ def _project_facade_vasp_prepare(
                 stage_info["readback_verified"] = bool(
                     staged.get("readback_verified")
                     and {"INCAR", "POSCAR", "KPOINTS"} <= set(safe_input_identity)
-                    and (
-                        candidate_source_path is None
-                        or safe_input_identity.get("candidate-source.json", {}).get("sha256")
-                        == candidate_source_hash
-                    )
                     and "POTCAR" in safe_input_identity
                     and (
                         not neb_contents
@@ -7046,6 +7027,7 @@ def _project_facade_vasp_prepare(
                         "local_bundle_dir": str(local_bundle_path),
                         "remote_workdir": remote_workdir,
                         "manifest_path": str(manifest_path),
+                        "record_manifest": False,
                         "project_root": str(project_root),
                         **(
                             {"remote_root": optional_string(arguments.get("remote_root"))}
@@ -7095,19 +7077,18 @@ def _project_facade_vasp_prepare(
                     row["name"]: {"sha256": row["sha256"], "bytes": row["byte_size"]}
                     for row in materialize_payload.get("files", [])
                     if isinstance(row, dict)
-                    and row.get("name") in (*VASP_INPUT_BUNDLE_FILES, "candidate-source.json")
+                    and row.get("name") in VASP_INPUT_BUNDLE_FILES
                     and isinstance(row.get("sha256"), str)
                     and type(row.get("byte_size")) is int
                 }
-                if candidate_source_hash is not None and (
-                    stage_info["input_identity"].get("candidate-source.json", {}).get("sha256")
-                    != candidate_source_hash
+                if candidate_source is not None and (
+                    stage_info["input_identity"].get("POSCAR", {}).get("sha256")
+                    != file_sha256(local_bundle_path / "POSCAR")
                 ):
                     stage_info["readback_verified"] = False
                     return (
-                        {"status": "blocked", "blockers": ["candidate_source_readback_mismatch"]},
-                        stage_info,
-                        None,
+                        {"status": "blocked", "blockers": ["candidate_poscar_readback_mismatch"]},
+                        stage_info, None,
                     )
         else:
             stage_info["remote_staging"] = {"status": "planned"}
@@ -13512,7 +13493,11 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
             ):
                 job_ids.insert(0, str(job_id))
             task_record_path = (
-                submitted.get("task_record_path")
+                submitted.get("task_record_ref")
+                or result.get("task_record_ref")
+                or submitted.get("submission_task_record_ref")
+                or result.get("submission_task_record_ref")
+                or submitted.get("task_record_path")
                 or result.get("task_record_path")
                 or submitted.get("submission_task_record_path")
                 or result.get("submission_task_record_path")
@@ -13523,7 +13508,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
                 "execute": True,
                 "scheduler": "slurm",
                 "target": arguments.get("target"),
-                "task_record_path": task_record_path,
+                "task_record_ref": task_record_path,
                 "job_id": job_id,
                 "job_ids": job_ids,
             }
@@ -13534,7 +13519,7 @@ def chem_compute_real_run_submit(arguments: JsonDict) -> JsonDict:
                     "submission_performed": True,
                     "job_id": job_id,
                     "job_ids": job_ids,
-                    "task_record_path": task_record_path,
+                    "task_record_ref": task_record_path,
                 },
             )
     return response
@@ -14984,7 +14969,7 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
         elif previous_evidence.get("run_id") != evidence["run_id"]:
             task_key = {"project_root": task_record["project_root"], "task_id": task_record["task_id"]}
             try:
-                task_evidence["task_record_path"] = save_task_event(
+                task_evidence["task_record_ref"] = save_task_event(
                     task_key,
                     action="record_ssh_fallback",
                     result={
@@ -19018,6 +19003,11 @@ def remote_transfer_tools() -> list[ToolSpec]:
                     "remote_workdir": {"type": "string"},
                     "manifest_path": {"type": "string"},
                     "recursive": {"type": "boolean"},
+                    "runtime_files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Additional required runtime dependencies, relative to local_bundle_dir. Defaults to Gaussian inputs and their referenced local checkpoints.",
+                    },
                     "authorization_ticket": {"type": "string"},
                     "authorization_ticket_path": {"type": "string"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
@@ -26563,7 +26553,14 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
             status="BLOCK",
             side_effect_level="P3_remote_file_write",
         )
-    staged_files = gaussian_bundle_stage_files(source, recursive=recursive)
+    try:
+        staged_files = gaussian_bundle_stage_files(
+            source, recursive=recursive, runtime_files=arguments.get("runtime_files")
+        )
+    except ValueError as exc:
+        return gaussian_remote_boundary(
+            {"blockers": [str(exc)]}, status="BLOCK", side_effect_level="P3_remote_file_write"
+        )
     if not any(file["relative_path"].lower().endswith((".gjf", ".com")) for file in staged_files):
         return gaussian_remote_boundary(
             {"blockers": ["gaussian_input_missing"], "local_bundle_dir": str(source)},
@@ -26572,29 +26569,41 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         )
     if backend == "local":
         destination = Path(remote_workdir).resolve()
+        reused = False
         if destination.exists() or destination.is_symlink():
-            return gaussian_remote_boundary(
-                {
-                    "blockers": ["remote_stage_destination_exists"],
-                    "remote_workdir": str(destination),
-                },
-                status="BLOCK",
-                side_effect_level="P3_remote_file_write",
+            expected_paths = _gaussian_stage_paths(staged_files)
+            reused = (
+                not Path(remote_workdir).is_symlink()
+                and destination.is_dir()
+                and {p.relative_to(destination).as_posix() for p in destination.rglob("*")}
+                == expected_paths
+                and not any(p.is_symlink() for p in destination.rglob("*"))
+                and not _gaussian_stage_readback_local(destination, staged_files)[1]
             )
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(prefix=".gaussian-stage.", dir=str(destination.parent)))
-        try:
-            for file in staged_files:
-                name = str(file["relative_path"])
-                src = source / name
-                dst = staging / name
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
-            os.replace(staging, destination)
-            staging = None
-        finally:
-            if staging is not None:
-                shutil.rmtree(staging, ignore_errors=True)
+            if not reused:
+                return gaussian_remote_boundary(
+                    {
+                        "blockers": ["remote_stage_destination_exists"],
+                        "remote_workdir": str(destination),
+                    },
+                    status="BLOCK",
+                    side_effect_level="P3_remote_file_write",
+                )
+        if not reused:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            staging = Path(tempfile.mkdtemp(prefix=".gaussian-stage.", dir=str(destination.parent)))
+            try:
+                for file in staged_files:
+                    name = str(file["relative_path"])
+                    src = source / name
+                    dst = staging / name
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst)
+                os.replace(staging, destination)
+                staging = None
+            finally:
+                if staging is not None:
+                    shutil.rmtree(staging, ignore_errors=True)
         files, readback_blockers = _gaussian_stage_readback_local(destination, staged_files)
         manifest = {
             "backend": backend,
@@ -26602,6 +26611,14 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
             "remote_workdir": str(destination),
             "files": files,
             "readback_verified": not readback_blockers,
+            "transfer_summary": {
+                "planned_files": len(staged_files),
+                "transferred_files": 0,
+                "transferred_bytes": 0,
+                "local_copied_files": 0 if reused else len(staged_files),
+                "reused_files": len(staged_files) if reused else 0,
+                "temporary_cleanup": "not_needed" if reused else "removed",
+            },
         }
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         write_text_lf(manifest_path, json.dumps(manifest, indent=2))
@@ -26655,29 +26672,21 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         mkdir_result = run_remote_process(
             target=optional_string(arguments.get("target")),
             remote_command="bash -lc "
-            + quote_linux(
-                "\n".join(
-                    [
-                        "set -euo pipefail",
-                        f"mkdir -p -- {quote_linux(posixpath.dirname(resolved_remote_workdir.rstrip('/')) or '/')}",
-                        f"if [ -e {quote_linux(resolved_remote_workdir)} ] || [ -L {quote_linux(resolved_remote_workdir)} ]; then",
-                        "  printf 'gaussian_stage_block|remote_stage_destination_exists\\n' >&2",
-                        "  exit 73",
-                        "fi",
-                        f"mkdir -- {quote_linux(resolved_remote_workdir)}",
-                    ]
-                )
-            ),
+            + quote_linux(_build_gaussian_stage_directory_command(resolved_remote_workdir, staged_files)),
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
             expected_outputs=[],
             tool_id="remote-gaussian-stage-mkdir",
             side_effect_level="P3_remote_file_write",
         )
-        put_result = (
-            _execute_remote_transfer_put(stage_transfer.transfer)
-            if mkdir_result.get("status") == "completed"
-            else {"status": "skipped", "reason": "remote_stage_mkdir_failed"}
+        reused = mkdir_result.get("status") == "completed" and (
+            "__CHEM_INPUT_REUSED__ 1" in str(mkdir_result.get("stdout") or "").splitlines()
         )
+        if reused:
+            put_result = {"status": "completed", "reason": "matching_inputs_reused"}
+        elif mkdir_result.get("status") == "completed":
+            put_result = _execute_remote_transfer_put(stage_transfer.transfer)
+        else:
+            put_result = {"status": "skipped", "reason": "remote_stage_mkdir_failed"}
     unpack_result = (
         run_remote_process(
             target=optional_string(arguments.get("target")),
@@ -26686,6 +26695,7 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
                 "\n".join(
                     [
                         "set -euo pipefail",
+                        "trap " + quote_linux("rm -f -- " + quote_linux(remote_archive)) + " EXIT",
                         f"mkdir -p {quote_linux(resolved_remote_workdir)}",
                         f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_remote_workdir)}",
                         f"rm -f -- {quote_linux(remote_archive)}",
@@ -26697,9 +26707,11 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
             tool_id="remote-gaussian-stage-unpack",
             side_effect_level="P3_remote_file_write",
         )
-        if put_result.get("status") == "completed"
+        if put_result.get("status") == "completed" and not reused
         else {"status": "skipped", "reason": "remote_stage_transfer_failed"}
     )
+    if reused:
+        unpack_result = {"status": "completed", "reason": "matching_inputs_reused"}
     readback_result: JsonDict = {"status": "skipped", "reason": "remote_stage_transfer_failed"}
     readback_files: list[JsonDict] = []
     readback_blockers: list[str] = []
@@ -26736,6 +26748,19 @@ def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
         "readback_status": readback_result.get("status"),
         "readback_verified": not readback_blockers,
         "authorization": stage_transfer.authorization,
+        "transfer_summary": {
+            "planned_files": len(staged_files),
+            "transferred_files": len(staged_files)
+            if put_result.get("status") == "completed" and not reused
+            else 0,
+            "transferred_bytes": sum(int(item["byte_size"]) for item in staged_files)
+            if put_result.get("status") == "completed" and not reused
+            else 0,
+            "reused_files": len(staged_files) if reused else 0,
+            "temporary_cleanup": "not_needed" if reused else "removed"
+            if unpack_result.get("status") == "completed"
+            else "check_required",
+        },
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     write_text_lf(manifest_path, json.dumps(manifest, indent=2))
@@ -26765,7 +26790,7 @@ VASP_INPUT_BUNDLE_FILES = ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
 
 def _vasp_materialization_files(source: Path) -> list[JsonDict]:
     files: list[JsonDict] = []
-    for name in (*VASP_INPUT_BUNDLE_FILES, "candidate-source.json"):
+    for name in VASP_INPUT_BUNDLE_FILES:
         path = source / name
         if not path.is_file() or path.is_symlink():
             continue
@@ -27019,13 +27044,21 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
                 "input_bundle_refs": refs,
                 "materialization_performed": False,
                 "reused_existing_inputs": True,
+                "transfer_summary": {
+                    "planned_files": len(expected_files),
+                    "transferred_files": 0,
+                    "transferred_bytes": 0,
+                    "reused_files": len(expected_files),
+                    "temporary_cleanup": "not_needed",
+                },
             }
-            manifest_path.parent.mkdir(parents=True, exist_ok=True)
-            write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+            if arguments.get("record_manifest", True):
+                manifest_path.parent.mkdir(parents=True, exist_ok=True)
+                write_text_lf(manifest_path, json.dumps(manifest, indent=2))
             return {
                 **manifest,
                 "status": "ok",
-                "manifest_path": str(manifest_path),
+                **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
                 "blockers": [],
                 "side_effect_level": "P2_local_file_write",
                 "can_promote_to_success": False,
@@ -27057,13 +27090,22 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             "input_bundle_refs": refs,
             "materialization_performed": not readback_blockers,
             "reused_existing_inputs": False,
+            "transfer_summary": {
+                "planned_files": len(expected_files),
+                "transferred_files": 0,
+                "transferred_bytes": 0,
+                "local_copied_files": len(expected_files),
+                "reused_files": 0,
+                "temporary_cleanup": "removed",
+            },
         }
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+        if arguments.get("record_manifest", True):
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         return {
             **manifest,
             "status": "ok" if not readback_blockers else "BLOCK",
-            "manifest_path": str(manifest_path),
+            **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
             "blockers": readback_blockers,
             "side_effect_level": "P2_local_file_write",
             "can_promote_to_success": False,
@@ -27155,6 +27197,7 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
                     "\n".join(
                         [
                             "set -euo pipefail",
+                            "trap " + quote_linux("rm -f -- " + quote_linux(remote_archive)) + " EXIT",
                             f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_workdir)}",
                             f"rm -f -- {quote_linux(remote_archive)}",
                         ]
@@ -27212,13 +27255,21 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
         "readback_status": readback_result.get("status"),
         "materialization_performed": not readback_blockers and not reused,
         "reused_existing_inputs": not readback_blockers and reused,
+        "transfer_summary": {
+            "planned_files": len(expected_files),
+            "transferred_files": len(expected_files) if not reused and put_result.get("status") == "completed" else 0,
+            "transferred_bytes": sum(int(item["byte_size"]) for item in expected_files) if not reused and put_result.get("status") == "completed" else 0,
+            "reused_files": len(expected_files) if reused else 0,
+            "temporary_cleanup": "not_needed" if reused else "removed" if unpack_result.get("status") == "completed" else "check_required",
+        },
     }
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+    if arguments.get("record_manifest", True):
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
     return {
         **manifest,
         "status": "ok" if not readback_blockers else "BLOCK",
-        "manifest_path": str(manifest_path),
+        **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
         "blockers": list(dict.fromkeys(readback_blockers)),
         "mkdir_result": mkdir_result,
         "put_result": put_result,
@@ -27314,12 +27365,49 @@ def remote_collect_gaussian_outputs(arguments: JsonDict) -> JsonDict:
     return result
 
 
-def gaussian_bundle_stage_files(source: Path, *, recursive: bool) -> list[JsonDict]:
-    allowed_suffixes = {".gjf", ".com", ".chk", ".fchk", ".wfn", ".wfx", ".txt", ".sh", ".json"}
-    candidates = source.rglob("*") if recursive else source.iterdir()
+def gaussian_bundle_stage_files(
+    source: Path, *, recursive: bool, runtime_files: list[str] | None = None
+) -> list[JsonDict]:
+    # Checkpoints are dependencies only when referenced by an input or explicitly
+    # selected. Other old outputs and local records remain outside the upload.
+    candidates = {
+        path for path in (source.rglob("*") if recursive else source.iterdir())
+        if path.is_file() and path.suffix.lower() in {".gjf", ".com"}
+        and not path.is_symlink()
+        and not any(part.startswith(".") for part in path.relative_to(source).parts)
+        and not any(parent.is_symlink() for parent in path.parents if parent.is_relative_to(source))
+    }
+    dependencies = list(runtime_files or [])
+    for input_path in sorted(candidates):
+        for name in re.findall(
+            r"(?im)^\s*%(?:old)?chk\s*=\s*(.+?)\s*$",
+            input_path.read_text(encoding="utf-8", errors="replace"),
+        ):
+            checkpoint = input_path.parent / name.strip("\"'")
+            if checkpoint.is_file():
+                if not checkpoint.resolve().is_relative_to(source):
+                    raise ValueError("gaussian_runtime_file_invalid")
+                dependencies.append(checkpoint.relative_to(source).as_posix())
+    explicit = set()
+    for name in dependencies:
+        path = source / name
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or not path.resolve().is_relative_to(source)
+            or any(part.startswith(".") for part in Path(name).parts)
+            or any(parent.is_symlink() for parent in path.parents if parent.is_relative_to(source))
+        ):
+            raise ValueError("gaussian_runtime_file_invalid")
+        explicit.add(path.resolve())
+    candidates.update(explicit)
     files: list[JsonDict] = []
     for item in sorted(candidates):
-        if not item.is_file() or item.suffix.lower() not in allowed_suffixes:
+        if (
+            not item.is_file()
+            or item.is_symlink()
+            or any(part.startswith(".") for part in item.relative_to(source).parts)
+        ):
             continue
         relative = item.relative_to(source).as_posix()
         files.append(
@@ -27332,6 +27420,50 @@ def gaussian_bundle_stage_files(source: Path, *, recursive: bool) -> list[JsonDi
             }
         )
     return files
+
+
+def _gaussian_stage_paths(expected_files: list[JsonDict]) -> set[str]:
+    paths = set()
+    for item in expected_files:
+        relative = str(item["relative_path"])
+        paths.add(relative)
+        parent = posixpath.dirname(relative)
+        while parent:
+            paths.add(parent)
+            parent = posixpath.dirname(parent)
+    return paths
+
+
+def _build_gaussian_stage_directory_command(
+    remote_workdir: str, expected_files: list[JsonDict]
+) -> str:
+    allowed = "|".join(quote_linux("./" + name) for name in sorted(_gaussian_stage_paths(expected_files)))
+    checks = []
+    for item in expected_files:
+        name = quote_linux("./" + str(item["relative_path"]))
+        checks.extend([
+            f"[ -f {name} ] && [ ! -L {name} ] || exit 73",
+            f"digest=$(sha256sum -- {name})",
+            f"[ \"${{digest%% *}}\" = {quote_linux(str(item['sha256']))} ] || exit 73",
+        ])
+    return "\n".join([
+        "set -euo pipefail",
+        f"if [ -e {quote_linux(remote_workdir)} ] || [ -L {quote_linux(remote_workdir)} ]; then",
+        "  printf 'gaussian_stage_check|existing_directory\\n'",
+        f"  [ -d {quote_linux(remote_workdir)} ] && [ ! -L {quote_linux(remote_workdir)} ] || exit 73",
+        f"  cd -- {quote_linux(remote_workdir)}",
+        "  while IFS= read -r -d '' entry; do",
+        '    [ ! -L "$entry" ] || exit 73',
+        f'    case "$entry" in {allowed}) ;; *) exit 73;; esac',
+        "  done < <(find . -mindepth 1 -print0)",
+        *["  " + check for check in checks],
+        "  printf '__CHEM_INPUT_REUSED__ 1\\n'",
+        "else",
+        f"  mkdir -p -- {quote_linux(posixpath.dirname(remote_workdir.rstrip('/')) or '/')}",
+        f"  mkdir -- {quote_linux(remote_workdir)}",
+        "  printf '__CHEM_INPUT_REUSED__ 0\\n'",
+        "fi",
+    ])
 
 
 def _gaussian_stage_readback_local(

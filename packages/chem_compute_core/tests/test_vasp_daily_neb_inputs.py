@@ -175,12 +175,12 @@ def test_neb_staging_materializes_and_reads_back_all_candidate_bound_images(neb_
         "POSCAR",
         "KPOINTS",
         "POTCAR",
-        "neb-path.json",
         "00/POSCAR",
         "01/POSCAR",
         "02/POSCAR",
     }
     assert (remote / "01/POSCAR").read_bytes() == (local / "01/POSCAR").read_bytes()
+    assert not (remote / "neb-path.json").exists()
     again = stage.stage_remote_inputs(
         {
             **arguments,

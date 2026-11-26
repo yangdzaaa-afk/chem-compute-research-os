@@ -315,7 +315,6 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
         "INCAR",
         "POSCAR",
         "KPOINTS",
-        "candidate-source.json",
     }
     assert "POTCAR" not in observed["command"]
     assert observed["paths"] == [remote_workdir]
@@ -1067,7 +1066,7 @@ def test_final_geometry_recovery_executes_remote_script_and_records_receipt(proj
         )
 
     monkeypatch.setattr(project_vasp, "mutation", fake_mutation)
-    monkeypatch.setattr(project_tasks, "save_task_event", lambda *_args, **_kwargs: "event.json")
+    monkeypatch.setattr(project_tasks, "save_task_event", lambda *_args, **_kwargs: "chem-task://test/recovered")
 
     result = project_vasp.recover_remote_geometry(request, source, record, fake_executor)
 
@@ -1075,7 +1074,7 @@ def test_final_geometry_recovery_executes_remote_script_and_records_receipt(proj
     assert result["execution_location"] == "remote_target"
     assert result["readback_verified"] is True
     assert result["potcar"]["action"] == "reused_parent"
-    assert result["task_record_path"] == "event.json"
+    assert result["task_record_ref"] == "chem-task://test/recovered"
     assert len(execution_calls) == 1
     assert execution_calls[0]["tool_id"] == "daily_vasp_prepare"
     remote_script = shlex.split(execution_calls[0]["remote_command"])[-1]

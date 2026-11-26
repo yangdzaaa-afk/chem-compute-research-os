@@ -384,21 +384,25 @@ def test_dry_run_with_retained_collection_never_reads_parses_or_records(retained
     assert {path.name: path.read_bytes() for path in directory.glob("*.json")} == before
 
 
-def test_tampered_retained_event_without_authority_digest_update_is_rejected(
+def test_tampered_database_collection_without_digest_update_is_rejected(
     retained_case, monkeypatch
 ):
     case = retained_case
     first = _analyze(case)
     _parsed(first)
-    event = Path(first["task_record_path"])
-    document = json.loads(event.read_text())
-    document["retained_vasp_collection"]["directory_relative"] = "results/caller-replacement"
-    event.write_text(json.dumps(document), encoding="utf-8")
+    import sqlite3
+    database = case.tasks._task_authority_database(case.arguments)
+    with sqlite3.connect(database) as connection:
+        raw = connection.execute("select payload_json from durable_state_records where scope='daily_task'").fetchone()[0]
+    document = json.loads(raw)
+    document["record"]["retained_vasp_collection"]["directory_relative"] = "results/caller-replacement"
+    with sqlite3.connect(database) as connection:
+        connection.execute("update durable_state_records set payload_json=? where scope='daily_task'", (json.dumps(document),))
     _forbid_remote(case, monkeypatch)
     before = list(case.calls)
     result = _analyze(case)
     assert result["status"].lower() in {"blocked", "block"}, result
-    assert "task_authority_event_integrity" in result["blockers"]
+    assert any("integrity" in blocker for blocker in result["blockers"])
     assert case.calls == before
     assert not result.get("analysis_id") and not result.get("output_identity")
 

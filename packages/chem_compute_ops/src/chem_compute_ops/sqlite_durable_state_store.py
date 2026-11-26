@@ -68,9 +68,14 @@ class SqliteDurableStateStore:
         try:
             with self._connect() as connection:
                 connection.execute(_CREATE_TABLE_SQL)
+                history_exists = connection.execute(
+                    "select 1 from sqlite_master where type = 'table' "
+                    "and name = 'durable_state_record_history'"
+                ).fetchone()
                 connection.execute(_CREATE_HISTORY_TABLE_SQL)
-                connection.execute(
-                    """
+                if not history_exists:
+                    connection.execute(
+                        """
                     insert or ignore into durable_state_record_history
                     (scope, entity_id, schema_ref, revision,
                      payload_json, payload_sha256, recorded_at)
@@ -78,7 +83,7 @@ class SqliteDurableStateStore:
                            payload_json, payload_sha256, recorded_at
                     from durable_state_records
                     """
-                )
+                    )
         except sqlite3.Error as exc:
             raise DurableStateIntegrityError(
                 "durable state database initialization failed"
@@ -174,6 +179,9 @@ class SqliteDurableStateStore:
     def compare_and_set(
         self,
         request: DurableStateWriteRequest,
+        *,
+        retain_history: bool = True,
+        history_payload: dict[str, object] | None = None,
     ) -> DurableStateWriteReceipt:
         if self.read_only:
             raise DurableStateIntegrityError("durable state store is read-only")
@@ -265,23 +273,29 @@ class SqliteDurableStateStore:
                         "durable state compare-and-set lost its transaction lock"
                     )
                 status = DurableStateWriteStatus.UPDATED
-            connection.execute(
-                """
+            history_json, history_sha256 = (
+                _payload_json_and_sha256(history_payload)
+                if history_payload is not None
+                else (payload_json, record.payload_sha256)
+            )
+            if retain_history:
+                connection.execute(
+                    """
                 insert into durable_state_record_history
                 (scope, entity_id, schema_ref, revision,
                  payload_json, payload_sha256, recorded_at)
                 values (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    record.key.scope,
-                    record.key.entity_id,
-                    record.schema_ref,
-                    record.revision,
-                    payload_json,
-                    record.payload_sha256,
-                    record.recorded_at.isoformat(),
-                ),
-            )
+                    (
+                        record.key.scope,
+                        record.key.entity_id,
+                        record.schema_ref,
+                        record.revision,
+                        history_json,
+                        history_sha256,
+                        record.recorded_at.isoformat(),
+                    ),
+                )
             connection.commit()
             return DurableStateWriteReceipt(
                 status=status,
@@ -296,6 +310,23 @@ class SqliteDurableStateStore:
             raise DurableStateIntegrityError("durable state write integrity failure") from exc
         finally:
             connection.close()
+
+    def read_history(
+        self, key: DurableStateKey, *, limit: int = 10_000
+    ) -> list[DurableStateRecord]:
+        """Read retained events in revision order; current-only updates leave gaps."""
+        if type(limit) is not int or not 1 <= limit <= 100_000:
+            raise ValueError("durable state history limit invalid")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "select scope, entity_id, schema_ref, revision, payload_json, "
+                "payload_sha256, recorded_at from durable_state_record_history "
+                "where scope = ? and entity_id = ? order by revision limit ?",
+                (key.scope, key.entity_id, limit + 1),
+            ).fetchall()
+        if len(rows) > limit:
+            raise ValueError("durable state history limit exceeded")
+        return [_record_from_row(row, expected_key=key) for row in rows]
 
     def _connect(self) -> sqlite3.Connection:
         if self.read_only:

@@ -71,6 +71,28 @@ def monitor_state(*, stall_after: int = 3):
     }
 
 
+def test_controls_keep_already_running_legacy_worker_signals(monitor_context, monkeypatch):
+    project, evidence = monitor_context
+    directory = evidence / "background-monitors" / "monitor.test"
+    directory.mkdir(parents=True)
+    state = monitor_state()
+    (directory / "state.json").write_text(json.dumps(state))
+    event = {"event_id": "legacy-event", "observed_at": "2026-11-26", "handled": False}
+    (directory / "events.jsonl").write_text(json.dumps(event) + "\n")
+    monkeypatch.setattr(background, "_worker_is_alive", lambda _: True)
+    base = {"project_root": str(project), "monitor_id": "monitor.test"}
+    background.background_monitor_control({
+        **base, "action": "acknowledge", "event_ids": ["legacy-event"],
+    })
+    assert json.loads((directory / "handled.jsonl").read_text())["event_id"] == "legacy-event"
+    background.background_monitor_control({**base, "action": "stop"})
+    assert (directory / "stop").exists()
+    # The old worker can still publish its final receipt without a stale DB shadow.
+    state["status"] = "stopped"
+    (directory / "state.json").write_text(json.dumps(state))
+    assert background._read_state(directory)["status"] == "stopped"
+
+
 def snapshot(*, job_state="RUNNING", fatal_markers=None, observed_at=None, status="completed"):
     return {
         "status": status,
@@ -127,7 +149,7 @@ def test_start_binds_calling_thread_for_event_driven_wakeup(
     assert result["codex_wakeup"]["sampling_is_silent"] is True
     assert "prompt" not in result["codex_wakeup"]
     monitor_dir = evidence_root / "background-monitors" / result["monitor_id"]
-    state = json.loads((monitor_dir / "state.json").read_text())
+    state = background._read_state(monitor_dir)
     assert state["settings"]["target"] == "yzw-cluster"
     assert state["settings"]["walltime_minimum_loops"] == 4
     assert state["settings"]["wake_on"] == sorted(background.DEFAULT_WAKEUP_EVENT_TYPES)
@@ -573,7 +595,7 @@ def test_vasp_submission_registers_scientific_monitor_at_bound_workdir(monitor_c
     registration = background.register_submission_monitor(arguments, submitted)
     assert registration["status"] == "registered"
     state_path = evidence_root / "background-monitors" / registration["monitor_id"] / "state.json"
-    monitor = json.loads(state_path.read_text())
+    monitor = background._read_state(state_path.parent)
     assert monitor["settings"]["monitor_kind"] == "vasp"
     assert monitor["settings"]["workdirs"] == [arguments["remote_workdir"]]
     assert "walltime_budget_risk" in monitor["settings"]["wake_on"]
@@ -857,7 +879,7 @@ Direct
     assert sum(command[1:2] == ["queue"] for command in queued) == 2
     assert not (directory / "stop").exists()
     for event in events:
-        stored = json.loads((directory / event["snapshot_path"]).read_text())
+        stored = background._stored_json(directory / f"snapshot-{event['snapshot_sha256']}.json")
         assert hashlib.sha256(background._json_bytes(stored)).hexdigest() == event["snapshot_sha256"]
         assert stored["scientific_classification"]["contcar_sha256"]
 
@@ -916,7 +938,7 @@ def test_isolated_worker_bootstrap_runs_from_installed_script_path(tmp_path: Pat
     )
 
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
-    state = json.loads((directory / "state.json").read_text())
+    state = background._read_state(directory)
     assert state["status"] == "stopped"
 
 
@@ -991,11 +1013,10 @@ def test_startup_recovery_restarts_dead_active_worker(monitor_context, monkeypat
     assert result["status"] == "ok"
     assert result["scanned"] == 1
     assert result["restarted"] == 1
-    recovered = json.loads((directory / "state.json").read_text())
+    recovered = background._read_state(directory)
     assert recovered["status"] == "starting"
     assert recovered["recovery_count"] == 1
-    registry = (evidence_root / "background-monitors" / "registry.jsonl").read_text()
-    assert '"action":"recovered"' in registry
+    assert directory in background.monitor_storage.registered_directories(evidence_root)
 
 
 def test_startup_recovery_restarts_active_state_without_process_receipt(
@@ -1135,7 +1156,7 @@ def test_startup_recovery_scans_project_scoped_monitor_roots(monitor_context, mo
 
     assert result["scanned"] == 1
     assert result["restarted"] == 1
-    recovered = json.loads((directory / "state.json").read_text())
+    recovered = background._read_state(directory)
     assert recovered["status"] == "starting"
 
 
@@ -1248,7 +1269,7 @@ def test_terminal_event_keeps_immutable_snapshot_and_deduplicates(
     assert len(events) == 1
     assert events[0]["event_type"] == "terminal"
     assert events[0]["details"]["scientific_success"] is False
-    assert events[0]["snapshot_path"].startswith("snapshot-")
+    assert events[0]["snapshot_ref"].startswith("chem-monitor://")
 
     changed = snapshot(job_state="RUNNING")
     background._atomic_json(directory / "latest_snapshot.json", changed)
@@ -1570,4 +1591,4 @@ def test_acknowledge_is_idempotent_and_stop_never_touches_remote_job(
     )
     assert stopped["status"] == "stop_requested"
     assert stopped["remote_job_touched"] is False
-    assert (directory / "stop").exists()
+    assert background._read_state(directory)["stop_requested"] is True

@@ -1209,6 +1209,7 @@ def tools() -> list[ToolSpec]:
                     "local_bundle_dir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
                     "remote_root": {"type": "string"},
+                    "record_manifest": {"type": "boolean", "description": "Write a separate local manifest; the project facade stores receipts in its task database instead."},
                     "manifest_path": {
                         "type": "string",
                         "description": "Local receipt path; defaults to local_bundle_dir/vasp_stage_manifest.json.",

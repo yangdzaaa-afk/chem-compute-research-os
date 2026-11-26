@@ -69,9 +69,9 @@ def test_confirmed_submit_registers_once_after_task_record_and_strips_monitor_op
         "status": "registered",
         "monitor_id": "monitor.test",
     }
-    assert result["task_record_path"]
-    assert result["submission_task_record_path"]
-    assert result["task_record_path"] != result["submission_task_record_path"]
+    assert result["task_record_ref"]
+    assert result["submission_task_record_ref"]
+    assert result["task_record_ref"] != result["submission_task_record_ref"]
     latest = project_tasks.latest_task(arguments)
     assert latest["action"] == "monitor_registered"
     assert latest["background_monitor"] == result["background_monitor"]
@@ -81,7 +81,7 @@ def test_confirmed_submit_registers_once_after_task_record_and_strips_monitor_op
     }
     assert len(calls) == 1
     monitor_arguments, submitted = calls[0]
-    assert monitor_arguments["task_record_path"] == result["submission_task_record_path"]
+    assert monitor_arguments["task_record_ref"] == result["submission_task_record_ref"]
     assert monitor_arguments["codex_thread_id"] == "thread.test"
     assert monitor_arguments["monitor_max_seconds"] == 1200
     assert monitor_arguments["monitor_poll_seconds"] == 30
@@ -229,7 +229,7 @@ def test_concurrent_task_event_is_not_overwritten_by_monitor_registration(
     result = handler({**arguments, "execute": True, "background_monitor": True})
 
     assert result["background_monitor_recording"]["status"] == "failed"
-    assert result["task_record_path"] == result["submission_task_record_path"]
+    assert result["task_record_ref"] == result["submission_task_record_ref"]
     latest = project_tasks.latest_task(arguments)
     assert latest["action"] == "status"
     assert latest["status"] == "running"

@@ -126,7 +126,12 @@ def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
         return result
     count = int(count_text)
     image_ids = [f"{index:02d}" for index in range(count + 2)]
-    names = ["neb-path.json", *(image + "/POSCAR" for image in image_ids)]
+    local_path = arguments.get("neb_path")
+    if not local_path:
+        bundle = arguments.get("local_bundle_dir") or (arguments.get("_project_preparation_plan") or {}).get("local_bundle_dir")
+        if bundle and (Path(bundle) / "neb-path.json").is_file():
+            local_path = json.loads((Path(bundle) / "neb-path.json").read_text())
+    names = [*(["neb-path.json"] if not local_path else []), *(image + "/POSCAR" for image in image_ids)]
     workdir = str(arguments["workdir"])
     command = [
         "set -euo pipefail",
@@ -179,7 +184,7 @@ def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
             files[match[1]] = data
         if sorted(observed_dirs, key=int) != image_ids or set(files) != set(names):
             raise ValueError("neb_image_count_mismatch")
-        path = NebCandidatePath.model_validate(json.loads(files["neb-path.json"]))
+        path = NebCandidatePath.model_validate(local_path or json.loads(files["neb-path.json"]))
         review = review_neb_candidate_path(path)
         if path.intermediate_image_count != count:
             raise ValueError("neb_images_incar_mismatch")

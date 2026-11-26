@@ -68,7 +68,7 @@ def candidate_project(project, monkeypatch):
         if tool == "vasp_validate_input_set":
             return {"call_status": "ok", "result": {"status": "ok"}}
         assert tool == "vasp_materialize_input_bundle"
-        assert json.loads((bundle / "candidate-source.json").read_text()) == args["candidate_source"]
+        assert not (bundle / "candidate-source.json").exists()
         return {
             "call_status": "ok",
             "result": materialize({
@@ -116,14 +116,12 @@ def test_selected_candidate_prepares_from_hash_bound_poscar(candidate_project, s
     assert result["status"] == "planned", result
     assert result["prepare_stages"]["readback_verified"] is True
     sidecar = bundle / "candidate-source.json"
-    assert json.loads(sidecar.read_text()) == args["candidate_source"]
+    assert not sidecar.exists()
     assert result["prepare_stages"]["candidate_source"]["sha256"] == hashlib.sha256(
-        sidecar.read_bytes()
+        server._project_facade_candidate_source_bytes(args["candidate_source"])
     ).hexdigest()
-    assert result["prepare_stages"]["input_identity"]["candidate-source.json"]["sha256"] == (
-        hashlib.sha256(sidecar.read_bytes()).hexdigest()
-    )
-    assert (bundle.parent / "staged" / sidecar.name).read_bytes() == sidecar.read_bytes()
+    assert "candidate-source.json" not in result["prepare_stages"]["input_identity"]
+    assert not (bundle.parent / "staged" / sidecar.name).exists()
     assert calls[-1] == "vasp_materialize_input_bundle"
 
 
@@ -148,7 +146,7 @@ def test_selected_candidate_blocks_poscar_hash_drift(candidate_project, source):
 
 
 @pytest.mark.parametrize("damage", ["missing", "changed"])
-def test_selected_candidate_requires_matching_sidecar_readback(candidate_project, monkeypatch, damage):
+def test_selected_candidate_requires_matching_poscar_readback(candidate_project, monkeypatch, damage):
     server, args, bundle, _ = candidate_project
     (bundle / "POSCAR").write_text(POSCAR)
     delegate = server.lifecycle_delegate_tool
@@ -159,11 +157,11 @@ def test_selected_candidate_requires_matching_sidecar_readback(candidate_project
             files = result["result"]["files"]
             if damage == "missing":
                 result["result"]["files"] = [
-                    row for row in files if row["name"] != "candidate-source.json"
+                    row for row in files if row["name"] != "POSCAR"
                 ]
             else:
                 for row in files:
-                    if row["name"] == "candidate-source.json":
+                    if row["name"] == "POSCAR":
                         row["sha256"] = "f" * 64
         return result
 
@@ -172,12 +170,12 @@ def test_selected_candidate_requires_matching_sidecar_readback(candidate_project
     result = server.chem_compute_project_prepare(args)
 
     assert result["status"] == "blocked", result
-    assert "candidate_source_readback_mismatch" in result["blockers"]
+    assert "candidate_poscar_readback_mismatch" in result["blockers"]
     assert result["prepare_stages"]["readback_verified"] is False
 
 
 @pytest.mark.parametrize("damage", [None, "changed", "missing", "without_sidecar"])
-def test_real_materializer_transfers_only_inputs_and_verifies_candidate_sidecar(
+def test_real_materializer_transfers_only_runtime_inputs_and_verifies_poscar(
     project, monkeypatch, tmp_path, damage,
 ):
     server, _, _ = project
@@ -190,7 +188,6 @@ def test_real_materializer_transfers_only_inputs_and_verifies_candidate_sidecar(
     sidecar = source / "candidate-source.json"
     if damage != "without_sidecar":
         sidecar.write_text('{"candidate_id":"candidate-1"}\n')
-        expected_names.add(sidecar.name)
     (source / "notes.txt").write_text("unrelated local file\n")
     monkeypatch.setattr(server, "validate_project_lease_scope", lambda *args, **kwargs: {
         "status": "authorized",
@@ -217,7 +214,7 @@ def test_real_materializer_transfers_only_inputs_and_verifies_candidate_sidecar(
 
     def remote(**request):
         if request["tool_id"] == "remote-vasp-materialization-readback":
-            staged_sidecar = destination / sidecar.name
+            staged_sidecar = destination / "POSCAR"
             if damage == "changed":
                 staged_sidecar.write_text('{"candidate_id":"candidate-2"}\n')
             elif damage == "missing":
@@ -243,8 +240,8 @@ def test_real_materializer_transfers_only_inputs_and_verifies_candidate_sidecar(
         assert result["status"] == "BLOCK", result
         assert result["readback_verified"] is False
         expected = (
-            "vasp_materialization_sha256_mismatch:candidate-source.json"
-            if damage == "changed" else "vasp_materialization_file_missing:candidate-source.json"
+            "vasp_materialization_sha256_mismatch:POSCAR"
+            if damage == "changed" else "vasp_materialization_file_missing:POSCAR"
         )
         assert expected in result["blockers"], result
         return
@@ -252,14 +249,14 @@ def test_real_materializer_transfers_only_inputs_and_verifies_candidate_sidecar(
     assert result["readback_verified"] is True
     assert {path.name for path in destination.iterdir()} == expected_names
     assert {row["name"] for row in result["files"]} == expected_names
-    if sidecar.exists():
-        identity = next(row for row in result["files"] if row["name"] == sidecar.name)
-        assert identity["sha256"] == hashlib.sha256(sidecar.read_bytes()).hexdigest()
-        assert (destination / sidecar.name).read_bytes() == sidecar.read_bytes()
+    assert not (destination / sidecar.name).exists()
+    assert result["transfer_summary"]["transferred_files"] == 4
     reused = server.materialize_vasp_input_bundle(arguments)
     assert reused["readback_verified"] is True
     assert reused["reused_existing_inputs"] is True
     assert len(transfers) == 1
+    assert reused["transfer_summary"]["transferred_files"] == 0
+    assert reused["transfer_summary"]["reused_files"] == 4
 
 
 def test_selected_candidate_blocks_conflicting_sidecar(candidate_project):

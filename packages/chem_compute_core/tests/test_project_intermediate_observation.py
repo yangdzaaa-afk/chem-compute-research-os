@@ -102,7 +102,7 @@ def test_default_status_observes_scheduler_without_reading_calculation_outputs(
     assert datetime.fromisoformat(result["observed_at"]).tzinfo is not None
     assert result["blockers"] == []
     assert result["scheduler_terminal_confirmed"] is True
-    assert result.get("task_record_path")
+    assert result.get("task_record_ref")
     assert diagnosis_count == []
 
     plan = server.chem_compute_project_status({**values, "execute": False})

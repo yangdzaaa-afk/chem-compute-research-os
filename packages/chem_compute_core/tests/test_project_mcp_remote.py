@@ -4276,6 +4276,10 @@ def test_local_stage_gaussian_bundle_records_byte_and_hash_readback(tmp_path: Pa
     bundle.mkdir()
     input_path = bundle / "input.gjf"
     input_path.write_text("#p hf/sto-3g sp\n", encoding="utf-8")
+    for name in ("candidate-source.json", "input.sha256", "review.txt", "helper.sh", "._old.chk"):
+        (bundle / name).write_text("local record\n", encoding="utf-8")
+    (bundle / ".chem-compute").mkdir()
+    (bundle / ".chem-compute" / "old.gjf").write_text("old input\n")
     destination = tmp_path / "staged"
 
     payload = chem_mcp_server.remote_stage_gaussian_bundle(
@@ -4289,11 +4293,53 @@ def test_local_stage_gaussian_bundle_records_byte_and_hash_readback(tmp_path: Pa
 
     assert payload["status"] == "ok"
     assert payload["readback_verified"] is True
+    assert {path.name for path in destination.iterdir()} == {"input.gjf"}
+    assert payload["transfer_summary"]["planned_files"] == 1
+    assert {
+        row["relative_path"] for row in chem_mcp_server.gaussian_bundle_stage_files(
+            bundle, recursive=True, runtime_files=["review.txt"]
+        )
+    } == {"input.gjf", "review.txt"}
     record = next(item for item in payload["files"] if item["relative_path"] == "input.gjf")
     assert record["byte_size"] == input_path.stat().st_size
     assert record["expected_byte_size"] == input_path.stat().st_size
     assert record["sha256"] == chem_mcp_server.file_sha256(input_path)
     assert record["expected_sha256"] == record["sha256"]
+
+
+def test_local_stage_gaussian_bundle_reuses_exact_inputs_and_excludes_old_checkpoints(
+    tmp_path: Path,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "input.gjf").write_text("%chk=input.chk\n#p hf/sto-3g sp\n", encoding="utf-8")
+    (bundle / "input.chk").write_text("required checkpoint", encoding="utf-8")
+    (bundle / "old.chk").write_text("unrelated checkpoint", encoding="utf-8")
+    destination = tmp_path / "staged"
+
+    first = chem_mcp_server.remote_stage_gaussian_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": str(destination),
+        }
+    )
+    second = chem_mcp_server.remote_stage_gaussian_bundle(
+        {
+            "backend": "local",
+            "local_bundle_dir": str(bundle),
+            "remote_workdir": str(destination),
+        }
+    )
+
+    assert first["status"] == "ok"
+    assert second["status"] == "ok"
+    assert second["transfer_summary"]["reused_files"] == 2
+    assert second["transfer_summary"]["local_copied_files"] == 0
+    assert {path.name for path in destination.iterdir()} == {"input.gjf", "input.chk"}
 
 
 def test_local_stage_gaussian_bundle_does_not_overwrite_existing_directory(
@@ -4322,6 +4368,94 @@ def test_local_stage_gaussian_bundle_does_not_overwrite_existing_directory(
     assert "remote_stage_destination_exists" in payload["blockers"]
     assert marker.read_text(encoding="utf-8") == "keep"
     assert not (destination / "input.gjf").exists()
+
+
+@pytest.mark.parametrize("change", [None, "content", "output", "directory", "symlink"])
+def test_gaussian_stage_directory_reuses_matching_tree_and_rejects_changes(
+    tmp_path: Path, change: str | None,
+) -> None:
+    import subprocess
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    destination = tmp_path / "staged"
+    expected = [{"relative_path": "input/job.gjf", "sha256": hashlib.sha256(b"input").hexdigest()}]
+    command = chem_mcp_server._build_gaussian_stage_directory_command(str(destination), expected)
+    first = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+    assert first.returncode == 0, first.stderr
+    assert "__CHEM_INPUT_REUSED__ 0" in first.stdout
+    (destination / "input").mkdir()
+    (destination / "input/job.gjf").write_bytes(b"input")
+    if change == "content":
+        (destination / "input/job.gjf").write_bytes(b"other")
+    elif change == "output":
+        (destination / "job.log").write_text("existing output")
+    elif change == "directory":
+        (destination / "old").mkdir()
+    elif change == "symlink":
+        (destination / "input/job.gjf").unlink()
+        (destination / "input/job.gjf").symlink_to(tmp_path / "source")
+    before = {path: path.lstat().st_mtime_ns for path in destination.rglob("*")}
+
+    retry = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
+
+    assert retry.returncode == (0 if change is None else 73), retry.stderr
+    assert ("__CHEM_INPUT_REUSED__ 1" in retry.stdout) == (change is None)
+    assert {path: path.lstat().st_mtime_ns for path in destination.rglob("*")} == before
+
+
+def test_remote_stage_gaussian_bundle_skips_transfer_for_verified_existing_inputs(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "input.gjf").write_text("#p hf/sto-3g sp\n", encoding="utf-8")
+    destination = tmp_path / "remote"
+    destination.mkdir()
+    (destination / "input.gjf").write_bytes((bundle / "input.gjf").read_bytes())
+    authorization = {"status": "authorized"}
+    monkeypatch.setattr(chem_mcp_server, "validate_gaussian_authorization", lambda *a, **k: authorization)
+    monkeypatch.setattr(
+        chem_mcp_server, "_prepare_authorized_stage_transfer", lambda *a, **k: (
+            None, SimpleNamespace(
+                resolved_workdir=str(destination), authorization=authorization,
+                transfer=SimpleNamespace(resolved_remote_path=str(destination / "gaussian_bundle.tgz")),
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        chem_mcp_server, "_execute_remote_transfer_put", lambda *_: pytest.fail("matching inputs must not upload"),
+    )
+    calls = []
+
+    def run(**arguments):
+        calls.append(arguments["tool_id"])
+        result = subprocess.run(["bash", "-c", arguments["remote_command"]], capture_output=True, text=True)
+        return {
+            "status": "completed" if result.returncode == 0 else "failed",
+            "stdout": result.stdout, "stderr": result.stderr,
+        }
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", run)
+    result = chem_mcp_server.remote_stage_gaussian_bundle({
+        "local_bundle_dir": str(bundle), "remote_workdir": str(destination),
+        "manifest_path": str(tmp_path / "manifest.json"),
+    })
+
+    assert result["status"] == "ok", result
+    assert result["readback_verified"] is True
+    assert result["transfer_summary"]["reused_files"] == 1
+    assert result["transfer_summary"]["transferred_files"] == 0
+    assert result["transfer_summary"]["transferred_bytes"] == 0
+    assert "remote-gaussian-stage-unpack" not in calls
+    assert {path.name for path in destination.iterdir()} == {"input.gjf"}
 
 
 def test_gaussian_stage_readback_blocks_size_and_hash_mismatch(tmp_path: Path) -> None:

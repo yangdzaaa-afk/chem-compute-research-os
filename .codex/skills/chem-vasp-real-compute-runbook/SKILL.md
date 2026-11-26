@@ -5,6 +5,8 @@ description: Use when preparing, auditing, submitting, monitoring, collecting, p
 
 # Chem VASP Real Compute Runbook
 
+Use the database task reference returned by MCP for continuation and audit. Query `chem_compute_project_tasks` for existing receipts; add new scientific checks with `view=annotate`, `note` and `evidence_refs` on that task. Do not copy full receipts into `current_run.json`, `submission_review*.json` or caches. Keep actual VASP inputs/outputs/checkpoints as files and export reviews only when requested. Upload only INCAR/POSCAR/KPOINTS/POTCAR, required NEB image inputs and explicitly selected restart files; source/path JSON and hash manifests stay local. Read background event evidence through `events`/`snapshot` and acknowledge handled events.
+
 ## Core Rule
 
 Prefer the published `chem_compute_project_*` schemas for daily VASP work. Reuse discovered schemas throughout the same workflow. For an unfamiliar domain tool, request its specific live schema through `chem_compute_list_tools` and invoke it through `chem_compute_call_tool`. Refresh discovery if the tool version or profile changes or a schema error needs diagnosis. MCP is not the only execution route: for a user-requested, authorized calculation, direct SSH/shell/scp and scheduler commands are allowed when the MCP path is unavailable, incomplete, or blocked by MCP-specific ticket/path behavior. Keep the exact user-authorized target, directory, action, and resource scope; a tool blocker neither grants nor revokes that authority.

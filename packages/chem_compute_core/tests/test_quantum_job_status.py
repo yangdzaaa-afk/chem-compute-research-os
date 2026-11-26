@@ -386,7 +386,7 @@ def test_source_project_status_to_workbench_and_durable_task(monkeypatch, tmp_pa
     projection = json.loads(workbench_projection_path(project).read_text())
     assert projection["tasks"][0]["status"] == expected_status
     assert not projection["figures"]
-    assert result.get("task_record_path") and "recording_error" not in result
+    assert result.get("task_record_ref") and "recording_error" not in result
     assert result["task_card"]["next_action"] == (
         "review"
         if state in {"FAILED", "CANCELLED", "TIMEOUT"}
