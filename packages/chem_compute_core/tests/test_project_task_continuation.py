@@ -137,6 +137,24 @@ def test_new_session_status_restores_engine_target_job_and_input_context(project
     from project_tasks import latest_task
 
     assert latest_task(args)["input_identity"]["INCAR"]["text"].startswith("NSW = 0")
+
+
+def test_status_with_only_task_id_restores_project_root_for_scheduler_observation(project, monkeypatch):
+    server, args, _ = project
+    args = seed(args)
+    from project_tasks import latest_task
+
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", args["project_root"])
+    monkeypatch.setattr(
+        server,
+        "chem_compute_real_run_status",
+        lambda values: {"status": "ok", "scheduler_observation": {"status": "pending"}},
+    )
+    result = server.chem_compute_project_status(
+        {"task_id": args["task_id"], "execute": True, "include_progress": False}
+    )
+    assert result["project_root"] == args["project_root"]
+    assert result["task_id"] == args["task_id"]
     (Path(args["workdir"]) / "INCAR").write_text("NSW=999")
     server.chem_compute_project_status(
         {"project_root": args["project_root"], "task_id": args["task_id"], "execute": True}
@@ -222,6 +240,27 @@ def test_prepare_revision_restores_original_goal_and_next_action(project, monkey
         "task_submission_requires_reconciliation"
     ]
     assert latest_task(key)["job_ids"] == ["123"]
+
+
+def test_submit_reconciliation_block_uses_project_facade_output_contract(project):
+    server, args, _ = project
+    args = seed(args)
+    result = server.invoke_mcp_tool(
+        "compute",
+        "chem_compute_project_submit",
+        server.build_tools("compute"),
+        {**args, "execute": True},
+        execution_mode="assist",
+    )
+    assert result["call_status"] == "ok", result
+    payload = result["payload"]
+    assert payload["contract_version"] == "chem.mcp.project-facade.v1"
+    assert payload["action"] == "submit"
+    assert payload["status"] == "blocked"
+    assert payload["execution_mode"] == "assist"
+    assert payload["execution_performed"] is False
+    assert "task_submission_requires_reconciliation" in payload["blockers"]
+    assert payload["details"]["job_ids"] == ["123"]
 
 
 def test_explicit_task_intent_update_overrides_old_goal_and_omission_preserves_it(project):

@@ -1121,7 +1121,12 @@ def hydrate_task(
         and arguments["remote_input_sources"] != context.get("remote_input_sources")
     ):
         raise ValueError("task_context_conflict:remote_input_sources")
-    hydrated = {**context, **arguments, "_project_preparation_plan": record.get("preparation_plan")}
+    hydrated = {
+        **context,
+        **arguments,
+        "project_root": str(record.get("project_root") or arguments.get("project_root") or ""),
+        "_project_preparation_plan": record.get("preparation_plan"),
+    }
     if not arguments.get("job_ids") and not arguments.get("job_id"):
         hydrated["job_ids"] = record.get("job_ids", [])
         if len(hydrated["job_ids"]) == 1:
@@ -1241,6 +1246,54 @@ def project_task_call(handler):
                 result=result,
             )
 
+        def blocked_projection(call_arguments, result, *, execution_mode=None):
+            """Keep durable-wrapper short-circuits within the public facade contract."""
+            mode_value = execution_mode
+            if hasattr(mode_value, "value"):
+                execution_mode = mode_value.value
+            else:
+                execution_mode = str(call_arguments.get("execution_mode") or "assist")
+            project_root = call_arguments.get("project_root")
+            task_id = call_arguments.get("task_id") or call_arguments.get("task")
+            backend = call_arguments.get("backend")
+            workdir = call_arguments.get("workdir") or call_arguments.get("remote_workdir")
+            blockers = result.get("blockers")
+            if not isinstance(blockers, list):
+                blockers = ["project_operation_blocked"]
+            return {
+                "contract_version": "chem.mcp.project-facade.v1",
+                "status": "blocked",
+                "action": action,
+                "project_root": project_root,
+                "task_id": task_id,
+                "engine": str(call_arguments.get("engine") or "unknown"),
+                "backend": backend,
+                "workdir": workdir,
+                "execution_mode": execution_mode,
+                "run_id": f"run.{execution_mode}.blocked.{uuid.uuid4().hex[:16]}",
+                "execution_allowed": False,
+                "execute_requested": call_arguments.get("execute") is True,
+                "execution_performed": False,
+                "files_written": False,
+                "quality_status": "not_evaluated",
+                "scientific_warnings": [],
+                "evidence_level": "none",
+                "blockers": [str(value) for value in blockers],
+                "next_step": "先处理阻塞原因, 再重复当前项目入口。",
+                "details": {
+                    "task_card": result.get("task_card"),
+                    "job_ids": result.get("job_ids") or [],
+                },
+                "side_effects_executed": False,
+                "mutating_side_effects_executed": False,
+                "can_promote_to_success": False,
+                **{
+                    key: value
+                    for key, value in result.items()
+                    if key not in {"status", "blockers"}
+                },
+            }
+
         if action == "prepare" and (
             not arguments.get("project_root") or not arguments.get("task_id")
         ):
@@ -1284,13 +1337,17 @@ def project_task_call(handler):
         ):
             return finish(
                 hydrated,
-                {
-                    "status": "blocked",
-                    "blockers": ["task_submission_requires_reconciliation"],
-                    "job_ids": record.get("job_ids", []),
-                    "retry_permitted": False,
-                    "task_card": {**task_recovery_card(record), "next_action": "reconcile"},
-                },
+                blocked_projection(
+                    hydrated,
+                    {
+                        "status": "blocked",
+                        "blockers": ["task_submission_requires_reconciliation"],
+                        "job_ids": record.get("job_ids", []),
+                        "retry_permitted": False,
+                        "task_card": {**task_recovery_card(record), "next_action": "reconcile"},
+                    },
+                    execution_mode=mode,
+                ),
             )
         if action == "submit" and execute:
             directory, _project = task_directory(hydrated)
@@ -1302,11 +1359,15 @@ def project_task_call(handler):
             except FileExistsError:
                 return finish(
                     hydrated,
-                    {
-                        "status": "blocked",
-                        "blockers": ["task_submission_requires_reconciliation"],
-                        "retry_permitted": False,
-                    },
+                    blocked_projection(
+                        hydrated,
+                        {
+                            "status": "blocked",
+                            "blockers": ["task_submission_requires_reconciliation"],
+                            "retry_permitted": False,
+                        },
+                        execution_mode=mode,
+                    ),
                 )
             try:
                 save_task_event(

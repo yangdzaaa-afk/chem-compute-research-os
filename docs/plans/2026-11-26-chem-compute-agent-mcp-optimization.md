@@ -6,6 +6,40 @@
 
 本文的目标是让 Chem Compute 的日常任务能够连续完成建模、输入修正、准备、提交、监控、回收和科学资格判断。方案沿用仓库已有任务记录、输入身份、提交防重放、作业接管和后台监控能力，改动集中在 Agent 的任务续接、工具发现与输入复用、预检一致性和历史作业衔接。
 
+本版已经把原独立的“日常工作流减步修复方案”合并进来。后续执行者以本文为唯一执行计划，第二份独立计划不再作为交接入口。本文同时保留历史会话证据、源码核查、科学资格边界和面向日常操作的最短产品路径。
+
+## 前置执行协议
+
+### 代码读取必须采用组合路径
+
+涉及源代码实现、调用关系、入口路由、影响范围或测试覆盖时，执行者必须结合两个开发 MCP 与 shell 读取源码。
+
+- **Serena** 用于符号概览、声明、实现、引用、局部函数体和精确定位。
+- **Code Review Graph** 用于调用者、被调用者、导入关系、测试覆盖、执行流和影响范围。
+- **shell** 用于 `rg`、`sed`、`git diff`、配置、字符串、注释、文档、命令输出和 MCP 工具无法表达的原文上下文。
+
+三者是分工关系。执行者不需要把同一个文件或函数用三套工具完整读取，也不需要把三路结果分别写成用户可见证据。先根据问题选择最小读取范围，再用另一工具补足缺失的关系或原文。代码关系问题优先查 Graph，符号和函数体优先查 Serena，纯文本和精确上下文优先用 shell。涉及产品实现的代码核查至少要让两个开发 MCP 都参与导航或交叉确认，shell 用于读取最终原文和 diff。
+
+如果某个开发 MCP 因索引陈旧、仓库路径大小写、服务未连接或返回错误而不可用，执行者应继续使用另一个开发 MCP 与 shell 推进，不得把工具故障当作停止产品工作的理由。只有缺失的关系信息确实影响修改判断时，才把具体缺口记录为待复核项。纯 Markdown、配置、日志或用户明确要求的文本核对可以直接用 shell，不为形式调用代码 MCP。
+
+读取结果用于快速定位和减少上下文，不要求生成额外审计报告。最终改动仍必须回到原始源码、相关测试和实际执行结果核对。
+
+### 真实集群验证是默认验收步骤
+
+凡是修改涉及远端路径、提交脚本、调度器、资源解析、文件传输、状态读取、回收、监控或 MCP 远端执行的代码，完成本地聚焦测试后必须做一次真实隔离验证。当前用户授权覆盖 `yzw-cluster` 上用户 `gengzi` 的 `/home/gengzi/yzw` 树。执行者可以在该树下自由选择新的唯一子目录作为验证目录，不需要再次索要同一授权。
+
+真实验证按以下顺序执行。
+
+1. 用只读方式确认远端身份、`/home/gengzi/yzw` 归属、目录冲突和调度器节点状态。
+2. 从调度器中选择当前确认处于 `IDLE`、健康、可运行且没有已有运行任务的节点。排除 `DOWN`、`DRAIN`、`FAIL`、`UNKNOWN`、关机节点、维护节点、已有任务节点和任何用户未授权的节点。节点选择可以由 Agent 根据实时空闲情况决定，并记录实际节点和选择原因。
+3. 在 `/home/gengzi/yzw` 下创建本任务唯一隔离子目录。不得覆盖既有文件、目录、作业或共享数据。所有上传、执行、提交、回收和清理都限制在该子目录以及本任务创建的作业内。
+4. 使用最小可行资源执行真实 smoke。记录实际入口、命令、节点、绝对路径、job ID、调度器状态、退出码、stdout/stderr 摘要、产物 hash 和清理结果。证据写入仓库外的 `CHEM_COMPUTE_EVIDENCE_ROOT`。
+5. 验证完成后清理本任务创建的目录和作业，保留脱敏的执行记录。不得取消、重排、读取或修改其他任务。
+
+MCP 拒绝、工具 schema 不完整、已安装副本陈旧、项目 facade 暂时不可用、需要改用 SSH/shell、担心远端步骤复杂，均不是跳过真实验证的理由。MCP 无法继续时，在同一授权和隔离目录内使用直接 SSH、shell、scp 或调度器完成验证，并明确记录入口是 fallback。只有实时调度确认没有任何符合条件的空闲健康节点、远端身份或授权根无法确认，或目标任务确实不涉及远端执行时，才可以不做本轮真实集群验证。此时必须记录具体 blocker 和下一次可执行条件，不能用笼统的“环境原因”代替。
+
+真实 smoke 的成功只证明产品入口、远端执行和产物链路按预期工作，不代表科学收敛或科学资格通过。真实验证不应触碰已经运行的任务、正在使用的节点、关机节点或共享生产目录。
+
 ## 一、结论摘要
 
 当前问题由四个层面共同产生。
@@ -292,7 +326,145 @@ VASP、Gaussian、MD 和 ML 的远端暂存统一使用安全幂等语义。目�
 
 授权记录按不可变 project lease 复用，普通项目操作按 lease 追加执行日志。资源上限、排除节点和 walltime 从结构化 lease 解析到提交脚本时保持一致，避免 `max_nodes` 丢失、无时限授权被重复要求或为每个子操作生成内部票据。
 
+### 5.10 日常工作流减步修复主线
+
+前述问题的产品修复应按用户要完成的操作组织。普通输入准备完成后的提交、轻量状态读取和用户要求的回收，不应被拆成 Agent 可见的预演、资格汇报、执行和重复检查回合。服务端继续执行防错与记录工作，只向 Agent 返回当前操作结果和需要处理的阻塞。
+
+#### 5.10.1 产品交互契约
+
+| 用户任务状态 | Agent 交互 | 服务端行为 |
+| --- | --- | --- |
+| 科学输入缺必要选择 | 一次集中询问缺少的选择，例如结构、覆盖度、Gaussian 方法、MD 力场或系综 | 暂不提交，保存已确定的任务上下文 |
+| 输入与执行要求完整，用户要求计算 | 调用一次日常提交操作 | 内部校验输入、授权、路径、资源、重复任务和脚本，提交、记录任务并注册 monitor |
+| 用户明确要求查看计划或预览 | 返回影响决策的计划和差异 | 不提交，计划绑定将执行的输入与资源身份 |
+| 用户询问进度 | 调用一次轻量状态查询 | 只读调度状态和必要的简短引擎进度，不默认读取中间文件 |
+| 用户要求收回结果 | 调用一次回收操作 | 校验来源、文件范围和完整性，完成回收并返回结果摘要 |
+| 用户要求收回并解析 | 调用一次组合操作 | 服务端串联现有 collection 与 parse，返回一份结果摘要 |
+| 提交结果仍无法确认 | 返回真实不确定状态和下一步 | 服务端先做一次有界对账，仍未知时不重提 |
+
+输入 hash、授权范围、路径所有权、资源解析、队列去重、提交锁、脚本生成、事件记录和 monitor 注册属于执行实现，应在服务端完成并留档。Agent 只在科学选择缺失、用户明确要求预览、异常恢复或资格判断时停下来。
+
+普通提交使用统一的紧凑回执。
+
+```json
+{"status":"submitted","task_id":"...","job_id":"..."}
+```
+
+```json
+{"status":"already_running","task_id":"...","job_id":"..."}
+```
+
+```json
+{"status":"blocked","task_id":"...","blockers":["..."]}
+```
+
+```json
+{"status":"uncertain","task_id":"...","next_action":"reconcile"}
+```
+
+如 monitor 已注册，可附上紧凑 monitor 状态。正常回执不展开脚本全文、内部票据、完整输入 hash、每项检查资格、完整队列快照或工程证据。完整记录继续写入 task record 和执行日志，只有用户要求诊断、操作被阻断或显式要求 `receipt_detail=full` 时才展开。
+
+`submitted` 只表示调度器已返回可信 job ID。`completed`、`collected` 和 `scientifically qualified` 必须继续分开，不能由提交成功推导。
+
+#### 5.10.2 保留的安全边界和必要停点
+
+必须保留 project lease、路径范围、输入读回及 hash、资源限制、重复任务判断、reservation / submit lock、提交时竞态复核、Slurm job ID、任务事件和 monitor 注册。只有完成输入、资源和执行目标同一性确认的重复请求可以复用已有 job ID。提交响应丢失、作业身份冲突或锁与调度器不一致时仍须 reconcile。
+
+以下情况不能强行折叠成一键提交。
+
+- 表面结构、吸附位点、覆盖度、slab 层数、固定层或候选结构未选定。
+- Gaussian method、basis、charge 或 multiplicity 不完整。
+- MD 力场、系综、积分器、温控、时间步长或运行长度未确定。
+- ML 数据集、模型、资源或停止条件未确定。
+- NEB、phonon、campaign、候选筛选、主动学习、训练、独立评估或科学资格判定。
+- 执行后输入身份变化、提交状态未知、目标路径冲突或调度证据相互矛盾。
+- 用户明确要求预览、审计、比较计划或资格判断。
+
+服务端参数来源和科学依据仍需记录，但普通 assist / reproducible 任务不应被要求在聊天中逐项解释内部授权、hash、队列和资格检查，也不能因减步而改变科学默认值。
+
+#### 5.10.3 P0 修改日常路径与正常回执
+
+1. 更新 `docs/MCP_DAILY_USE.md`、VASP/Gaussian/MD runbook 和项目 route。已有输入的普通计算直接调用 `chem_compute_project_submit(execute=true)` 或对应引擎的一次提交入口。`execute=false` 只用于用户要求预览、科学决定待定、诊断或显式受控审查。提交成功取得 job ID 后不强制立即调用 status、queue、detail 或 progress。
+2. 统一 VASP、Gaussian、MD 的 `submitted`、`already_running`、`blocked`、`uncertain` 映射。同一 task、input identity、资源和执行目标已有确认 job ID 时直接返回该 job ID，只有响应丢失或冲突才返回 `uncertain`。
+3. 修改 `_project_facade_projection` 和 MCP 出口 reducer，使 VASP、Gaussian、MD、MLIP 的日常成功回执只含 status、task ID、job ID 或结果摘要，以及确有需要的 blocker。内部 details、执行证据、授权记录和质量记录继续持久化。
+4. 统一引擎层、项目 facade 和 task event 的状态枚举。`submit_daily_script` 的成功 `status="submitted"` 不能因按 `status == "completed"` 判断而被记录成失败。
+5. VASP 单次提交复用同一轮冲突检测和资源计划 scheduler snapshot，保留提交锁内的精确队列和输入身份复核，以处理观测间的并发变化。
+
+#### 5.10.4 P1 打通已确定输入到提交的一次调用
+
+1. 已有远端输入直接沿用 `chem_compute_project_submit(execute=true)`，不再为普通任务单独运行 preview 或 prepare。
+2. 用户提供完整本地输入或完整建模参数并明确要求“生成并计算”时，由项目 facade 在一个 operation 内复用现有 `prepare / stage / submit` handlers。只有公开 schema 无法表达该操作时才增加最小 facade 入口，不建立第二套授权、状态或执行系统。Agent 不传回完整 `preparation_plan`，也不在连续调用中重复嵌入 POSCAR。
+3. 结构选择、覆盖度和候选筛选仍保留必要选择停点。候选选定且参数完整后，以稳定 candidate identity 或本地 bundle reference 继续准备和提交。
+4. preparation revision 绑定 `input_snapshot_hash`、`resource_plan_hash`、`script_hash` 和 project lease identity。身份不变时重复 prepare 复用已有 revision，身份变化时新建 revision，最终提交边界仍重新验证必要身份。
+5. 速度段、Selective Dynamics、INCAR 等输入变更记录旧新 hash、修改原因、受影响阶段和 next action。原目标是提交时，修正完成后回到 `submit_ready`。已有 job 或 uncertain 状态仍先 reconcile。
+
+#### 5.10.5 P1 统一状态、回收和工具发现
+
+1. `chem_compute_project_status` 默认做轻量真实观察，返回状态、job ID、观察时间和必要风险。`include_intermediate` 默认关闭，OUTCAR、OSZICAR、CONTCAR、详情和深度进度只在用户明确请求或诊断需要时读取。
+2. 用户明确要求回收时，单次 collect 调用执行已有安全校验和传输。用户明确要求“收回并解析”时，服务端串联 collect 与 parse 并返回一份紧凑摘要。单独收集预览保留给用户明确要求查看文件清单的场景。
+3. 默认工具 profile 使用日常项目 facade 与当前阶段需要的工具。完整目录和原子工具只在显式 full / 诊断时提供。工具列表保持稳定排序，按名读取并复用 `schema_version` / `not_modified`，按 modeling、prepare、submit、status、collect、analyze 提供阶段索引。日常路由不引导 Agent 手工拼接 queue、preflight、script、reconcile 和 monitor。
+4. 已生成或已上传结构使用有 hash 的 local bundle、candidate reference 或 preparation revision。模型可见摘要只报告结构身份和必要科学信息，完整文件与 hash 保存在服务端。
+
+#### 5.10.6 P2 引擎特定聚合修正
+
+1. **GROMACS。** `md_engine_gromacs_run(operation="submit", execute=true)` 已能在一个 handler 内准备计划并提交。调整 schema 和 MD runbook，用户明确提交时不先调用 preview 或 `md_system_preflight`。后者只检查 reference 是否声明，不能作为系统可运行证明，应改为准确描述或从日常主流程隐藏。
+2. **MLIP。** 增加服务端批处理组合入口，内部生成 manifest 后执行，一次返回 manifest identity、任务数和状态摘要。旧 manifest 两阶段工具保留给显式续跑、恢复和查看 manifest。
+3. **ML training。** `ml_train_prepare_inputs`、evaluation preview 和 training manifest 当前不会训练或 dispatch，当前后端也没有普通训练提交终点。保留只读语义并修正文案，不把 preview 标记为训练完成或提交成功。
+4. **候选筛选。** 保留用户选择停点，选择完成后用稳定 candidate identity 传递选中结果，避免 Agent 复制大型结果并重新解释参数。
+
+#### 5.10.7 具体修改位置和复用入口
+
+- 项目工具 schema、route、回执与操作 handler：`tools/mcp/chem_mcp_server.py`。
+- VASP route、advance 和 batch 组合：`tools/mcp/project_vasp.py`。
+- task intent、prepare revision、重复提交与 reconcile：`tools/mcp/project_tasks.py`。
+- VASP 日常提交与 scheduler snapshot：`tools/mcp/servers/vasp_daily.py`、`tools/mcp/servers/vasp.py`。
+- Gaussian 日常提交：`tools/mcp/servers/gaussian_daily.py`。
+- 共用远端脚本提交边界：`tools/mcp/daily_execution.py`。
+- GROMACS operation：`tools/mcp/servers/md_engine.py`。
+- MLIP manifest 与批次运行：`tools/mcp/servers/mlip.py`。
+- 日常操作说明：`docs/MCP_DAILY_USE.md` 与 `.codex/skills/chem-*-real-compute-runbook/SKILL.md`。
+
+优先复用 `project_vasp.advance(submit_next=true)`、`project_batch`、`md_engine_gromacs_run(submit)`、MLIP 单结构一次调用和现有项目提交链，不能复制第二套远端执行器或任务状态服务。
+
+#### 5.10.8 P0–P2 测试和用户验收
+
+先用 fake scheduler / remote runner 和现有聚焦测试验证，不为本修复启动用户计算。生产变更按仓库规则跑目标聚焦测试、改动文件 Ruff 和 repo contract，随后才在已有授权覆盖的隔离测试目录做最小 smoke。
+
+必须覆盖以下行为。
+
+- 已暂存的 VASP、Gaussian、MD 普通提交一次调用得到 job ID 和 `submitted`。
+- 明确预览不触发提交，仍返回影响用户决策的计划。
+- 同身份已知 job 直接返回已有 job ID，提交响应丢失或结果冲突进入 `uncertain`，不会自动重提。
+- 输入不完整返回可行动 blocker，不生成虚假的审计流程。
+- 完整新输入在一次 facade 调用内完成 stage 与 submit，input snapshot 一致且不重复传大结构。
+- 输入修订使原任务回到 `submit_ready`，已有 job 或 uncertain 仍先 reconcile。
+- 提交成功在引擎事件、项目事件和公共回执中始终是成功状态。
+- 同一 VASP submit 复用一份资源决策 snapshot，提交锁并发保护仍生效。
+- 默认成功回执不含大段 details、脚本、资格证据和重复 next-step 引导，显式 full receipt 仍可取详情。
+- 默认 status 不读中间产物，显式请求后才读取。
+- collect-and-parse 在一次调用内使用现有两阶段并返回聚合结果。
+- GROMACS submit 不因默认 recipe 额外要求 preview 或 `md_system_preflight`。
+- MLIP 批次组合入口一次完成 manifest 和执行，旧 manifest 恢复路径继续可用。
+- ML training preview 不被标记为已训练或已 dispatch。
+- daily discovery 默认不返回完整工具目录，显式 full profile 仍可取完整目录。
+
+用户验收指标如下。
+
+| 指标 | 目标 |
+| --- | --- |
+| 已有完整输入的普通提交 | 1 次 MCP 调用，成功立即得到真实 job ID |
+| 用户未要求 preview 的普通提交 | 0 次单独 submit preview 调用 |
+| 提交成功后的固定后续检查 | 0 次，除非用户要求状态或 monitor 发出事件 |
+| 同身份已有 job 的重复提交 | 不新提交，直接返回已有 job ID |
+| 未知提交状态 | 不自动重提，明确 `uncertain` 并进入有界 reconcile |
+| 正常成功回执 | 只含操作结果所需字段，完整审计留在 task record |
+| 输入和资源身份不变的重复 prepare | 复用已有 preparation revision |
+| 需要用户科学决策的流程 | 仍能停在单一、明确的选择问题 |
+| ML training | 没有真实执行后端时不得宣称完成或提交 |
+
 ## 六、实施阶段与验收
+
+本节的五个阶段是验证和交付顺序。第五节 5.10 的 P0、P1、P2 是产品修复优先级。执行时先完成 P0 的日常路径和回执，再完成 P1 的一次调用、状态、回收和工具发现，最后完成 P2 的引擎聚合与历史作业链路。五个阶段用于分别建立基线、验证恢复、验证调用复用、验证提交链路和进行隔离 smoke，不产生第二套产品流程。
 
 ### 阶段一 复现实测和观测基线
 
@@ -386,13 +558,13 @@ Cu111 精简回执子阶段仍出现重复发现、重复准备、完整结构�
 | 3.5.5 | 0% | 已有几何真空量度。 | 真空厚度、能量、力和偶极策略的收敛对照需要新的计算，本轮授权排除真实提交。 |
 | 3.5.7–8，5.8 续算与资格 | 75% | 绑定 checkpoint 和父输入、错误几何回归、正常终止、活动原子力及最后 SCF 检查均可本地验证。科学入口增加完整 `vasprun.xml` 检查和哈希，要求 XML 的任务可设 `require_vasprun_xml`。 | 旧流程仍支持 OUTCAR-only。真实 Zn checkpoint、实际 XML 和最终 MD 初始结构待确认。 |
 | 3.6.3，3.6.5，3.6.8，5.9 暂存 | 60% | VASP 路径显式传入暂存和读回。已有 Gaussian/VASP 文件树和哈希重试语义，源码测试覆盖。 | Gaussian、MD、ML 与 VASP 使用的暂存实现和真实传输验收尚未统一。 |
-| 3.6.4 | 75% | 源码 MCP 新进程通过 stdio 握手，协商协议 `2025-11-25`，服务版本 `0.1.0+sha256.69922c34113c`。源码入口按阶段发现 VASP prepare 工具，项目 facade 的阶段索引包含 `chem_compute_project_submit`，固定 schema 查询返回 `not_modified=true`。当前 Codex 连接的旧副本仍返回 `unknown_server`，没有被用作本轮产品证据。远端调度和文件读取由测试替身、源码 MCP 只读调用及隔离 SSH 证据检验。 | 本轮没有通过源码 MCP 项目 facade 对真实 Slurm 作业执行 `project submit`，因此尚未证明源码 MCP 的真实提交封装。安装副本同步、站点 `sstat` 和远端 XML 读根仍待通过隔离范围实机验收。 |
+| 3.6.4 | 90% | 源码 MCP 新进程通过 stdio 握手，协商协议 `2025-11-25`，服务版本 `0.1.0+sha256.69922c34113c`。源码入口按阶段发现 VASP prepare 工具，项目 facade 的阶段索引包含 `chem_compute_project_submit`，固定 schema 查询返回 `not_modified=true`。源码 MCP 在隔离目录通过 `chem_compute_project_submit(execute=true)` 成功取得自有作业 `44824`，随后用仅 `task_id` 的 `chem_compute_project_status(execute=true)` 恢复 `project_root`、输入快照和作业号，并读取真实 Slurm/节点/进度证据。回执 schema 缺失和压缩后 `project_root` 丢失两个真实缺陷已修复并有聚焦回归。 | `44824` 因远端已有自有作业被队列保护加入依赖，解除依赖后仍因授权节点忙而保持 `PENDING`，最终只取消了该自有作业，未触碰 `44812/44817/44826`。本轮没有完成 VASP 运行、回收、解析或科学资格。安装副本同步、站点 `sstat` 和远端 XML 读根仍待通过隔离范围实机验收。 |
 | 3.6.6–7，3.6.9，5.9 授权 | 65% | 现有 lease 继续覆盖普通操作。顶层和嵌套 resources 共存时保留 `UNLIMITED`，已在正常入口测试。 | 当前实际站点 lease、跨引擎排除节点和无时限授权的执行账单待验收。 |
 | 3.6.11 | 30% | 仓库保留本机 VASPKIT 路由、固定掩码审计和公开入口回归。 | 本轮未运行用户 VASPKIT 补丁二进制，也未重放真实固定层结构。 |
 
 上轮源码与使用说明提交为 `ed9130b`。上轮两组聚焦测试分别通过 407 和 48 项，改动 Python 文件的 Ruff、Git diff 检查和仓库契约校验通过。公开 `chem-compute project prepare` 通过隔离 manager 启动源码 MCP，在任何写入前返回无效核数的具体错误。临时安装副本通过清单完整性检查及独立 MCP SDK 握手。用户层和仓库层配置中未发现显式的数值或布尔压缩覆盖，生效的模型默认阈值及真实压缩后的桌面回合尚未测定。
 
-本轮源码入口与隔离集群证据补充如下。只读探路确认 `yzw-cluster` 用户为 `gengzi`，专用根为 `/home/gengzi/yzw/vasp/codex_remote_command_tests`，空闲节点包含 `cn1`、`cn2`、`cn8` 和 `cn11`，未触碰已有作业。源码 MCP 进程独立完成 `remote_slurm_queue`、`remote_node_status` 只读调用和按阶段工具目录缓存验证，证据文件为 `source_mcp_remote_read.jsonl`、`source_mcp_catalog.jsonl` 和 `source_mcp_catalog_full_error.json`。自有 smoke 作业 `44821` 固定在 `cn1`，Slurm allocation、batch 和 step 均为 `COMPLETED 0:0`，stdout 记录 `STEP_OK=1`，测试目录和输出已清理。自有 launcher 故障作业 `44823` 固定在 `cn8`，Slurm 返回 `FAILED 97:0`，stderr 记录 `CHEM_FAILURE_CODE=vasp_launcher_missing`，测试目录已清理。证据写入 `/Users/yangz/Chem_Compute/evidence/chem-compute-source-validation-20261126/`，包括节点探路、作业状态、脚本和输出哈希、诊断结果及清理记录。两次提交均为直接 SSH/Slurm 验证，源码 MCP 本轮只完成只读和目录封装验收，未执行真实 `chem_compute_project_submit`，不能替代 MCP 项目 facade 的真实提交验收，也不能推出科学资格。
+本轮源码入口与隔离集群证据补充如下。只读探路确认 `yzw-cluster` 用户为 `gengzi`，专用根为 `/home/gengzi/yzw/vasp/codex_remote_command_tests`，空闲节点包含 `cn1`、`cn2`、`cn8` 和 `cn11`，未触碰已有作业。源码 MCP 进程独立完成 `remote_slurm_queue`、`remote_node_status` 只读调用和按阶段工具目录缓存验证，证据文件为 `source_mcp_remote_read.jsonl`、`source_mcp_catalog.jsonl`、`source_mcp_catalog_full_error.json`、`source_mcp_project_submit.json` 和 `source_mcp_project_status_44824_execute.json`。源码 MCP 项目 facade 真实提交取得自有作业 `44824`，Slurm 初始状态为 `PENDING`，队列保护显示依赖 `afterany:44812,44817`，只对 `44824` 清除依赖后仍因授权节点资源不足保持 `PENDING`，最终只取消该自有作业。`44812`、`44817`、`44826` 及其他已有作业没有被取消、调整或写入。此前自有 smoke 作业 `44821` 固定在 `cn1` 完成并清理，自有 launcher 故障作业 `44823` 固定在 `cn8` 返回 `FAILED 97:0`，stderr 记录 `CHEM_FAILURE_CODE=vasp_launcher_missing`。证据写入 `/Users/yangz/Chem_Compute/evidence/source-validation-20261126-20261126T080107/` 和既有源码验证目录。源码 MCP 本轮已完成真实提交封装、任务恢复和真实状态观察验收，但没有完成 VASP 运行、回收、解析或科学资格，调度提交成功也不代表科学成功。
 
 ### 已有作业 44820 的终态与产物
 
