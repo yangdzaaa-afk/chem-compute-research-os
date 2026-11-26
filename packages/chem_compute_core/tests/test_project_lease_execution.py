@@ -5,7 +5,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
-def _project_lease(tmp_path: Path, monkeypatch):
+def _project_lease(
+    tmp_path: Path,
+    monkeypatch,
+    *,
+    gpu_limit: int | None = 1,
+    max_cpus: int = 8,
+    max_walltime_minutes: int = 60,
+    gpu_limit_text: bool = False,
+):
     from tools.mcp.servers import authorization
 
     project_root = tmp_path / "project"
@@ -24,15 +32,27 @@ def _project_lease(tmp_path: Path, monkeypatch):
             "engines": ["vasp"],
             "allowed_operations": ["submit", "cancel"],
             "expected_artifacts": ["OUTCAR"],
-            "resource_budget": "max_mem=8G",
-            "walltime_budget": "max_walltime=01:00:00",
-            "resource_limits": {
-                "max_nodes": 1,
-                "max_cpus": 8,
-                "max_gpus": 1,
-                "max_walltime_minutes": 60,
-                "max_storage_gb": 0,
-            },
+            "resource_budget": (
+                f"max_nodes=1 max_ntasks={max_cpus} gpus<={gpu_limit} max_mem=8G"
+                if gpu_limit_text
+                else "max_mem=8G"
+                if gpu_limit is not None
+                else "max_nodes=1 max_ntasks=64 max_mem=8G"
+            ),
+            "walltime_budget": f"max_walltime={max_walltime_minutes // 60:02}:00:00",
+            **(
+                {
+                    "resource_limits": {
+                        "max_nodes": 1,
+                        "max_cpus": max_cpus,
+                        "max_gpus": gpu_limit,
+                        "max_walltime_minutes": max_walltime_minutes,
+                        "max_storage_gb": 0,
+                    }
+                }
+                if gpu_limit is not None and not gpu_limit_text
+                else {}
+            ),
             "ttl_seconds": 600,
         }
     )
@@ -107,6 +127,80 @@ def test_project_lease_checks_resources_and_remote_paths_before_append(tmp_path,
     assert not Path(lease["lease_path"]).with_name(
         f"{lease['lease_id']}.project-execution.jsonl"
     ).exists()
+
+
+def test_project_lease_allows_zero_gpu_without_positive_gpu_scope(tmp_path, monkeypatch):
+    authorization, _, context = _project_lease(
+        tmp_path, monkeypatch, gpu_limit=None, max_cpus=64, max_walltime_minutes=1440
+    )
+    resources = {
+        "nodes": 1,
+        "ntasks": 64,
+        "gpus": 0,
+        "partition": "Samsung256",
+        "walltime": "24:00:00",
+    }
+    checked = authorization.validate_project_lease_scope(
+        context,
+        target="test-cluster",
+        engine="vasp",
+        operation="submit",
+        remote_paths=["/scratch/project/task-1"],
+        resources=resources,
+    )
+    assert checked["status"] == "authorized", checked
+    assert checked["resource_scope"]["request"]["gpus"] == 0
+    assert checked["resource_scope"]["limits"]["gpus"] is None
+
+    positive_gpu = authorization.validate_project_lease_scope(
+        context,
+        target="test-cluster",
+        engine="vasp",
+        operation="submit",
+        remote_paths=["/scratch/project/task-1"],
+        resources={**resources, "gpus": 1},
+    )
+    assert positive_gpu["status"] == "denied"
+    assert "authorization_gpu_scope_missing" in positive_gpu["blockers"]
+
+
+def test_project_lease_with_zero_gpu_limit_allows_cpu_only_and_denies_gpu(tmp_path, monkeypatch):
+    authorization, _, context = _project_lease(
+        tmp_path,
+        monkeypatch,
+        gpu_limit=0,
+        max_cpus=64,
+        max_walltime_minutes=1440,
+        gpu_limit_text=True,
+    )
+    resources = {
+        "nodes": 1,
+        "ntasks": 64,
+        "gpus": 0,
+        "partition": "Samsung256",
+        "walltime": "24:00:00",
+    }
+    cpu_only = authorization.validate_project_lease_scope(
+        context,
+        target="test-cluster",
+        engine="vasp",
+        operation="submit",
+        remote_paths=["/scratch/project/task-1"],
+        resources=resources,
+    )
+    assert cpu_only["status"] == "authorized", cpu_only
+    assert cpu_only["resource_scope"]["request"]["gpus"] == 0
+
+    positive_gpu = authorization.validate_project_lease_scope(
+        context,
+        target="test-cluster",
+        engine="vasp",
+        operation="submit",
+        remote_paths=["/scratch/project/task-1"],
+        resources={**resources, "gpus": 1},
+    )
+    assert positive_gpu["status"] == "denied"
+    assert "authorization_gpu_budget_exceeded" in positive_gpu["blockers"]
 
 
 def test_project_execution_log_is_lease_bound_and_concurrent_append_is_lossless(

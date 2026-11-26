@@ -2455,9 +2455,13 @@ def evaluate_resource_scope(ticket: JsonDict, resources: JsonDict) -> JsonDict:
         blockers.append("authorization_resource_scope_missing")
     elif request["ntasks"] is not None and request["ntasks"] > limits["ntasks"]:
         blockers.append("authorization_resource_budget_exceeded")
-    if request["gpus"] is not None and limits["gpus"] is None:
+    if request["gpus"] is not None and request["gpus"] > 0 and limits["gpus"] is None:
         blockers.append("authorization_gpu_scope_missing")
-    elif request["gpus"] is not None and request["gpus"] > limits["gpus"]:
+    elif (
+        request["gpus"] is not None
+        and limits["gpus"] is not None
+        and request["gpus"] > limits["gpus"]
+    ):
         blockers.append("authorization_gpu_budget_exceeded")
     if not gpu_valid:
         blockers.append("authorization_gpu_scope_invalid")

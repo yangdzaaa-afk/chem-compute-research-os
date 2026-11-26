@@ -197,6 +197,58 @@ def test_generic_generate_then_submit_preserves_threaded_template_and_input_argu
     assert [record["event"] for record in records] == ["started", "completed", "started", "completed"]
 
 
+def test_cpu_only_submit_receipt_preserves_final_resources(cluster, monkeypatch):
+    jobsub, _, args, workdir, command = cluster
+    auth = importlib.import_module("servers.authorization")
+    project_root = workdir.parent / "local-project"
+    evidence_root = workdir.parent / "evidence"
+    project_root.mkdir()
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_root))
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
+    monkeypatch.delenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", raising=False)
+    lease = auth.authorization_create_project_lease({
+        "project_root": str(project_root),
+        "evidence_root": str(evidence_root),
+        "target": args["target"],
+        "remote_root": str(workdir.parent),
+        "engines": ["vasp"],
+        "allowed_operations": ["submit"],
+        "resource_budget": "max_nodes=1 max_ntasks=64 gpus<=0",
+        "walltime_budget": "24:00:00",
+        "ttl_seconds": 600,
+    })
+    input_path = workdir / "INCAR"
+    input_path.write_text("ENCUT = 400\n")
+    resources = {
+        "nodes": 1,
+        "ntasks": 64,
+        "gpus": 0,
+        "partition": "Samsung256",
+        "walltime": "24:00:00",
+    }
+    result = jobsub.remote_jobsub({
+        "action": "submit",
+        "target": args["target"],
+        "workdir": str(workdir),
+        "remote_root": str(workdir.parent),
+        "jobsub": {
+            "command": str(command),
+            "software": "vasp-cpu",
+            "version": "6.3.2-baolu",
+            "variant": "std",
+        },
+        "resources": resources,
+        "project_lease_path": lease["lease_path"],
+        "input_hashes": {input_path.name: hashlib.sha256(input_path.read_bytes()).hexdigest()},
+    })
+
+    assert result["status"] == "submitted", result
+    receipt_resources = result["execution_record"]["record"]["resources"]
+    assert {key: receipt_resources[key] for key in resources} == resources
+    assert receipt_resources["gpus"] == 0
+
+
 @pytest.mark.parametrize("damage", ["changed_script", "symlink", "changed_input"])
 def test_jobsub_submission_preserves_conflicting_files(cluster, damage):
     _, daily, args, workdir, command = cluster
