@@ -273,6 +273,32 @@ def daily_input_guard(
     ]
 
 
+def active_queue_guard(workdir: str, logical_id: str = "") -> tuple[str, ...]:
+    """Recheck this task under the remote workdir reservation."""
+    requested_workdir = quote_linux(workdir.rstrip("/"))
+    return (
+        "submission_blocker=scheduler_observation_failed",
+        "queue_rows=$(squeue --noheader --states=PENDING,RUNNING,CONFIGURING,COMPLETING --format='%j|%Z')",
+        'while IFS= read -r queue_row; do',
+        '    if [[ -z "$queue_row" ]]; then continue; fi',
+        '    [[ "$queue_row" == *"|"* ]] || exit 1',
+        '    active_name=${queue_row%%|*}',
+        '    active_workdir=${queue_row#*|}',
+        '    active_workdir=${active_workdir%/}',
+        f'    if [[ "$active_workdir" == "$path" || "$active_workdir" == {requested_workdir} ]]; then',
+        '        submission_blocker=existing_active_job_same_workdir',
+        '        exit 1',
+        '    fi',
+        *([
+            f'    if [[ "$active_name" == {quote_linux(logical_id)} ]]; then',
+            '        submission_blocker=existing_active_job_same_logical_task_id',
+            '        exit 1',
+            '    fi',
+        ] if logical_id else []),
+        'done <<< "$queue_rows"',
+    )
+
+
 def submit_daily_script(
     *,
     target: str,
@@ -289,6 +315,11 @@ def submit_daily_script(
     scheduler_dependency: str = "",
     pre_submit_guard: tuple[str, ...] = (),
     reviewed_script_sha256: str | None = None,
+    submission_script_file: str | None = None,
+    script_preparation: tuple[str, ...] = (),
+    scheduler_options: tuple[str, ...] = (),
+    script_arguments: tuple[str, ...] = (),
+    prepare_only: bool = False,
 ) -> JsonDict:
     """Atomically reserve a fresh workdir and submit without replacing any output."""
     workdir_guard = [
@@ -336,6 +367,14 @@ def submit_daily_script(
         if maximum_project_nodes is not None
         else ["project_dependency=''"]
     )
+    if submission_script_file is not None:
+        script_args = " ".join(quote_linux(value) for value in script_arguments)
+        submit_command = f'job=$(sbatch "${{sbatch_args[@]}}" {quote_linux(submission_script_file)} {script_args})'
+    elif reviewed_script_sha256 is not None:
+        submit_command = 'job=$(printf %s "$reviewed_payload" | sbatch "${sbatch_args[@]}")'
+    else:
+        submit_command = f'job=$(printf %s {quote_linux(script)} | sbatch "${{sbatch_args[@]}}")'
+    options = " ".join(quote_linux(option) for option in scheduler_options)
     guard = [
         r"""set -euo pipefail
 submission_blocker=remote_submit_workdir_invalid
@@ -384,12 +423,17 @@ trap finish_submit EXIT""",
         f"dependency={quote_linux(scheduler_dependency)}",
         'if test -n "$project_dependency"; then dependency="${dependency:+$dependency,}$project_dependency"; fi',
         'sbatch_args=(--parsable --chdir="$path"); if test -n "$dependency"; then sbatch_args+=("--dependency=$dependency" "--kill-on-invalid-dep=yes"); fi',
+        f"sbatch_args+=({options})",
         "submission_blocker=submit_script_guard_failed",
         *transport_guard,
+        *script_preparation,
+        *([
+            'for lock in "${acquired_locks[@]}"; do rmdir -- "$lock"; done',
+            "printf '%s\\n' CHEM_COMPUTE_SCRIPT_GENERATED",
+            "exit 0",
+        ] if prepare_only else []),
         "submission_started=1",
-        'job=$(printf %s "$reviewed_payload" | sbatch "${sbatch_args[@]}")'
-        if reviewed_script_sha256 is not None
-        else f'job=$(printf %s {quote_linux(script)} | sbatch "${{sbatch_args[@]}}")',
+        submit_command,
         'printf "%s\\n" "$job" > .chem-compute-daily-submit.lock/job-id',
         'printf "%s\\n" "$job"',
     ]
@@ -397,8 +441,8 @@ trap finish_submit EXIT""",
         target=target,
         remote_command="bash -lc " + quote_linux("\n".join(guard)),
         timeout_seconds=timeout_seconds,
-        tool_id="sbatch",
-        side_effect_level="P5_remote_scheduler_write",
+        tool_id="jobsub-generate" if prepare_only else "sbatch",
+        side_effect_level="P4_remote_file_write" if prepare_only else "P5_remote_scheduler_write",
     )
     match = re.fullmatch(r"([0-9]+)(?:;[^\s]+)?", str(execution.get("stdout") or "").strip())
     blocked = re.search(
@@ -407,7 +451,11 @@ trap finish_submit EXIT""",
         re.MULTILINE,
     )
     job_id = match.group(1) if execution.get("status") == "completed" and match else None
-    if job_id is not None:
+    if prepare_only and execution.get("status") == "completed" and str(execution.get("stdout") or "").strip() == "CHEM_COMPUTE_SCRIPT_GENERATED":
+        status, blockers = "generated", []
+    elif prepare_only:
+        status, blockers = "blocked", ["jobsub_generation_failed"]
+    elif job_id is not None:
         status, blockers = "submitted", []
     elif execution.get("exit_code") == 69 and blocked is not None:
         status, blockers = "blocked", [blocked.group(1)]
@@ -417,12 +465,12 @@ trap finish_submit EXIT""",
         "status": status,
         "slurm_script": script,
         "execution": execution,
-        "submission_attempted": status != "blocked",
+        "submission_attempted": status not in {"blocked", "generated"} and not prepare_only,
         "submission_performed": status == "submitted",
         "submission_uncertain": status == "uncertain",
         "job_id": job_id,
         "can_submit": status == "submitted",
-        "side_effect_level": "P5_remote_scheduler_write",
+        "side_effect_level": "P4_remote_file_write" if prepare_only else "P5_remote_scheduler_write",
         "blockers": blockers,
     }
     if status == "uncertain":

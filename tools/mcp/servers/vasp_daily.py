@@ -13,6 +13,12 @@ from pathlib import Path, PurePosixPath
 
 from chem_compute_core.slurm_queue import validate_dependency
 from chem_mcp_shared import JsonDict, quote_linux, run_remote_process
+from cluster_jobsub import (
+    jobsub_generation_guard,
+    plan_jobsub_submission,
+    resolve_jobsub_profile,
+)
+from daily_execution import active_queue_guard as _active_queue_guard
 from daily_execution import submit_daily_script
 
 from servers import vasp
@@ -312,30 +318,6 @@ def _json_digest(value) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _active_queue_guard(workdir: str, logical_id: str) -> tuple[str, ...]:
-    """Recheck this task under the remote workdir reservation."""
-    requested_workdir = quote_linux(workdir.rstrip("/"))
-    return (
-        "submission_blocker=scheduler_observation_failed",
-        "queue_rows=$(squeue --noheader --states=PENDING,RUNNING,CONFIGURING,COMPLETING --format='%j|%Z')",
-        'while IFS= read -r queue_row; do',
-        '    if [[ -z "$queue_row" ]]; then continue; fi',
-        '    [[ "$queue_row" == *"|"* ]] || exit 1',
-        '    active_name=${queue_row%%|*}',
-        '    active_workdir=${queue_row#*|}',
-        '    active_workdir=${active_workdir%/}',
-        f'    if [[ "$active_workdir" == "$path" || "$active_workdir" == {requested_workdir} ]]; then',
-        '        submission_blocker=existing_active_job_same_workdir',
-        '        exit 1',
-        '    fi',
-        f'    if [[ "$active_name" == {quote_linux(logical_id)} ]]; then',
-        '        submission_blocker=existing_active_job_same_logical_task_id',
-        '        exit 1',
-        '    fi',
-        'done <<< "$queue_rows"',
-    )
-
-
 def daily_vasp_submit(
     arguments: JsonDict, *, render_only: bool = False, plan_only: bool = False,
     expected_plan: JsonDict | None = None,
@@ -404,6 +386,23 @@ def daily_vasp_submit(
     mpi_type = str(arguments.get("mpi_type") or os.environ.get("CHEM_COMPUTE_VASP_MPI_TYPE") or "")
     logical_id = str(arguments.get("logical_task_id") or PurePosixPath(workdir).name)
     job_name = str(arguments.get("job_name") or logical_id)
+    try:
+        jobsub_profile = resolve_jobsub_profile(arguments, target)
+    except (ValueError, TypeError):
+        blockers.append("jobsub_profile_invalid")
+        return result
+    if jobsub_profile:
+        if whole_node:
+            blockers.append("jobsub_requires_explicit_ntasks")
+        if render_only:
+            blockers.append("jobsub_requires_individual_submission")
+        if arguments.get("reviewed_slurm_script") is not None:
+            blockers.append("jobsub_and_reviewed_slurm_script_conflict")
+        if any(arguments.get(field) for field in ("module", "mpi_library", "mpi_type")):
+            blockers.append("jobsub_owns_runtime_setup")
+        launcher_name = "mpirun"
+        module = ""
+        executable = "vasp_" + jobsub_profile.get("variant", "std")
     if not isinstance(dry_run, bool):
         blockers.append("dry_run_must_be_boolean")
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", target):
@@ -594,6 +593,30 @@ def daily_vasp_submit(
         if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", node) for node in excluded):
             blockers.append("scheduler_node_name_invalid")
         script = reviewed
+        jobsub_plan = None
+        if jobsub_profile:
+            jobsub_plan = plan_jobsub_submission(
+                jobsub_profile, target=target, family=family, job_name=job_name,
+                resources=resources, excluded_nodes=excluded,
+                timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+                executor=run_remote_process,
+            )
+            result["jobsub"] = jobsub_plan
+            if jobsub_plan.get("blockers"):
+                blockers.extend(jobsub_plan["blockers"])
+                return ""
+            resources.update(jobsub_plan["resources"])
+            checked["resources"] = resources
+            if has_lease:
+                effective_authorization = validate_project_lease_scope(
+                    checked, target=target, engine="vasp",
+                    operation="prepare" if plan_only else "submit", remote_paths=[workdir],
+                    resources={**resources, "ntasks": resources["ntasks"] * resources["cpus_per_task"]},
+                )
+                if effective_authorization.get("status") != "authorized":
+                    blockers.extend(effective_authorization.get("blockers") or ["project_lease_required"])
+                    return ""
+            script = jobsub_plan["slurm_script"]
         if script is None:
             node_list = ",".join(selected)
             runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
@@ -691,17 +714,20 @@ def daily_vasp_submit(
             }
         )
         result["script_sha256"] = hashlib.sha256(script.encode("utf-8")).hexdigest()
-        result["resource_plan_sha256"] = _json_digest(
-            {
-                "resources": result["resources"],
-                "selected_nodes": selected,
-                "launcher": launcher_name,
-                "module": module,
-                "executable": executable,
-                "target": target,
-                "workdir": workdir,
+        resource_identity = {
+            "resources": result["resources"],
+            "selected_nodes": selected,
+            "launcher": launcher_name,
+            "module": module,
+            "executable": executable,
+            "target": target,
+            "workdir": workdir,
+        }
+        if jobsub_plan:
+            resource_identity["jobsub"] = {
+                key: jobsub_plan[key] for key in ("profile", "generation_argv", "sbatch_options")
             }
-        )
+        result["resource_plan_sha256"] = _json_digest(resource_identity)
         result["launcher"] = launcher_name
         result["module"] = module or None
         result["executable"] = executable
@@ -982,6 +1008,15 @@ def daily_vasp_submit(
             result.update({"status": "blocked", "can_submit": False})
             return result
     try:
+        jobsub_plan = result.get("jobsub")
+        file_submission = {}
+        if jobsub_plan:
+            file_submission = {
+                "submission_script_file": jobsub_plan["script_filename"],
+                "script_preparation": jobsub_generation_guard(jobsub_plan),
+                "scheduler_options": tuple(jobsub_plan["sbatch_options"]),
+                "reviewed_script_sha256": jobsub_plan["script_sha256"],
+            }
         submission = submit_daily_script(
             target=target,
             workdir=workdir,
@@ -999,6 +1034,7 @@ def daily_vasp_submit(
             scheduler_dependency=dependency,
             pre_submit_guard=_active_queue_guard(workdir, logical_id),
             **({"reviewed_script_sha256": reviewed_sha256} if reviewed_sha256 else {}),
+            **file_submission,
         )
     except Exception as error:
         if execution_record_args is not None:
@@ -1012,6 +1048,14 @@ def daily_vasp_submit(
             )
         raise
     result.update(submission)
+    if result.get("jobsub"):
+        artifacts = re.findall(
+            r"^CHEM_COMPUTE_JOBSUB_ARTIFACT ([a-f0-9]{64})  ([^\n]+)$",
+            str((submission.get("execution") or {}).get("stderr") or ""), re.MULTILINE,
+        )
+        result["jobsub"]["generated_files"] = {
+            name: {"sha256": digest} for digest, name in artifacts
+        }
     if execution_record_args is not None:
         event = "completed" if submission.get("submission_performed") else "failed"
         result["execution_record"] = record_project_execution(

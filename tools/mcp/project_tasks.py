@@ -46,6 +46,7 @@ CONTEXT_FIELDS = (
     "mpi_type",
     "mpi_library",
     "launcher",
+    "jobsub",
     "scheduler_dependency",
     "reviewed_slurm_script_sha256",
     "authorized_nodes",

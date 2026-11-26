@@ -14,6 +14,51 @@
 
 本地检查和输入预览不需要这份项目范围。写入本地输入时仍需指定真实项目目录，禁止写出项目或覆盖已有文件。
 
+## 集群 jobsub 提交
+
+集群提供 `jobsub` 时，通过 `remote-cluster.remote_jobsub` 读取集群当前的软件目录，
+预览、生成和提交标准脚本。先以 `action=list` 或 `action=help` 查询。软件、版本和变体
+来自远端 `jobsub --list`，MCP 接受目录中的 ID，新增软件和版本无需改本地枚举。
+`action=preview` 使用 `--dry-run`，返回原生脚本、文件名、资源和 SHA-256。
+
+```json
+{
+  "server": "remote-cluster",
+  "tool": "remote_jobsub",
+  "arguments": {
+    "target": "my-cluster",
+    "action": "preview",
+    "job_name": "surface-relax",
+    "jobsub": {"software": "vasp-cpu", "version": "6.3.2-baolu", "variant": "std", "task": 1},
+    "resources": {"partition": "Samsung256"}
+  }
+}
+```
+
+参数对应原生命令的 `--task`、`-s`、`-v`、`-k`、`-p` 和 `-J`。省略变体或分区时，
+由集群选择默认项。`batch_answers` 可按行传入原生 `--batch` 菜单答案，也可与部分已知参数混用；软件版本菜单
+发生变化时重新查询目录，或使用菜单批处理。`command` 可指定集群当前的 jobsub 路径。
+`action=generate` 在 `workdir` 生成 `.slurm`、`do.pbs` 和 `jobsub.log`，相当于在该目录
+运行原生 jobsub，`workdir` 对应 `-o` / `--output-dir` 的输出目录。`force=true` 对应
+`--force`。已存在且哈希相同的完整产物会复用。
+
+`action=submit` 先生成或核对这些文件，再通过 `sbatch --parsable` 提交原生 `.slurm` 文件，
+返回作业号和产物哈希。生成与提交需要现有项目范围覆盖目标、引擎、目录、动作和资源。
+提交还需要 `input_hashes`，键是任务内输入文件相对名，值是 SHA-256；`protected_outputs`
+列出需要保护的输出文件。`script_arguments` 传给脚本，例如 CP2K 的输入文件名。
+`expected_script_sha256` 可绑定先前的预览。锁和不确定提交结果沿用现有日常提交机制，
+回执不确定时先核查该任务，避免重复提交。
+
+没有指定资源的通用提交使用脚本中的节点、MPI ranks、线程、GPU 和时限。显式 `resources`
+通过 sbatch 命令行覆盖相应资源，原生文件保留。授权核对按 MPI ranks × 每 rank 线程数
+计算 CPU 数，并计入模板的 GPU 申请。各软件输入和运行结果继续由对应领域工具检查。
+
+日常 VASP 的 `chem_compute_project_prepare` / `chem_compute_project_submit` 同样接受
+`jobsub` 对象，准备记录会保留选择并在提交时复用。可在 MCP 环境配置
+`CHEM_COMPUTE_VASP_JOBSUB_PROFILES`，值为按 SSH target 索引的 JSON 对象，例如
+`{"my-cluster":{"command":"jobsub","software":"vasp-cpu","version":"6.3.2-baolu","variant":"std"}}`。
+该目标的普通 VASP 提交将自动使用集群 jobsub；请求中的 `jobsub` 可覆盖版本或软件选择。
+
 ## 分子初始结构
 
 Codex 可以用 `structure_from_smiles` 从明确的 SMILES 生成初始结构，输出支持

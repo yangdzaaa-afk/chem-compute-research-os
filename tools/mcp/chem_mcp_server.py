@@ -129,6 +129,7 @@ from chem_mcp_shared import (
 )
 from chem_mcp_shared import local_command_path as resolve_local_command
 from chem_mcp_shared import normalize_remote_target as resolve_remote_target
+from cluster_jobsub import JOBSUB_SCHEMA, JOBSUB_TOOL_PROPERTIES, remote_jobsub
 from daily_execution import call_with_output_guard, local_output_block
 from execution_authority import (
     DECISION_CONTEXT_FIELDS,
@@ -1146,6 +1147,7 @@ MCP_DISCOVERY_STAGE_TOOLS = {
         "vasp_validate_input_set", "vasp_task_family_check", "vasp_compute_task_audit",
         "vasp_task_readiness_audit", "preflight_vasp_submission_strategy", "prepare_vasp_restart",
         "remote_cluster_profile", "remote_node_status", "remote_stage_vasp_input_bundle",
+        "remote_jobsub",
         "remote_stage_gaussian_bundle", "gaussian_render_input", "gaussian_audit_input",
         "gaussian_audit_modredundant", "md_system_preflight", "md_engine_gromacs_run",
         "ml_train_prepare_training_manifest",
@@ -1153,6 +1155,7 @@ MCP_DISCOVERY_STAGE_TOOLS = {
     }),
     "submit": frozenset({
         "chem_compute_project_submit", "chem_compute_project_reconcile",
+        "remote_jobsub",
         "remote_submit_canonical_vasp_task", "submit_canonical_vasp_task",
         "issue_vasp_neb_continuation_submission", "remote_submit_gaussian_slurm",
         "remote_submit_canonical_gaussian_task", "gaussian_submit_ready_task",
@@ -2590,6 +2593,12 @@ def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
             key: authorization[key] for key in ("status", "lease_id", "blockers")
             if key in authorization
         }
+    if submission.get("jobsub"):
+        receipt["jobsub"] = {
+            key: submission["jobsub"][key]
+            for key in ("profile", "generation_argv", "script_filename", "sbatch_options", "generated_files")
+            if key in submission["jobsub"]
+        }
     return receipt
 
 
@@ -3244,6 +3253,7 @@ def compute_router_tools() -> list[ToolSpec]:
                     "engine": {"type": "string", "minLength": 1},
                     "task_intent": TASK_INTENT_SCHEMA,
                     "input_revision_reason": {"type": "string", "maxLength": 160},
+                    "jobsub": JOBSUB_SCHEMA,
                     "task_family": {"type": "string"},
                     "workdir": {"type": "string"},
                     "backend": {"type": "string"},
@@ -3438,6 +3448,7 @@ def compute_router_tools() -> list[ToolSpec]:
                         "type": "string",
                         "description": "Exact reviewed UTF-8 Slurm script for an individual daily VASP submit. Supply its SHA-256 and matching explicit scheduler resources. The script owns its startup checks.",
                     },
+                    "jobsub": JOBSUB_SCHEMA,
                     "reviewed_slurm_script_sha256": {
                         "type": "string",
                         "pattern": "^[a-fA-F0-9]{64}$",
@@ -7864,6 +7875,8 @@ def _project_facade_prepare(arguments: JsonDict) -> JsonDict:
             }
             preparation_plan["lease_id"] = (preflight.get("authorization") or {}).get("lease_id")
             preparation_plan["lease_scope_sha256"] = preflight.get("lease_scope_sha256")
+            if preflight.get("jobsub"):
+                preparation_plan["jobsub"] = preflight["jobsub"]["profile"]
             if "authorized_nodes" in preflight:
                 preparation_plan["authorized_nodes"] = preflight["authorized_nodes"]
             input_identity = {
@@ -8314,7 +8327,7 @@ def _project_facade_daily_submit(
             **arguments,
             "resources": {**prepared_plan["resources"], **(arguments.get("resources") or {})},
         }
-        for field in ("launcher", "module", "executable", "authorized_nodes"):
+        for field in ("launcher", "module", "executable", "authorized_nodes", "jobsub"):
             if field not in arguments and prepared_plan.get(field) is not None:
                 arguments[field] = prepared_plan[field]
     daily_arguments = {
@@ -18141,6 +18154,12 @@ def wsl_runtime_tools() -> list[ToolSpec]:
 
 def remote_cluster_tools() -> list[ToolSpec]:
     specs = [
+        ToolSpec(
+            name="remote_jobsub",
+            description="Use the cluster's live jobsub command for its full software/version catalog, help, native menu batch answers, script preview, generation, and Slurm submission. Software and variant IDs are discovered at runtime. generate and submit reuse project authorization and preserve the generated .slurm, do.pbs and jobsub.log. submit requires input_hashes and returns the Slurm job ID.",
+            input_schema=object_schema(JOBSUB_TOOL_PROPERTIES, required=["target", "action"]),
+            handler=remote_jobsub,
+        ),
         ToolSpec(
             name="remote_cluster_profile",
             description="Return the audited remote cluster profile, scheduler, modules, and science command hints.",
