@@ -7,7 +7,7 @@ import sys
 from collections.abc import Mapping
 from hashlib import sha256
 from pathlib import Path
-from typing import Annotated, NoReturn, TypeVar, cast
+from typing import Annotated, NoReturn, cast
 
 import typer
 from chem_compute_core.artifact_provenance import (
@@ -59,6 +59,7 @@ from chem_compute_campaign import (
     build_mission_seed,
     compile_research_decision_task_graph,
 )
+from chem_compute_cli.workbench import app as workbench_app
 from chem_compute_ops import (
     LocalFakeRunner,
     admit_repair_branch,
@@ -69,7 +70,6 @@ from chem_compute_ops import (
 
 _DEFAULT_WORKDIR = Path(".")
 _LOCAL_FAKE_RUNNER = LocalFakeRunner()
-_T = TypeVar("_T")
 
 _PLUGIN_INVENTORY_LIMITATIONS = [
     "Built-in registry discovery does not prove an external executable is installed.",
@@ -106,6 +106,8 @@ app.add_typer(campaign_app, name="campaign")
 app.add_typer(ops_app, name="ops")
 app.add_typer(validate_app, name="validate")
 app.add_typer(worker_app, name="worker")
+
+app.add_typer(workbench_app, name="workbench")
 
 
 def _read_worker_payload(path: Path, limit: int) -> bytes:
@@ -1207,14 +1209,14 @@ def _load_json_object_option(path: Path, option_name: str) -> Mapping[str, objec
     return cast(Mapping[str, object], raw_spec)
 
 
-def _load_model_json_option(
+def _load_model_json_option[T](
     *,
     text: str | None,
     path: Path | None,
     text_option: str,
     file_option: str,
-    model: type[_T],
-) -> _T:
+    model: type[T],
+) -> T:
     if (text is None) == (path is None):
         raise typer.BadParameter(f"provide exactly one of {text_option} or {file_option}")
     payload = (

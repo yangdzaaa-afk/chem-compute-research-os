@@ -398,6 +398,11 @@ def build_workbench_report(snapshot: ProjectionSnapshot, *, static_root: str | P
         document,
     )
     document = re.sub(r'<script\s+src="https://[^"]+"\s*></script>', "", document)
+    document = re.sub(
+        r'<script\s+src="\./vendor/plotly/plotly-[0-9.]+\.min\.js"\s*></script>',
+        "",
+        document,
+    )
     for name in (_VIEWER, "task_scope.js", "app.js"):
         document, count = re.subn(
             r'<script\s+src="\./' + re.escape(name) + r'(?:\?[^"]*)?"\s*></script>',

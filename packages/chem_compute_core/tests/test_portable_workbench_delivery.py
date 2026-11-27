@@ -62,6 +62,29 @@ def test_missing_workbench_asset_refuses_before_creating_payload(tmp_path):
     assert not (tmp_path / "bundle").exists()
 
 
+def test_offline_editor_bundle_is_copied_from_explicit_manifest(tmp_path):
+    source = tmp_path / "source"
+    app = source / "apps/research_workbench"
+    for name in (*ASSETS, "workbench.html", "workbench-assets/workbench.js"):
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
+        (app / name).write_text("asset " + name)
+    (app / "workbench-assets/asset-manifest.json").write_text(json.dumps({
+        "schema_version": "chem_compute.workbench.assets.v1",
+        "files": ["workbench.html", "workbench-assets/workbench.js"],
+    }))
+    (app / "node_modules").mkdir()
+    (app / "node_modules/private.txt").write_text("build only")
+    bundle = tmp_path / "bundle"
+    installer()._copy_workbench(source, bundle)
+    assert (bundle / "apps/research_workbench/workbench-assets/workbench.js").is_file()
+    assert not (bundle / "apps/research_workbench/node_modules").exists()
+    (app / "workbench-assets/asset-manifest.json").write_text(json.dumps({
+        "schema_version": "chem_compute.workbench.assets.v1", "files": ["workbench.html", "../private"],
+    }))
+    with pytest.raises(ValueError, match="manifest_invalid"):
+        installer()._workbench_assets(source)
+
+
 def fixture_bundle(tmp_path):
     module = installer()
     bundle = tmp_path / "bundle with spaces"

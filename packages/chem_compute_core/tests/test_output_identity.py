@@ -140,13 +140,13 @@ def test_outputs_and_analysis_identity_restore_in_a_fresh_process(project):
     expected = project_tasks.read_task_authority(args)["payload"]
     environment = dict(os.environ)
     environment["PYTHONPATH"] = (
-        str(Path(project_tasks.__file__).parent) + os.pathsep + environment.get("PYTHONPATH", "")
+        str(Path(project_tasks.__file__).parents[1]) + os.pathsep + environment.get("PYTHONPATH", "")
     )
     restored = subprocess.run(
         [
             sys.executable,
             "-c",
-            "import json,sys; from project_tasks import read_task_authority; print(json.dumps(read_task_authority(json.loads(sys.argv[1]))['payload']))",
+            "import json,sys; from chem_compute_ops.project_task_store import read_task_authority; print(json.dumps(read_task_authority(json.loads(sys.argv[1]))['payload']))",
             json.dumps(args),
         ],
         env=environment,

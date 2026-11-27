@@ -9,6 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from chem_compute_core.text_hygiene import write_text_lf
+from chem_compute_gaussian.daily_inputs import (
+    render_gaussian_batch_sbatch as render_gaussian_batch_sbatch,
+)
 from chem_mcp_shared import (
     REMOTE_PROJECT_ROOT,
     JsonDict,
@@ -2159,35 +2162,6 @@ def discover_avoided_gaussian_nodes(arguments: JsonDict) -> set[str]:
     return avoided
 
 
-def render_gaussian_batch_sbatch(
-    *,
-    task_name: str,
-    input_file: str,
-    partition: str | None,
-    node: str | None,
-    cpus: int,
-    mem: str,
-    scratch_root: str,
-) -> str:
-    lines = [
-        "#!/bin/bash",
-        f"#SBATCH --job-name={task_name}",
-        f"#SBATCH --partition={partition}" if partition else None,
-        "#SBATCH --nodes=1",
-        "#SBATCH --ntasks=1",
-        f"#SBATCH --cpus-per-task={cpus}",
-        f"#SBATCH --mem={mem}" if mem and mem != "0" else None,
-        "#SBATCH --exclusive",
-        f"#SBATCH --nodelist={node}" if node else None,
-        f"#SBATCH --output={task_name}.%j.out",
-        f"#SBATCH --error={task_name}.%j.err",
-        "",
-        "set -euo pipefail",
-        f"export GAUSS_SCRDIR={quote_linux(scratch_root)}/$SLURM_JOB_ID",
-        'mkdir -p "$GAUSS_SCRDIR"',
-        f"g16 < {quote_linux(input_file)} > {quote_linux(Path(input_file).stem + '.log')}",
-    ]
-    return "\n".join(line for line in lines if line is not None) + "\n"
 
 
 def stage_and_submit_gaussian_manifest_task(

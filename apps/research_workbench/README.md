@@ -1,6 +1,41 @@
 # Local Research Workbench
 
-This is the local web-workbench for Chem Compute. For a real read-only
+本目录包含可独立运行的**本地项目工作台**及既有只读结果区。项目入口是
+`workbench.html`，由 `chem-compute workbench start --project <项目绝对路径>`
+启动的 loopback 服务提供；重复 `--project` 可登记多个明确项目。工作台进程独立于
+Codex、MCP 和浏览器，日常操作不调用模型。安装副本携带已构建资源，运行时不需要
+Node/npm 或公网。
+
+文件页完整使用 JupyterLab 4.5.0 standalone FileBrowser/FileEditor 组件，保留目录
+导航、文本标签页、新建、上传、下载、复制/移动、重命名、删除及检查点。autosave、
+kernel/session 和 Jupyter 网络服务禁用。草稿按项目保留；显式保存才写入真实项目，
+带文档最初加载的 `base_sha256`，并可与磁盘并排查看。外部/Agent 修改引起冲突时
+保留草稿，允许重新读取或另存；保存前 metadata GET 不会偷换文档 base。
+
+结构页完整使用 WEAS 0.2.10 原生 UI、操作搜索、几何操作和 Undo/Redo。文件解析、
+格式写回、site mapping、版本核对与回读校验由后端科学 adapter 完成。WEAS 的轻量
+文件导入/导出入口禁用，项目结构只通过“打开结构/保存结构/另存为”接缝读写。
+相机、颜色和周期显示不改变输入；保存后 Undo 会产生一份新草稿。参数页保留原文、
+未知字段与注释，不应用未声明科学默认值。不能无损表达的来源显示具体 blocker。
+
+任务页使用同一项目 authority 展示输入 revision、检查/准备、operation handle、
+精确作业的调度器状态、资源/时长、日志、回收、解析及历史。申请、分配、已观察用量
+分开，缺失显示 `Not provided`；科学资格独立显示。尚未绑定有效检查或配置的任务
+不能提交。现有配置区可选择当前项目范围、核查配置和只读连接，并通过既有范围入口
+明确记录新配置；不需要 Agent 在线。服务端继续执行已接收操作，关闭页面不取消作业。
+
+结果页在单实例 iframe 中复用本目录原 `index.html` / `app.js` 的任务/结果/结构/图表，
+Plotly 与 3Dmol 均为随包本地资源。`/results/index.html?project=<id>&task=<id>&api_base=/`
+明确绑定项目与任务，原只读入口与固定离线报告继续兼容。
+
+开发在本目录运行 `npm ci --no-audit --no-fund`、`npm run build`、`npm test`。
+`npm run test:integration` 使用真实上游组件和内存 mock 验证 adapter，不能替代后端
+科学和集群验收。可选的 `tests/workbench-live.cjs` 仅在显式指定 loopback URL、
+外置 evidence 和该 evidence 下的隔离测试项目时执行真实本地 UI 验收，不提交远端作业。
+版本、少量 adapter 修正、构建与完整版权说明见 [THIRD_PARTY.md](./THIRD_PARTY.md)，
+发布文件与 hash 以 `workbench-assets/asset-manifest.json` 为准。
+
+The existing result page remains a read-only projection. For a real read-only
 projection, start the bundled loopback service from the repository root:
 
 ```bash
@@ -141,7 +176,7 @@ alone does not establish scientific comparability or a shared reference state.
 Incremental updates retain the selected task, expansion state, Plotly zoom and
 legend state, and the camera for an unchanged structure. Removed tasks reset
 the view to all tasks; a workspace change resets the previous selection. A
-disconnected service marks retained data stale. When the chart CDN is
+disconnected service marks retained data stale. When the bundled chart library is
 unavailable, native SVG retains missing categories and breaks lines at absent
 values; it does not replace Plotly's interactive controls or SVG export.
 

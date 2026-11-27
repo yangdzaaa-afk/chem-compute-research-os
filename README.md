@@ -6,6 +6,8 @@
 
 安装后可以通过 MCP 项目入口完成日常操作；命令行的 `chem-compute project <action> --request /absolute/path/request.json` 调用同一独立运行环境，manager 路径按 `--manager-root`、`CHEM_COMPUTE_MANAGER_ROOT`、平台默认路径的顺序解析。便携副本可用 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json`。旧 `chem-compute run` 是开发用模拟运行器，帮助信息已明确标示。项目参数、写入许可和预算检查在两种入口中相同。
 
+本地网页项目工作台使用 `chem-compute workbench start --project /absolute/research-project --detach` 独立启动，直接读写真实项目文件并使用同一任务历史，无需 Codex、MCP 或模型在线。文件编辑、结构、参数、检查准备、提交监控及结果入口见 [本地工作台说明](docs/local-project-workbench.md)。
+
 ## macOS 快速上手（本机已验证）
 
 用已有的科学环境运行安装器，不新建虚拟环境：

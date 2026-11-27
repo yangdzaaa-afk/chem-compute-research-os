@@ -1,0 +1,361 @@
+"use strict";
+// Stage-0 browser integration: genuine upstream widgets against an in-memory
+// Contents/canonical-geometry service. This proves UI seams, not scientific I/O
+// or scheduler execution; those are tested against production Python services.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const crypto = require("node:crypto");
+const http = require("node:http");
+const { chromium } = require("@playwright/test");
+
+const root = path.resolve(__dirname, "..");
+const evidence = process.env.CHEM_COMPUTE_FRONTEND_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), "chem-workbench-ui-"));
+fs.mkdirSync(evidence, { recursive: true });
+const projectId = "project.111111111111111111111111";
+const secondProjectId = "project.222222222222222222222222";
+const files = new Map([
+  ["notes.txt", "disk original\n"],
+  ["INCAR", "ENCUT = 400\nCUSTOM_UNKNOWN = keep-me\n# preserve comment\n"],
+  ["POSCAR", "Stage-0 fixture\n1\n3 0 0\n0 3 0\n0 0 3\nSi O\n1 1\nCartesian\n0 0 0\n1.5 1.5 1.5\n"]
+]);
+const requestLog = [], networks = [], errors = [], sse = new Set();
+const checkpoints = new Map();
+let raceOnMetadata = false;
+let delaySaveOnce = false;
+let releaseSave = null;
+const sha = value => crypto.createHash("sha256").update(value).digest("hex");
+const now = () => new Date().toISOString();
+const projects = [projectId, secondProjectId].map((id, index) => ({ id, name: `隔离集成项目 ${index + 1}`, root: `/stage-0-memory-mock/project-${index + 1}`, engines: ["vasp", "gaussian"], capabilities: { task_actions: ["check", "prepare", "submit", "status", "logs", "collect", "analyze", "reconcile", "recover"] } }));
+const task = { task_id: "ui-fixture", title: "阶段0任务", engine: "vasp", status: "prepared", input_revision: "rev-stage-0", can_submit: true, check_stale: false, check: { status: "passed" }, scientific_qualification: "not_evaluated", job_id: "42", scheduler: { state: "RUNNING", job_id: "42", partition: "fixture", source: "mock scheduler", observed_at: now(), stale: false, requested: { cpus: 1 }, allocated: { cpus: 1 }, elapsed: "00:00:03", time_limit: "00:01:00" }, monitor: { status: "running", deadline: null, stale: false }, logs: { source: "mock-output", truncated: true, observed_at: now(), text: "fixture log only" } };
+let geometry = { symbols: ["Si", "O"], positions: [[0, 0, 0], [1.5, 1.5, 1.5]], cell: [[3, 0, 0], [0, 3, 0], [0, 0, 3]], pbc: [true, true, true], site_ids: ["site:0", "site:1"] };
+function model(filename, content = true) {
+  if (!filename) return { name: "", path: "", type: "directory", content: [...files.keys()].filter(name => !name.includes("/")).map(name => model(name, false)), format: "json", mimetype: null, writable: true, created: now(), last_modified: now(), hash: sha([...files.keys()].join("\n")), hash_algorithm: "sha256" };
+  const text = files.get(filename);
+  if (text === undefined) return null;
+  return { name: path.posix.basename(filename), path: filename, type: "file", content: content ? text : null, format: content ? "text" : null, mimetype: "text/plain", writable: true, size: Buffer.byteLength(text), created: now(), last_modified: now(), hash: sha(text), hash_algorithm: "sha256" };
+}
+function structure(filename) { return { ...geometry, path: filename, engine: "vasp", format: "vasp", source_sha256: sha(files.get(filename)), editable: true, blockers: [], metadata: { coordinates: "cartesian", length_unit: "angstrom", stage_0_mock: true } }; }
+function parameters(filename) { return { path: filename, engine: "vasp", source_sha256: sha(files.get(filename)), raw_text: files.get(filename), fields: [{ key: "ENCUT", value: files.get(filename).match(/ENCUT\s*=\s*(\S+)/)[1], unit: "eV", editable: true }], blockers: [] }; }
+function emit(type, data) { for (const response of sse) response.write(`id: ${Date.now()}\nevent: ${type}\ndata: ${JSON.stringify({ project_id: projectId, ...data })}\n\n`); }
+function json(response, value, status = 200) { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(value)); }
+async function body(request) { const chunks = []; for await (const chunk of request) chunks.push(chunk); const text = Buffer.concat(chunks).toString(); return text ? JSON.parse(text) : {}; }
+function conflict(response, expected, current) { json(response, { detail: { code: "file_version_conflict", message: "The disk changed; browser draft was preserved.", expected_sha256: expected, current_sha256: current } }, 409); }
+
+const server = http.createServer(async (request, response) => {
+  try {
+    const url = new URL(request.url, "http://localhost");
+    const payload = request.method === "GET" ? null : await body(request);
+    requestLog.push({ method: request.method, path: url.pathname + url.search, body: payload });
+    if (["/api/events", "/events"].includes(url.pathname)) { response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); response.write(": connected\n\n"); sse.add(response); request.on("close", () => sse.delete(response)); return; }
+    if (["/api/health", "/health"].includes(url.pathname)) return json(response, { status: "ok" });
+    if (url.pathname === "/api/projects") return json(response, { projects });
+    if (url.pathname === "/projects") return json(response, { schema_version: "chem_compute.ops.workbench_projects.v1", default_project: projectId, projects: projects.map(project => ({ project_id: project.id, title: project.name })) });
+    if (url.pathname === "/projection.json") return json(response, { schema_version: "chem_compute.ops.research_workbench.v1", workspace_id: projectId, title: "阶段0已有结果组件", projection_state: "live", result_state: "unavailable", qualification_ceiling: "not_evaluated", updated_at: now(), tasks: [{ task_id: task.task_id, title: task.title, status: "running", stages: [] }], raw_results: [], figures: [], structures: [], energy_path: [], energy_series: [], blockers: [], warnings: [] });
+    if (url.pathname.startsWith("/api/operations/")) return json(response, { operation_id: "fixture-op", status: "completed", result: { stage_0_mock: true } });
+    const match = url.pathname.match(/^\/api\/projects\/([^/]+)\/(contents|structures|parameters|tasks|config)\/?(.*)$/);
+    if (match) {
+      const [, project, resource, encoded] = match;
+      const filename = decodeURIComponent(encoded).replace(/\/$/, "");
+      if (![projectId, secondProjectId].includes(project)) return json(response, {}, 404);
+      if (resource === "config") return json(response, { profile: {}, leases: [], lease_schema: {}, blockers: [] });
+      if (resource === "tasks") {
+        if (request.method === "POST") return json(response, { operation_id: "fixture-op" }, 202);
+        return json(response, filename ? { events: [{ event_type: "fixture-only", task_id: task.task_id }] } : { tasks: [task] });
+      }
+      if (resource === "structures") {
+        if (request.method === "GET") return json(response, structure(filename));
+        if (payload.base_sha256 !== sha(files.get(filename))) return conflict(response, payload.base_sha256, sha(files.get(filename)));
+        const oldIds = payload.geometry.site_ids;
+        const scientificGeometry = { ...payload.geometry }; delete scientificGeometry.site_ids;
+        const bytes = JSON.stringify(scientificGeometry);
+        geometry = { ...payload.geometry, site_ids: oldIds.map((_id, index) => `saved-site:${sha(bytes)}:${index}`) };
+        files.set(payload.save_as || filename, bytes);
+        const value = structure(payload.save_as || filename); value.metadata.site_id_mapping = Object.fromEntries(oldIds.map((id, index) => [id, geometry.site_ids[index]]));
+        json(response, value); emit("file.changed", { path: payload.save_as || filename, hash: value.source_sha256 }); return;
+      }
+      if (resource === "parameters") {
+        if (request.method === "GET") return json(response, parameters(filename));
+        if (payload.base_sha256 !== sha(files.get(filename))) return conflict(response, payload.base_sha256, sha(files.get(filename)));
+        files.set(filename, payload.raw_text ?? files.get(filename).replace(/ENCUT\s*=\s*\S+/, `ENCUT = ${payload.updates.ENCUT}`));
+        json(response, parameters(filename)); emit("file.changed", { path: filename, hash: sha(files.get(filename)) }); return;
+      }
+      const checkpoint = filename.match(/^(.*)\/checkpoints(?:\/([^/]+))?$/);
+      if (checkpoint) {
+        const [, file, id] = checkpoint;
+        if (request.method === "GET") return json(response, [...checkpoints.values()].filter(cp => cp.path === file).map(({ content, path: ignored, ...cp }) => cp));
+        if (request.method === "DELETE") { checkpoints.delete(id); response.writeHead(204); response.end(); return; }
+        if (id) {
+          if (payload.base_sha256 !== sha(files.get(file))) return conflict(response, payload.base_sha256, sha(files.get(file)));
+          files.set(file, checkpoints.get(id).content); emit("file.changed", { path: file, hash: sha(files.get(file)) }); response.writeHead(204); response.end(); return;
+        }
+        const value = { id: `cp-${checkpoints.size + 1}`, last_modified: now() }; checkpoints.set(value.id, { ...value, path: file, content: files.get(file) }); return json(response, value, 201);
+      }
+      if (request.method === "GET") {
+        const value = model(filename, url.searchParams.get("content") !== "0");
+        if (!value) return json(response, { message: "not found" }, 404);
+        if (url.searchParams.get("download") === "1") { response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${path.basename(filename)}"` }); response.end(files.get(filename)); return; }
+        json(response, value);
+        if (raceOnMetadata && filename === "notes.txt" && url.searchParams.get("content") === "0") {
+          raceOnMetadata = false; files.set(filename, "Agent changed after metadata GET\n"); emit("file.changed", { path: filename, hash: sha(files.get(filename)) });
+        }
+        return;
+      }
+      if (request.method === "PUT") {
+        const current = files.has(filename) ? sha(files.get(filename)) : null;
+        if (payload.base_sha256 !== current) return conflict(response, payload.base_sha256, current);
+        files.set(filename, payload.format === "base64" ? Buffer.from(payload.content, "base64").toString() : payload.content);
+        if (delaySaveOnce) { delaySaveOnce = false; await new Promise(resolve => { releaseSave = resolve; }); }
+        json(response, model(filename)); emit("file.changed", { path: filename, hash: sha(files.get(filename)) }); return;
+      }
+      if (request.method === "POST") {
+        const target = payload.copy_from ? `${path.basename(payload.copy_from)}-Copy` : "untitled.txt";
+        files.set(target, payload.copy_from ? files.get(payload.copy_from) : ""); return json(response, model(target), 201);
+      }
+      if (request.method === "PATCH") {
+        if (payload.base_sha256 !== sha(files.get(filename))) return conflict(response, payload.base_sha256, sha(files.get(filename)));
+        files.set(payload.path, files.get(filename)); files.delete(filename); return json(response, model(payload.path));
+      }
+      if (request.method === "DELETE") {
+        if (url.searchParams.get("base_sha256") !== sha(files.get(filename))) return conflict(response, url.searchParams.get("base_sha256"), sha(files.get(filename)));
+        files.delete(filename); response.writeHead(204); response.end(); return;
+      }
+    }
+    const relative = url.pathname === "/" ? "workbench.html" : url.pathname.replace(/^\/(?:results\/)?/, "");
+    const filename = path.join(root, relative);
+    if (!filename.startsWith(root + path.sep) || !fs.existsSync(filename) || !fs.statSync(filename).isFile()) return json(response, { message: "unhandled mock URL" }, 404);
+    const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".woff": "font/woff", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
+    response.writeHead(200, { "Content-Type": types[path.extname(filename)] || "application/octet-stream" }); fs.createReadStream(filename).pipe(response);
+  } catch (error) { errors.push(error.stack); json(response, { message: error.message }, 500); }
+});
+
+async function run() {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const executable = process.env.CHEM_COMPUTE_BROWSER || (fs.existsSync(chromium.executablePath()) ? chromium.executablePath() : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+  const browser = await chromium.launch({ executablePath: executable, headless: true, args: ["--enable-unsafe-swiftshader"] });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  page.on("pageerror", error => errors.push(error.stack));
+  page.on("console", async msg => {
+    if (msg.type() !== "error") return;
+    const args = await Promise.all(msg.args().map(arg => arg.evaluate(value => value instanceof Error ? value.stack : String(value)).catch(() => msg.text())));
+    const text = args.join(" ") || msg.text();
+    // The deliberate CAS-race response is expected to surface as a network
+    // resource error in Chrome; application/runtime errors remain failures.
+    if (/Failed to load resource.*(?:409|404)/.test(text)) return;
+    if (!errors.includes(text)) errors.push(text);
+  });
+  await page.route("**/*", route => {
+    const url = route.request().url(); networks.push(url);
+    if (!url.startsWith(origin + "/") && !url.startsWith("data:")) { errors.push(`Unexpected external request: ${url}`); return route.abort(); }
+    return route.continue();
+  });
+  try {
+    await page.goto(origin);
+    await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "notes.txt" }).dblclick();
+    const editor = page.locator(".cm-content:visible"); await editor.waitFor();
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.title.includes("SHA-256"));
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("browser explicit save\n");
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("未保存"));
+    assert.equal(files.get("notes.txt"), "disk original\n");
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, 0);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("已保存 notes.txt"));
+    assert.equal(files.get("notes.txt"), "browser explicit save\n");
+    const savedHash = sha(files.get("notes.txt"));
+    await page.screenshot({ path: path.join(evidence, "jupyter-files.png") });
+
+    await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("browser draft kept on conflict\n");
+    raceOnMetadata = true;
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.locator(".jp-Dialog").waitFor();
+    assert.equal(requestLog.filter(request => request.method === "PUT" && request.path.includes("notes.txt")).at(-1).body.base_sha256, savedHash);
+    assert.equal(files.get("notes.txt"), "Agent changed after metadata GET\n");
+    assert.match(await editor.innerText(), /browser draft kept on conflict/);
+    await page.locator(".jp-Dialog button").last().click();
+    await page.getByRole("button", { name: "查看磁盘差异" }).click();
+    await page.locator(".wb-diff").waitFor();
+    assert.match(await page.locator(".wb-diff textarea").nth(0).inputValue(), /browser draft kept/);
+    assert.match(await page.locator(".wb-diff textarea").nth(1).inputValue(), /Agent changed/);
+    await page.locator(".jp-Dialog button").last().click();
+
+    // Switching projects and receiving SSE must preserve the original dirty buffer.
+    await page.getByLabel("当前项目").selectOption(secondProjectId);
+    await page.getByLabel("当前项目").selectOption(projectId);
+    assert.match(await editor.innerText(), /browser draft kept on conflict/);
+    emit("file.changed", { path: "notes.txt", hash: sha(files.get("notes.txt")) });
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("外部版本已变"));
+    assert.match(await editor.innerText(), /browser draft kept on conflict/);
+
+    await page.getByRole("button", { name: "重新读取", exact: true }).click();
+    await page.locator(".jp-Dialog").getByRole("button", { name: "重新读取", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent.includes("Agent changed"));
+
+    await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("snapshot being saved\n");
+    delaySaveOnce = true;
+    const saveRequest = page.waitForRequest(request => request.method() === "PUT" && request.url().includes("contents/notes.txt"));
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await saveRequest;
+    await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("typed while save was in flight\n");
+    assert.equal(files.get("notes.txt"), "snapshot being saved\n");
+    assert.ok(releaseSave); releaseSave(); releaseSave = null;
+    await page.waitForResponse(response => response.request().method() === "GET" && response.url().includes("notes.txt?content=0"));
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("未保存"));
+    assert.match(await editor.innerText(), /typed while save was in flight/);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("已保存"));
+    assert.equal(files.get("notes.txt"), "typed while save was in flight\n");
+
+    // Native FileBrowser commands exercise the full drive adapter, rather
+    // than calling a parallel hand-written file manager from the test.
+    const listing = name => page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: name });
+    async function fileCommand(name, command) {
+      await listing(name).click({ button: "right" });
+      await page.getByRole("menuitem", { name: command, exact: true }).click();
+    }
+    await fileCommand("notes.txt", "创建副本");
+    await listing("notes.txt-Copy").waitFor();
+    assert.equal(files.get("notes.txt-Copy"), files.get("notes.txt"));
+    await fileCommand("notes.txt-Copy", "重命名");
+    const rename = page.locator(".wb-workspace:not([hidden]) .jp-DirListing-editor");
+    await rename.fill("notes-copy.txt"); await rename.press("Enter");
+    await listing("notes-copy.txt").waitFor();
+    assert.equal(files.has("notes.txt-Copy"), false);
+    const downloadPromise = page.waitForEvent("download");
+    await fileCommand("notes-copy.txt", "下载");
+    const download = await downloadPromise;
+    await download.saveAs(path.join(evidence, "downloaded-adapter-copy.txt"));
+    assert.equal(fs.readFileSync(path.join(evidence, "downloaded-adapter-copy.txt"), "utf8"), files.get("notes.txt"));
+    await fileCommand("notes-copy.txt", "删除");
+    await page.locator(".jp-Dialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await listing("notes-copy.txt").waitFor({ state: "detached" });
+    assert.equal(files.has("notes-copy.txt"), false);
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.locator(".wb-workspace:not([hidden]) .jp-id-upload").click()
+    ]);
+    await chooser.setFiles({ name: "uploaded.txt", mimeType: "text/plain", buffer: Buffer.from("upload adapter bytes\n") });
+    await listing("uploaded.txt").waitFor();
+    assert.equal(files.get("uploaded.txt"), "upload adapter bytes\n");
+
+    await listing("notes.txt").dblclick();
+    await page.getByRole("button", { name: "另存为", exact: true }).click();
+    await page.locator(".jp-Dialog input").fill("notes-candidate.txt");
+    await page.locator(".jp-Dialog button").last().click();
+    await listing("notes-candidate.txt").waitFor();
+    assert.equal(files.get("notes-candidate.txt"), files.get("notes.txt"));
+
+    await listing("notes.txt").dblclick();
+    await page.getByRole("button", { name: "记录检查点", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("检查点"));
+    const checkpointId = [...checkpoints.values()].filter(cp => cp.path === "notes.txt").at(-1).id;
+    const checkpointText = files.get("notes.txt");
+    await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("later revision after checkpoint\n");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("已保存"));
+    await page.getByRole("button", { name: "恢复检查点", exact: true }).click();
+    const choice = page.locator(".jp-Dialog select");
+    await choice.waitFor();
+    const options = await choice.locator("option").allTextContents();
+    const checkpointLabel = options.find(option => option.startsWith(checkpointId + " · "));
+    assert.ok(checkpointLabel, `the native checkpoint dialog must contain ${checkpointId}; got ${JSON.stringify(options)}`);
+    await choice.selectOption({ label: checkpointLabel });
+    await page.locator(".jp-Dialog button").last().click();
+    await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("检查点已恢复"));
+    assert.equal(files.get("notes.txt"), checkpointText);
+    assert.match(await editor.innerText(), /later revision after checkpoint/);
+    await page.getByRole("button", { name: "重新读取", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent.includes("typed while save was in flight"));
+
+    await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "POSCAR" }).click();
+    await page.getByRole("button", { name: "打开结构", exact: true }).click();
+    await page.locator(".wb-weas-stage canvas").first().waitFor();
+    const structureView = page.locator(".wb-view-structure:not([hidden])");
+    await structureView.locator("summary").click();
+    await structureView.getByLabel("cell-1-1 (Å)", { exact: true }).fill("3.25");
+    await page.getByRole("button", { name: "将晶胞/PBC应用到草稿" }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("未保存结构"));
+    await page.getByRole("button", { name: "保存结构", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("结构已保存"));
+    const savedStructure = requestLog.findLast(request => request.method === "PUT" && request.path.includes("/structures/"));
+    assert.equal(savedStructure.body.geometry.cell[0][0], 3.25);
+    assert.deepEqual(savedStructure.body.geometry.site_ids, ["site:0", "site:1"]);
+    await page.screenshot({ path: path.join(evidence, "weas-editor.png") });
+    await structureView.locator(".wb-weas-stage").focus(); await page.keyboard.press("ControlOrMeta+z");
+    await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("未保存结构"));
+    await page.getByRole("button", { name: "保存结构", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("已保存"));
+    assert.ok(requestLog.findLast(request => request.method === "PUT" && request.path.includes("/structures/")).body.geometry.site_ids.every(id => id.startsWith("saved-site:")));
+    await structureView.locator(".wb-weas-stage").focus(); await page.keyboard.press("ControlOrMeta+y");
+    await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("未保存结构"));
+    await page.getByRole("button", { name: "保存结构", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("已保存"));
+    assert.equal(geometry.cell[0][0], 3.25);
+
+    await page.getByRole("button", { name: "项目文件", exact: true }).click();
+    await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "INCAR" }).click();
+    await page.getByRole("button", { name: "打开参数", exact: true }).click();
+    await page.locator(".wb-workspace:not([hidden])").getByLabel("ENCUT", { exact: true }).fill("450");
+    await page.getByRole("button", { name: "保存字段修改", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("参数已保存"));
+    assert.match(files.get("INCAR"), /CUSTOM_UNKNOWN = keep-me/);
+    assert.match(files.get("INCAR"), /# preserve comment/);
+
+    await page.getByRole("button", { name: "检查 · 提交 · 跟踪", exact: true }).click();
+    await page.locator(".wb-task-list button").first().click();
+    assert.match(await page.locator(".wb-workspace:not([hidden]) .wb-task-body").innerText(), /Not provided/);
+    await page.getByRole("button", { name: "查询状态", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".wb-operation:not([hidden])")?.textContent.includes('"completed"'));
+    // One focused recovery-source scenario: native selection, cancellation and
+    // an explicitly supplied advanced mode all bind the selected parent task.
+    const recoveryRequests = () => requestLog.filter(request => request.method === "POST" && request.path.endsWith("/ui-fixture/recover"));
+    const recoveryButton = page.getByRole("button", { name: "恢复 / 下一轮", exact: true });
+    const recoveryCases = [];
+    for (const [label, mode] of [["本次原始输入", "original"], ["已回收的最终结构", "final_geometry"]]) {
+      await recoveryButton.click();
+      const dialog = page.locator(".jp-Dialog"); await dialog.locator("select").waitFor();
+      assert.deepEqual(await dialog.locator("option").allTextContents(), ["本次原始输入", "已回收的最终结构"]);
+      assert.match(await dialog.innerText(), /父输入和产物保持原样/);
+      await dialog.locator("select").selectOption({ label });
+      if (mode === "final_geometry") await dialog.screenshot({ path: path.join(evidence, "recovery-source-dialog.png") });
+      const accepted = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/ui-fixture/recover"));
+      await dialog.getByRole("button", { name: "创建新运行", exact: true }).click();
+      await accepted;
+      assert.equal(recoveryRequests().at(-1).body.arguments.recovery_mode, mode);
+      recoveryCases.push({ selection: label, recovery_mode: mode });
+    }
+    const beforeCancel = recoveryRequests().length;
+    await recoveryButton.click();
+    await page.locator(".jp-Dialog").getByRole("button", { name: "取消", exact: true }).click();
+    await page.locator(".jp-Dialog").waitFor({ state: "detached" });
+    assert.equal(recoveryRequests().length, beforeCancel);
+    await page.locator(".wb-workspace:not([hidden])").getByText("操作参数与现有配置", { exact: true }).click();
+    await page.locator(".wb-workspace:not([hidden])").getByLabel("任务操作参数 JSON").fill('{"recovery_mode":"original","new_task_id":"explicit-next-run"}');
+    const explicitRecovery = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/ui-fixture/recover"));
+    await recoveryButton.click(); await explicitRecovery;
+    assert.equal(await page.locator(".jp-Dialog").count(), 0);
+    assert.deepEqual(recoveryRequests().at(-1).body.arguments, { recovery_mode: "original", new_task_id: "explicit-next-run" });
+    fs.writeFileSync(path.join(evidence, "recovery-selection.json"), JSON.stringify({ status: "passed", parent_task_id: "ui-fixture", selections: recoveryCases, cancel_posted: false, advanced_arguments_preserved: true }, null, 2));
+    await page.getByRole("button", { name: "结果与历史", exact: true }).click();
+    await page.frameLocator(".wb-results").locator("#workspace-title").waitFor();
+    await page.screenshot({ path: path.join(evidence, "results-pane.png") });
+    const forbidden = networks.filter(url => /\/api\/(sessions|kernels|kernelspecs|terminals)|\/api\/translations|cdn\./.test(url));
+    assert.deepEqual(forbidden, []);
+    assert.equal(errors.length, 0, errors.slice(0, 3).join("\n\n"));
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, "workbench-assets", "asset-manifest.json")));
+    for (const filename of manifest.files) assert.equal(sha(fs.readFileSync(path.join(root, filename))), manifest.sha256[filename], filename);
+    const summary = { stage: "0", scope: "mock UI adapter integration only; no scientific or remote execution claim", assertions: ["real upstream Jupyter FileBrowser/FileEditor mounted", "explicit save writes canonical API", "GET-to-PUT race preserves original document base SHA-256 and dirty buffer", "typing while HTTP save is pending remains dirty after receipt", "SSE/project switch preserve dirty buffers", "disk/buffer comparison", "native duplicate/rename/download/delete/upload/SaveAs commands", "checkpoint create/restore keeps browser buffer until explicit reload", "native WEAS UI mounted; cell edit/save/undo/redo across repeated source hashes and site aliases", "parameter unknown text preserved", "task operation handle/result pane loaded", "recover selects original or collected final geometry; cancel and advanced mode preserved", "all runtime requests same-origin; no kernel/session/translation/CDN", "all static asset hashes verified"], request_count: networks.length, asset_count: manifest.files.length, bytes: manifest.files.reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0), forbidden_requests: forbidden, errors };
+    fs.writeFileSync(path.join(evidence, "integration-result.json"), JSON.stringify(summary, null, 2));
+    fs.writeFileSync(path.join(evidence, "network-requests.json"), JSON.stringify(networks, null, 2));
+    fs.writeFileSync(path.join(evidence, "api-requests.json"), JSON.stringify(requestLog, null, 2));
+    console.log(JSON.stringify({ ...summary, evidence }, null, 2));
+  } catch (error) {
+    await page.screenshot({ path: path.join(evidence, "failure.png") }).catch(() => {});
+    fs.writeFileSync(path.join(evidence, "failure.json"), JSON.stringify({ error: error.stack, errors, networks, requests: requestLog }, null, 2));
+    throw error;
+  } finally { await context.close(); await browser.close(); }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { for (const response of sse) response.end(); server.closeAllConnections(); server.close(); });

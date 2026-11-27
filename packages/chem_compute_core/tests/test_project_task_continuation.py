@@ -988,10 +988,10 @@ def test_concurrent_writes_and_fresh_process_readback(project, tmp_path):
     )
     env = dict(os.environ)
     # The child process needs the MCP tools and every workspace package source.
-    repo = Path(project_tasks.__file__).resolve().parents[2]
+    repo = Path(__file__).resolve().parents[3]
     env["PYTHONPATH"] = os.pathsep.join(
         [
-            str(Path(project_tasks.__file__).parent),
+            str(repo / "tools" / "mcp"),
             *(str(src) for src in sorted((repo / "packages").glob("*/src"))),
             env.get("PYTHONPATH", ""),
         ]

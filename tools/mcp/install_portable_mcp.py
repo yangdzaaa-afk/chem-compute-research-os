@@ -99,7 +99,7 @@ for relative, expected in files.items():
 if verify_mode:
     import importlib
     try:
-        for dependency in ("mcp.server", "yaml", "jsonschema", "pydantic"):
+        for dependency in ("mcp.server", "yaml", "jsonschema", "pydantic", "starlette", "uvicorn"):
             importlib.import_module(dependency)
     except ModuleNotFoundError as exc:
         print(json.dumps({
@@ -148,10 +148,32 @@ else:
 
 def _workbench_assets(source_root: Path) -> list[Path]:
     app = source_root / "apps" / "research_workbench"
-    paths = [app / name for name in WORKBENCH_ASSETS]
+    names = list(WORKBENCH_ASSETS)
+    manifest_path = app / "workbench-assets" / "asset-manifest.json"
+    if manifest_path.exists():
+        if manifest_path.is_symlink() or not manifest_path.is_file():
+            raise ValueError("workbench_asset_manifest_unsafe")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        files = manifest.get("files") if isinstance(manifest, dict) else None
+        if (not isinstance(manifest, dict)
+                or manifest.get("schema_version") != "chem_compute.workbench.assets.v1"
+                or not isinstance(files, list) or len(files) > 2000
+                or "workbench.html" not in files
+                or any(not isinstance(name, str) or Path(name).is_absolute()
+                       or ".." in Path(name).parts for name in files)):
+            raise ValueError("workbench_asset_manifest_invalid")
+        names.extend(files)
+        names.append("workbench-assets/asset-manifest.json")
+    elif (app / "workbench.html").exists():
+        raise ValueError("workbench_asset_manifest_missing")
+    paths = [app / name for name in dict.fromkeys(names)]
     for path in paths:
         if path.resolve() != path.absolute() or not path.is_file():
             raise ValueError("workbench_asset_missing_or_unsafe:" + path.name)
+        if manifest_path.exists():
+            expected = manifest.get("sha256", {}).get(path.relative_to(app).as_posix())
+            if expected is not None and hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                raise ValueError("workbench_asset_hash_mismatch:" + path.name)
     return paths
 
 

@@ -71,6 +71,8 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
             "apps/research_workbench/app.js",
             "apps/research_workbench/styles.css",
             "apps/research_workbench/task_scope.js",
+            "apps/research_workbench/workbench.html",
+            "apps/research_workbench/workbench-assets/asset-manifest.json",
             "apps/research_workbench/vendor/3dmol/3Dmol-min.js",
             "apps/research_workbench/vendor/3dmol/source.json",
             "apps/research_workbench/vendor/3dmol/LICENSE.txt",
@@ -101,7 +103,7 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
         "managed_scope": [
             "current Chem Compute source packages",
             "project-owned MCP runtime",
-            "scientific web workbench static assets and read-only launcher",
+            "scientific web workbench static assets and independent project service",
             "schemas, fixtures, skills, and installation metadata",
         ],
         "not_managed": [
@@ -274,6 +276,10 @@ def install_project(
             "verify_command": _command(verify_argv),
             "workbench_argv": [sys.executable, "-I", str(installed / "launch.py"), "--workbench"],
             "workbench_projection_required": True,
+            "project_workbench_argv": [
+                sys.executable, "-I", str(installed / "launch.py"), "--cli", "workbench", "start",
+            ],
+            "project_workbench_project_required": True,
             "dependency_argv": dependency_argv if report["missing_python_dependencies"] else None,
             "dependency_hint": (
                 _command(dependency_argv) if report["missing_python_dependencies"] else None

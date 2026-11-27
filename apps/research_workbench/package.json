@@ -1,0 +1,63 @@
+{
+  "name": "@chem-compute/project-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline JupyterLab file/editor and WEAS adapters for the local Chem Compute service",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && webpack --config webpack.config.cjs && node build-assets.cjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test tests/*.test.cjs",
+    "test:integration": "node tests/workbench-integration.cjs"
+  },
+  "dependencies": {
+    "@jupyter/ydoc": "3.1.0",
+    "@codemirror/lang-markdown": "6.3.4",
+    "@jupyter/web-components": "0.16.6",
+    "@jupyterlab/application": "4.5.0",
+    "@jupyterlab/apputils": "4.6.0",
+    "@jupyterlab/codemirror": "4.5.0",
+    "@jupyterlab/coreutils": "6.5.0",
+    "@jupyterlab/docmanager": "4.5.0",
+    "@jupyterlab/docregistry": "4.5.0",
+    "@jupyterlab/filebrowser": "4.5.0",
+    "@jupyterlab/fileeditor": "4.5.0",
+    "@jupyterlab/services": "7.5.0",
+    "@jupyterlab/theme-light-extension": "4.5.0",
+    "@jupyterlab/translation": "4.5.0",
+    "@jupyterlab/ui-components": "4.5.0",
+    "@lumino/commands": "2.3.3",
+    "@lumino/signaling": "2.1.6",
+    "@lumino/widgets": "2.7.2",
+    "dat.gui": "0.7.9",
+    "plotly.js-dist-min": "2.35.2",
+    "three": "0.169.0",
+    "weas": "0.2.10"
+  },
+  "overrides": {
+    "@microsoft/fast-element": "1.12.0",
+    "@microsoft/fast-foundation": "2.49.4",
+    "@jupyter/web-components": "$@jupyter/web-components",
+    "@jupyter/react-components": "0.16.6",
+    "@jupyterlab/codeeditor": "4.5.0",
+    "@jupyterlab/documentsearch": "4.5.0",
+    "@jupyterlab/lsp": "4.5.0",
+    "@jupyterlab/nbformat": "4.5.0",
+    "@jupyterlab/observables": "5.5.0",
+    "@jupyterlab/rendermime": "4.5.0",
+    "@jupyterlab/rendermime-interfaces": "3.13.0",
+    "@jupyterlab/settingregistry": "4.5.0",
+    "@jupyterlab/statedb": "4.5.0",
+    "@jupyterlab/statusbar": "4.5.0",
+    "@jupyterlab/toc": "6.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@types/three": "0.169.0",
+    "css-loader": "6.11.0",
+    "mini-svg-data-uri": "1.4.4",
+    "style-loader": "3.3.4",
+    "typescript": "5.5.4",
+    "webpack": "5.102.1",
+    "webpack-cli": "5.1.4"
+  }
+}

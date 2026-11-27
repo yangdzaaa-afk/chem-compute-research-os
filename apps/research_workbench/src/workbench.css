@@ -1,0 +1,59 @@
+/* Container integration only. FileBrowser, FileEditor and WEAS retain their
+   upstream layouts, controls and themes. Results live in one isolated pane. */
+html, body, #workbench-root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { font-family: var(--jp-ui-font-family); font-size: var(--jp-ui-font-size1); color: var(--jp-ui-font-color1); background: var(--jp-layout-color0); }
+[hidden] { display: none !important; }
+.wb-shell { display: flex; flex-direction: column; }
+.wb-header, .wb-tabs, .wb-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 5px 8px; border-bottom: 1px solid var(--jp-border-color2); background: var(--jp-layout-color1); }
+.wb-header { min-height: 30px; }
+.wb-header strong { margin-right: 12px; }
+.wb-header select { max-width: 260px; }
+.wb-project-root { flex: 1; min-width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--jp-ui-font-color2); }
+.wb-connection { color: var(--jp-ui-font-color2); font-size: var(--jp-ui-font-size0); }
+.wb-tabs button[aria-pressed="true"] { border-bottom: 3px solid var(--jp-brand-color1); }
+.wb-shell button, .wb-shell select, .wb-shell input { font: inherit; color: inherit; }
+.wb-shell button { cursor: pointer; }
+.wb-shell button:disabled { opacity: 0.55; cursor: default; }
+.wb-file-status { margin-left: auto; font-size: var(--jp-ui-font-size0); color: var(--jp-ui-font-color2); max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-message { padding: 7px 10px; background: var(--jp-info-color3); border-bottom: 1px solid var(--jp-border-color2); overflow-wrap: anywhere; }
+.wb-message-error { background: var(--jp-error-color3); }
+.wb-content, .wb-results { flex: 1; min-height: 0; }
+.wb-workspace, .wb-view { width: 100%; height: 100%; min-height: 0; }
+.wb-view-files { display: flex; flex-direction: column; }
+.wb-file-host { flex: 1; min-height: 0; position: relative; }
+.wb-file-panel { position: absolute; inset: 0; }
+.wb-filebrowser { min-width: 260px; max-width: 560px; }
+.wb-filebrowser .jp-FileBrowser-toolbar { min-height: 29px; }
+.wb-results { width: 100%; border: 0; }
+.wb-structure-pane { overflow: auto; }
+.wb-weas-stage { min-height: 380px; height: calc(100% - 125px); position: relative; overflow: hidden; background: white; }
+.wb-weas-stage .search-overlay { left: auto !important; right: 16px; z-index: 20; }
+.wb-input-status { margin: 0; padding: 6px 10px; overflow-wrap: anywhere; border-bottom: 1px solid var(--jp-border-color2); }
+.wb-help { padding: 0 10px; color: var(--jp-ui-font-color2); }
+.wb-structure-pane details { padding: 4px 10px; }
+.wb-cell-grid { display: grid; grid-template-columns: repeat(3, minmax(70px, 150px)); gap: 5px; padding: 5px 0; }
+.wb-cell-grid input[type="number"] { width: 100%; box-sizing: border-box; }
+.wb-parameters-pane { overflow: auto; }
+.wb-parameter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; padding: 12px; }
+.wb-parameter-fields label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.wb-parameter-fields input { min-width: 0; width: 55%; }
+.wb-raw-label { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.wb-raw-editor { min-height: 360px; width: 100%; box-sizing: border-box; font: 13px var(--jp-code-font-family); tab-size: 4; }
+.wb-diff { display: flex; gap: 12px; width: min(85vw, 1200px); }
+.wb-diff label { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wb-diff textarea { width: 100%; min-height: 400px; box-sizing: border-box; white-space: pre; font: 12px var(--jp-code-font-family); }
+.wb-tasks-pane { display: flex; overflow: hidden; }
+.wb-task-list { width: 240px; flex-shrink: 0; padding: 8px; border-right: 1px solid var(--jp-border-color2); overflow: auto; }
+.wb-task-list button { width: 100%; display: block; margin-bottom: 5px; text-align: left; overflow-wrap: anywhere; }
+.wb-task-list button[aria-pressed="true"] { border-left: 3px solid var(--jp-brand-color1); }
+.wb-task-body { flex: 1; min-width: 0; padding: 8px 12px; overflow: auto; }
+.wb-task-body details { margin: 9px 0; }
+.wb-task-body dl { display: grid; grid-template-columns: minmax(110px, 180px) 1fr; gap: 5px 12px; }
+.wb-task-body dt { font-weight: 600; color: var(--jp-ui-font-color2); }
+.wb-task-body dd { margin: 0; overflow-wrap: anywhere; }
+.wb-task-body pre, .wb-structure-pane pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px var(--jp-code-font-family); }
+.wb-action-arguments { width: 100%; min-height: 100px; box-sizing: border-box; font: 13px var(--jp-code-font-family); }
+.wb-operation { border: 1px solid var(--jp-border-color2); padding: 8px; background: var(--jp-layout-color1); }
+.wb-danger { color: var(--jp-error-color0) !important; }
+.wb-loading { padding: 20px; }
+@media (max-width: 750px) { .wb-project-root { flex-basis: 100%; } .wb-file-status { max-width: 100%; width: 100%; } .wb-task-list { width: 170px; } .wb-filebrowser { min-width: 220px; } }

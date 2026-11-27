@@ -1,0 +1,315 @@
+"""Ordinary project application service; independent of MCP and Codex.
+
+Task transitions, reservations, event history and layout are the existing daily
+project implementation. Host adapters supply engine ports at composition time.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+
+from chem_compute_core.execution_mode import execution_mode_scope, normalize_execution_mode
+from chem_compute_core.project_ports import ProjectEnginePort
+from chem_compute_core.runtime_support import JsonDict, run_remote_process
+
+from chem_compute_ops.project_authorization import (
+    configured_authorization_context,
+    project_authorization_scope,
+    resolve_project_root,
+)
+from chem_compute_ops.project_task_store import (
+    TaskIntegrations,
+    _task_authority_key,
+    _task_authority_store,
+    hydrate_task,
+    latest_task,
+    project_task_call,
+    project_task_tools,
+    read_task_authority_scope,
+    read_task_record,
+    task_integrations_scope,
+)
+
+
+class ProjectApplication:
+    """Execute daily actions against the authority used by existing MCP tasks.
+
+    ``configuration`` contains only the already selected backend/profile and
+    authorization context. ``engines`` are ordinary production adapters, never
+    MCP clients. ``actions`` is an optional adapter seam for host composition.
+    """
+
+    def __init__(
+        self,
+        project_root: str | Path,
+        *,
+        configuration: Mapping | None = None,
+        engines: Mapping[str, ProjectEnginePort] | None = None,
+        actions: Mapping[str, Callable] | None = None,
+        executor: Callable = run_remote_process,
+    ) -> None:
+        self.project_root = resolve_project_root(str(Path(project_root).expanduser().resolve()))
+        self.configuration = dict(configuration or {})
+        self.configuration["project_root"] = str(self.project_root)
+        self.engines = dict(engines or {})
+        self.actions = dict(actions or {})
+        self.executor = executor
+        # Establish the exact existing path once; file revisions and HTTP
+        # operation handles receive this same backend rather than another DB.
+        self.authority_context = configured_authorization_context(self.configuration)
+        self.durable_store = _task_authority_store(self.configuration)
+        from chem_compute_ops.project_identity import bind_project_directory
+
+        self.directory_identity = bind_project_directory(self.project_root, self.durable_store)
+
+    def call(self, action: str, arguments: JsonDict | None = None) -> JsonDict:
+        from chem_compute_ops.project_identity import assert_project_directory
+
+        assert_project_directory(self.project_root, self.directory_identity)
+        action = str(action).removeprefix("chem_compute_project_")
+        supplied = dict(arguments or {})
+        if supplied.get("project_root") and (
+            Path(supplied["project_root"]).expanduser().resolve() != self.project_root
+        ):
+            return {"status": "blocked", "blockers": ["project_identity_mismatch"]}
+        request = {**self.configuration, **supplied, "project_root": str(self.project_root)}
+        if action in {"prepare", "check"} and request.get("input_file") and not request.get("input_path"):
+            request["input_path"] = request["input_file"]
+        mode = normalize_execution_mode(request.get("execution_mode"))
+        if mode.value == "controlled" and action not in {"tasks", "history", "rebuild_projection"}:
+            return {"status": "blocked", "blockers": ["native_project_workbench_requires_daily_mode"],
+                    "execution_mode": mode.value, "execution_allowed": False,
+                    "side_effects_executed": False}
+        with (
+            project_authorization_scope(str(self.project_root)),
+            task_integrations_scope(TaskIntegrations(recover_geometry=self.recover_geometry)),
+            execution_mode_scope(mode),
+        ):
+            if action == "history":
+                request["view"] = "history"
+                action = "tasks"
+            if action in {"tasks", "reconcile", "cancel", "recover", "rebuild_projection"}:
+                return self._enrich_listing(self._task_action(action, request)) if action == "tasks" else self._task_action(action, request)
+            if action not in {"check", "prepare", "submit", "status", "logs", "collect", "analyze"}:
+                return {"status": "blocked", "blockers": ["project_action_not_supported"]}
+            tracked_action = "prepare" if action == "check" else "status" if action == "logs" else action
+            if action == "status":
+                request.setdefault("execute", True)
+            if action == "check":
+                request["check_only"] = True
+            if action == "logs":
+                request["include_logs"] = True
+                request.setdefault("execute", True)
+
+            def invoke(values):
+                return self.execute_action(tracked_action, values)
+
+            invoke.__name__ = "project_application_" + tracked_action
+            return project_task_call(invoke)(request)
+
+    def execute_action(self, action: str, arguments: JsonDict) -> JsonDict:
+        """Shared use case for hosts already inside the existing task wrapper.
+
+        HTTP uses ``call``. The legacy MCP facade already owns the same
+        project_task_call wrapper and delegates here without recording twice.
+        """
+        mode = normalize_execution_mode(arguments.get("execution_mode"))
+        outcome = ({"status": "blocked", "blockers": ["native_project_workbench_requires_daily_mode"]}
+                   if mode.value == "controlled" else self._engine_action(action, arguments))
+        return {"contract_version": "chem.mcp.project-facade.v1", "action": action,
+            "project_root": str(self.project_root), "task_id": arguments.get("task_id"),
+            "engine": arguments.get("engine", ""), "backend": arguments.get("backend"),
+            "execution_mode": mode.value, "run_id": str(arguments.get("run_id") or "project." + uuid.uuid4().hex),
+            "execution_allowed": not bool(outcome.get("blockers")),
+            "execute_requested": arguments.get("execute") is True,
+            "execution_performed": bool(outcome.get("prepare_executed") or outcome.get("submit_executed")
+                or outcome.get("collect_executed") or outcome.get("output_parsed")),
+            "can_promote_to_success": False, "scientific_warnings": outcome.get("warnings") or [],
+            "observed_at": datetime.now(UTC).isoformat(), **outcome}
+
+    def _enrich_listing(self, result):
+        from chem_compute_ops.project_execution import (
+            _signature,
+            resource_configuration,
+            source_inputs_current,
+        )
+
+        def enrich(record):
+            if not isinstance(record, dict) or not record.get("task_id"):
+                return record
+            full = record if "context" in record else self.task(record["task_id"]) or record
+            plan = full.get("preparation_plan") or {}
+            hydrated = {**full.get("context", {}), **self.configuration}
+            check = plan.get("check") or {}
+            stale = bool(plan.get("check_id")) and (
+                not source_inputs_current(self.project_root, plan.get("source_input_identity") or {})
+                or plan.get("configuration_sha256") != _signature(resource_configuration(hydrated))
+            )
+            can_submit = bool(plan.get("check_id")) and check.get("can_submit") is True and not stale and not (
+                full.get("job_ids") or full.get("submission_uncertain")
+            )
+            actions = ["status", "history", "check"]
+            if full.get("job_ids"):
+                actions.append("logs")
+                if not full.get("scheduler_terminal_confirmed"):
+                    actions.append("cancel")
+            if not full.get("job_ids") and not full.get("submission_uncertain"):
+                actions.append("prepare")
+            if can_submit:
+                actions.append("submit")
+            if full.get("submission_uncertain"):
+                actions.append("reconcile")
+            if full.get("scheduler_terminal_confirmed") or full.get("mlip_batch"):
+                actions.extend(["collect", "recover"])
+            if full.get("output_identity"):
+                actions.append("analyze")
+            context = full.get("context") or {}
+            operations = full.get("operation_results") or {}
+            observed = full.get("last_observation") or operations.get("status") or {}
+            snapshot = observed.get("scheduler") or {}
+            jobs = full.get("job_ids") or []
+            first_job = str(jobs[0]) if jobs else None
+            raw_job = snapshot.get("jobs", {}).get("lookup_by_job", {}).get(first_job) or {}
+            resources = (observed.get("scheduler_resources") or {}).get(first_job) or {}
+            scheduler_time = resources.get("time") or {}
+            scheduler = {"cluster": context.get("target"), "job_id": first_job,
+                "state": raw_job.get("JobState") or observed.get("status") or "Not provided",
+                "reason": raw_job.get("Reason") or "Not provided", "source": raw_job.get("detail_source") or "scontrol/sacct",
+                "observed_at": observed.get("observed_at"), "partition": raw_job.get("Partition") or "Not provided",
+                "nodes": raw_job.get("NodeList") or "Not provided", "requested": resources.get("requested") or context.get("resources"),
+                "allocated": resources.get("allocated") or "Not provided", "observed_usage": resources.get("observed_usage") or "Not provided",
+                "submit_time": scheduler_time.get("submit_utc"), "start_time": scheduler_time.get("start_utc"),
+                "end_time": scheduler_time.get("end_utc"), "elapsed": scheduler_time.get("elapsed"),
+                "time_limit": scheduler_time.get("time_limit"), "exit_code": raw_job.get("ExitCode") or "Not provided",
+                "error": snapshot.get("jobs", {}).get("errors_by_job", {}).get(first_job),
+            }
+            title = context.get("display_name") or full.get("task_id")
+            state = "analyzed" if full.get("action") == "analyze" and full.get("parser_contract") else (
+                full.get("lifecycle_stage") or full.get("status") or "planned")
+            card = dict(record.get("task_card") or {})
+            if stale:
+                card.update(next_action="prepare", submission_state="check_stale")
+            elif not can_submit and state == "prepared":
+                card.update(next_action="configure", submission_state="configuration_required")
+            check_status = "stale" if stale else ("blocked" if check.get("blockers") else (
+                "ready" if can_submit else "configuration_required" if plan.get("check_id") else "not_checked"))
+            return {**record, "title": title, "display_name": title, "engine": context.get("engine"),
+                "backend": context.get("backend"), "task_phase": state, "stage": state,
+                "check_status": check_status, "configuration_blockers": check.get("configuration_blockers") or [],
+                "scheduler_resources": full.get("scheduler_resources") or {},
+                "scheduler": scheduler, "progress": observed.get("progress"), "logs": observed.get("logs"),
+                "job_id": first_job, "phase": state,
+                "input_files": full.get("input_identity") or {},
+                "parse_status": "parsed" if full.get("parser_contract") and full.get("output_identity") else "not_parsed",
+                "artifacts": (operations.get("collect") or {}).get("artifacts") or [],
+                "task_card": card, "can_submit": can_submit, "check_stale": stale,
+                "submission_uncertain": bool(full.get("submission_uncertain")), "available_actions": actions,
+                "input_state": "待检查" if stale or not plan.get("check_id") else "已检查"}
+
+        if isinstance(result.get("tasks"), list):
+            result["tasks"] = [enrich(item) for item in result["tasks"]]
+        if isinstance(result.get("task"), dict):
+            result["task"] = enrich(result["task"])
+        return result
+
+    def _engine_action(self, action: str, arguments: JsonDict) -> JsonDict:
+        if action in self.actions:
+            return self.actions[action](arguments)
+        engine_id = str(arguments.get("engine") or "").lower()
+        if engine_id == "gromacs":
+            engine_id = "md"
+        port = self.engines.get(engine_id)
+        if port is None:
+            return {
+                "status": "blocked",
+                "blockers": ["project_engine_adapter_not_configured"],
+                "engine": engine_id,
+                "execution_allowed": False,
+            }
+        return port.call(action, arguments)
+
+    def _task_action(self, action: str, arguments: JsonDict) -> JsonDict:
+        facade = {name: (lambda values, name=name: self.call(name, values))
+                  for name in ("prepare", "submit", "collect")}
+        tools = project_task_tools(self.executor, facade=facade)
+        name = "chem_compute_project_" + action
+        tool = next((item for item in tools if item.name == name), None)
+        if tool is None:
+            return {"status": "blocked", "blockers": ["project_action_not_supported"]}
+        return tool.handler(arguments)
+
+    def recover_geometry(self, arguments, source, record, executor=None):
+        """Recover through the same native engine port used for preparation."""
+        from chem_compute_ops.project_identity import assert_project_directory
+
+        if normalize_execution_mode(arguments.get("execution_mode")).value == "controlled":
+            return {"status": "blocked", "blockers": ["native_project_workbench_requires_daily_mode"],
+                    "execution_allowed": False, "side_effects_executed": False}
+        assert_project_directory(self.project_root, self.directory_identity)
+        engine = self.engines.get(str(source.get("engine") or ""))
+        recover = getattr(engine, "recover_geometry", None)
+        if not callable(recover):
+            return {"status": "blocked", "blockers": ["native_final_geometry_recovery_not_supported_for_engine"]}
+        return recover(arguments, source, record)
+
+    def task(self, task_id: str) -> JsonDict | None:
+        with project_authorization_scope(str(self.project_root), read_only=True):
+            return latest_task({**self.configuration, "task_id": task_id})
+
+    def hydrate(self, arguments: JsonDict) -> tuple[JsonDict, JsonDict | None]:
+        with project_authorization_scope(str(self.project_root), read_only=True):
+            return hydrate_task({**self.configuration, **arguments})
+
+    def is_protected(self, relative_path: str) -> bool:
+        """Protect sealed input bundles through every file mutation entry point."""
+        relative = Path(relative_path)
+        if relative.is_absolute() or ".." in relative.parts:
+            return True
+        candidate = (self.project_root / relative).resolve()
+        if not candidate.is_relative_to(self.project_root):
+            return True
+        with project_authorization_scope(str(self.project_root), read_only=True):
+            records = read_task_authority_scope(self.configuration, read_only=True)
+            for entry in records:
+                task_id = entry["payload"].get("task_id")
+                if not task_id:
+                    continue
+                history = self.durable_store.read_history(
+                    _task_authority_key({**self.configuration, "task_id": task_id})
+                )
+                # Current authority carries a full record. History may carry
+                # deltas, so hydrate its task as well and retain origin paths.
+                values = [entry["payload"]]
+                for item in history:
+                    event_id = item.payload.get("event_id")
+                    if event_id:
+                        reference = "chem-task://" + _task_authority_key({**self.configuration, "task_id": task_id}).entity_id.replace(":", "/") + "/" + event_id
+                        values.append(read_task_record(reference, self.configuration))
+                current = latest_task({**self.configuration, "task_id": task_id})
+                if current:
+                    values.append(current)
+                for value in values:
+                    record = value.get("record", value)
+                    if not record.get("input_identity") and not record.get("job_ids"):
+                        continue
+                    context = record.get("context") or {}
+                    plan = record.get("preparation_plan") or {}
+                    for raw in (context.get("local_bundle_dir"), context.get("workdir"),
+                                plan.get("local_bundle_dir")):
+                        if not raw:
+                            continue
+                        bundle = Path(raw).resolve()
+                        if not bundle.is_relative_to(self.project_root):
+                            continue
+                        if bundle == self.project_root:
+                            for name in record.get("input_identity") or {}:
+                                source = bundle / name
+                                if candidate == source or source.is_relative_to(candidate):
+                                    return True
+                            continue
+                        if candidate == bundle or candidate.is_relative_to(bundle) or bundle.is_relative_to(candidate):
+                            return True
+        return False

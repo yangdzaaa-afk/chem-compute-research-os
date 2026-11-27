@@ -1,0 +1,272 @@
+/* The assembly retains JupyterLab v4.5.0 examples/filebrowser's complete
+ * FileBrowser/DocumentManager/FileEditor/DockPanel and native commands.
+ * Copyright (c) Jupyter Development Team. Modified BSD; see THIRD_PARTY.md.
+ */
+import { CodeMirrorEditorFactory, CodeMirrorMimeTypeService, EditorExtensionRegistry, EditorLanguageRegistry, ybinding } from "@jupyterlab/codemirror";
+import type { IYText } from "@jupyter/ydoc";
+import { DocumentManager } from "@jupyterlab/docmanager";
+import { DocumentRegistry } from "@jupyterlab/docregistry";
+import { FileBrowser, Uploader, FilterFileBrowserModel } from "@jupyterlab/filebrowser";
+import { FileEditorFactory } from "@jupyterlab/fileeditor";
+import { Dialog, InputDialog, showDialog } from "@jupyterlab/apputils";
+import { nullTranslator } from "@jupyterlab/translation";
+import { ToolbarButton } from "@jupyterlab/ui-components";
+import { CommandRegistry } from "@lumino/commands";
+import { DockPanel, Menu, SplitPanel, Widget } from "@lumino/widgets";
+import { ProjectDrive, createServices } from "./contents";
+import { WorkbenchApi, errorText } from "./api";
+
+export class FilePane {
+  readonly drive: ProjectDrive;
+  readonly docs: DocumentManager;
+  readonly browser: FileBrowser;
+  readonly panel: SplitPanel;
+  readonly dock = new DockPanel();
+  readonly commands = new CommandRegistry();
+  private active: Widget | null = null;
+  private selectedPath = "";
+  private readonly widgets = new Set<Widget>();
+  private readonly menu: Menu;
+  private readonly services;
+  private readonly keydown: (event: KeyboardEvent) => void;
+
+  constructor(
+    readonly host: HTMLElement,
+    api: WorkbenchApi,
+    readonly notify: (text: string, error?: boolean) => void,
+    readonly selected: (path: string) => void,
+    readonly openSpecial: (kind: "structure" | "parameters", path: string) => void
+  ) {
+    this.drive = new ProjectDrive(api);
+    this.services = createServices(this.drive);
+    const registry = new DocumentRegistry();
+    this.docs = new DocumentManager({
+      registry,
+      manager: this.services,
+      opener: {
+        opened: { connect: () => false, disconnect: () => false },
+        open: widget => {
+          if (!this.widgets.has(widget)) {
+            this.dock.addWidget(widget, { mode: "tab-after" });
+            this.widgets.add(widget);
+            const context = this.docs.contextForWidget(widget);
+            if (context) {
+              this.drive.bind(context, context.localPath);
+              const syncReadOnly = () => {
+                const readOnly = context.contentsModel?.writable === false;
+                context.model.readOnly = readOnly;
+                const editor = (widget as unknown as { content: { editor: { setOption(name: string, value: boolean): void } } }).content.editor;
+                editor.setOption("readOnly", readOnly);
+              };
+              void context.ready.then(syncReadOnly);
+              context.fileChanged.connect(syncReadOnly);
+            }
+            widget.disposed.connect(() => {
+              this.widgets.delete(widget);
+              if (this.active === widget) this.active = null;
+            });
+          }
+          this.dock.activateWidget(widget);
+          this.active = widget;
+          this.selectedPath = this.context?.localPath || "";
+          this.publishActive();
+        }
+      }
+    });
+    this.docs.autosave = false;
+    const languages = new EditorLanguageRegistry();
+    EditorLanguageRegistry.getDefaultLanguages().forEach(language => languages.addLanguage(language));
+    const extensions = new EditorExtensionRegistry();
+    EditorExtensionRegistry.getDefaultExtensions().forEach(extension => extensions.addExtension(extension));
+    // The standalone example omits the Lab plugin which installs the Yjs
+    // editor/model binding. Reuse that same published binding here; otherwise
+    // text can appear edited while the document model still contains old bytes.
+    extensions.addExtension({
+      name: "shared-model-binding",
+      factory: ({ model }) => {
+        const shared = model.sharedModel as IYText;
+        return EditorExtensionRegistry.createImmutableExtension(ybinding({
+          ytext: shared.ysource, undoManager: shared.undoManager ?? undefined
+        }));
+      }
+    });
+    const factoryService = new CodeMirrorEditorFactory({ languages, extensions });
+    registry.addWidgetFactory(new FileEditorFactory({
+      editorServices: { factoryService, mimeTypeService: new CodeMirrorMimeTypeService(languages) },
+      factoryOptions: {
+        name: "Editor", modelName: "text", fileTypes: ["*"], defaultFor: ["*"],
+        preferKernel: false, canStartKernel: false
+      }
+    }));
+    const model = new FilterFileBrowserModel({ manager: this.docs });
+    this.browser = new FileBrowser({ id: `files-${api.project.id}`, model, translator: nullTranslator });
+    this.browser.addClass("wb-filebrowser");
+    this.browser.toolbar.addItem("new-file", new ToolbarButton({ label: "新文件", onClick: () => void this.perform(async () => {
+      const created = await this.docs.newUntitled({ type: "file", path: model.path });
+      this.docs.open(created.path);
+    }) }));
+    this.browser.toolbar.addItem("new-directory", new ToolbarButton({ label: "文件夹", onClick: () => void this.perform(async () => {
+      await this.docs.newUntitled({ type: "directory", path: model.path });
+    }) }));
+    this.browser.toolbar.addItem("upload", new Uploader({ model, label: "上传" }));
+    this.browser.toolbar.addItem("refresh", new ToolbarButton({ label: "刷新", onClick: () => void this.perform(() => model.refresh()) }));
+    this.panel = new SplitPanel();
+    this.panel.addClass("wb-file-panel");
+    this.panel.addClass("jp-ThemedContainer");
+    this.panel.addWidget(this.browser);
+    this.panel.addWidget(this.dock);
+    SplitPanel.setStretch(this.browser, 0);
+    SplitPanel.setStretch(this.dock, 1);
+    this.panel.setRelativeSizes([0.3, 0.7]);
+    this.dock.spacing = 5;
+    const filesOnly = () => {
+      const selected = [...this.browser.selectedItems()];
+      return selected.length > 0 && selected.every(item => item.type !== "directory");
+    };
+    const actions: Record<string, { label: string; execute: () => unknown; isEnabled?: () => boolean; caption?: string }> = {
+      "file-open": { label: "打开文本", execute: () => { for (const item of this.browser.selectedItems()) this.docs.openOrReveal(item.path); } },
+      "file-rename": { label: "重命名", execute: () => this.browser.rename() },
+      "file-cut": { label: "剪切", execute: () => this.browser.cut() },
+      "file-copy": { label: "复制", isEnabled: filesOnly, caption: "仅复制文件；目录可剪切移动或重命名。", execute: () => this.browser.copy() },
+      "file-paste": { label: "粘贴", execute: () => this.browser.paste() },
+      "file-duplicate": { label: "创建副本", isEnabled: filesOnly, caption: "仅复制文件；目录可剪切移动或重命名。", execute: () => this.browser.duplicate() },
+      "file-delete": { label: "删除", execute: () => this.browser.delete() },
+      "file-download": { label: "下载", execute: () => this.browser.download() },
+      "file-save": { label: "保存", isEnabled: () => !!this.context?.canSave, execute: () => this.save() },
+      "file-save-as": { label: "另存为", isEnabled: () => !!this.context, execute: () => this.saveAs() },
+      "file-structure": { label: "打开结构", execute: () => this.openSelection("structure") },
+      "file-parameters": { label: "打开参数", execute: () => this.openSelection("parameters") }
+    };
+    for (const [id, action] of Object.entries(actions)) this.commands.addCommand(id, { ...action, execute: () => this.perform(action.execute) });
+    this.commands.addKeyBinding({ keys: ["Enter"], selector: ".jp-DirListing", command: "file-open" });
+    this.commands.addKeyBinding({ keys: ["Accel S"], selector: ".jp-CodeMirrorEditor", command: "file-save" });
+    this.keydown = event => this.commands.processKeydownEvent(event);
+    host.addEventListener("keydown", this.keydown);
+    host.addEventListener("focusin", event => {
+      for (const widget of this.widgets) if (widget.node.contains(event.target as Node)) {
+        this.active = widget; this.selectedPath = this.context?.localPath || ""; this.publishActive(); break;
+      }
+    });
+    this.menu = new Menu({ commands: this.commands });
+    this.menu.addClass("jp-ThemedContainer");
+    for (const id of ["file-open", "file-structure", "file-parameters", "file-rename", "file-cut", "file-copy", "file-paste", "file-duplicate", "file-download", "file-delete"]) this.menu.addItem({ command: id });
+    this.browser.node.addEventListener("contextmenu", event => {
+      event.preventDefault(); this.menu.open(event.clientX, event.clientY);
+    });
+    this.browser.node.addEventListener("click", () => {
+      const item = this.browser.selectedItems().next().value;
+      if (item?.type !== "directory") {
+        this.selectedPath = item?.path || this.context?.localPath || "";
+        this.selected(this.selectedPath);
+      }
+    });
+    this.drive.documentChanged.connect((_sender, path) => {
+      if (path === this.context?.localPath) this.publishActive();
+    });
+    Widget.attach(this.panel, host);
+    void model.cd("").catch(error => this.notify(errorText(error), true));
+  }
+
+  get context(): DocumentRegistry.Context | undefined {
+    return this.active ? this.docs.contextForWidget(this.active) : undefined;
+  }
+
+  get dirty(): boolean { return [...this.widgets].some(widget => this.docs.contextForWidget(widget)?.model.dirty); }
+
+  get currentPath(): string {
+    return this.selectedPath || this.browser.selectedItems().next().value?.path || this.context?.localPath || "";
+  }
+
+  private publishActive(): void {
+    const context = this.context;
+    if (context && (!this.selectedPath || this.selectedPath === context.localPath)) this.selected(context.localPath);
+  }
+
+  private openSelection(kind: "structure" | "parameters"): void {
+    const item = this.browser.selectedItems().next().value;
+    if (item && item.type !== "directory") this.openSpecial(kind, item.path);
+  }
+
+  async perform<T>(action: () => T | Promise<T>): Promise<T | undefined> {
+    try { return await action(); }
+    catch (error) { this.notify(errorText(error), true); return undefined; }
+  }
+
+  async save(): Promise<void> {
+    const context = this.context;
+    if (!context) return;
+    if (!context.canSave) { this.notify("该文件是只读或已封存输入；请另存为新的项目文件或创建下一轮。"); return; }
+    await context.save();
+    if (!context.model.dirty) {
+      const identity = this.drive.documentState(context.localPath);
+      if (identity?.external) context.model.dirty = true;
+      this.notify(`${identity?.recordingPending ? "文件已保存，版本记录未完成，待检查" : "已保存"} ${context.localPath} · SHA-256 ${identity?.hash || "Not provided"} · 待检查${identity?.external ? " · 外部修改待核对，浏览器草稿已保留" : ""}`);
+    }
+  }
+
+  async saveAs(): Promise<void> {
+    const context = this.context;
+    if (!context) return;
+    const oldPath = context.localPath;
+    let savedPath: string | null = null;
+    const saved = (_sender: unknown, change: { type: string; newValue: { path?: string } | null }) => {
+      if (change.type === "save" && change.newValue?.path) savedPath = change.newValue.path;
+    };
+    this.drive.fileChanged.connect(saved);
+    try {
+      const accepted = await context.saveAs();
+      if (accepted && savedPath && savedPath !== oldPath) {
+        this.docs.openOrReveal(savedPath);
+        this.notify(`已另存 ${savedPath}。原文件与原浏览器草稿保留，已打开新文件版本。`);
+      }
+    } finally { this.drive.fileChanged.disconnect(saved); }
+  }
+
+  async compareDisk(): Promise<void> {
+    const context = this.context;
+    if (!context) return;
+    const disk = await this.drive.get(context.localPath, { content: true, format: "text", hash: true });
+    const body = new Widget();
+    body.addClass("wb-diff");
+    for (const [label, value] of [[`浏览器草稿 · base ${this.drive.documentState(context.localPath)?.hash}`, context.model.toString()], [`磁盘当前版 · ${disk.hash}`, String(disk.content)]]) {
+      const field = document.createElement("label"); field.textContent = label;
+      const text = document.createElement("textarea"); text.readOnly = true; text.value = value; text.spellcheck = false;
+      field.append(text); body.node.append(field);
+    }
+    await showDialog({ title: context.localPath, body, buttons: [Dialog.okButton({ label: "保留草稿并关闭" })] });
+  }
+
+  async reload(): Promise<void> {
+    const context = this.context;
+    if (!context) return;
+    if (context.model.dirty) {
+      const result = await showDialog({ title: "重新读取磁盘", body: "当前编辑器有未保存草稿；重新读取会丢弃这份浏览器草稿。可先查看差异或另存为。", buttons: [Dialog.cancelButton(), Dialog.warnButton({ label: "重新读取" })] });
+      if (!result.button.accept) return;
+    }
+    await context.revert();
+    this.publishActive();
+  }
+
+  async checkpoint(action: "create" | "restore" | "delete"): Promise<void> {
+    const context = this.context;
+    if (!context) return;
+    if (action === "create") {
+      const cp = await context.createCheckpoint(); this.notify(`已记录磁盘版本检查点 ${cp.id}`); return;
+    }
+    const checkpoints = await context.listCheckpoints();
+    if (!checkpoints.length) { this.notify("没有可用的检查点。"); return; }
+    const chosen = await InputDialog.getItem({ title: action === "restore" ? "恢复磁盘检查点为新版本" : "删除检查点引用", items: checkpoints.map(cp => `${cp.id} · ${cp.last_modified}`), current: 0 });
+    if (!chosen.button.accept || !chosen.value) return;
+    const id = checkpoints.find(cp => chosen.value?.startsWith(cp.id + " · "))?.id;
+    if (!id) return;
+    if (action === "delete") await context.deleteCheckpoint(id);
+    else { await this.drive.restoreCheckpoint(context.localPath, id); this.notify("检查点已恢复为磁盘新版本。编辑器草稿保持原样；请查看差异或显式重新读取。"); }
+  }
+
+  resize(): void { this.panel.update(); }
+
+  dispose(): void {
+    this.host.removeEventListener("keydown", this.keydown);
+    this.menu.dispose(); this.panel.dispose(); this.docs.dispose(); this.services.dispose();
+  }
+}

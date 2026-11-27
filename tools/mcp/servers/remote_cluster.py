@@ -15,6 +15,9 @@ from chem_compute_core.transport_observation import (
     TransportPathStatus,
     TransportReceiptStatus,
 )
+from chem_compute_ops.remote_observation import compact_process_result as compact_process_result
+from chem_compute_ops.remote_observation import parse_sacct_jobs as parse_sacct_jobs
+from chem_compute_ops.remote_observation import parse_scontrol_jobs as parse_scontrol_jobs
 from chem_mcp_shared import (
     PROJECT_ROOT,
     REMOTE_DEFAULT_TARGET,
@@ -705,17 +708,6 @@ def merge_job_detail_executions(
     }
 
 
-def compact_process_result(result: JsonDict) -> JsonDict:
-    return {
-        "status": result.get("status"),
-        "failure_class": result.get("failure_class"),
-        "exit_code": result.get("exit_code"),
-        "tool_id": result.get("tool_id"),
-        "env_id": result.get("env_id"),
-        "command_preview": result.get("command_preview"),
-        "stderr": result.get("stderr"),
-        "duration_seconds": result.get("duration_seconds"),
-    }
 
 
 def classify_queue_transport_status(execution: JsonDict) -> str:
@@ -918,77 +910,8 @@ def group_nodes_by_cpu_count(nodes: list[JsonDict]) -> JsonDict:
     return groups
 
 
-def parse_scontrol_jobs(stdout: str) -> list[JsonDict]:
-    logical_lines: list[str] = []
-    current: list[str] = []
-    for line in stdout.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if "JobId=" in stripped and current:
-            logical_lines.append(" ".join(current))
-            current = [stripped]
-        else:
-            current.append(stripped)
-    if current:
-        logical_lines.append(" ".join(current))
-    jobs: list[JsonDict] = []
-    for line in logical_lines:
-        fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9_]+)=([^=\s]+)", line))
-        if fields:
-            jobs.append(fields)
-    return jobs
 
 
-def parse_sacct_jobs(stdout: str) -> list[JsonDict]:
-    lines = [line.strip() for line in stdout.splitlines() if line.strip()]
-    if not lines:
-        return []
-    header = [part.strip() for part in lines[0].split("|")]
-    data_lines = lines[1:] if any(name.lower() == "jobid" for name in header) else lines
-    if not any(name.lower() == "jobid" for name in header):
-        header = ["JobID", "JobName", "State", "ExitCode", "NodeList", "WorkDir"]
-    jobs: list[JsonDict] = []
-    steps: dict[str, list[JsonDict]] = {}
-    for line in data_lines:
-        parts = line.split("|")
-        if len(parts) < 2:
-            continue
-        raw = {
-            header[index]: parts[index].strip() if index < len(parts) else ""
-            for index in range(len(header))
-        }
-        job_id = raw.get("JobID") or raw.get("JobId") or ""
-        if "." in job_id:
-            allocation = job_id.split(".", 1)[0]
-            steps.setdefault(allocation, []).append({
-                **raw, "JobId": job_id, "allocation_job_id": allocation,
-                "record_scope": "step", "detail_source": "sacct",
-            })
-            continue
-        jobs.append(
-            {
-                "JobId": job_id,
-                "JobName": raw.get("JobName", ""),
-                "JobState": raw.get("State", ""),
-                "ExitCode": raw.get("ExitCode", ""),
-                "NodeList": raw.get("NodeList", ""),
-                "WorkDir": raw.get("WorkDir", ""),
-                "SubmitLine": raw.get("SubmitLine", ""),
-                "detail_source": "sacct",
-                **({"StartTime": raw["Start"]} if "Start" in raw else {}),
-                **({"SubmitTime": raw["Submit"]} if "Submit" in raw else {}),
-                **{
-                    key: raw[key] for key in (
-                        "AllocCPUS", "AllocTRES", "ElapsedRaw", "NTasks", "TotalCPU", "MaxRSS"
-                    ) if key in raw
-                },
-            }
-        )
-    for job in jobs:
-        if job["JobId"] in steps:
-            job["steps"] = steps[job["JobId"]]
-    return jobs
 
 
 def enrich_job_detail_paths(jobs: list[JsonDict]) -> list[JsonDict]:

@@ -653,7 +653,10 @@ byId("show-results").addEventListener("click", () => byId("result-table").closes
 byId("result-version").addEventListener("change", event => { state.resultVersion = event.target.value; state.selectedStructure = null; state.structureFollowLatest = true; render(); });
 
 function projectEndpoint(path, projectId = state.projectId) {
-  return `./${path}${projectId == null ? "" : `?project=${encodeURIComponent(projectId)}`}`;
+  // Embedded once by the local project workbench; standalone reports retain
+  // their original same-directory URLs. Never accept an external API origin.
+  const apiBase = new URL(window.location.href).searchParams.get("api_base") === "/" ? "/" : "./";
+  return `${apiBase}${path}${projectId == null ? "" : `?project=${encodeURIComponent(projectId)}`}`;
 }
 
 function renderProjects() {
@@ -670,7 +673,7 @@ function renderProjects() {
 async function loadProjectCatalog() {
   const sequence = ++state.catalogSequence;
   try {
-    const response = await fetch("./projects", { cache: "no-store" });
+    const response = await fetch(projectEndpoint("projects", null), { cache: "no-store" });
     if (!response.ok) throw new Error("project catalog unavailable");
     const catalog = await response.json();
     if (catalog?.schema_version !== "chem_compute.ops.workbench_projects.v1" || !Array.isArray(catalog.projects)) throw new Error("invalid project catalog");
@@ -692,7 +695,7 @@ async function switchProject(projectId, { updateUrl = true } = {}) {
   state.projectStream = null;
   state.projectId = projectId;
   state.projection = { ...emptyProjection, title: state.projects.find(project => project.project_id === projectId)?.title || "科研工作区" };
-  state.selectedTask = null;
+  state.selectedTask = updateUrl ? null : new URL(window.location.href).searchParams.get("task");
   state.selectedStructure = null;
   state.structureFollowLatest = true;
   state.structureSignature = null;
@@ -769,7 +772,7 @@ async function connectWorkbench() {
     return;
   }
   try {
-    const health = await fetch("./health", { cache: "no-store" });
+    const health = await fetch(projectEndpoint("health", null), { cache: "no-store" });
     if (health.ok) {
       state.serviceMode = true;
       const catalog = await loadProjectCatalog();

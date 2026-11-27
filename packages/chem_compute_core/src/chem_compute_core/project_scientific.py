@@ -1,0 +1,177 @@
+"""Injected scientific file adapters used by ordinary project applications.
+
+The registry contains no engine imports.  A composition root supplies the same
+engine adapters to HTTP and other project clients; views never become parsers.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from hashlib import sha256
+from typing import Any, Protocol
+
+
+class ScientificEditError(ValueError):
+    def __init__(self, code: str, *, blockers: Iterable[str] = ()) -> None:
+        super().__init__(code)
+        self.code = code
+        self.blockers = list(blockers) or [code]
+
+
+class ProjectScientificAdapter(Protocol):
+    engine: str
+
+    def supports_structure(self, path: str, content: bytes) -> bool: ...
+
+    def read_structure(self, path: str, content: bytes) -> dict[str, Any]: ...
+
+    def write_structure(self, path: str, content: bytes, geometry: Mapping[str, Any]) -> bytes: ...
+
+    def supports_parameters(self, path: str, content: bytes) -> bool: ...
+
+    def read_parameters(self, path: str, content: bytes) -> dict[str, Any]: ...
+
+    def write_parameters(self, path: str, content: bytes, request: Mapping[str, Any]) -> bytes: ...
+
+
+class ProjectScientificRegistry:
+    def __init__(self, adapters: Iterable[ProjectScientificAdapter] = ()) -> None:
+        self._adapters: dict[str, ProjectScientificAdapter] = {}
+        for adapter in adapters:
+            self.register(adapter)
+
+    def register(self, adapter: ProjectScientificAdapter) -> None:
+        if adapter.engine in self._adapters:
+            raise ValueError(f"duplicate project scientific adapter: {adapter.engine}")
+        self._adapters[adapter.engine] = adapter
+
+    def resolve(
+        self, path: str, content: bytes, *, kind: str, engine: str | None = None
+    ) -> ProjectScientificAdapter:
+        if kind not in {"structure", "parameters"}:
+            raise ValueError("unknown scientific file kind")
+        candidates = (
+            ([self._adapters[engine]] if engine in self._adapters else [])
+            if engine is not None
+            else list(self._adapters.values())
+        )
+        for adapter in candidates:
+            supports = (
+                adapter.supports_structure if kind == "structure" else adapter.supports_parameters
+            )
+            if supports(path, content):
+                return adapter
+        raise ScientificEditError(f"{kind}_format_not_supported")
+
+    @property
+    def engines(self) -> tuple[str, ...]:
+        return tuple(self._adapters)
+
+
+def source_site_ids(content: bytes, count: int) -> list[str]:
+    digest = sha256(content).hexdigest()
+    return [f"{digest}:{index}" for index in range(count)]
+
+
+def checked_geometry(geometry: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate the transport shape; physical validation stays in each engine."""
+    if not isinstance(geometry, Mapping):
+        raise ScientificEditError("geometry_object_required")
+    symbols = geometry.get("symbols")
+    identifiers = geometry.get("site_ids")
+    if (
+        not isinstance(symbols, list)
+        or not symbols
+        or not all(
+            isinstance(symbol, str) and symbol.strip() == symbol and symbol for symbol in symbols
+        )
+    ):
+        raise ScientificEditError("geometry_symbols_invalid")
+    if (
+        not isinstance(identifiers, list)
+        or len(identifiers) != len(symbols)
+        or not all(isinstance(identifier, str) and identifier for identifier in identifiers)
+        or len(set(identifiers)) != len(identifiers)
+    ):
+        raise ScientificEditError("geometry_site_ids_invalid")
+    positions = _matrix(geometry.get("positions"), len(symbols), "positions")
+    cell = _matrix(geometry.get("cell"), 3, "cell")
+    pbc = geometry.get("pbc")
+    if not isinstance(pbc, list) or len(pbc) != 3 or not all(type(x) is bool for x in pbc):
+        raise ScientificEditError("geometry_pbc_invalid")
+    return {
+        "symbols": symbols.copy(),
+        "positions": positions,
+        "cell": cell,
+        "pbc": pbc.copy(),
+        "site_ids": identifiers.copy(),
+    }
+
+
+def require_fixed_sites(original: Mapping[str, Any], geometry: Mapping[str, Any]) -> None:
+    if geometry["site_ids"] != original["site_ids"]:
+        raise ScientificEditError("site_mapping_change_requires_explicit_property_mapping")
+    if geometry["symbols"] != original["symbols"]:
+        raise ScientificEditError("element_change_requires_explicit_input_mapping")
+
+
+def same_geometry(
+    left: Mapping[str, Any], right: Mapping[str, Any], *, atol: float = 1e-12
+) -> bool:
+    return (
+        left["symbols"] == right["symbols"]
+        and left["pbc"] == right["pbc"]
+        and len(left["positions"]) == len(right["positions"])
+        and all(
+            math.isclose(a, b, rel_tol=0, abs_tol=atol)
+            for field in ("positions", "cell")
+            for row_a, row_b in zip(left[field], right[field], strict=True)
+            for a, b in zip(row_a, row_b, strict=True)
+        )
+    )
+
+
+def structure_dto(
+    *,
+    engine: str,
+    path: str,
+    content: bytes,
+    format: str,
+    symbols: list[str],
+    positions: list[list[float]],
+    cell: list[list[float]],
+    pbc: list[bool],
+    metadata: dict[str, Any] | None = None,
+    blockers: Iterable[str] = (),
+) -> dict[str, Any]:
+    blocked = list(blockers)
+    return {
+        "engine": engine,
+        "path": path,
+        "format": format,
+        "symbols": symbols,
+        "positions": positions,
+        "cell": cell,
+        "pbc": pbc,
+        "site_ids": source_site_ids(content, len(symbols)),
+        "source_sha256": sha256(content).hexdigest(),
+        "editable": not blocked,
+        "blockers": blocked,
+        "metadata": {"coordinates": "cartesian", "length_unit": "angstrom", **(metadata or {})},
+    }
+
+
+def _matrix(value: Any, rows: int, field: str) -> list[list[float]]:
+    if not isinstance(value, list) or len(value) != rows:
+        raise ScientificEditError(f"geometry_{field}_invalid")
+    result: list[list[float]] = []
+    for row in value:
+        if (
+            not isinstance(row, list)
+            or len(row) != 3
+            or not all(type(number) in {int, float} and math.isfinite(number) for number in row)
+        ):
+            raise ScientificEditError(f"geometry_{field}_invalid")
+        result.append([float(number) for number in row])
+    return result

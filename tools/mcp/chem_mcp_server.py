@@ -3378,6 +3378,9 @@ def compute_router_tools() -> list[ToolSpec]:
                     "display_name": {"type": "string", "description": "Stable human-readable system and calculation purpose; sequence is allocated automatically."},
                     "remote_name": {"type": "string", "description": "English counterpart bound once to display_name."},
                     "input_revision_reason": {"type": "string", "maxLength": 160},
+                    "input_path": {"type": "string", "description": "Project-relative native source file for the shared local workbench application."},
+                    "source_directory": {"type": "string", "description": "Project-relative directory of complete native input files; preparation snapshots these into a new run."},
+                    "input_paths": {"type": "array", "items": {"type": "string"}},
                     "jobsub": JOBSUB_SCHEMA,
                     "task_family": {"type": "string"},
                     "workdir": {"type": "string"},
@@ -5356,6 +5359,36 @@ def lifecycle_qualification_missing_input_response(
 
 
 PROJECT_FACADE_CONTRACT_VERSION = "chem.mcp.project-facade.v1"
+
+
+def _shared_project_application_result(action: str, arguments: JsonDict) -> JsonDict | None:
+    """Delegate native file workbench tasks to the ordinary project service.
+
+    Advanced historical compiler/recovery paths keep their existing adapters.
+    A task prepared by the shared service always returns to that same service,
+    including when a later call originates from Codex instead of the browser.
+    """
+    plan = arguments.get("_project_preparation_plan") or {}
+    native = bool(arguments.get("source_directory") or arguments.get("input_path") or
+                  str(plan.get("engine_adapter_version") or "").startswith("chem.compute."))
+    if not native:
+        return None
+    mode = active_execution_mode() or normalize_execution_mode(arguments.get("execution_mode"))
+    if mode is ExecutionMode.CONTROLLED:
+        return {"contract_version": PROJECT_FACADE_CONTRACT_VERSION, "action": action,
+            "engine": arguments.get("engine", ""), "status": "blocked",
+            "blockers": ["native_project_workbench_requires_daily_mode"],
+            "execution_mode": mode.value, "run_id": str(arguments.get("run_id") or "project." + uuid.uuid4().hex),
+            "execution_allowed": False, "execute_requested": arguments.get("execute") is True,
+            "can_promote_to_success": False}
+    from chem_compute_campaign.project_workbench import build_project_engines
+    from chem_compute_ops.project_application import ProjectApplication
+    from chem_compute_ops.project_execution import ProjectExecutionRuntime
+
+    root = str(arguments.get("project_root") or os.environ.get("CHEM_COMPUTE_PROJECT_ROOT") or Path.cwd())
+    runtime = ProjectExecutionRuntime(executor=run_remote_process, transfer=run_process)
+    application = ProjectApplication(root, engines=build_project_engines(runtime))
+    return application.execute_action(action, {**arguments, "execution_mode": mode.value})
 _PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
     {
         "force_not_converged",
@@ -7543,30 +7576,10 @@ def _project_facade_projection(
                     scheduler_accepted=False, submit_executed=False,
                 )
             elif status == "ok" and engine == "ml":
-                batch = job_context.get("result")
-                batch = batch if isinstance(batch, dict) else {}
-                extra_payload["result_summary"] = {
-                    key: job_context.get(key, batch.get(key))
-                    for key in (
-                        "manifest_path", "manifest_sha256", "task_count", "summary_path",
-                        "results_path", "status_counts", "model", "operation",
-                    )
-                    if key in job_context or key in batch
-                }
-                counts = batch.get("status_counts") or {}
-                extra_payload["mlip_batch_completed"] = bool(
-                    execution_performed
-                    and isinstance(remote_execution, dict)
-                    and remote_execution.get("status") == "completed"
-                    and batch.get("status") in {"completed", "ok"}
-                    and not (blockers or batch.get("blockers"))
-                    and not any(batch.get(key) for key in ("failed", "unknown", "errors"))
-                    and isinstance(counts, dict)
-                    and not any(
-                        count for state, count in counts.items()
-                        if str(state).lower() in {"failed", "error", "unknown", "blocked"}
-                    )
-                )
+                from chem_compute_ml.mlip_runtime import project_batch_receipt
+
+                extra_payload.update(project_batch_receipt(job_context,
+                    execution_performed=execution_performed, blockers=blockers))
     else:
         job_id = job_context.get("job_id") or None
         raw_job_ids = job_context.get("job_ids")
@@ -7830,6 +7843,8 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
 
 
 def _project_facade_prepare(arguments: JsonDict) -> JsonDict:
+    if shared := _shared_project_application_result("prepare", arguments):
+        return shared
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
     backend = optional_string(arguments.get("backend")) or (
@@ -8136,6 +8151,8 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
 @project_authorization_call
 @project_task_call
 def _tracked_project_status(arguments: JsonDict) -> JsonDict:
+    if shared := _shared_project_application_result("status", arguments):
+        return shared
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
     backend = optional_string(arguments.get("backend")) or "remote"
@@ -8754,6 +8771,9 @@ def _project_facade_prepare_and_submit_gaussian(
 def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
     """Submit a project task without exposing internal ticket/binding fields."""
 
+    if shared := _shared_project_application_result("submit", arguments):
+        return shared
+
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
     backend = optional_string(arguments.get("backend")) or "remote"
@@ -9086,6 +9106,8 @@ def _project_collect_parse_receipt(payload: JsonDict) -> JsonDict:
 @project_authorization_call
 @project_task_call
 def _project_facade_collect(arguments: JsonDict) -> JsonDict:
+    if shared := _shared_project_application_result("collect", arguments):
+        return shared
     """Collect project artifacts while keeping transfer details behind the facade."""
 
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
@@ -9772,6 +9794,9 @@ def _infer_analyze_backend(arguments: JsonDict, engine: str | None) -> str:
 @project_task_call
 def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
     """Analyze MD/Gaussian/VASP results, locally or from the project cluster."""
+
+    if shared := _shared_project_application_result("analyze", arguments):
+        return shared
 
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)
     engine = normalize_engine_name(arguments.get("engine"))
