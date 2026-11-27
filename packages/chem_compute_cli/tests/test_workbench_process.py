@@ -168,3 +168,69 @@ def test_server_restarts_on_saved_port_after_an_active_connection(tmp_path, monk
     assert workbench._read_state(path)["port"] == ports[0]
     workbench.serve_config(path)
     assert ports == [ports[0], ports[0]]
+
+
+def test_stop_exits_with_a_browser_event_stream_still_connected(tmp_path):
+    import signal
+    import subprocess
+    import sys
+    import time
+    import urllib.request
+    from textwrap import dedent
+
+    import pytest
+
+    evidence = tmp_path / "evidence"
+    state_path = evidence / "workbench/service.json"
+    _write_json(state_path, {
+        "instance_id": "event-stream-shutdown",
+        "port": 0,
+        "evidence_root": str(evidence),
+        "static_root": str(tmp_path),
+    })
+    # Keep the real HTTP app, lifespan and SSE handler without discovering or
+    # monitoring any machine-wide project or remote calculation.
+    script = dedent("""\
+        import sys
+        from pathlib import Path
+        from chem_compute_cli import workbench
+        from chem_compute_ops.workbench_service import WorkbenchService
+
+        workbench.build_service = lambda config: WorkbenchService(
+            [], stores={}, evidence_root=Path(config["evidence_root"]),
+            static_root=Path(config["static_root"]), instance_id=config["instance_id"],
+        )
+        workbench.serve_config(Path(sys.argv[1]))
+        """)
+    log_path = tmp_path / "server.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        process = subprocess.Popen(
+            [sys.executable, "-u", "-c", script, str(state_path)],
+            cwd=tmp_path,
+            env={**os.environ, "CHEM_COMPUTE_EVIDENCE_ROOT": str(evidence)},
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            deadline = time.monotonic() + 15
+            while not service_health(state := _read_state(state_path)):
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    pytest.fail("server did not start: " + log_path.read_text(encoding="utf-8"))
+                time.sleep(0.05)
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(state["url"] + "api/events", timeout=3) as stream:
+                assert stream.headers.get_content_type() == "text/event-stream"
+                assert stream.readline()
+                assert stop_service(evidence) == {
+                    "status": "stop_requested", "pid": process.pid, "signal_sent": True,
+                }
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    pytest.fail("server waited indefinitely for the browser event stream")
+                assert process.returncode in {0, -signal.SIGTERM}
+                assert _read_state(state_path)["status"] == "stopped"
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)

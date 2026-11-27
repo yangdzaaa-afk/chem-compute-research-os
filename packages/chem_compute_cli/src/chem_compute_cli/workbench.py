@@ -277,13 +277,25 @@ def serve_config(config_path: Path) -> None:
                 {"status": "starting", "url": state["url"], "pid": state["pid"]}, ensure_ascii=False
             )
         )
-        server = uvicorn.Server(
+        class WorkbenchServer(uvicorn.Server):
+            def handle_exit(self, sig, frame):
+                super().handle_exit(sig, frame)
+                # Uvicorn re-raises captured signals after graceful shutdown.
+                # The launcher owns the process lifecycle and must reach its
+                # finally block to persist the stopped state instead.
+                self._captured_signals.clear()
+
+        server = WorkbenchServer(
             uvicorn.Config(
                 create_workbench_app(service),
                 host="127.0.0.1",
                 port=port,
                 access_log=False,
                 log_level="warning",
+                # SSE connections otherwise keep shutdown ahead of the app's
+                # lifespan cleanup forever. Accepted actions still finish in
+                # service.close() after browser requests have drained.
+                timeout_graceful_shutdown=5,
             )
         )
         server.run(sockets=[sock])
