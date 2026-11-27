@@ -480,10 +480,14 @@ class ProjectFileStore:
                 operation = json.loads(path.read_text(encoding="utf-8"))
                 if operation.get("phase") not in {"prepared", "written"}:
                     continue
-                if operation.get("root_identity") != list(self._root_identity):
+                if (
+                    operation.get("project_identity") != self.project_identity
+                    or not self._matches_root_identity(operation, operation.get("created"))
+                ):
                     raise ProjectFileError(
                         "file_revision_project_root_identity_changed", status_code=409
                     )
+                operation.setdefault("root_identity", list(self._root_identity))
                 target = operation.get("destination") or operation["path"]
                 try:
                     actual = self.fingerprint(target)["hash"]
@@ -812,10 +816,42 @@ class ProjectFileStore:
         if (
             payload.get("project_identity") != self.project_identity
             or payload.get("path") != path
-            or payload.get("root_identity") != list(self._root_identity)
+            or not self._matches_root_identity(payload, record.recorded_at)
         ):
             raise ProjectFileError("file_revision_identity_mismatch", status_code=409)
-        return json.loads(json.dumps(payload)), record.revision
+        state = json.loads(json.dumps(payload))
+        state.setdefault("root_identity", list(self._root_identity))
+        return state, record.revision
+
+    def _matches_root_identity(
+        self, payload: Mapping[str, Any], recorded_at: datetime | str | None
+    ) -> bool:
+        if "root_identity" in payload:
+            return payload["root_identity"] == list(self._root_identity)
+        # Early v1 records omitted root_identity. Preserve their history only
+        # when the authority already bound this same directory at that time.
+        # A binding first created during upgrade cannot identify older files.
+        # Reads do not migrate the DB; the next conditional write adds the field.
+        if isinstance(recorded_at, str):
+            try:
+                recorded_at = datetime.fromisoformat(recorded_at)
+            except ValueError:
+                return False
+        if recorded_at is None or recorded_at.tzinfo is None:
+            return False
+        binding = self.durable_store.read(
+            DurableStateKey(scope="project_directory_identity", entity_id=self.project_identity)
+        )
+        return (
+            binding is not None
+            and binding.recorded_at <= recorded_at
+            and binding.payload
+            == {
+                "project_root": str(self.root),
+                "device": self._root_identity[0],
+                "inode": self._root_identity[1],
+            }
+        )
 
     def _write_state(self, path: str, payload: dict[str, Any], expected_revision: int) -> None:
         receipt = self.durable_store.compare_and_set(

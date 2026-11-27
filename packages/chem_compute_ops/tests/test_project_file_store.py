@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import multiprocessing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
 from chem_compute_ops.project_file_store import ProjectFileError, ProjectFileStore
+from chem_compute_ops.project_identity import bind_project_directory
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 
 
@@ -399,6 +403,109 @@ def test_replaced_project_root_does_not_inherit_an_old_project_file_history(file
     )
     with pytest.raises(ProjectFileError, match="identity_mismatch"):
         replacement.list_revisions("same")
+
+
+def test_legacy_file_history_reopens_and_preserves_checkpoints_and_cas(files):
+    bind_project_directory(files.root, files.durable_store)
+    saved = files.save("notes.txt", {"content": "original"})
+    checkpoint = files.create_checkpoint("notes.txt")
+    changed = files.save("notes.txt", {"content": "changed", "base_sha256": saved["hash"]})
+    key = files._key("notes.txt")
+    record = files.durable_store.read(key)
+    legacy = {key: value for key, value in record.payload.items() if key != "root_identity"}
+    receipt = files.durable_store.compare_and_set(
+        DurableStateWriteRequest(
+            key=record.key,
+            schema_ref=record.schema_ref,
+            expected_revision=record.revision,
+            payload=legacy,
+            recorded_at=datetime.now(UTC),
+        )
+    )
+    reopened = _store(files.root, files.evidence_root)
+    assert reopened.list_checkpoints("notes.txt") == [checkpoint]
+    assert reopened.list_revisions("notes.txt") == legacy["revisions"]
+    assert reopened.durable_store.read(key).revision == receipt.current_revision
+    with pytest.raises(ProjectFileError, match="file_revision_conflict"):
+        reopened.save("notes.txt", {"content": "stale", "base_sha256": saved["hash"]})
+    restored = reopened.restore_checkpoint(
+        "notes.txt", checkpoint["id"], base_sha256=changed["hash"]
+    )
+    assert restored["recording_status"] == "recorded"
+    assert reopened.get("notes.txt")["content"] == "original"
+    current = reopened.durable_store.read(key)
+    assert current.payload["root_identity"] == list(reopened._root_identity)
+    assert current.payload["revisions"][:-1] == legacy["revisions"]
+    assert reopened.list_checkpoints("notes.txt") == [checkpoint]
+
+
+def test_legacy_pending_write_reconciles_with_the_same_directory_binding(files, monkeypatch):
+    bind_project_directory(files.root, files.durable_store)
+
+    def unavailable(_request):
+        raise OSError("database unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(files.durable_store, "compare_and_set", unavailable)
+        saved = files.save("notes.txt", {"content": "saved before DB interruption"})
+    assert saved["recording_status"] == "pending"
+    intent_path = files.directory / "intents" / (saved["revision_id"] + ".json")
+    operation = json.loads(intent_path.read_text())
+    del operation["root_identity"]
+    files._journal(operation)
+    reopened = _store(files.root, files.evidence_root)
+    assert reopened.reconcile()[0]["recording_status"] == "recorded"
+    assert reopened.list_revisions("notes.txt")[0]["id"] == saved["revision_id"]
+    assert json.loads(intent_path.read_text())["root_identity"] == list(reopened._root_identity)
+    assert reopened.reconcile() == []
+
+
+@pytest.mark.parametrize("binding", ["missing", "different", "replaced", "created_on_restart"])
+def test_legacy_history_requires_the_existing_matching_directory_binding(files, binding, monkeypatch):
+    files.save("same", {"content": "previous project"})
+    key = files._key("same")
+    record = files.durable_store.read(key)
+    files.durable_store.compare_and_set(
+        DurableStateWriteRequest(
+            key=key,
+            schema_ref=record.schema_ref,
+            expected_revision=record.revision,
+            payload={key: value for key, value in record.payload.items() if key != "root_identity"},
+            recorded_at=datetime.now(UTC),
+        )
+    )
+    if binding == "replaced":
+        bind_project_directory(files.root, files.durable_store)
+        files.root.rename(files.root.with_name("old-project"))
+        files.root.mkdir()
+    elif binding == "created_on_restart":
+        from chem_compute_ops.project_application import ProjectApplication
+
+        files.root.rename(files.root.with_name("old-project"))
+        files.root.mkdir()
+        monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(files.evidence_root))
+        monkeypatch.delenv("CHEM_COMPUTE_TASK_AUTHORITY_DSN", raising=False)
+        monkeypatch.setattr(
+            "chem_compute_ops.project_application._task_authority_store",
+            lambda _configuration: files.durable_store,
+        )
+        application = ProjectApplication(files.root)
+        assert application.directory_identity["inode"] == files.root.stat().st_ino
+    elif binding == "different":
+        files.durable_store.compare_and_set(
+            DurableStateWriteRequest(
+                key=DurableStateKey(
+                    scope="project_directory_identity", entity_id=files.project_identity
+                ),
+                schema_ref="chem_compute.project.directory_identity.v1",
+                expected_revision=0,
+                payload={"project_root": str(files.root), "device": -1, "inode": -1},
+                recorded_at=datetime.now(UTC),
+            )
+        )
+    reopened = _store(files.root, files.evidence_root)
+    with pytest.raises(ProjectFileError, match="file_revision_identity_mismatch"):
+        reopened.list_revisions("same")
 
 
 def test_snapshot_hashes_only_changed_small_files_and_never_calls_models_or_authority(
