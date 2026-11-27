@@ -11,6 +11,12 @@ Prefer `chem_compute_project_*` for daily project work. Discover the live `ml-da
 
 ## Ordinary Work: assist and reproducible
 
+Chem Compute MCP is actively improving. Confirm an apparent missing or incomplete capability against live discovery, then use the authorized direct route for ordinary work if it can complete the same operation. Record the exact MCP gap and direct-route outcome as described in `chem-real-compute-orchestration`; keep it separate from model or scientific qualification. `controlled` gates still apply.
+
+For MCP-managed project files, follow the shared layout: local run files in `03_计算/<readable_name>_NN`, remote run files in `calculations/<english_name>_NN`, and analysis outputs in the matching analysis area, all within three directory levels. Retries reuse the bound path; a new continuation is a sibling run. Do not add engine/task-ID/collected/date/UUID wrapper folders or overwrite collected outputs.
+
+When the submit route supports a background monitor, the Agent selects its notification profile (normally `auto`) without asking the user. Ordinary progress stays quiet; wake messages lead with readable Chinese status and next steps, with IDs and hash-checked snapshot references below.
+
 Use default `assist` mode for daily work. Neither `assist` nor `reproducible` requires a research decision package, task-center admission, state-center snapshot, or signed scientific review merely to score structures, perform a bounded relaxation, train, or analyze an ordinary task.
 
 - Discover current `ml-data`, `ml-train`, and `mlip` schemas through `chem_compute_list_tools`.

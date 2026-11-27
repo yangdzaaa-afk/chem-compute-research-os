@@ -11,9 +11,13 @@ Use the database task reference returned by MCP for continuation and audit. Quer
 
 Prefer the published `chem_compute_project_*` schemas for daily VASP work. Reuse discovered schemas throughout the same workflow. For an unfamiliar domain tool, request its specific live schema through `chem_compute_list_tools` and invoke it through `chem_compute_call_tool`. Refresh discovery if the tool version or profile changes or a schema error needs diagnosis. MCP is not the only execution route: for a user-requested, authorized calculation, direct SSH/shell/scp and scheduler commands are allowed when the MCP path is unavailable, incomplete, or blocked by MCP-specific ticket/path behavior. Keep the exact user-authorized target, directory, action, and resource scope; a tool blocker neither grants nor revokes that authority.
 
+Chem Compute MCP is actively improving. Confirm an apparent missing or incomplete capability against live discovery, then continue through the authorized direct route for ordinary work when it can complete the same operation. Record the exact MCP gap and direct-route outcome as described in `chem-real-compute-orchestration`; keep it separate from scientific qualification. `controlled` gates still apply.
+
 ## Ordinary Work: assist and reproducible
 
 Use the default `assist` mode for daily work; `reproducible` also does not require the full research approval chain. Do not ask for `ResearchDecisionPackage`, `TaskCenter`, `StateCenter`, or signed scientific review merely to inspect, prepare, submit, or analyze an ordinary calculation.
+
+For new MCP-managed project work, the task record binds a readable local run under `03_计算/<name>_NN` and, for remote work, a stable `remote_root/calculations/<english_name>_NN`. Prepare/staging retries reuse that binding. New continuations are sibling runs created through `chem_compute_project_advance` or `chem_compute_project_recover`; do not use a task ID as a directory name or add `collected/`, date, or UUID layers. Collect into the bound run directory, reuse byte-identical files and preserve same-name conflicts. Shared path and depth rules are in `chem-real-compute-orchestration`.
 
 - Reading status and existing results needs no authorization ticket.
 - Apply the latest applicable user authorization when resources or actions change. A conversation update can replace an old ticket's limits; an agent-selected default is not a permanent user cap. Record an authorized change with the existing `authorization_create_project_lease` under a new ID, retain the prior record, and pass its returned `lease_path` explicitly as `project_lease_path` instead of reusing the old ticket. Do not request the same permission again. Flexible scheduling stays within the user's updated scope, remaining limits, and site policy; see `chem-real-compute-orchestration` for the update procedure.
@@ -32,6 +36,7 @@ Use the default `assist` mode for daily work; `reproducible` also does not requi
 - For each newly generated INCAR, write a Chinese `parameter_reasons` entry for every active tag, including any value retained from a template. Explain why the tag is assigned, why this exact value fits this system and stage, and what evidence or prior input supports it. For an exploratory setting, state what makes it a reasonable starting point and which convergence evidence is still missing. Read the annotated preview and fill any missing reasons. For stage advance or recovery, pass the reasons at the top level.
 - Also use `parameter_reasons` for any omitted tag that documents a deliberate decision for this stage or an implicit behavior that materially affects the calculation. Use observed input facts when available, and describe defaults conditionally when they depend on another setting or the input files. The complete Chinese tag reference is available at `docs/usage/VASP_INCAR_TAG_REFERENCE.md` in the source and portable installation.
 - Existing restart files and continuation calculations use their dedicated continuation path. Do not disguise a continuation as a fresh run or fabricate input approvals to unlock it.
+- For a bound remote continuation, reuse the parent run's remote `POTCAR` by its saved SHA-256 identity when available; do not copy a local collected `POTCAR` into the child just because it exists locally. The child remains a sibling run and inherits only required inputs/checkpoints.
 - Collection and analysis should use the ordinary project entrypoints. Treat previews, submissions, parsed outputs, and scientific qualification as separate results.
 
 Deletion, overwrite, cancellation, or work outside the existing scope needs appropriate authorization. Resolve technical blockers using the best available route; MCP-specific blockers do not require pausing an otherwise authorized ordinary calculation. Do not use SSH to bypass a requirement that applies to the selected `controlled` workflow. A missing publication or claim approval does not block an exploratory calculation.
@@ -41,10 +46,14 @@ Deletion, overwrite, cancellation, or work outside the existing scope needs appr
 The Agent selects notification policy without a user menu. For routine relaxation use default
 `notification_profile=auto` (effective `quiet_science`); use `balanced` for an observed convergence/walltime risk,
 `quiet_end` for a short SCF, `milestones` when start/convergence/end are useful, and `debug` only for diagnosis.
+Other supported profiles are `queue_watch` and `custom` (`wake_on` required); `monitoring_intent` can select
+short, at-risk, diagnostic, milestone or queue behavior and the effective choice is recorded.
 Pass choices in submit `monitor_options`, including a readable `display_name` and `notification_reason`.
 Use monitor `action=update` to change a supported running worker's settings without replacing its ID or deadline.
 Ordinary checkpoint updates and advancing first-SCF output do not require a wake or a new user question.
-Read the Chinese summary first; use the lower tool references for details and acknowledge handled events.
+Read the Chinese summary and next step first; IDs and snapshot references follow for Agent handling. Use
+`status.latest_snapshot_ref` directly with `action=snapshot`, or the SHA-256 reference on an event; the monitor
+verifies the selected snapshot hash. Read detailed events only when needed and acknowledge handled events.
 Full-cycle EDIFF evidence, active-force EDIFFG, frozen geometry and any enabled identity profile determine supported
 SCF/fixed-cell relaxation monitoring convergence. Missing evidence, MD/NEB, energy-based EDIFFG and changing cells
 remain unconfirmed; Slurm COMPLETED never substitutes for scientific qualification.

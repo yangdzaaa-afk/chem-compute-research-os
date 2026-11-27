@@ -11,6 +11,12 @@ Keep the MCP `task_id` and `task_record_ref`; query existing receipts through `c
 
 Prefer `chem_compute_project_*` for ordinary Gaussian work. Discover domains with `chem_compute_list_servers`, inspect the live `gaussian` and `remote-cluster` schemas with `chem_compute_list_tools`, and invoke domain tools through `chem_compute_call_tool`. Generated contract docs and names in this skill are examples, not a complete live inventory. SSH/shell/scp and scheduler commands are also valid routes for a user-requested, authorized calculation when MCP is unavailable, incomplete, or blocked by MCP-specific behavior. Preserve the user's exact target, paths, actions, and resource scope; a tool blocker neither grants nor revokes authority.
 
+Chem Compute MCP is actively improving. Confirm an apparent missing or incomplete capability against live discovery, then use the authorized direct route for ordinary work if it can complete the same operation. Record the exact MCP gap and direct-route outcome as described in `chem-real-compute-orchestration`; keep this separate from Gaussian termination and scientific qualification. `controlled` gates still apply.
+
+For MCP-managed project files, follow the shared layout: local run files in `03_计算/<readable_name>_NN`, remote run files in `calculations/<english_name>_NN`, and analysis outputs in the matching analysis area, all within three directory levels. Retries reuse the bound path; a new continuation is a sibling run. Do not add engine/task-ID/collected/date/UUID wrapper folders or overwrite collected outputs.
+
+When the submit route supports a background monitor, the Agent selects its notification profile (normally `auto`) without asking the user. Ordinary progress stays quiet; wake messages lead with readable Chinese status and next steps, with IDs and hash-checked snapshot references below.
+
 ## Ordinary Work: assist and reproducible
 
 Use `assist` for ordinary calculations; `reproducible` also does not require the full research approval chain. Do not request `ResearchDecisionPackage`, `TaskCenter`, `StateCenter`, or signed scientific review for routine preparation, execution, or analysis.

@@ -2503,7 +2503,9 @@ def background_monitor_tools() -> list[ToolSpec]:
                 "for any engine without reading calculation files. Selected events queue a message to "
                 "the bound Codex thread after notification policy and debounce. Agent chooses notification_profile "
                 "without a user menu; auto records its effective choice. update preserves ID, deadline and bindings. "
-                "Chinese wake messages put readable progress first and tool references below. Sampling is silent; the worker never submits, cancels, restarts, "
+                "Chinese wake messages put readable progress and next steps first and tool references below. status "
+                "returns latest_snapshot_ref for direct action=snapshot use; event snapshot_refs are SHA-256 verified. "
+                "Sampling is silent; the worker never submits, cancels, restarts, "
                 "or writes to remote calculation directories. Scheduler completion does not establish "
                 "scientific success."
             ),

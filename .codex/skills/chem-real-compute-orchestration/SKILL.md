@@ -9,6 +9,8 @@ description: Use when coordinating Chem Compute real execution across MCP tools,
 
 Use this skill to coordinate real compute across Chem Compute MCP tools and authorized SSH/shell execution. MCP is the preferred integrated entrypoint, not the only route. This skill keeps MCP calls, shell commands, parser results, and scheduler states within the user's task authorization, provenance, evidence, and scientific acceptance boundaries.
 
+Chem Compute MCP is actively evolving. Prefer its current project tools and schemas; when a required operation is unavailable or incomplete, confirm the gap against live discovery before choosing the already-authorized direct route. Do not treat an MCP-specific blocker as missing user authorization.
+
 Normal invocation is through the `chem-compute` router. Default to `assist` for daily computation; use `reproducible` for reproducible exploratory runs. Neither requires research-decision records, TaskCenter/StateCenter admission or signed research review. Discover the current tool schema rather than imposing a fixed sequence on every operation.
 
 Daily task context, receipts and meaningful events live in the existing PostgreSQL/SQLite task database. Keep the returned `task_id` and `task_record_ref` (`chem-task://…`); read the task with `chem_compute_project_tasks` (`view=summary`, `full` or `history`). Use `view=annotate` with `note` and `evidence_refs` for new geometry checks or independent scientific conclusions on the same task. Refer to MCP-recorded job IDs, resources, hashes and receipts directly. Do not create parallel `current_run.json`, `submission_review*.json`, copied MCP replies or `json_records_cache.json`. Generate a standalone review/export only when the user requests a deliverable; `view=export` writes to an explicit new `export_path`. Preserve actual inputs, outputs and required checkpoints as files. Read monitor events and evidence with `chem_compute_background_monitor` actions `events` and `snapshot`, then acknowledge processed events; no event/snapshot file is required.
@@ -50,7 +52,12 @@ Use debug only for an actual diagnostic task. Use `action=update` to tune an exi
 retaining its ID, deadline, bindings, snapshots and delivery/handled history. Status records the effective policy and counters.
 An already-running legacy worker reports `worker_upgrade_required`; do not claim it adopted new behavior or stop it implicitly.
 Wake messages start with readable Chinese facts and a next step; retain tool hints and exact references below.
-Read details only when needed, then acknowledge handled events. A `scientific_converged` event confirms the supported
+`status` exposes `sampled_count`, `suppressed_event_count`, `wake_count`, `last_sampled_at`, `last_notified_at`,
+`effective_notification_profile`, and `latest_snapshot_ref`. Suppression counts cover the most recent retained 10,000
+events and include acknowledged events. Pass the latest reference directly to `action=snapshot`. Event snapshot
+references from `events` are SHA-256 verified too. After debounce, an event snapshot identifies the confirming sample
+and retains the first-observation hash. Read details only when needed, then acknowledge handled events. A
+`scientific_converged` event confirms the supported
 monitoring criteria, not formal result qualification; terminal notifications with unknown convergence need output review.
 
 ## Project Material Layout
@@ -65,7 +72,9 @@ Remote projects use `calculations/<english_run_01>`, `analyses/<english_analysis
 Place native input/output files directly in the run; no engine/projects/campaign nesting or role wrappers.
 All directories including hidden ones must fit three levels below the project root; reserve level three for
 model versions, NEB images and real dependencies. Use recover/advance for new sibling runs and inherit only required files.
-Collect into the bound run; reuse identical bytes, preserve conflicts, and keep temporary observations separate.
+Task identity is stored separately from the display path; prepare/staging retries reuse the binding, and two tasks cannot
+claim the same target and remote calculation path. Collect directly into the bound run without `collected/`, date or UUID
+wrappers; reuse identical bytes, preserve conflicts, and keep temporary observations separate.
 For reorganization, use the existing project_tasks `view=layout/organize` and its mapping preview, legacy import,
 reference update and resumable database journal. Preserve human overview content and historical evidence.
 Move retired local project material to `回收站/<date_purpose>/...`; never empty it or discover it as an input.
@@ -145,7 +154,9 @@ For active Slurm step usage, call `remote_scheduler` with `scheduler_command="ss
 
 ## Missing MCP Means Product Gap
 
-When a runbook needs a tool or gate that is absent from the live router catalog or its schema cannot express the required operation, record the product gap using this shape. Confirm the current catalog and implementation before declaring a gap; an old skill or documentation list is not evidence that a tool is absent. For an ordinary user-authorized calculation, the missing MCP capability alone is not a reason to stop; use the direct route if the same task authorization and technical checks cover it. A missing authorization or an out-of-scope target/path/resource still blocks side effects.
+When a runbook needs a tool or gate that is absent from the live router catalog, fails in the current implementation, or whose schema cannot express the required operation, record the product gap using this shape. First check current tool discovery/schema and the actual blocker; an old skill or documentation list is not proof that a tool is absent. For ordinary work, MCP being incomplete is not by itself a reason to stop: continue over SSH/shell/scp and the scheduler when the user's existing authorization covers the same target, path, action and resources. Do not bypass a genuine authorization, technical or `controlled`-mode gate.
+
+When the task has a durable task record, append a clearly labeled `MCP gap (not scientific evidence)` note with `chem_compute_project_tasks(view=annotate)` and reference the observed MCP tool/schema response in `evidence_refs`. Include the gap and direct-route outcome in the completion report too. If no appropriate task record exists, report the gap in the completion report; do not create a parallel JSON/event log or claim the product received feedback through an external tracker.
 
 ```json
 {
@@ -153,8 +164,10 @@ When a runbook needs a tool or gate that is absent from the live router catalog 
   "engine": "vasp|gaussian|md|ml",
   "lifecycle_stage": "prepared|authorized|submitted|collected|parsed|qualified",
   "missing_tool_or_gate": "tool_name",
+  "observed_blocker": "Exact MCP schema or runtime limitation",
   "required_behavior": "Concrete behavior needed before this step can be considered safe.",
-  "candidate_test": "test_name"
+  "candidate_test": "test_name",
+  "direct_route_outcome": "Used authorized SSH/shell, or not applicable"
 }
 ```
 

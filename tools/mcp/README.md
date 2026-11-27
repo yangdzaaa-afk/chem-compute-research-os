@@ -947,6 +947,8 @@ This is a coherent observation, not a transactional Slurm database snapshot. It 
 
 `poll_seconds` controls silent sampling and defaults to 60 (bounded to 15..3600); `max_seconds` defaults to 86400 and is bounded to seven days. For the `slurm` mode, the default `wake_on` includes job terminal states, monitoring failures, and budget expiry. VASP mode keeps its existing event defaults. Use `wake_on: []` only when event recording without automatic wakeup is intended. After a successful `chem_compute_project_submit`, the daily workflow registers an eligible confirmed Slurm job against the task record and returns its `monitor_id`; registration failures do not undo or repeat submission. Native arrays register exact child IDs through the same function, and direct `chem_compute_real_run_submit` calls can use that registration function. For direct domain or shell submission paths, the caller must explicitly start the monitor after capturing the exact job ID.
 
+The Agent chooses a notification profile once from the task and monitoring intent; it does not present a user mode menu or change policy because of an individual sample. Wake messages lead with readable Chinese status and next steps, then retain IDs and tool references. `status.latest_snapshot_ref` can be passed directly as `snapshot_ref` to `action="snapshot"`; references returned by `events` select hash-verified event snapshots. Routine checks remain silent according to the effective profile and debounce policy.
+
 ```json
 {
   "action": "start",
