@@ -137,10 +137,12 @@ def _process_alive(pid: Any) -> bool:
 
 
 def build_service(configuration: dict[str, Any]):
+    from chem_compute_campaign.project_fields import build_project_field_registry
     from chem_compute_campaign.project_scientific import build_scientific_adapters
     from chem_compute_campaign.project_workbench import build_project_engines
     from chem_compute_ops.project_application import ProjectApplication
     from chem_compute_ops.project_execution import ProjectExecutionRuntime
+    from chem_compute_ops.project_field_store import ProjectFieldStore
     from chem_compute_ops.project_file_store import ProjectFileStore
     from chem_compute_ops.workbench_service import TASK_ACTIONS, WorkbenchProject, WorkbenchService
 
@@ -194,6 +196,7 @@ def build_service(configuration: dict[str, Any]):
                 else "sqlite",
                 "task_actions": sorted(TASK_ACTIONS - {"adopt"}),
             },
+            fields=ProjectFieldStore(files, build_project_field_registry()),
         )
         projects.append(project)
         stores[project.id] = application.durable_store

@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 from typing import Any
 
+from chem_compute_core.project_cif_io import read_cif_structure
 from chem_compute_core.project_scientific import ScientificEditError
 from chem_compute_core.project_structure_io import read_xyz_structure, write_xyz_structure
 
@@ -16,12 +17,18 @@ class MlWorkbenchAdapter:
     engine = "ml"
 
     def supports_structure(self, path: str, content: bytes) -> bool:
-        return PurePosixPath(path).suffix.lower() in {".xyz", ".extxyz"}
+        return PurePosixPath(path).suffix.lower() in {".xyz", ".extxyz", ".cif"}
 
     def read_structure(self, path: str, content: bytes) -> dict[str, Any]:
+        if PurePosixPath(path).suffix.lower() == ".cif":
+            return read_cif_structure(self.engine, path, content)
         return read_xyz_structure(self.engine, path, content)
 
     def write_structure(self, path: str, content: bytes, geometry: Mapping[str, Any]) -> bytes:
+        if PurePosixPath(path).suffix.lower() == ".cif":
+            raise ScientificEditError(
+                "cif_original_container_requires_explicit_candidate_conversion"
+            )
         return write_xyz_structure(self.engine, path, content, geometry)
 
     def supports_parameters(self, path: str, content: bytes) -> bool:

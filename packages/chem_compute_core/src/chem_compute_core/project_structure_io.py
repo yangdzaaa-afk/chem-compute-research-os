@@ -7,11 +7,14 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from chem_compute_core.project_constraints import apply_geometry_constraints, constraints_from_ase
 from chem_compute_core.project_scientific import (
     ScientificEditError,
     checked_geometry,
     require_fixed_sites,
     same_geometry,
+    source_site_ids,
+    structure_capabilities,
     structure_dto,
 )
 
@@ -23,6 +26,12 @@ def read_xyz_structure(engine: str, path: str, content: bytes) -> dict[str, Any]
         blockers.append("multiple_structure_frames_require_explicit_frame_selection")
     if getattr(atoms.calc, "results", {}):
         blockers.append("labelled_structure_geometry_requires_explicit_label_removal")
+    constraints = constraints_from_ase(atoms, source_site_ids(content, len(atoms)))
+    fixed = bool(
+        atoms.constraints
+        or (not plain and atoms.info)
+        or set(atoms.arrays) - {"numbers", "positions"}
+    )
     return structure_dto(
         engine=engine,
         path=path,
@@ -33,6 +42,28 @@ def read_xyz_structure(engine: str, path: str, content: bytes) -> dict[str, Any]
         cell=atoms.cell.array.tolist(),
         pbc=atoms.pbc.tolist(),
         blockers=blockers,
+        constraints=constraints,
+        capabilities=structure_capabilities(
+            {
+                "coordinates": True,
+                "cell": "plain_xyz_cannot_represent_periodic_cell" if plain else True,
+                "elements": "site_properties_require_explicit_mapping" if fixed else True,
+                "atom_count": "site_properties_require_explicit_mapping" if fixed else True,
+                "constraints": "plain_xyz_cannot_represent_constraints" if plain else True,
+            },
+            blockers=blockers,
+            precision={"coordinates": 1e-8, "cell": 1e-8},
+            requires_regeneration={
+                key: ["input_bundle_check"]
+                for key in ("coordinates", "cell", "elements", "atom_count", "constraints")
+            },
+            save_formats=("xyz", "extxyz", "vasp", "cif"),
+            conversion_blockers=[
+                item
+                for item in blockers
+                if item != "labelled_structure_geometry_requires_explicit_label_removal"
+            ],
+        ),
         metadata={
             "adapter_version": "ase-xyz-workbench-v1",
             "frames": frames,
@@ -59,6 +90,10 @@ def write_xyz_structure(
 
     proposed = checked_geometry(geometry)
     original = read_xyz_structure(engine, path, content)
+    proposed.setdefault(
+        "constraints",
+        [item for item in original["constraints"] if item["site_id"] in proposed["site_ids"]],
+    )
     if same_geometry(original, proposed):
         return content
     if original["blockers"]:
@@ -92,6 +127,13 @@ def write_xyz_structure(
         edited.info = atoms.info.copy()
     if plain and (proposed["pbc"] != [False, False, False] or np.any(proposed["cell"])):
         raise ScientificEditError("plain_xyz_cannot_represent_periodic_cell")
+    if plain and proposed["constraints"]:
+        raise ScientificEditError("plain_xyz_cannot_represent_constraints")
+    if any(
+        item["basis"] == "fractional" and not all(item["mask"]) for item in proposed["constraints"]
+    ):
+        raise ScientificEditError("extxyz_partial_constraints_require_cartesian_components")
+    apply_geometry_constraints(edited, proposed["constraints"], proposed["site_ids"])
     buffer = io.StringIO()
     try:
         write(buffer, edited, format="xyz" if plain else "extxyz")
@@ -104,9 +146,16 @@ def write_xyz_structure(
         reread = read_xyz_structure(engine, path, encoded)
     except (TypeError, ValueError, KeyError, RuntimeError) as exc:
         raise ScientificEditError("xyz_metadata_cannot_be_written_losslessly") from exc
-    if not same_geometry(reread, proposed, atol=1e-8):
+    mapped = {
+        **reread,
+        "constraints": [
+            {**item, "site_id": proposed["site_ids"][reread["site_ids"].index(item["site_id"])]}
+            for item in reread["constraints"]
+        ],
+    }
+    if not same_geometry(mapped, proposed, atol=1e-8):
         raise ScientificEditError("xyz_geometry_round_trip_mismatch")
-    for field in ("info", "site_properties", "constraints"):
+    for field in ("info", "site_properties"):
         if original["metadata"][field] != reread["metadata"][field]:
             raise ScientificEditError("xyz_metadata_round_trip_mismatch")
     return encoded

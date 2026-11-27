@@ -19,6 +19,7 @@ from chem_compute_core.project_scientific import (
     checked_geometry,
     require_fixed_sites,
     same_geometry,
+    structure_capabilities,
     structure_dto,
 )
 from chem_compute_core.project_structure_io import read_xyz_structure, write_xyz_structure
@@ -69,6 +70,19 @@ class GaussianWorkbenchAdapter:
             cell=[[0.0, 0.0, 0.0] for _ in range(3)],
             pbc=[False, False, False],
             blockers=blockers,
+            capabilities=structure_capabilities(
+                {
+                    "coordinates": True,
+                    "cell": "gaussian_molecular_input_has_no_periodic_cell",
+                    "elements": "gaussian_connectivity_basis_charge_spin_require_new_candidate",
+                    "atom_count": "gaussian_connectivity_basis_charge_spin_require_new_candidate",
+                    "constraints": "gaussian_freeze_modredundant_mapping_not_supported",
+                },
+                blockers=blockers,
+                precision={"coordinates": 1e-10},
+                requires_regeneration={"coordinates": ["input_bundle_check"]},
+                save_formats=("xyz", "extxyz"),
+            ),
             metadata=metadata,
         )
 
@@ -83,6 +97,8 @@ class GaussianWorkbenchAdapter:
                 "gaussian_geometry_edit_blocked", blockers=original["blockers"]
             )
         proposed = checked_geometry(geometry)
+        if proposed.get("constraints"):
+            raise ScientificEditError("gaussian_freeze_modredundant_mapping_not_supported")
         require_fixed_sites(original, proposed)
         if same_geometry(original, proposed):
             return content

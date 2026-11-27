@@ -68,3 +68,34 @@ def test_labelled_or_multiframe_structures_cannot_silently_drop_labels_or_frames
         "multiple_structure_frames"
         in adapter.read_structure("trajectory.xyz", multi)["blockers"][0]
     )
+
+
+def test_native_extxyz_cartesian_constraint_changes_round_trip_without_rewriting_positions():
+    adapter = MlWorkbenchAdapter()
+    raw = b'2\nLattice="3 0 0 .5 3 0 0 0 3" Properties=species:S:1:pos:R:3 pbc="T T T"\nSi 0 0 0\nO 1 1 1\n'
+    dto = adapter.read_structure("source.extxyz", raw)
+    assert dto["capabilities"]["operations"]["constraints"]["supported"]
+    edited = _geometry(dto)
+    edited["constraints"] = [
+        {"site_id": dto["site_ids"][1], "mask": [True, False, True], "basis": "cartesian"}
+    ]
+    result = adapter.read_structure(
+        "source.extxyz", adapter.write_structure("source.extxyz", raw, edited)
+    )
+    assert result["positions"] == dto["positions"]
+    assert result["constraints"] == [
+        {"site_id": result["site_ids"][1], "mask": [True, False, True], "basis": "cartesian"}
+    ]
+
+
+def test_source_capabilities_distinguish_plain_xyz_and_labelled_extxyz():
+    adapter = MlWorkbenchAdapter()
+    xyz = adapter.read_structure("plain.xyz", b"1\nsource\nH 0 0 0\n")
+    assert xyz["capabilities"]["operations"]["atom_count"]["supported"]
+    assert not xyz["capabilities"]["operations"]["cell"]["supported"]
+    assert not xyz["capabilities"]["operations"]["constraints"]["supported"]
+    labelled = adapter.read_structure(
+        "labelled.extxyz", b"1\nProperties=species:S:1:pos:R:3 energy=-1\nH 0 0 0\n"
+    )
+    assert not any(item["supported"] for item in labelled["capabilities"]["operations"].values())
+    assert all(item["supported"] for item in labelled["capabilities"]["save_formats"])

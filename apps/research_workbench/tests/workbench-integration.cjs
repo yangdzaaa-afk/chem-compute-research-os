@@ -274,7 +274,7 @@ async function run() {
     await page.getByRole("button", { name: "打开结构", exact: true }).click();
     await page.locator(".wb-weas-stage canvas").first().waitFor();
     const structureView = page.locator(".wb-view-structure:not([hidden])");
-    await structureView.locator("summary").click();
+    await structureView.getByText("晶胞、PBC 和结构来源", { exact: true }).click();
     await structureView.getByLabel("cell-1-1 (Å)", { exact: true }).fill("3.25");
     await page.getByRole("button", { name: "将晶胞/PBC应用到草稿" }).click();
     await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("未保存结构"));

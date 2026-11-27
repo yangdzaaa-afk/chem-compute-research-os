@@ -19,6 +19,7 @@ from chem_compute_core.project_scientific import (
     checked_geometry,
     require_fixed_sites,
     same_geometry,
+    structure_capabilities,
     structure_dto,
 )
 
@@ -34,10 +35,29 @@ class MdWorkbenchAdapter:
 
         atoms, lines = _gro(content)
         atomtypes = atoms.get_array("atomtypes").tolist()
-        blockers = []
-        if any(name not in atomic_numbers for name in atomtypes):
-            blockers.append("gro_element_inference_requires_explicit_topology_mapping")
-        return structure_dto(
+        trusted_elements = all(name in atomic_numbers for name in atomtypes)
+        scientific_warnings = (
+            [] if trusted_elements else ["gro_element_inference_requires_explicit_topology_mapping"]
+        )
+        capabilities = structure_capabilities(
+            {
+                "coordinates": True,
+                "cell": True,
+                "elements": "gro_elements_require_topology_mapping_and_tpr_recompile",
+                "atom_count": "gro_atom_count_requires_topology_mapping_and_tpr_recompile",
+                "constraints": "gro_constraints_belong_to_topology_not_geometry",
+            },
+            precision={"coordinates": 0.01, "cell": 0.0001},
+            requires_regeneration={"coordinates": ["tpr_recompile"], "cell": ["tpr_recompile"]},
+            save_formats=("gro", "extxyz", "xyz", "vasp", "cif"),
+        )
+        if not trusted_elements:
+            for format in capabilities["save_formats"]:
+                if format["format"] != "gro":
+                    format.update(
+                        supported=False, reason="explicit_topology_element_mapping_required"
+                    )
+        result = structure_dto(
             engine=self.engine,
             path=path,
             content=content,
@@ -46,12 +66,17 @@ class MdWorkbenchAdapter:
             positions=atoms.positions.tolist(),
             cell=atoms.cell.array.tolist(),
             pbc=atoms.pbc.tolist(),
-            blockers=blockers,
+            capabilities=capabilities,
             metadata={
                 "adapter_version": "md-workbench-v1",
                 "source_length_unit": "nm",
                 "coordinate_resolution_angstrom": 0.01,
                 "requires_tpr_recompile": True,
+                "element_identity_trusted": trusted_elements,
+                "element_mapping_status": "literal_element_atom_names"
+                if trusted_elements
+                else "unverified_atom_name_inference",
+                "scientific_warnings": scientific_warnings,
                 "atomtypes": atomtypes,
                 "residue_names": atoms.get_array("residuenames").tolist(),
                 "residue_numbers": atoms.get_array("residuenumbers").tolist(),
@@ -60,6 +85,8 @@ class MdWorkbenchAdapter:
                 "atom_suffixes": [line[44:] for line in lines[2:-1]],
             },
         )
+        result["warnings"] = scientific_warnings
+        return result
 
     def write_structure(self, path: str, content: bytes, geometry: Mapping[str, Any]) -> bytes:
         import numpy as np
@@ -67,6 +94,8 @@ class MdWorkbenchAdapter:
 
         original = self.read_structure(path, content)
         proposed = checked_geometry(geometry)
+        if proposed.get("constraints"):
+            raise ScientificEditError("gro_constraints_belong_to_topology_not_geometry")
         require_fixed_sites(original, proposed)
         if same_geometry(original, proposed):
             return content

@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, BinaryIO
 
 from chem_compute_core.durable_state import (
     DurableStateKey,
@@ -35,6 +35,7 @@ from chem_compute_core.project_scientific import (
     ProjectScientificAdapter,
     ProjectScientificRegistry,
     ScientificEditError,
+    same_geometry,
 )
 
 from chem_compute_ops._file_lock import project_file_lock
@@ -465,6 +466,33 @@ class ProjectFileStore:
     ) -> dict[str, Any]:
         return self._scientific_save(path, request, kind="structure", engine=engine)
 
+    def preview_structure(
+        self, path: str, request: Mapping[str, Any], *, engine: str | None = None
+    ) -> dict[str, Any]:
+        return self._structure_preview(path, request, engine=engine, conversion=False)
+
+    def preview_conversion(
+        self, path: str, request: Mapping[str, Any], *, engine: str | None = None
+    ) -> dict[str, Any]:
+        return self._structure_preview(path, request, engine=engine, conversion=True)
+
+    def _structure_preview(self, path, request, *, engine, conversion):
+        from .project_structure_operations import conversion as convert
+        from .project_structure_operations import preview_operation
+
+        relative = self._relative(path, allow_root=False)
+        with self._locked():
+            try:
+                return (
+                    convert(self, relative, request, engine, preview=True)
+                    if conversion
+                    else preview_operation(self, relative, request, engine)
+                )
+            except ScientificEditError as exc:
+                raise ProjectFileError(
+                    exc.code, status_code=422, details={"blockers": exc.blockers}
+                ) from exc
+
     def save_parameters(
         self, path: str, request: Mapping[str, Any], *, engine: str | None = None
     ) -> dict[str, Any]:
@@ -530,11 +558,19 @@ class ProjectFileStore:
         data, _ = self._read(relative)
         try:
             adapter = self.registry.resolve(relative, data, kind=kind, engine=engine)
-            return (
+            result = (
                 adapter.read_structure(relative, data)
                 if kind == "structure"
                 else adapter.read_parameters(relative, data)
             )
+            if kind == "structure":
+                writable = not self.is_protected(relative)
+                result["writable"] = writable
+                result.setdefault("capabilities", {})["save_in_place"] = {
+                    "supported": writable and result["editable"],
+                    "reason": None if writable else "immutable_run_input",
+                }
+            return result
         except ScientificEditError as exc:
             raise ProjectFileError(
                 exc.code, status_code=422, details={"blockers": exc.blockers}
@@ -558,20 +594,62 @@ class ProjectFileStore:
             self._expect(relative, data, request.get("base_sha256"))
             try:
                 adapter = self.registry.resolve(relative, data, kind=kind, engine=engine)
-                output = (
-                    adapter.write_structure(relative, data, request.get("geometry", {}))
-                    if kind == "structure"
-                    else adapter.write_parameters(relative, data, request)
-                )
-                supported = (
-                    adapter.supports_structure
-                    if kind == "structure"
-                    else adapter.supports_parameters
-                )
-                if not supported(destination, output):
-                    raise ScientificEditError(f"{kind}_target_format_not_supported")
-                reader = adapter.read_structure if kind == "structure" else adapter.read_parameters
-                projection = reader(destination, output)
+                revision_metadata = {}
+                if kind == "structure" and (request.get("target_format") or request.get("candidate")):
+                    from .project_structure_operations import candidate_geometry, conversion
+
+                    source = adapter.read_structure(relative, data)
+                    geometry, lineage = candidate_geometry(source, request)
+                    changed_sites = (
+                        geometry.get("symbols") != source["symbols"]
+                        or geometry.get("site_ids") != source["site_ids"]
+                    )
+                    constructed = any(
+                        step.get("operation") in {"supercell", "surface", "vacancy", "substitute", "adsorbate"}
+                        for step in (request.get("candidate") or {}).get("steps", [])
+                    )
+                    if (changed_sites or constructed) and destination == relative:
+                        raise ScientificEditError("structure_construction_requires_new_candidate_path")
+                    if request.get("target_format"):
+                        if destination == relative and request["target_format"] != source["format"]:
+                            raise ScientificEditError("structure_conversion_requires_new_path")
+                        converted = conversion(self, relative, request, engine, preview=False)
+                        output = converted["content"]
+                        target_adapter = self.registry.resolve(destination, output, kind="structure")
+                        projection = target_adapter.read_structure(destination, output)
+                        if not same_geometry(projection, converted["structure"], atol=1e-7):
+                            raise ScientificEditError("structure_target_format_path_mismatch")
+                        revision_metadata = {
+                            "scientific_lineage": converted["lineage"],
+                            "conversion_losses": converted.get("conversion_losses", []),
+                            "requires_regeneration": converted.get("requires_regeneration", []),
+                            "scientific_warnings": converted.get("warnings", []),
+                        }
+                    else:
+                        output = adapter.write_structure(relative, data, geometry)
+                        if not adapter.supports_structure(destination, output):
+                            raise ScientificEditError("structure_target_format_not_supported")
+                        projection = adapter.read_structure(destination, output)
+                        revision_metadata = {
+                            "scientific_lineage": lineage,
+                            "requires_regeneration": (lineage or {}).get("requires_regeneration", []),
+                            "scientific_warnings": (lineage or {}).get("warnings", []),
+                        }
+                else:
+                    output = (
+                        adapter.write_structure(relative, data, request.get("geometry", {}))
+                        if kind == "structure"
+                        else adapter.write_parameters(relative, data, request)
+                    )
+                    supported = (
+                        adapter.supports_structure
+                        if kind == "structure"
+                        else adapter.supports_parameters
+                    )
+                    if not supported(destination, output):
+                        raise ScientificEditError(f"{kind}_target_format_not_supported")
+                    reader = adapter.read_structure if kind == "structure" else adapter.read_parameters
+                    projection = reader(destination, output)
             except ScientificEditError as exc:
                 raise ProjectFileError(
                     exc.code, status_code=422, details={"blockers": exc.blockers}
@@ -583,9 +661,11 @@ class ProjectFileStore:
                     details={"dependency": exc.name, "engine": engine},
                 ) from exc
             result = self._save_locked(
-                destination, output, request.get("base_sha256") if destination == relative else None
+                destination, output, request.get("base_sha256") if destination == relative else None,
+                revision_metadata=revision_metadata,
             )
             result[kind] = projection
+            result.update(revision_metadata)
             if kind == "structure" and kind in result:
                 submitted_ids = request.get("geometry", {}).get("site_ids", [])
                 returned_ids = result[kind].get("site_ids", [])
@@ -597,7 +677,8 @@ class ProjectFileStore:
         return result
 
     def _save_locked(
-        self, path: str, data: bytes, base: Any, *, action: str = "save"
+        self, path: str, data: bytes, base: Any, *, action: str = "save",
+        revision_metadata: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         self._assert_writable(path)
         if len(data) > self.max_file_bytes:
@@ -618,13 +699,13 @@ class ProjectFileStore:
                 self._put_blob(old)
             raise
         if old == data:
-            operation = self._intent(path, old, data, "no_op")
+            operation = self._intent(path, old, data, "no_op", revision_metadata=revision_metadata)
             result = self.get(path, content=False)
             result.update(
                 {"saved": True, "unchanged": True, **self._finish_intent(operation, written=True)}
             )
             return result
-        operation = self._intent(path, old, data, action)
+        operation = self._intent(path, old, data, action, revision_metadata=revision_metadata)
         temporary = ".chem-compute-save-" + uuid.uuid4().hex + ".tmp"
         try:
             with self._parent(path) as (parent, leaf):
@@ -775,6 +856,7 @@ class ProjectFileStore:
                         "base_sha256": effect["base_sha256"],
                         "created": operation["created"],
                         "action": operation["action"],
+                        **({"metadata": effect["revision_metadata"]} if effect.get("revision_metadata") else {}),
                         **(
                             {
                                 "node_type": "directory",
@@ -1042,6 +1124,38 @@ class ProjectFileStore:
                 if _stat_identity(before) != _stat_identity(after):
                     raise ProjectFileError("external_file_changed_during_read", status_code=409)
                 return data, after
+
+    @contextmanager
+    def open_binary(self, path: str) -> Iterator[BinaryIO]:
+        """Read large derived-data sources without using the text Contents limit."""
+        relative = self._relative(path, allow_root=False)
+        self._assert_readable_content(relative)
+        with self._parent(relative) as (parent, leaf):
+            try:
+                descriptor = os.open(
+                    leaf, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+                    dir_fd=parent,
+                )
+            except FileNotFoundError as exc:
+                raise ProjectFileError("file_not_found", status_code=404) from exc
+            except OSError as exc:
+                raise ProjectFileError("project_file_open_failed") from exc
+            with os.fdopen(descriptor, "rb") as stream:
+                before = os.fstat(stream.fileno())
+                if not stat.S_ISREG(before.st_mode):
+                    raise ProjectFileError("project_file_not_regular")
+                yield stream
+                after = os.fstat(stream.fileno())
+                try:
+                    # Reopen the whole path from the project root: an external
+                    # editor can replace a parent directory while its old fd
+                    # and leaf still point to the unchanged previous file.
+                    with self._parent(relative) as (current_parent, current_leaf):
+                        current = os.stat(current_leaf, dir_fd=current_parent, follow_symlinks=False)
+                except (OSError, ProjectFileError) as exc:
+                    raise ProjectFileError("external_file_changed_during_read", status_code=409) from exc
+                if _stat_identity(before) != _stat_identity(after) or _stat_identity(after) != _stat_identity(current):
+                    raise ProjectFileError("external_file_changed_during_read", status_code=409)
 
     @contextmanager
     def _parent(self, path: str) -> Iterator[tuple[int, str]]:

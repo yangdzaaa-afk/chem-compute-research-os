@@ -32,6 +32,8 @@ manager 布局将 `launch.py` 换成既有的 `launch_active.py`。这些入口�
 
 ## 文件、结构与参数
 
+三维页的显示预设、周期选择、图片导出、候选构建与场数据操作见 [三维结构工作台](weas-structure-workbench.md)。
+
 左侧目录、文本编辑器和文档标签完整复用 JupyterLab standalone FileBrowser/FileEditor。未保存 buffer 留在浏览器中，真实文件仅在显式保存时改变；autosave、kernel、session、terminal 均关闭。项目切换保留各自已经打开的编辑器和草稿。
 
 每个文档保存时携带加载版 SHA-256。服务在共享项目锁中核对版本，原子替换后回读 hash；另一个网页或 Agent 已经修改文件时返回 conflict，保留当前 buffer 与磁盘版，用户可比较、另存或显式重新读取。目录重命名、删除、checkpoint restore 和结构保存使用同一历史输入保护规则。普通外部编辑器不遵守共享锁，变更由文件扫描、前后 stat/hash 与提交前复核发现；恢复版本保存在外置 evidence。数据库暂时失败时，回执明确区分文件已经保存和版本记录未完成，重启时核对补全。

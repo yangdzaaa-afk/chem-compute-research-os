@@ -11,11 +11,15 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 from typing import Any
 
+from chem_compute_core.project_cif_io import read_cif_structure
+from chem_compute_core.project_constraints import apply_geometry_constraints, constraints_from_ase
 from chem_compute_core.project_scientific import (
     ScientificEditError,
     checked_geometry,
     require_fixed_sites,
     same_geometry,
+    source_site_ids,
+    structure_capabilities,
     structure_dto,
 )
 
@@ -34,12 +38,19 @@ class VaspWorkbenchAdapter:
             name in {"POSCAR", "CONTCAR"}
             or name.startswith(("POSCAR.", "CONTCAR."))
             or PurePosixPath(path).suffix.lower() in {".vasp", ".poscar"}
+            or PurePosixPath(path).suffix.lower() == ".cif"
         )
 
     def read_structure(self, path: str, content: bytes) -> dict[str, Any]:
+        if PurePosixPath(path).suffix.lower() == ".cif":
+            return read_cif_structure(self.engine, path, content)
         atoms, lines, layout = _read_poscar(content)
         tail = "".join(lines[layout["start"] + len(atoms) :])
         extra, blockers = _extra_metadata(atoms, tail)
+        identifiers = source_site_ids(content, len(atoms))
+        constraints = constraints_from_ase(atoms, identifiers)
+        for item in constraints:
+            item["basis"] = "fractional"
         return structure_dto(
             engine=self.engine,
             path=path,
@@ -50,6 +61,27 @@ class VaspWorkbenchAdapter:
             cell=atoms.cell.array.tolist(),
             pbc=atoms.pbc.tolist(),
             blockers=blockers,
+            constraints=constraints,
+            capabilities=structure_capabilities(
+                {
+                    "coordinates": True,
+                    "cell": "poscar_cell_change_with_extra_blocks_requires_explicit_mapping"
+                    if tail.strip()
+                    else True,
+                    "elements": "species_and_potential_mapping_requires_new_candidate",
+                    "atom_count": "per_atom_parameters_require_new_candidate",
+                    "constraints": True,
+                },
+                blockers=blockers,
+                precision={"coordinates": 1e-9, "cell": 1e-9},
+                requires_regeneration={
+                    "coordinates": ["input_bundle_check"],
+                    "cell": ["input_bundle_check", "kpoints", "restart_files"],
+                    "constraints": ["constraint_dependent_checks"],
+                },
+                save_formats=("vasp", "cif", "extxyz", "xyz"),
+                conversion_blockers=[],
+            ),
             metadata={
                 "adapter_version": _VERSION,
                 "source_coordinates": layout["coordinates"],
@@ -68,11 +100,21 @@ class VaspWorkbenchAdapter:
         )
 
     def write_structure(self, path: str, content: bytes, geometry: Mapping[str, Any]) -> bytes:
+        if PurePosixPath(path).suffix.lower() == ".cif":
+            original = self.read_structure(path, content)
+            proposed = checked_geometry(geometry)
+            require_fixed_sites(original, proposed)
+            if same_geometry(original, proposed):
+                return content
+            raise ScientificEditError(
+                "cif_original_container_requires_explicit_candidate_conversion"
+            )
         import numpy as np
         from ase.io.vasp import write_vasp
 
         proposed = checked_geometry(geometry)
         original = self.read_structure(path, content)
+        proposed.setdefault("constraints", original["constraints"])
         require_fixed_sites(original, proposed)
         if same_geometry(original, proposed):
             return content
@@ -83,6 +125,12 @@ class VaspWorkbenchAdapter:
         if abs(float(np.linalg.det(proposed["cell"]))) < 1e-12:
             raise ScientificEditError("poscar_cell_is_singular")
         atoms, lines, layout = _read_poscar(content)
+        if any(
+            item["basis"] != "fractional" and not all(item["mask"])
+            for item in proposed["constraints"]
+        ):
+            raise ScientificEditError("poscar_constraints_require_fractional_components")
+        apply_geometry_constraints(atoms, proposed["constraints"], proposed["site_ids"])
         cell_changed = not np.allclose(atoms.cell.array, proposed["cell"], atol=1e-12, rtol=0)
         tail = "".join(lines[layout["start"] + len(atoms) :])
         if cell_changed and tail.strip():
@@ -98,6 +146,7 @@ class VaspWorkbenchAdapter:
             raise ScientificEditError("poscar_geometry_cannot_be_written_losslessly") from exc
         generated = buffer.getvalue().splitlines(keepends=True)
         generated_layout = _layout(generated)
+        constraints_changed = proposed["constraints"] != original["constraints"]
         if cell_changed:
             lines[1] = _replace_tokens(lines[1], ["1.0"], len(layout["scale"]))
             for index in range(2, 5):
@@ -109,19 +158,51 @@ class VaspWorkbenchAdapter:
             lines[original_index] = _replace_tokens(
                 lines[original_index], coordinate_line.split()[:3], 3
             )
+            if constraints_changed:
+                tokens = list(re.finditer(r"\S+", lines[original_index]))
+                flags = (
+                    generated[generated_layout["start"] + index].split()[3:6]
+                    if proposed["constraints"]
+                    else ["T", "T", "T"]
+                )
+                if layout["selective_dynamics"]:
+                    lines[original_index] = (
+                        lines[original_index][: tokens[3].start()]
+                        + " ".join(flags)
+                        + lines[original_index][tokens[5].end() :]
+                    )
+                else:
+                    lines[original_index] = (
+                        lines[original_index][: tokens[2].end()]
+                        + " "
+                        + " ".join(flags)
+                        + lines[original_index][tokens[2].end() :]
+                    )
+        if constraints_changed and not layout["selective_dynamics"]:
+            newline = "\r\n" if "\r\n" in content.decode() else "\n"
+            lines.insert(layout["mode"], "Selective dynamics" + newline)
         output = "".join(lines).encode("utf-8")
         reread = self.read_structure(path, output)
-        if not same_geometry(reread, proposed, atol=1e-9):
+        reread_for_comparison = {
+            **reread,
+            "constraints": [
+                {**item, "site_id": proposed["site_ids"][reread["site_ids"].index(item["site_id"])]}
+                for item in reread["constraints"]
+            ],
+        }
+        if not same_geometry(reread_for_comparison, proposed, atol=1e-9):
             raise ScientificEditError("poscar_geometry_round_trip_mismatch")
         for field in (
-            "constraints",
-            "selective_dynamics",
-            "site_suffixes",
             "extra_blocks_sha256",
             "velocities_angstrom_per_fs",
         ):
             if reread["metadata"][field] != original["metadata"][field]:
                 raise ScientificEditError("poscar_metadata_round_trip_mismatch")
+        if not constraints_changed and any(
+            reread["metadata"][field] != original["metadata"][field]
+            for field in ("constraints", "selective_dynamics", "site_suffixes")
+        ):
+            raise ScientificEditError("poscar_metadata_round_trip_mismatch")
         return output
 
     def supports_parameters(self, path: str, content: bytes) -> bool:

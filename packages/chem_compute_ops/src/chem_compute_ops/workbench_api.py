@@ -185,6 +185,32 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
             )
         return JSONResponse(result)
 
+    async def structure_preview(request: Request) -> Response:
+        if request.method != "POST":
+            return JSONResponse({"error": "post_required"}, status_code=405)
+        project = service.project(request.path_params["project_id"])
+        method = (
+            project.files.preview_conversion
+            if request.url.path.endswith("/convert")
+            else project.files.preview_structure
+        )
+        result = await run_in_threadpool(
+            method, request.path_params["path"], await _body(request),
+            engine=request.query_params.get("engine"),
+        )
+        return JSONResponse(result)
+
+    async def field_data(request: Request) -> Response:
+        if request.method != "POST":
+            return JSONResponse({"error": "post_required"}, status_code=405)
+        project = service.project(request.path_params["project_id"])
+        if project.fields is None:
+            return JSONResponse({"error": "project_field_adapter_unavailable"}, status_code=503)
+        result = await run_in_threadpool(
+            project.fields.read, request.path_params["path"], await _body(request)
+        )
+        return JSONResponse(result)
+
     async def tasks(request: Request) -> Response:
         project = service.project(request.path_params["project_id"])
         if request.method == "POST":
@@ -373,6 +399,9 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
             contents,
             methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         ),
+        Route(prefix + "/fields/{path:path}", field_data, methods=["GET", "POST"]),
+        Route(prefix + "/structures/{path:path}/preview", structure_preview, methods=["GET", "POST"]),
+        Route(prefix + "/structures/{path:path}/convert", structure_preview, methods=["GET", "POST"]),
         Route(prefix + "/{kind}/{path:path}", scientific_file, methods=["GET", "PUT"]),
         Route("/{path:path}", static),
     ]

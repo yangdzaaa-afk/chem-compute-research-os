@@ -114,3 +114,39 @@ def test_unknown_or_state_dependent_poscar_extra_blocks_remain_raw_and_block_geo
     edited["positions"][0][0] = 0.1
     with pytest.raises(ScientificEditError, match="edit_blocked"):
         adapter.write_structure("POSCAR", content, edited)
+
+
+@pytest.mark.parametrize("existing_selective", [True, False])
+def test_native_fractional_constraints_edit_preserves_labels_and_nonorthogonal_geometry(
+    existing_selective,
+):
+    adapter = VaspWorkbenchAdapter()
+    rows = (
+        "0 0 0 T T T first\n.5 .5 .5 F F F second\n"
+        if existing_selective
+        else "0 0 0 first\n.5 .5 .5 second\n"
+    )
+    content = (
+        "source\n1\n3 0 0\n.5 3 0\n0 .25 3\nSi O\n1 1\n"
+        + ("Selective dynamics\n" if existing_selective else "")
+        + "Direct\n"
+        + rows
+    ).encode()
+    dto = adapter.read_structure("POSCAR", content)
+    assert dto["capabilities"]["operations"]["constraints"]["supported"]
+    geometry = _geometry(dto)
+    geometry["constraints"] = [
+        {"site_id": dto["site_ids"][0], "mask": [True, False, True], "basis": "fractional"}
+    ]
+    output = adapter.write_structure("POSCAR", content, geometry)
+    result = adapter.read_structure("POSCAR", output)
+    np.testing.assert_allclose(result["positions"], dto["positions"], atol=1e-12)
+    assert b"F T F first" in output and b"T T T second" in output
+    assert result["constraints"] == [
+        {"site_id": result["site_ids"][0], "mask": [True, False, True], "basis": "fractional"}
+    ]
+    next_geometry = _geometry(result)
+    next_geometry["constraints"] = []
+    released = adapter.write_structure("POSCAR", output, next_geometry)
+    assert adapter.read_structure("POSCAR", released)["constraints"] == []
+    assert b"T T T first" in released and b"T T T second" in released

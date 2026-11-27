@@ -4,6 +4,7 @@ import threading
 import time
 
 import pytest
+from chem_compute_ops.project_field_store import ProjectFieldStore
 from chem_compute_ops.project_file_store import ProjectFileStore
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 from chem_compute_ops.workbench_api import create_workbench_app
@@ -87,6 +88,31 @@ def test_http_cas_uses_loaded_hash_and_rejects_cross_site(setup):
         assert client.get("/").status_code == 200
         assert client.get(f"/api/projects/{project.id}/tasks/").status_code == 200
         assert client.get(f"/api/projects/{project.id}/config/").status_code == 200
+
+
+def test_field_route_is_derived_read_only_and_does_not_use_contents_limit(setup):
+    service, project, _ = setup
+    raw = b"field data larger than the text limit"
+    (project.root / "density.cube").write_bytes(raw)
+    project.files.max_file_bytes = 8
+
+    class Registry:
+        def read_field(self, path, stream, **options):
+            import hashlib
+
+            data = stream.read()
+            return {"source_sha256": hashlib.sha256(data).hexdigest(), "values": [1.0]}
+
+    project.fields = ProjectFieldStore(project.files, Registry())
+    url = f"/api/projects/{project.id}/fields/density.cube"
+    with TestClient(create_workbench_app(service), base_url="http://127.0.0.1") as client:
+        assert client.get(url).status_code == 405
+        response = client.post(url, json={"max_points": 1})
+        assert response.status_code == 200 and response.json()["values"] == [1.0]
+        assert response.json()["cache"]["hit"] is False
+        assert client.post(url, json={"max_points": 1}).json()["cache"]["hit"] is True
+    assert (project.root / "density.cube").read_bytes() == raw
+    assert project.files.list_revisions("density.cube") == []
 
 
 def test_operations_outlive_request_and_survive_store_reopen(setup):

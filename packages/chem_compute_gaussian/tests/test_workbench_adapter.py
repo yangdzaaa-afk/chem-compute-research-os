@@ -90,3 +90,31 @@ def test_simple_xyz_supports_new_sites_without_touching_original_comment():
     output = adapter.write_structure("candidate.xyz", content, edited)
     assert output.splitlines()[1] == b"source exact comment"
     assert adapter.read_structure("candidate.xyz", output)["symbols"] == ["H", "H"]
+
+
+def test_gaussian_original_container_capabilities_and_explicit_candidate_conversion():
+    from chem_compute_core.project_structure_candidates import (
+        geometry_from_source,
+        serialize_structure_candidate,
+    )
+
+    adapter = GaussianWorkbenchAdapter()
+    dto = adapter.read_structure("source.gjf", INPUT)
+    operations = dto["capabilities"]["operations"]
+    assert operations["coordinates"]["supported"]
+    assert not any(
+        operations[key]["supported"] for key in ("cell", "elements", "atom_count", "constraints")
+    )
+    geometry = geometry_from_source(dto)
+    unchanged = serialize_structure_candidate(
+        dto, geometry, "gaussian-input", source_content=INPUT, adapter=adapter
+    )
+    assert unchanged["content"] == INPUT
+    candidate = serialize_structure_candidate(dto, geometry, "xyz", require_ack=False)
+    assert "gaussian_input_container_removed" in candidate["conversion_losses"]
+    assert "gaussian_route_charge_spin_connectivity_basis" in candidate["requires_regeneration"]
+    geometry["symbols"][1] = "He"
+    with pytest.raises(ScientificEditError, match="element_change"):
+        serialize_structure_candidate(
+            dto, geometry, "gaussian-input", source_content=INPUT, adapter=adapter
+        )
