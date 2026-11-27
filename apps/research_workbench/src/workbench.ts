@@ -127,10 +127,10 @@ class Workbench {
   }
 
   private switchProject(id: string): void {
-    const project = this.catalog.find(item => item.id === id);
-    if (!project) return;
-    if (project.availability === "unavailable") { this.notify(`项目目录不可用：${project.root} · ${project.error || "Not provided"}`, true); this.projects.value = this.view === "hub" ? "" : this.active?.api.project.id || ""; return; }
     const previous = this.workspaces.get(id);
+    const project = this.catalog.find(item => item.id === id) || previous?.api.project;
+    if (!project) return;
+    if (project.availability === "unavailable" && !previous) { this.notify(`项目目录不可用：${project.root} · ${project.error || "Not provided"}`, true); this.projects.value = this.view === "hub" ? "" : this.active?.api.project.id || ""; return; }
     if (previous && previous.api.project.root !== project.root) { this.notify("项目标识对应的目录已变化，已保留原工作区和草稿。请重新添加正确目录并选择其独立项目。", true); return; }
     if (!this.workspaces.has(id)) this.workspaces.set(id, this.create(project));
     this.active = this.workspaces.get(id)!; this.projects.value = id;
@@ -201,9 +201,10 @@ class Workbench {
     // Their editors, path and task selection are never reconstructed here.
     const selected = this.view === "hub" ? "" : this.active?.api.project.id || "";
     const existing = new Map(Array.from(this.projects.options).map(option => [option.value, option]));
-    const all = [{ id: "", name: "全部项目 / 任务总览", root: "" } as Project, ...projects];
-    for (const workspace of this.workspaces.values()) if (!projects.some(project => project.id === workspace.api.project.id)) all.push({ ...workspace.api.project, availability: "unavailable", error: "本次发现未返回该目录；已保留打开的工作区与草稿" });
-    for (const project of all) { const option = existing.get(project.id) || document.createElement("option"); option.value = project.id; option.textContent = project.id ? projectLabel(project) : project.name; option.title = project.root; option.disabled = project.availability === "unavailable" && project.id !== selected; this.projects.append(option); existing.delete(project.id); }
+    const keepUnavailable = (id: string) => { const workspace = this.workspaces.get(id); return !!workspace && (workspace === this.active || this.dirty(workspace)); };
+    const all = [{ id: "", name: "全部项目 / 任务总览", root: "" } as Project, ...projects.filter(project => project.availability !== "unavailable" || keepUnavailable(project.id))];
+    for (const workspace of this.workspaces.values()) if (keepUnavailable(workspace.api.project.id) && !projects.some(project => project.id === workspace.api.project.id)) all.push({ ...workspace.api.project, availability: "unavailable", error: "本次发现未返回该目录；已保留打开的工作区与草稿" });
+    for (const project of all) { const option = existing.get(project.id) || document.createElement("option"); option.value = project.id; option.textContent = project.id ? projectLabel(project) : project.name; option.title = project.root; option.disabled = project.availability === "unavailable" && !this.workspaces.has(project.id); this.projects.append(option); existing.delete(project.id); }
     existing.forEach(option => option.remove()); this.projects.value = selected; this.updateAvailability(); this.updateFileStatus();
   }
   private updateAvailability(): void {

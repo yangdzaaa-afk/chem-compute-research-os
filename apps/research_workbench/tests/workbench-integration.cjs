@@ -30,6 +30,7 @@ let hubAuthorityOutage = false;
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const now = () => new Date().toISOString();
 const projects = [projectId, secondProjectId].map((id, index) => ({ id, name: `隔离集成项目 ${index + 1}`, root: `/stage-0-memory-mock/project-${index + 1}`, engines: ["vasp", "gaussian"], capabilities: { task_actions: ["check", "prepare", "submit", "status", "logs", "collect", "analyze", "reconcile", "recover"] } }));
+const unavailableProjects = [1, 2].map(index => ({ id: `historical-${index}`, name: `旧项目 ${index}`, root: `/stage-0-memory-mock/removed-${index}`, availability: "unavailable", error: "directory_removed" }));
 const task = { task_id: "ui-fixture", title: "阶段0任务", engine: "vasp", status: "prepared", input_revision: "rev-stage-0", can_submit: true, check_stale: false, check: { status: "passed" }, scientific_qualification: "not_evaluated", job_id: "42", scheduler: { state: "RUNNING", job_id: "42", partition: "fixture", source: "mock scheduler", observed_at: now(), stale: false, requested: { cpus: 1 }, allocated: { cpus: 1 }, elapsed: "00:00:03", time_limit: "00:01:00" }, monitor: { status: "running", deadline: null, stale: false }, logs: { source: "mock-output", truncated: true, observed_at: now(), text: "fixture log only" } };
 let geometry = { symbols: ["Si", "O"], positions: [[0, 0, 0], [1.5, 1.5, 1.5]], cell: [[3, 0, 0], [0, 3, 0], [0, 0, 3]], pbc: [true, true, true], site_ids: ["site:0", "site:1"] };
 function model(filename, content = true) {
@@ -52,7 +53,7 @@ const server = http.createServer(async (request, response) => {
     requestLog.push({ method: request.method, path: url.pathname + url.search, body: payload });
     if (["/api/events", "/events"].includes(url.pathname)) { response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); response.write(": connected\n\n"); sse.add(response); request.on("close", () => sse.delete(response)); return; }
     if (["/api/health", "/health"].includes(url.pathname)) return json(response, { status: "ok" });
-    if (url.pathname === "/api/projects") return hubOutage ? json(response, { error: "deliberate_hub_outage" }, 503) : hubAuthorityOutage ? json(response, { projects: [], catalog_errors: [{ source: "postgresql", error: "catalog_authority_unavailable" }] }) : json(response, { projects });
+    if (url.pathname === "/api/projects") return hubOutage ? json(response, { error: "deliberate_hub_outage" }, 503) : hubAuthorityOutage ? json(response, { projects: [], catalog_errors: [{ source: "postgresql", error: "catalog_authority_unavailable" }] }) : json(response, { projects: [...projects, ...unavailableProjects] });
     if (url.pathname === "/api/tasks") return hubOutage ? json(response, { error: "deliberate_hub_outage" }, 503) : hubAuthorityOutage ? json(response, { tasks: [], project_errors: [{ source: "postgresql", error: "catalog_authority_unavailable" }] }) : json(response, { tasks: [...projects.map(project => ({ ...task, project_id: project.id, project_name: project.name, project_root: project.root })), { task_id: "local-prepared", title: "正常本地准备", status: "prepared", engine: "gaussian", job_ids: [], stale: true, scheduler: { state: "Not provided", observed_at: null, stale: true }, project_id: projectId, project_name: projects[0].name, project_root: projects[0].root }], project_errors: [] });
     if (url.pathname === "/projects") return json(response, { schema_version: "chem_compute.ops.workbench_projects.v1", default_project: projectId, projects: projects.map(project => ({ project_id: project.id, title: project.name })) });
     if (url.pathname === "/projection.json") return json(response, { schema_version: "chem_compute.ops.research_workbench.v1", workspace_id: projectId, title: "阶段0已有结果组件", projection_state: "live", result_state: "unavailable", qualification_ceiling: "not_evaluated", updated_at: now(), tasks: [{ task_id: task.task_id, title: task.title, status: "running", stages: [] }], raw_results: [], figures: [], structures: [], energy_path: [], energy_series: [], blockers: [], warnings: [] });
@@ -159,6 +160,8 @@ async function run() {
     await page.goto(origin);
     await page.locator(".wb-hub").waitFor({ state: "visible" });
     await page.waitForFunction(() => document.querySelectorAll(".wb-hub-task").length === 3);
+    assert.equal(await page.getByLabel("当前项目").locator("option").count(), 3, "top menu contains overview and two available projects, no removed history");
+    assert.equal(await page.locator(".wb-hub-unavailable-projects .wb-hub-project").count(), 2, "removed projects remain in the folded catalog");
     assert.equal(await page.locator('.wb-hub-task[data-task-id="ui-fixture"]').count(), 2, "same task ID is scoped to each project in the hub");
     const preparedCard = page.locator('.wb-hub-task[data-task-id="local-prepared"]');
     assert.match(await preparedCard.innerText(), /尚未提交 \/ 尚无调度器采样/);
@@ -199,6 +202,37 @@ async function run() {
     await page.locator(".jp-Dialog button").last().click();
 
     // Switching projects and receiving SSE must preserve the original dirty buffer.
+    projects[0].availability = "unavailable"; projects[0].error = "temporarily_disconnected";
+    emit("projects.updated", {});
+    await page.locator(".wb-project-availability").waitFor({ state: "visible" });
+    assert.equal(await page.getByLabel("当前项目").inputValue(), projectId, "an unavailable active project remains selected");
+    await page.getByLabel("当前项目").selectOption(secondProjectId);
+    assert.equal(await page.getByLabel("当前项目").locator(`option[value="${projectId}"]`).count(), 1, "dirty unavailable workspace remains reachable in the menu");
+    assert.match(await page.getByLabel("当前项目").locator(`option[value="${projectId}"]`).innerText(), /未保存/);
+    const writesBeforeOfflineSwitch = requestLog.filter(request => request.method === "PUT").length;
+    assert.equal(await page.getByLabel("当前项目").locator(`option[value="${projectId}"]`).isEnabled(), true, "an open offline draft can still be selected");
+    await page.getByLabel("当前项目").selectOption(projectId);
+    assert.equal(await page.getByLabel("当前项目").inputValue(), projectId, "switching to an offline workspace uses its existing browser draft");
+    await page.locator(".wb-project-availability").waitFor({ state: "visible" });
+    assert.match(await editor.innerText(), /browser draft kept on conflict/);
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, writesBeforeOfflineSwitch, "switching an offline draft never saves it");
+    await page.getByLabel("当前项目").selectOption(secondProjectId);
+    const omittedProject = projects.shift(); emit("projects.updated", {});
+    await page.locator(`.wb-hub-unavailable-projects .wb-hub-project[data-project-id="${projectId}"]`).waitFor({ state: "detached" });
+    await page.getByLabel("当前项目").selectOption(projectId);
+    assert.equal(await page.getByLabel("当前项目").inputValue(), projectId, "an omitted catalog entry still opens its existing dirty workspace");
+    assert.match(await editor.innerText(), /browser draft kept on conflict/);
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, writesBeforeOfflineSwitch);
+    projects.unshift(omittedProject);
+    delete projects[0].availability; delete projects[0].error; emit("projects.updated", {});
+    await page.waitForFunction(id => !document.querySelector(`select[aria-label="当前项目"] option[value="${id}"]`)?.disabled, projectId);
+    await page.getByLabel("当前项目").selectOption(projectId);
+    assert.match(await editor.innerText(), /browser draft kept on conflict/);
+    projects[1].availability = "unavailable"; projects[1].error = "directory_removed"; emit("projects.updated", {});
+    await page.getByLabel("当前项目").locator(`option[value="${secondProjectId}"]`).waitFor({ state: "detached" });
+    assert.equal(await page.locator(`.wb-hub-unavailable-projects .wb-hub-project[data-project-id="${secondProjectId}"]`).count(), 1, "an opened clean unavailable workspace leaves the menu but stays in catalog history");
+    delete projects[1].availability; delete projects[1].error; emit("projects.updated", {});
+    await page.getByLabel("当前项目").locator(`option[value="${secondProjectId}"]`).waitFor({ state: "attached" });
     hubOutage = true;
     await page.getByRole("button", { name: "全部项目 / 任务总览", exact: true }).click();
     await page.getByRole("button", { name: "刷新总览", exact: true }).click();
