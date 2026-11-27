@@ -1,34 +1,47 @@
 # 本地 Chem Compute 项目工作台
 
-工作台由 `chem-compute workbench` 启动，是普通的本地程序。网页保存到所选项目的真实文件；Agent、命令行和网页继续使用同一组文件及现有项目任务 authority。浏览器、Codex 和 MCP 关闭后，显式以 detached 模式启动的服务继续运行。日常操作不调用模型，也不需要模型 API key。
+工作台由 `chem-compute workbench` 启动，是普通的本地常驻程序。一个入口汇总多个 Agent 会话使用的项目和任务；项目目录不绑定启动进程。网页保存到当前项目的真实文件；Agent、命令行和网页继续使用同一组文件及现有项目任务 authority。浏览器、Codex 和 MCP 关闭后，以 detached 模式启动的服务继续运行。日常操作不调用模型，也不需要模型 API key。
 
 工作台的计算操作支持日常 `assist` / `reproducible`；`controlled` 保留原有正式工作流，不通过原生日常 adapter 绕过其既有检查。
 
 ## 启动与停止
 
-先设置仓库外的 `CHEM_COMPUTE_EVIDENCE_ROOT`，再指定一个或多个已有的项目目录：
+本机已有运行配置时，直接启动常驻入口；项目列表从现有任务 authority 自动发现：
 
 ```sh
-export CHEM_COMPUTE_EVIDENCE_ROOT=/absolute/evidence
-chem-compute workbench start --project /absolute/research-project --detach
+chem-compute workbench start --detach
 chem-compute workbench status
 chem-compute workbench open
 chem-compute workbench stop
 ```
 
+日常可直接运行 `chem-compute workbench open`：已有服务时打开原地址，服务未运行时自动启动空的常驻入口并打开首页。服务重启优先使用上次保存的端口；也可用 `--port` 显式指定。
+
 使用便携安装副本时，等价入口是：
 
 ```sh
-/absolute/python -I /absolute/install/launch.py --cli workbench start --project /absolute/research-project --detach
+/absolute/python -I /absolute/install/launch.py --cli workbench start --detach
 ```
 
 manager 布局将 `launch.py` 换成既有的 `launch_active.py`。这些入口不改变 Codex MCP 配置。前台运行可省略 `--detach`，按 Ctrl+C 停止。MVP 不安装 LaunchAgent，也不注册开机服务。
 
-服务只绑定 `127.0.0.1`；默认选择可用端口，启动回执给出 URL。可用 `--port` 指定端口。运行身份、PID、配置和服务日志在 evidence 根的 `workbench/` 下；停止命令先核对 health 中的服务名、实例 ID 和 PID，无法确认时不发信号。已有服务的项目集合和 profile 相同时复用，不同时明确报冲突。
+服务只绑定 `127.0.0.1`；启动回执给出 URL，可用 `--port` 指定端口。运行身份、PID、配置和服务日志在 evidence 根的 `workbench/` 下；停止命令先核对 health 中的服务名、实例 ID 和 PID，无法确认时不发信号。同一运行配置再次启动会复用当前进程；可选的 `--project /absolute/research-project` 只是向正在运行的工作台加入项目，不要求停止服务或换启动目录。
 
 启动时会读取已有本机 `chem-compute` 运行配置中的白名单字段（任务库 DSN/schema、evidence、PGPASSFILE 和引擎后端），同时尊重显式 shell 环境和 profile 的覆盖；读取普通配置文件不要求 Codex/MCP 进程在线。模型 API key 和其他插件凭据不导入。这样现有 MCP 使用 PostgreSQL 时，工作台也使用同一任务 authority，不静默另开 SQLite。没有该配置的电脑可用 `--profile` JSON 的 `environment` 提供相同白名单设置，或直接设置相应环境变量。开发隔离验证可用 `--no-host-profile` 禁用本机配置继承。
 
 服务实例同时核对产品运行版本；升级后不能误复用仍加载旧代码的进程。项目目录身份保存在原 authority 中，停止后把目录替换成同名新目录会被拒绝关联旧任务，需为新项目使用独立路径。
+
+## 多项目与多个 Agent 会话
+
+首页是“全部项目”及跨项目任务总览。Agent 在同一任务 authority 中使用新项目后，工作台会自动发现并更新列表；不需要 Agent 向网页发送消息，也不依赖聊天 ID、Codex 在线或工作台由该会话启动。多个会话使用同一路径时汇合到同一项目，不同路径下同名项目按完整路径区分；相同任务名在不同项目中分别显示。
+
+在网页中进入项目后，文件、结构、参数和任务都作用于该项目。切换项目或返回总览保留每个已打开项目的浏览器草稿，不重建编辑器或静默保存。任务总览读取已有状态记录，不因刷新首页而提交计算、取消作业或查询全集群。
+
+同一项目内，各任务沿用自己绑定的引擎、目标、资源与授权范围。最新任务或网页选中的项目默认配置用于准备后续任务，已有任务的查看、回收和取消继续使用各自的记录。
+
+尚未有计算记录的已有项目，可在网页“添加项目”输入本机绝对目录。空工作台也能正常打开。添加只登记目录并连接原文件与任务 authority；不复制工程、不新建平行任务库。项目目录不可访问、已移走或身份改变时，列表显示具体不可用状态，其他项目继续可用。
+
+自动发现读取配置中的 PostgreSQL authority，或本机已配置 evidence 下的 SQLite authority。SQLite 只检查既有 `daily-tasks/authority.sqlite3` 与 `projects/<id>/daily-tasks/authority.sqlite3` 布局，不扫描整块磁盘。不在该任务库或配置 evidence 中的目录须添加一次；不同数据库或独立隔离环境不会被当作同一任务库。无本机配置时，先显式设置仓库外的 `CHEM_COMPUTE_EVIDENCE_ROOT` 及适用任务库参数。
 
 ## 文件、结构与参数
 

@@ -25,6 +25,8 @@ const checkpoints = new Map();
 let raceOnMetadata = false;
 let delaySaveOnce = false;
 let releaseSave = null;
+let hubOutage = false;
+let hubAuthorityOutage = false;
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const now = () => new Date().toISOString();
 const projects = [projectId, secondProjectId].map((id, index) => ({ id, name: `隔离集成项目 ${index + 1}`, root: `/stage-0-memory-mock/project-${index + 1}`, engines: ["vasp", "gaussian"], capabilities: { task_actions: ["check", "prepare", "submit", "status", "logs", "collect", "analyze", "reconcile", "recover"] } }));
@@ -50,7 +52,8 @@ const server = http.createServer(async (request, response) => {
     requestLog.push({ method: request.method, path: url.pathname + url.search, body: payload });
     if (["/api/events", "/events"].includes(url.pathname)) { response.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" }); response.write(": connected\n\n"); sse.add(response); request.on("close", () => sse.delete(response)); return; }
     if (["/api/health", "/health"].includes(url.pathname)) return json(response, { status: "ok" });
-    if (url.pathname === "/api/projects") return json(response, { projects });
+    if (url.pathname === "/api/projects") return hubOutage ? json(response, { error: "deliberate_hub_outage" }, 503) : hubAuthorityOutage ? json(response, { projects: [], catalog_errors: [{ source: "postgresql", error: "catalog_authority_unavailable" }] }) : json(response, { projects });
+    if (url.pathname === "/api/tasks") return hubOutage ? json(response, { error: "deliberate_hub_outage" }, 503) : hubAuthorityOutage ? json(response, { tasks: [], project_errors: [{ source: "postgresql", error: "catalog_authority_unavailable" }] }) : json(response, { tasks: [...projects.map(project => ({ ...task, project_id: project.id, project_name: project.name, project_root: project.root })), { task_id: "local-prepared", title: "正常本地准备", status: "prepared", engine: "gaussian", job_ids: [], stale: true, scheduler: { state: "Not provided", observed_at: null, stale: true }, project_id: projectId, project_name: projects[0].name, project_root: projects[0].root }], project_errors: [] });
     if (url.pathname === "/projects") return json(response, { schema_version: "chem_compute.ops.workbench_projects.v1", default_project: projectId, projects: projects.map(project => ({ project_id: project.id, title: project.name })) });
     if (url.pathname === "/projection.json") return json(response, { schema_version: "chem_compute.ops.research_workbench.v1", workspace_id: projectId, title: "阶段0已有结果组件", projection_state: "live", result_state: "unavailable", qualification_ceiling: "not_evaluated", updated_at: now(), tasks: [{ task_id: task.task_id, title: task.title, status: "running", stages: [] }], raw_results: [], figures: [], structures: [], energy_path: [], energy_series: [], blockers: [], warnings: [] });
     if (url.pathname.startsWith("/api/operations/")) return json(response, { operation_id: "fixture-op", status: "completed", result: { stage_0_mock: true } });
@@ -144,7 +147,7 @@ async function run() {
     const text = args.join(" ") || msg.text();
     // The deliberate CAS-race response is expected to surface as a network
     // resource error in Chrome; application/runtime errors remain failures.
-    if (/Failed to load resource.*(?:409|404)/.test(text)) return;
+    if (/Failed to load resource.*(?:409|404)/.test(text) || /Failed to load resource.*503/.test(text) && /\/api\/(projects|tasks)$/.test(msg.location().url)) return;
     if (!errors.includes(text)) errors.push(text);
   });
   await page.route("**/*", route => {
@@ -154,6 +157,19 @@ async function run() {
   });
   try {
     await page.goto(origin);
+    await page.locator(".wb-hub").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelectorAll(".wb-hub-task").length === 3);
+    assert.equal(await page.locator('.wb-hub-task[data-task-id="ui-fixture"]').count(), 2, "same task ID is scoped to each project in the hub");
+    const preparedCard = page.locator('.wb-hub-task[data-task-id="local-prepared"]');
+    assert.match(await preparedCard.innerText(), /尚未提交 \/ 尚无调度器采样/);
+    assert.equal(await preparedCard.locator(".wb-hub-attention").count(), 0, "no scheduler sample is normal before submission, not an expired-job alert");
+    await page.getByRole("button", { name: "记录为运行中 2", exact: true }).click();
+    assert.match(await page.locator(".wb-hub-task").first().innerText(), /00:00:03/);
+    assert.match(await page.locator(".wb-hub-task").first().innerText(), /mock scheduler/);
+    await page.getByRole("button", { name: "记录为失败 0", exact: true }).click();
+    assert.equal(await page.locator(".wb-hub-task").count(), 0);
+    await page.getByRole("button", { name: "全部任务 3", exact: true }).click();
+    await page.getByLabel("当前项目").selectOption(projectId);
     await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "notes.txt" }).dblclick();
     const editor = page.locator(".cm-content:visible"); await editor.waitFor();
     await page.waitForFunction(() => document.querySelector(".wb-file-status")?.title.includes("SHA-256"));
@@ -183,6 +199,26 @@ async function run() {
     await page.locator(".jp-Dialog button").last().click();
 
     // Switching projects and receiving SSE must preserve the original dirty buffer.
+    hubOutage = true;
+    await page.getByRole("button", { name: "全部项目 / 任务总览", exact: true }).click();
+    await page.getByRole("button", { name: "刷新总览", exact: true }).click();
+    await page.getByText(/读取未完成，保留上次总览/).waitFor();
+    assert.equal(await page.locator(".wb-hub-task").count(), 3);
+    hubOutage = false;
+    hubAuthorityOutage = true;
+    await page.getByRole("button", { name: "刷新总览", exact: true }).click();
+    await page.locator(".wb-hub-status").filter({ hasText: "catalog_authority_unavailable" }).waitFor();
+    assert.equal(await page.locator(".wb-hub-task").count(), 3, "HTTP 200 with catalog_errors preserves the last known tasks");
+    assert.match(await page.locator(".wb-hub-status").innerText(), /postgresql/);
+    assert.doesNotMatch(await page.locator(".wb-hub-errors").innerText(), /undefined/);
+    const unavailableStartup = await context.newPage();
+    unavailableStartup.on("pageerror", error => errors.push(error.stack));
+    await unavailableStartup.goto(origin);
+    await unavailableStartup.locator(".wb-hub-status").filter({ hasText: "catalog_authority_unavailable" }).waitFor();
+    assert.match(await unavailableStartup.locator(".wb-hub-empty").innerText(), /尚不能确定项目或任务是否为空/);
+    assert.doesNotMatch(await unavailableStartup.locator(".wb-hub").innerText(), /尚未发现项目/);
+    await unavailableStartup.close();
+    hubAuthorityOutage = false;
     await page.getByLabel("当前项目").selectOption(secondProjectId);
     await page.getByLabel("当前项目").selectOption(projectId);
     assert.match(await editor.innerText(), /browser draft kept on conflict/);
@@ -347,7 +383,7 @@ async function run() {
     assert.equal(errors.length, 0, errors.slice(0, 3).join("\n\n"));
     const manifest = JSON.parse(fs.readFileSync(path.join(root, "workbench-assets", "asset-manifest.json")));
     for (const filename of manifest.files) assert.equal(sha(fs.readFileSync(path.join(root, filename))), manifest.sha256[filename], filename);
-    const summary = { stage: "0", scope: "mock UI adapter integration only; no scientific or remote execution claim", assertions: ["real upstream Jupyter FileBrowser/FileEditor mounted", "explicit save writes canonical API", "GET-to-PUT race preserves original document base SHA-256 and dirty buffer", "typing while HTTP save is pending remains dirty after receipt", "SSE/project switch preserve dirty buffers", "disk/buffer comparison", "native duplicate/rename/download/delete/upload/SaveAs commands", "checkpoint create/restore keeps browser buffer until explicit reload", "native WEAS UI mounted; cell edit/save/undo/redo across repeated source hashes and site aliases", "parameter unknown text preserved", "task operation handle/result pane loaded", "recover selects original or collected final geometry; cancel and advanced mode preserved", "all runtime requests same-origin; no kernel/session/translation/CDN", "all static asset hashes verified"], request_count: networks.length, asset_count: manifest.files.length, bytes: manifest.files.reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0), forbidden_requests: forbidden, errors };
+    const summary = { stage: "0", scope: "mock UI adapter integration only; no scientific or remote execution claim", assertions: ["default project hub groups identical task IDs by project", "recorded scheduler filters retain exact source and elapsed fields", "prepared task without a job/sample has no expired-observation alert", "HTTP outage preserves hub cards and dirty editor", "HTTP 200 authority errors preserve prior catalog/tasks and first startup is not empty success", "real upstream Jupyter FileBrowser/FileEditor mounted", "explicit save writes canonical API", "GET-to-PUT race preserves original document base SHA-256 and dirty buffer", "typing while HTTP save is pending remains dirty after receipt", "SSE/project switch preserve dirty buffers", "disk/buffer comparison", "native duplicate/rename/download/delete/upload/SaveAs commands", "checkpoint create/restore keeps browser buffer until explicit reload", "native WEAS UI mounted; cell edit/save/undo/redo across repeated source hashes and site aliases", "parameter unknown text preserved", "task operation handle/result pane loaded", "recover selects original or collected final geometry; cancel and advanced mode preserved", "all runtime requests same-origin; no kernel/session/translation/CDN", "all static asset hashes verified"], request_count: networks.length, asset_count: manifest.files.length, bytes: manifest.files.reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0), forbidden_requests: forbidden, errors };
     fs.writeFileSync(path.join(evidence, "integration-result.json"), JSON.stringify(summary, null, 2));
     fs.writeFileSync(path.join(evidence, "network-requests.json"), JSON.stringify(networks, null, 2));
     fs.writeFileSync(path.join(evidence, "api-requests.json"), JSON.stringify(requestLog, null, 2));

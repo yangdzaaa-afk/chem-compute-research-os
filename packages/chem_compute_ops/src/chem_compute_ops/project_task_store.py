@@ -698,6 +698,8 @@ def _persist_task_authority(
     key = _task_authority_key(arguments)
     store = _task_authority_store(arguments)
     payload = _authority_payload(record)
+    context = configured_authorization_context(arguments)
+    payload["project_evidence_root"] = str(context["evidence_root"])
     current = store.read(key)
     current_event_ns = int((current.payload if current else {}).get("event_recorded_at_ns") or 0)
     candidate_event_ns = int(payload.get("event_recorded_at_ns") or 0)
@@ -732,7 +734,21 @@ def _persist_task_authority(
         )
     if receipt.status.value == "conflict":
         raise ValueError("task_authority_revision_conflict")
-    return {"status": receipt.status.value, "revision": receipt.current_revision}
+    persisted = {"status": receipt.status.value, "revision": receipt.current_revision}
+    try:
+        from chem_compute_ops.workbench_catalog import register_project
+
+        register_project(
+            store, Path(context["project_root"]), Path(context["evidence_root"]),
+            source="task_authority",
+        )
+        persisted["catalog_status"] = "registered"
+    except Exception:
+        # Task/remote effects are already durable. Location metadata cannot
+        # turn a successful submission into a failure or provoke a retry.
+        persisted["catalog_status"] = "pending"
+        persisted["catalog_warning"] = "project_catalog_registration_pending"
+    return persisted
 
 
 def read_task_authority(arguments: JsonDict) -> JsonDict | None:
@@ -973,6 +989,7 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
     directory, project = task_directory(arguments)
     directory.mkdir(parents=True, exist_ok=True)
     previous = latest_task(arguments) or {}
+    returned_result = result
     result = stored_result(result)
     if "failure_diagnosis" in result:
         result["failure_diagnosis"] = _safe_failure_diagnosis(
@@ -1353,10 +1370,19 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
             record["last_repeated_at_ns"] = time.time_ns()
     # The first database event is self-contained even when upgrading a legacy task.
     old = previous if (read_task_authority(arguments) or {}).get("payload", {}).get("record") else {}
-    _persist_task_authority(
+    authority_receipt = _persist_task_authority(
         arguments, record, retain_history=meaningful,
         history_payload=task_event(record, old) if meaningful else None,
     )
+    if authority_receipt.get("catalog_warning"):
+        warnings = returned_result.get("warnings")
+        if not isinstance(warnings, list):
+            if isinstance(warnings, tuple):
+                warnings = list(warnings)
+            else:
+                warnings = [] if warnings is None else [warnings]
+            returned_result["warnings"] = warnings
+        warnings.append(authority_receipt["catalog_warning"])
     return task_record_ref(record)
 
 

@@ -1,8 +1,10 @@
 # Local Research Workbench
 
 本目录包含可独立运行的**本地项目工作台**及既有只读结果区。项目入口是
-`workbench.html`，由 `chem-compute workbench start --project <项目绝对路径>`
-启动的 loopback 服务提供；重复 `--project` 可登记多个明确项目。工作台进程独立于
+`workbench.html`，由 `chem-compute workbench start --detach`
+启动的 loopback 服务提供；不必指定项目。首页汇总现有任务库中的项目和任务，
+Agent 使用新项目后自动出现在列表；网页也可添加尚无任务的本机目录。可选
+`--project` 用于向已运行的入口追加目录，不要求重启。工作台进程独立于
 Codex、MCP 和浏览器，日常操作不调用模型。安装副本携带已构建资源，运行时不需要
 Node/npm 或公网。
 
@@ -34,6 +36,8 @@ Plotly 与 3Dmol 均为随包本地资源。`/results/index.html?project=<id>&ta
 外置 evidence 和该 evidence 下的隔离测试项目时执行真实本地 UI 验收，不提交远端作业。
 版本、少量 adapter 修正、构建与完整版权说明见 [THIRD_PARTY.md](./THIRD_PARTY.md)，
 发布文件与 hash 以 `workbench-assets/asset-manifest.json` 为准。
+
+## Legacy read-only projection entry
 
 The existing result page remains a read-only projection. For a real read-only
 projection, start the bundled loopback service from the repository root:

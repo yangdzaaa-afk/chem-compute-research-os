@@ -10,8 +10,10 @@ import hashlib
 import json
 import os
 import threading
+import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -27,6 +29,7 @@ from chem_compute_core.durable_state import (
 
 OPERATION_SCOPE = "workbench_operation"
 OPERATION_SCHEMA = "chem_compute.workbench.operation.v1"
+_MOUNT_RETRY_SECONDS = 30.0
 TASK_ACTIONS = frozenset(
     {
         "check",
@@ -71,7 +74,7 @@ class WorkbenchProject:
 
     def assert_identity(self) -> None:
         stat = self.root.stat()
-        if not self.root.is_dir() or (stat.st_dev, stat.st_ino) != self.directory_identity:
+        if self.root.is_symlink() or not self.root.is_dir() or (stat.st_dev, stat.st_ino) != self.directory_identity:
             raise ValueError("project_directory_identity_changed")
 
     def summary(self) -> dict[str, Any]:
@@ -161,13 +164,25 @@ class WorkbenchService:
         monitor_seconds: float = 30.0,
         monitor_deadline_seconds: float = 86400.0,
         runtime_identity: str = "unversioned",
+        project_factory: Callable[[dict[str, Any]], WorkbenchProject] | None = None,
+        project_discovery: Callable[[], list[dict[str, Any]]] | None = None,
+        project_discovery_errors: list[dict[str, str]] | None = None,
+        discovery_seconds: float = 4.0,
     ) -> None:
-        if not projects or len(projects) > 32:
-            raise ValueError("workbench_requires_1_to_32_projects")
+        self._registry_lock = threading.RLock()
+        self._mount_lock = threading.RLock()
         self.projects = {project.id: project for project in projects}
         if len(self.projects) != len(projects):
             raise ValueError("duplicate_workbench_project")
         self.operations = {key: OperationStore(stores[key], key) for key in self.projects}
+        self._catalog_rows = {project.id: self._project_row(project) for project in projects}
+        self._mount_failures: dict[str, tuple[str, str, float]] = {}
+        self.catalog_errors: list[dict[str, str]] = []
+        self.project_factory = project_factory
+        self.project_discovery = project_discovery
+        self._discovery_errors = project_discovery_errors
+        self.discovery_seconds = min(5.0, max(3.0, discovery_seconds))
+        self._last_discovery = 0.0
         self.evidence_root = evidence_root.resolve(strict=True)
         self.static_root = static_root.resolve(strict=True)
         self.instance_id = instance_id or uuid.uuid4().hex
@@ -188,12 +203,206 @@ class WorkbenchService:
         self.heartbeat_at = self.started_at
 
     def project(self, project_id: str) -> WorkbenchProject:
-        try:
-            project = self.projects[project_id]
-        except KeyError:
-            raise KeyError("unknown_project") from None
+        with self._registry_lock:
+            try:
+                project = self.projects[project_id]
+            except KeyError:
+                raise KeyError("unknown_project") from None
         project.assert_identity()
         return project
+
+    def project_snapshot(self) -> tuple[WorkbenchProject, ...]:
+        with self._registry_lock:
+            return tuple(self.projects.values())
+
+    def operation_snapshot(self) -> tuple[OperationStore, ...]:
+        with self._registry_lock:
+            return tuple(self.operations.values())
+
+    def default_project_id(self) -> str | None:
+        for project in self.project_snapshot():
+            try:
+                with self._registry_lock:
+                    if self._catalog_rows.get(project.id, {}).get("availability") != "available":
+                        continue
+                project.assert_identity()
+                return project.id
+            except (OSError, ValueError):
+                continue
+        return None
+
+    @staticmethod
+    def _project_row(project: WorkbenchProject) -> dict[str, Any]:
+        return {"id": project.id, "project_id": project.id, "root": str(project.root),
+                "project_root": str(project.root), "name": project.root.name,
+                "evidence_root": str(getattr(project.application, "authority_context", {}).get(
+                    "evidence_root", getattr(project.files, "evidence_root", ""))),
+                "availability": "available", "error": None,
+                "directory_identity": {"project_root": str(project.root),
+                    "device": project.directory_identity[0], "inode": project.directory_identity[1]}}
+
+    def add_project(self, path: str) -> dict[str, Any]:
+        """Mount one explicitly selected local directory in the running hub."""
+        if self.project_factory is None:
+            raise ValueError("workbench_project_factory_unavailable")
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("project_path_required")
+        declared = Path(path).expanduser()
+        if not declared.is_absolute() or declared.is_symlink() or not declared.is_dir():
+            raise ValueError("project_path_requires_existing_local_directory")
+        root = declared.resolve(strict=True)
+        project_id = "project." + hashlib.sha256(str(root).encode()).hexdigest()[:24]
+        with self._mount_lock:
+            self.discover_projects()
+            with self._registry_lock:
+                current = self.projects.get(project_id)
+                known = self._catalog_rows.get(project_id)
+            if current:
+                current.assert_identity()
+                return {"status": "already_mounted", "project_id": current.id,
+                        "project": self.project_summary(current.id)}
+            if known and known.get("availability") != "available":
+                raise ValueError(str(known.get("error") or "project_directory_unavailable"))
+            row = known or {"root": str(root), "project_root": str(root),
+                            "availability": "available"}
+            mounted = self._mount_project(row, register=True)
+            return {"status": "added", "project_id": mounted.id,
+                    "project": self.project_summary(mounted.id)}
+
+    def _mount_project(self, row: dict[str, Any], *, register: bool = False) -> WorkbenchProject:
+        with self._mount_lock:
+            root = Path(row.get("root") or row["project_root"])
+            project_id = "project." + hashlib.sha256(str(root).encode()).hexdigest()[:24]
+            with self._registry_lock:
+                current = self.projects.get(project_id)
+            if current is not None:
+                current.assert_identity()
+                return current
+            if row.get("availability", "available") != "available":
+                raise ValueError(str(row.get("error") or "project_directory_unavailable"))
+            from .project_identity import assert_project_directory
+
+            if row.get("directory_identity"):
+                assert_project_directory(root, row["directory_identity"])
+            project = self.project_factory(row)
+            project.assert_identity()
+            backend = project.application.durable_store
+            mounted_row = {**row, **self._project_row(project)}
+            if register:
+                from .workbench_catalog import register_project
+
+                mounted_row = register_project(backend, project.root,
+                    Path(project.application.authority_context["evidence_root"]))
+            operation = OperationStore(backend, project.id)
+            with self._registry_lock:
+                self.projects[project.id] = project
+                self.operations[project.id] = operation
+                self._catalog_rows[project.id] = mounted_row
+            try:
+                from .workbench_configuration import restore_profile
+
+                restore_profile(self, project)
+                if self._worker is not None:
+                    operation.recover()
+                    project.files.reconcile()
+            except Exception:
+                with self._registry_lock:
+                    self.projects.pop(project.id, None)
+                    self.operations.pop(project.id, None)
+                raise
+            self.emit("projects.updated", {"project_ids": sorted(item.id for item in self.project_snapshot())})
+            return project
+
+    def discover_projects(self) -> None:
+        """Read the existing catalog/authority; never crawl project directories."""
+        if self.project_discovery is None:
+            return
+        with self._mount_lock:
+            try:
+                rows = self.project_discovery()
+            except Exception as exc:
+                self.catalog_errors = [{"error": str(exc)[:300]}]
+                self._last_discovery = time.monotonic()
+                self.emit("catalog.error", self.catalog_errors[0])
+                return
+            self.catalog_errors = list(self._discovery_errors or [])
+            before = self.project_summaries()
+            for row in rows:
+                project_id = row["project_id"]
+                with self._registry_lock:
+                    self._catalog_rows[project_id] = dict(row)
+                if row.get("availability") != "available":
+                    continue
+                signature = json.dumps({key: row.get(key) for key in
+                    ("root", "evidence_root", "directory_identity")}, sort_keys=True)
+                previous_failure = self._mount_failures.get(project_id)
+                if (previous_failure and previous_failure[0] == signature
+                    and time.monotonic() < previous_failure[2]):
+                    with self._registry_lock:
+                        self._catalog_rows[project_id].update(availability="unavailable", error=previous_failure[1])
+                    continue
+                try:
+                    self._mount_project(row)
+                    self._mount_failures.pop(project_id, None)
+                except Exception as exc:
+                    self._mount_failures[project_id] = (signature, str(exc)[:300],
+                        time.monotonic() + _MOUNT_RETRY_SECONDS)
+                    with self._registry_lock:
+                        self._catalog_rows[project_id] = {**row, "availability": "unavailable",
+                                                          "error": str(exc)[:300]}
+            if before != self.project_summaries():
+                self.emit("projects.updated", {"project_ids": [row["project_id"] for row in self.project_summaries()]})
+            self._last_discovery = time.monotonic()
+
+    def project_summary(self, project_id: str) -> dict[str, Any]:
+        with self._registry_lock:
+            row = dict(self._catalog_rows[project_id])
+            project = self.projects.get(project_id)
+        if project is not None and row.get("availability") == "available":
+            try:
+                project.assert_identity()
+                row.update(project.summary(), availability="available", error=None)
+            except (OSError, ValueError) as exc:
+                row.update(availability="unavailable", error=str(exc)[:300])
+        row.setdefault("project_id", row.get("id"))
+        row.setdefault("project_root", row.get("root"))
+        # Original evidence roots stay in server composition, not in the UI.
+        row.pop("evidence_root", None)
+        row.pop("directory_identity", None)
+        return row
+
+    def project_summaries(self) -> list[dict[str, Any]]:
+        with self._registry_lock:
+            identifiers = tuple(self._catalog_rows)
+        return [self.project_summary(project_id) for project_id in identifiers]
+
+    def task_overview(self, *, limit_per_project: int = 10000) -> dict[str, Any]:
+        """Project stored authority fields without source hashing or remote reads."""
+        rows, errors = [], list(self.catalog_errors)
+        for item in self.project_summaries():
+            project_id = item["project_id"]
+            if item["availability"] != "available":
+                errors.append({"project_id": project_id, "project_root": item["root"], "error": item.get("error")})
+                continue
+            try:
+                project = self.project(project_id)
+                store = self.operations[project_id].store
+                prefix = hashlib.sha256(str(project.root).encode()).hexdigest() + ":"
+                entries = _authority_task_entries(store, prefix, limit_per_project)
+                for entry in entries:
+                    row = _task_overview_row(entry.payload, entry.recorded_at.isoformat(), self.monitor_seconds)
+                    if row is not None:
+                        monitor = store.read(DurableStateKey(scope="workbench_monitor",
+                            entity_id=project_id + ":" + row["task_id"]))
+                        if monitor is not None:
+                            row["monitor"] = dict(monitor.payload)
+                        rows.append({**row, "project_id": project_id, "project_name": item["name"],
+                                     "project_root": str(project.root)})
+            except Exception as exc:
+                errors.append({"project_id": project_id, "project_root": item["root"], "error": str(exc)[:300]})
+        rows.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
+        return {"schema_version": "chem_compute.ops.workbench_tasks.v1", "tasks": rows,
+                "project_errors": errors, "observed_at": utc_now()}
 
     def emit(self, event: str, data: dict[str, Any]) -> None:
         with self._event_lock:
@@ -229,7 +438,7 @@ class WorkbenchService:
             "pid": os.getpid(),
             "heartbeat_at": self.heartbeat_at,
             "status": "stopping" if self._stop.is_set() else "ok",
-            "project_ids": sorted(self.projects),
+            "project_ids": sorted(project.id for project in self.project_snapshot()),
             "model_calls": False,
         }
 
@@ -265,8 +474,17 @@ class WorkbenchService:
                 "mlip": "manifest_path",
             }.get(engine, "input_file")
             supplied.setdefault(field, supplied.pop("input_path"))
+        defaults = dict(project.defaults)
+        task_reader = getattr(project.application, "task", None)
+        if supplied.get("task_id") and callable(task_reader):
+            record = task_reader(str(supplied["task_id"]))
+            if record:
+                from .project_task_store import CONTEXT_FIELDS
+
+                defaults = {**{key: value for key, value in defaults.items() if key not in CONTEXT_FIELDS},
+                    **dict.fromkeys(CONTEXT_FIELDS), **record.get("context", {})}
         arguments = {
-            **project.defaults,
+            **defaults,
             **supplied,
             "project_root": str(project.root),
             "background_monitor": False,
@@ -305,6 +523,7 @@ class WorkbenchService:
     def call(
         self, project: WorkbenchProject, action: str, supplied: dict[str, Any]
     ) -> dict[str, Any]:
+        project.assert_identity()
         arguments = self.arguments(project, supplied)
         return project.application.call(action, arguments)
 
@@ -371,10 +590,15 @@ class WorkbenchService:
     def start(self) -> None:
         if self._worker:
             return
-        for store in self.operations.values():
+        self.discover_projects()
+        for store in self.operation_snapshot():
             store.recover()
-        for project in self.projects.values():
-            project.files.reconcile()
+        for project in self.project_snapshot():
+            try:
+                project.assert_identity()
+                project.files.reconcile()
+            except (OSError, ValueError) as exc:
+                self.emit("project.error", {"project_id": project.id, "code": str(exc)[:300]})
         self._worker = threading.Thread(target=self._watch, name="workbench-observer", daemon=True)
         self._worker.start()
         self._monitor_worker = threading.Thread(
@@ -386,7 +610,12 @@ class WorkbenchService:
         snapshots: dict[str, dict[str, Any]] = {}
         while not self._stop.is_set():
             self.heartbeat_at = utc_now()
-            for project in self.projects.values():
+            if time.monotonic() - self._last_discovery >= self.discovery_seconds:
+                try:
+                    self.discover_projects()
+                except Exception as exc:
+                    self.emit("catalog.error", {"code": str(exc)[:300]})
+            for project in self.project_snapshot():
                 try:
                     project.assert_identity()
                     snapshot = project.files.snapshot()
@@ -426,6 +655,75 @@ class WorkbenchService:
             self._monitor_worker.join(timeout=5)
         # Accepted actions outlive browser connections and finish before clean shutdown.
         self._executor.shutdown(wait=True, cancel_futures=False)
+
+
+def _task_overview_row(payload: dict[str, Any], recorded_at: str, monitor_seconds: float) -> dict[str, Any] | None:
+    """Keep the response small; no input, output, parser-array or log hydration."""
+    record = payload.get("record") if isinstance(payload.get("record"), dict) else payload
+    task_id = record.get("task_id") or payload.get("task_id")
+    if not task_id:
+        return None
+    context = record.get("context") or {}
+    observation = record.get("last_observation") or {}
+    jobs = record.get("job_ids") or []
+    first = str(jobs[0]) if jobs else None
+    raw_job = (observation.get("scheduler") or {}).get("jobs", {}).get("lookup_by_job", {}).get(first) or {}
+    resources = (observation.get("scheduler_resources") or record.get("scheduler_resources") or {}).get(first) or {}
+    times = resources.get("time") or {}
+    observed_at = observation.get("observed_at")
+    try:
+        stale = not observed_at or (datetime.now(UTC) - datetime.fromisoformat(observed_at)).total_seconds() > max(90, monitor_seconds * 3)
+    except (ValueError, TypeError):
+        stale = True
+    stage = record.get("lifecycle_stage") or record.get("stage") or record.get("status") or "unknown"
+    state = raw_job.get("JobState") or "Not provided"
+    return {"task_id": str(task_id), "title": context.get("display_name") or str(task_id),
+            "engine": context.get("engine") or record.get("engine"), "backend": context.get("backend"),
+            "target": context.get("target"), "task_family": context.get("task_family"),
+            "status": record.get("status") or stage, "stage": stage, "task_phase": stage,
+            "job_ids": jobs, "job_id": first, "input_revision": record.get("input_revision"),
+            "calculation_id": record.get("calculation_id") or payload.get("calculation_id"),
+            "updated_at": recorded_at, "observed_at": observed_at, "stale": stale,
+            "state_source": "recorded_task_authority", "recorded_state": stage,
+            "submission_uncertain": bool(record.get("submission_uncertain")),
+            "scientific_qualification_passed": record.get("scientific_qualification_passed") is True,
+            "scientific_qualification": record.get("qualification_ceiling") or "not_qualified",
+            "blockers": list(record.get("blockers") or []),
+            "scheduler": {"state": state, "job_id": first, "cluster": context.get("target"),
+                "observed_at": observed_at, "stale": stale, "source": "recorded_observation",
+                "partition": raw_job.get("Partition") or "Not provided", "nodes": raw_job.get("NodeList") or "Not provided",
+                "requested": resources.get("requested") or context.get("resources") or "Not provided",
+                "allocated": resources.get("allocated") or "Not provided",
+                "observed_usage": resources.get("observed_usage") or "Not provided",
+                "elapsed": times.get("elapsed") or "Not provided", "submit_time": times.get("submit_utc"),
+                "start_time": times.get("start_utc"), "end_time": times.get("end_utc"),
+                "time_limit": times.get("time_limit") or "Not provided", "reason": raw_job.get("Reason") or "Not provided",
+                "exit_code": raw_job.get("ExitCode") or "Not provided"}}
+
+
+def _authority_task_entries(store, prefix: str, limit: int):
+    reader = getattr(store, "read_scope_page", None)
+    if reader is None:
+        yield from store.read_scope("daily_task", entity_prefix=prefix, limit=limit)
+        return
+    after, count = prefix, 0
+    while True:
+        page = reader("daily_task", after_entity_id=after, limit=500)
+        if not page:
+            return
+        for record in page:
+            identifier = record.key.entity_id
+            if not identifier.startswith(prefix):
+                return
+            if identifier <= after:
+                raise ValueError("task_authority_page_invalid")
+            if count >= limit:
+                raise ValueError("project_task_overview_truncated_at_" + str(limit))
+            yield record
+            after = identifier
+            count += 1
+        if len(page) < 500:
+            return
 
 
 def sse_encode(event: dict[str, Any]) -> str:

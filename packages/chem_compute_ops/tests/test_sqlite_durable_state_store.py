@@ -155,3 +155,30 @@ def test_scope_prefix_is_literal_and_truncation_is_explicit(tmp_path) -> None:
     ]
     with pytest.raises(ValueError, match="limit exceeded"):
         store.read_scope("daily", entity_prefix="a_b:", limit=1)
+
+
+def test_scope_pages_use_stable_cursor_across_connections(tmp_path) -> None:
+    path = tmp_path / "pages.sqlite3"
+    writer = ops.SqliteDurableStateStore(database_path=path)
+    for entity in ("a:1", "a:2", "b:3"):
+        writer.compare_and_set(
+            core.DurableStateWriteRequest(
+                key=core.DurableStateKey(scope="daily", entity_id=entity),
+                schema_ref="test.scope.v1",
+                expected_revision=0,
+                payload={"entity": entity},
+                recorded_at=NOW,
+            )
+        )
+    reader = ops.SqliteDurableStateStore(database_path=path, read_only=True)
+    first = reader.read_scope_page("daily", limit=2)
+    assert [record.key.entity_id for record in first] == ["a:1", "a:2"]
+    second = reader.read_scope_page("daily", after_entity_id=first[-1].key.entity_id, limit=2)
+    assert [record.key.entity_id for record in second] == ["b:3"]
+    assert reader.read_scope_page("daily", after_entity_id="b:3", limit=2) == []
+    assert reader.read_scope_page("other") == []
+    for limit in (0, 1001, True):
+        with pytest.raises(ValueError, match="page limit invalid"):
+            reader.read_scope_page("daily", limit=limit)
+    with pytest.raises(ValueError, match="normalized"):
+        reader.read_scope_page("daily", after_entity_id="bad\n")

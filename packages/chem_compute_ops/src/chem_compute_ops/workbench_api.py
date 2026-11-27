@@ -37,22 +37,31 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
     async def health(_request: Request) -> Response:
         return JSONResponse(service.health())
 
-    async def projects(_request: Request) -> Response:
+    async def projects(request: Request) -> Response:
+        if request.method == "POST":
+            payload = await _body(request)
+            if set(payload) != {"path"}:
+                raise ValueError("project_path_required")
+            result = await run_in_threadpool(service.add_project, payload["path"])
+            return JSONResponse(result, status_code=201 if result["status"] == "added" else 200)
         items = []
         from .workbench_projection import workbench_projection_path
 
-        for project in service.projects.values():
+        for row in service.project_summaries():
             item = {
-                **project.summary(),
-                "project_id": project.id,
-                "title": project.root.name,
+                **row,
+                "title": row["name"],
                 "status": "unavailable",
                 "empty": True,
                 "running_tasks": None,
                 "attention_tasks": None,
                 "stale": True,
             }
+            if row["availability"] != "available":
+                items.append(item)
+                continue
             try:
+                project = service.project(row["project_id"])
                 snapshot = await run_in_threadpool(
                     ProjectionFileStore(workbench_projection_path(project.root)).read
                 )
@@ -67,16 +76,21 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
                     ),
                     attention_tasks=sum(task.needs_attention for task in view.tasks),
                 )
-            except (ProjectionReadError, OSError):
+            except (ProjectionReadError, OSError, ValueError, KeyError):
                 pass
             items.append(item)
         return JSONResponse(
             {
                 "projects": items,
                 "schema_version": "chem_compute.ops.workbench_projects.v1",
-                "default_project": next(iter(service.projects)),
+                "default_project": service.default_project_id(),
+                "observed_at": datetime.now(UTC).isoformat(),
+                "catalog_errors": list(service.catalog_errors),
             }
         )
+
+    async def task_overview(_request: Request) -> Response:
+        return JSONResponse(await run_in_threadpool(service.task_overview))
 
     async def configuration(request: Request) -> Response:
         from .workbench_configuration import configuration_snapshot, configure_project
@@ -279,11 +293,8 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
         project_id = request.query_params.get("project_id") or request.query_params.get("project")
         if project_id is not None:
             service.project(project_id)
-        stores = (
-            [service.operations[project_id]]
-            if project_id in service.operations
-            else service.operations.values()
-        )
+        stores = (store for store in service.operation_snapshot()
+                  if project_id is None or store.project_id == project_id)
         for store in stores:
             operation = await run_in_threadpool(store.get, operation_id)
             if operation:
@@ -292,7 +303,10 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
 
     async def projection(request: Request) -> Response:
         project_id = request.path_params.get("project_id") or request.query_params.get("project")
-        project = service.project(project_id or next(iter(service.projects)))
+        selected = project_id or service.default_project_id()
+        if selected is None:
+            raise KeyError("no_project_selected")
+        project = service.project(selected)
         from .workbench_projection import workbench_projection_path
 
         snapshot = await run_in_threadpool(
@@ -304,9 +318,10 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
         from .workbench_projection import workbench_projection_path
         from .workbench_report import build_workbench_report
 
-        project = service.project(
-            request.query_params.get("project") or next(iter(service.projects))
-        )
+        selected = request.query_params.get("project") or service.default_project_id()
+        if selected is None:
+            raise KeyError("no_project_selected")
+        project = service.project(selected)
         snapshot = await run_in_threadpool(
             ProjectionFileStore(workbench_projection_path(project.root)).read
         )
@@ -370,8 +385,9 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
     routes = [
         Route("/health", health),
         Route("/api/health", health),
-        Route("/api/projects", projects),
-        Route("/projects", projects),
+        Route("/api/projects", projects, methods=["GET", "POST"]),
+        Route("/projects", projects, methods=["GET", "POST"]),
+        Route("/api/tasks", task_overview),
         Route("/report.html", report),
         Route("/figure-capabilities", figures),
         Route("/events", events),

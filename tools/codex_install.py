@@ -279,7 +279,7 @@ def install_project(
             "project_workbench_argv": [
                 sys.executable, "-I", str(installed / "launch.py"), "--cli", "workbench", "start",
             ],
-            "project_workbench_project_required": True,
+            "project_workbench_project_required": False,
             "dependency_argv": dependency_argv if report["missing_python_dependencies"] else None,
             "dependency_hint": (
                 _command(dependency_argv) if report["missing_python_dependencies"] else None

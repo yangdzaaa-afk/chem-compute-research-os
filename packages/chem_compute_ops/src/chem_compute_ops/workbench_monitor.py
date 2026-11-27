@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
@@ -36,7 +37,7 @@ def task_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
 def observe_projects(service: WorkbenchService) -> None:
     """Poll no more than sixteen known active jobs per tick; never submit/recover."""
     candidates = []
-    for project in service.projects.values():
+    for project in service.project_snapshot():
         if service._stop.is_set():
             return
         try:
@@ -127,7 +128,8 @@ def _defer_legacy_monitor(service, project, task_id: str, monitor_id: str) -> No
 def _observe(service: WorkbenchService, project: Any, task_id: str) -> None:
     store = service.operations[project.id].store
     digest = hashlib.sha256((project.id + ":" + task_id).encode()).hexdigest()
-    lock_path = service.evidence_root / ("workbench-observe-" + digest)
+    evidence = getattr(project.application, "authority_context", {}).get("evidence_root")
+    lock_path = (service.evidence_root if evidence is None else Path(evidence)) / ("workbench-observe-" + digest)
     key = DurableStateKey(scope="workbench_monitor", entity_id=project.id + ":" + task_id)
     with project_file_lock(lock_path):
         current = store.read(key)

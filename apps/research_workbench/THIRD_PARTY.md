@@ -104,3 +104,18 @@ session、kernelspec、terminal、nbconvert、Jupyter websocket 与语言包网�
 禁用，未知能力本地报错。`DocumentManager.autosave = false`；只有显式保存写磁盘。
 翻译使用本地 `nullTranslator`。SSE 刷新目录和任务 snapshot，绝不调用文档 reload
 或覆盖未保存的结构/参数草稿。跨项目切换保留各自已打开的文档与未保存内容。
+
+常驻首页通过普通 `GET /api/projects`、`GET /api/tasks` 读取动态项目目录与跨项目
+任务快照，监听 `projects.updated` 并每 4 秒补读；读目录清单不重建已经打开的
+FileBrowser/FileEditor/WEAS 工作区，也不改变活动项目、已选任务或草稿。项目选择
+显示完整父路径，task 按 project/root/task identity 区分；空目录清单显示正常添加
+入口，`POST /api/projects {path}` 添加本机已有目录，无需重启。不可用目录及旧历史
+集中在可展开区域，读取错误不能变成“空成功”。总览状态与时长/资源来自已记录 API
+字段，明确显示调度器采样时间，缺失值为 `Not provided`，总览刷新不发集群查询。
+
+`tests/hub-live.cjs` 验证实际产品页面和独立普通程序 actor：空服务正常首页、启动后
+发现 Agent 项目、同任务 ID 跨根目录区分、活动项目/同一 dirty editor 不被动态列表
+替换、切换项目保持草稿、点击跨项目任务定位、网页添加目录和目录不可用说明。只在
+`CHEM_COMPUTE_HUB_EVIDENCE` 下创建唯一 fixture，使用给定 `CHEM_COMPUTE_HUB_ACTOR`
+执行最小本地准备，不提交远端计算。已有组件集成脚本还验证总览分类和真实 API 字段
+显示，同时保留文件竞争保存与结构 Undo/Redo 回归。

@@ -142,7 +142,7 @@ class ProjectApplication:
                 return record
             full = record if "context" in record else self.task(record["task_id"]) or record
             plan = full.get("preparation_plan") or {}
-            hydrated = {**full.get("context", {}), **self.configuration}
+            hydrated = {**self.configuration, **full.get("context", {})}
             check = plan.get("check") or {}
             stale = bool(plan.get("check_id")) and (
                 not source_inputs_current(self.project_root, plan.get("source_input_identity") or {})

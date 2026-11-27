@@ -90,3 +90,22 @@ def test_scope_limit_is_bounded(store) -> None:
         store.compare_and_set(_request(key, 0, {"i": index}))
     with pytest.raises(ValueError, match="limit exceeded"):
         store.read_scope("bounded", limit=2)
+
+
+def test_scope_pages_use_stable_cursor_across_connections(store) -> None:
+    for entity in ("a:1", "a:2", "b:3"):
+        store.compare_and_set(
+            _request(DurableStateKey(scope="pages", entity_id=entity), 0, {"entity": entity})
+        )
+    reader = PostgresqlDurableStateStore(dsn=DSN, schema=store.schema, read_only=True)
+    first = reader.read_scope_page("pages", limit=2)
+    assert [record.key.entity_id for record in first] == ["a:1", "a:2"]
+    second = reader.read_scope_page("pages", after_entity_id=first[-1].key.entity_id, limit=2)
+    assert [record.key.entity_id for record in second] == ["b:3"]
+    assert reader.read_scope_page("pages", after_entity_id="b:3", limit=2) == []
+    assert reader.read_scope_page("other") == []
+    for limit in (0, 1001, True):
+        with pytest.raises(ValueError, match="page limit invalid"):
+            reader.read_scope_page("pages", limit=limit)
+    with pytest.raises(ValueError, match="normalized"):
+        reader.read_scope_page("pages", after_entity_id="bad\n")

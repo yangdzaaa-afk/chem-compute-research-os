@@ -136,7 +136,23 @@ def _process_alive(pid: Any) -> bool:
     return True
 
 
-def build_service(configuration: dict[str, Any]):
+def _add_running_project(state: dict[str, Any], root: str) -> dict[str, Any]:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request = urllib.request.Request(state["url"] + "api/projects",
+        data=json.dumps({"path": root}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with opener.open(request, timeout=30) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.load(exc).get("error", "workbench_project_add_failed")
+        except (OSError, ValueError):
+            detail = "workbench_project_add_failed"
+        raise ValueError(str(detail)) from exc
+
+
+def build_project(root: Path, *, configuration: dict[str, Any], catalog_entry: dict[str, Any] | None = None):
+    """Compose a project independently, preserving its original authority root."""
     from chem_compute_campaign.project_fields import build_project_field_registry
     from chem_compute_campaign.project_scientific import build_scientific_adapters
     from chem_compute_campaign.project_workbench import build_project_engines
@@ -144,75 +160,91 @@ def build_service(configuration: dict[str, Any]):
     from chem_compute_ops.project_execution import ProjectExecutionRuntime
     from chem_compute_ops.project_field_store import ProjectFieldStore
     from chem_compute_ops.project_file_store import ProjectFileStore
-    from chem_compute_ops.workbench_service import TASK_ACTIONS, WorkbenchProject, WorkbenchService
+    from chem_compute_ops.workbench_service import (
+        TASK_ACTIONS,
+        WorkbenchProject,
+        _authority_task_entries,
+    )
+
+    root = root.expanduser().resolve(strict=True)
+    profile = configuration.get("profile", {})
+    explicit = {
+        **profile.get("defaults", {key: value for key, value in profile.items()
+                                  if key not in {"projects", "environment"}}),
+        **profile.get("projects", {}).get(str(root), {}),
+    }
+    explicit.pop("projects", None)
+    defaults = {**explicit, "evidence_root": str((catalog_entry or {}).get("evidence_root") or configuration["evidence_root"])}
+    if (catalog_entry or {}).get("evidence_root"):
+        # Historical authorities may use an explicitly scoped flat evidence
+        # directory. Supplying its ticket root prevents re-scoping that exact
+        # recorded pointer, and ignores an unrelated machine-wide ticket root.
+        defaults["ticket_root"] = str(Path(defaults["evidence_root"]) / "authorization_tickets")
+    runtime = ProjectExecutionRuntime()
+    application = ProjectApplication(root, configuration={key: value for key, value in defaults.items()
+        if key in {"evidence_root", "ticket_root", "execution_mode"}}, engines=build_project_engines(runtime, defaults))
+    # Recover only this project's own last recorded backend defaults. A seed's
+    # selected directory never becomes a source of defaults for another root.
+    prefix = hashlib.sha256(str(root).encode()).hexdigest() + ":"
+    latest, defaults_warning = None, None
+    try:
+        for record in _authority_task_entries(application.durable_store, prefix, 10000):
+            if latest is None or record.recorded_at > latest.recorded_at:
+                latest = record
+    except ValueError as exc:
+        if not str(exc).startswith("project_task_overview_truncated_at_"):
+            raise
+        latest, defaults_warning = None, "project_defaults_history_exceeds_10000_use_explicit_profile"
+    if latest is not None:
+        context = (latest.payload.get("record") or {}).get("context") or {}
+        defaults = {**{key: context[key] for key in ("engine", "backend", "target", "remote_root", "resources") if key in context}, **defaults}
+        application.engines = build_project_engines(runtime, defaults)
+    files = ProjectFileStore(root, Path(application.authority_context["evidence_root"]),
+        durable_store=application.durable_store, is_protected=application.is_protected,
+        adapters=build_scientific_adapters())
+    return WorkbenchProject(root, files, application, defaults=defaults,
+        capabilities={"execution_modes": ["assist", "reproducible"], "engines": list(application.engines),
+            "engine_adapters": {name: getattr(port, "capabilities", {}) for name, port in application.engines.items()},
+            "remote_availability": "configured_not_probed" if defaults.get("target") else "not_configured",
+            "authority_backend": "postgresql" if getattr(application.durable_store, "dsn", None) else "sqlite",
+            "default_profile_warning": defaults_warning,
+            "task_actions": sorted(TASK_ACTIONS - {"adopt"})},
+        fields=ProjectFieldStore(files, build_project_field_registry()))
+
+
+def build_service(configuration: dict[str, Any]):
+    from chem_compute_ops.workbench_catalog import discover_projects
+    from chem_compute_ops.workbench_service import WorkbenchService
 
     evidence = Path(configuration["evidence_root"])
     os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(evidence)
-    projects = []
-    stores = {}
-    for root_string in configuration["projects"]:
-        root = Path(root_string)
-        profile = configuration.get("profile", {})
-        defaults = {
-            **profile.get(
-                "defaults",
-                {
-                    key: value
-                    for key, value in profile.items()
-                    if key not in {"projects", "environment"}
-                },
-            ),
-            **profile.get("projects", {}).get(root_string, {}),
-        }
-        defaults.pop("projects", None)
-        runtime = ProjectExecutionRuntime()
-        application = ProjectApplication(
-            root, configuration=defaults, engines=build_project_engines(runtime, defaults)
-        )
-        files = ProjectFileStore(
-            root,
-            Path(application.authority_context["evidence_root"]),
-            durable_store=application.durable_store,
-            is_protected=application.is_protected,
-            adapters=build_scientific_adapters(),
-        )
-        project = WorkbenchProject(
-            root,
-            files,
-            application,
-            defaults=defaults,
-            capabilities={
-                "execution_modes": ["assist", "reproducible"],
-                "engines": list(application.engines),
-                "engine_adapters": {
-                    name: getattr(port, "capabilities", {})
-                    for name, port in application.engines.items()
-                },
-                "remote_availability": "configured_not_probed"
-                if defaults.get("target")
-                else "not_configured",
-                "authority_backend": "postgresql"
-                if getattr(application.durable_store, "dsn", None)
-                else "sqlite",
-                "task_actions": sorted(TASK_ACTIONS - {"adopt"}),
-            },
-            fields=ProjectFieldStore(files, build_project_field_registry()),
-        )
-        projects.append(project)
-        stores[project.id] = application.durable_store
+    diagnostics = []
+
+    def discover_catalog():
+        diagnostics.clear()
+        return discover_projects(evidence, errors=diagnostics)
+
     service = WorkbenchService(
-        projects,
-        stores=stores,
+        [],
+        stores={},
         evidence_root=evidence,
         static_root=Path(configuration["static_root"]),
         instance_id=configuration["instance_id"],
         monitor_seconds=configuration.get("monitor_seconds", 30),
         runtime_identity=configuration.get("runtime_identity", _runtime_identity()),
+        project_factory=lambda row: build_project(Path(row.get("root") or row["project_root"]),
+            configuration=configuration, catalog_entry=row),
+        project_discovery=discover_catalog,
+        project_discovery_errors=diagnostics,
     )
-    from chem_compute_ops.workbench_configuration import restore_profile
-
-    for project in projects:
-        restore_profile(service, project)
+    service.discover_projects()
+    for root in configuration.get("projects", []):
+        # A previously seeded missing directory remains a catalog row. It
+        # cannot prevent the hub from serving other projects after a restart.
+        known = next((row for row in service.project_summaries() if row["root"] == root), None)
+        if known is not None and known["availability"] != "available":
+            continue
+        service.add_project(root)
     return service
 
 
@@ -229,6 +261,7 @@ def serve_config(config_path: Path) -> None:
     service = build_service(configuration)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", int(configuration.get("port", 0))))
         host, port = sock.getsockname()
         state = {
@@ -236,6 +269,7 @@ def serve_config(config_path: Path) -> None:
             "pid": os.getpid(),
             "status": "starting",
             "url": f"http://{host}:{port}/",
+            "port": port,
         }
         _write_json(config_path, state)
         typer.echo(
@@ -273,8 +307,10 @@ def start_service(
 ) -> dict[str, Any]:
     from chem_compute_ops._file_lock import project_file_lock
 
+    if any(path.expanduser().is_symlink() or not path.expanduser().is_dir() for path in projects):
+        raise ValueError("project_path_requires_existing_local_directory")
     roots = [str(path.expanduser().resolve(strict=True)) for path in projects]
-    if not roots or len(set(roots)) != len(roots):
+    if len(set(roots)) != len(roots):
         raise ValueError("unique_project_directories_required")
     state_path = _state_path(evidence_root)
     with project_file_lock(state_path):
@@ -284,12 +320,14 @@ def start_service(
             if previous.get("runtime_identity") != _runtime_identity():
                 raise ValueError("workbench_runtime_changed_stop_and_restart_required")
             if (
-                sorted(previous["projects"]) == sorted(roots)
-                and previous.get("profile", {}) == (profile or {})
+                previous.get("profile", {}) == (profile or {})
                 and previous.get("runtime_environment", {}) == (runtime_environment or {})
             ):
-                return {"status": "already_running", "url": previous["url"], "pid": previous["pid"]}
-            raise ValueError("workbench_running_with_different_projects_or_profile")
+                for root in roots:
+                    _add_running_project(previous, root)
+                return {"status": "already_running", "url": previous["url"], "pid": previous["pid"],
+                        "project_seeds": roots}
+            raise ValueError("workbench_running_with_different_profile_or_runtime_environment")
         if (
             previous
             and previous.get("status") != "stopped"
@@ -298,6 +336,9 @@ def start_service(
             )
         ):
             raise ValueError("workbench_process_identity_unconfirmed_or_still_starting")
+        saved_port = previous.get("port", 0) if previous else 0
+        if not port and type(saved_port) is int and 0 < saved_port < 65536:
+            port = saved_port
         configuration = {
             "projects": roots,
             "evidence_root": str(evidence_root),
@@ -369,7 +410,7 @@ def _emit(result: dict[str, Any]) -> None:
 
 @app.command("start")
 def start(
-    project: Annotated[list[Path], typer.Option("--project", help="Explicit project directory")],
+    project: Annotated[list[Path] | None, typer.Option("--project", help="Optional project directory seed")] = None,
     evidence_root: Annotated[Path | None, typer.Option()] = None,
     profile: Annotated[
         Path | None, typer.Option(help="Existing project backend/lease configuration JSON")
@@ -398,7 +439,7 @@ def start(
         runtime_environment["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(resolved_evidence)
         _emit(
             start_service(
-                project,
+                project or [],
                 evidence_root=resolved_evidence,
                 profile=configuration,
                 port=port,
@@ -432,8 +473,15 @@ def stop(evidence_root: Annotated[Path | None, typer.Option()] = None) -> None:
 
 @app.command("open")
 def open_workbench(evidence_root: Annotated[Path | None, typer.Option()] = None) -> None:
-    state = _read_state(_state_path(_evidence_root(evidence_root)))
+    evidence = _evidence_root(evidence_root)
+    state = _read_state(_state_path(evidence))
     if not service_health(state):
-        raise typer.BadParameter("workbench_not_running; run workbench start --project first")
+        from chem_compute_cli.workbench_profile import resolve_runtime_environment
+
+        profile = (state or {}).get("profile", {})
+        environment = resolve_runtime_environment(profile)
+        environment["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(evidence)
+        start_service([], evidence_root=evidence, profile=profile, detach=True, runtime_environment=environment)
+        state = _read_state(_state_path(evidence))
     webbrowser.open(state["url"])
     _emit({"status": "opened", "url": state["url"]})

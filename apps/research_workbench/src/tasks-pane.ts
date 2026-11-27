@@ -63,6 +63,7 @@ export class TasksPane {
 
   selectInput(path: string): void { this.input.value = path; if (/\.(?:gjf|com)$/i.test(path)) this.engine.value = "gaussian"; else if (/\.tpr$/i.test(path)) this.engine.value = "gromacs"; }
   get taskId(): string | null { return this.selectedId; }
+  async selectTask(id: string): Promise<void> { this.selectedId = id; await this.refresh(); this.selectResult(this.selectedId); }
 
   async refresh(): Promise<void> {
     const sequence = ++this.loadSequence;

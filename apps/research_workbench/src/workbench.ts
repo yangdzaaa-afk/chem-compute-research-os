@@ -8,9 +8,11 @@ import { FilePane } from "./file-pane";
 import { StructurePane } from "./structure-pane";
 import { ParametersPane } from "./parameters-pane";
 import { TasksPane } from "./tasks-pane";
-import { Project, WorkbenchApi, errorText } from "./api";
+import { Project, ProjectCatalog, ReadIssue, TaskOverview, WorkbenchApi, errorText, requestJson } from "./api";
+import { HubPane, projectLabel } from "./hub-pane";
 
-type View = "files" | "structure" | "parameters" | "tasks" | "results";
+type View = "hub" | "files" | "structure" | "parameters" | "tasks" | "results";
+const issueText = (issue: ReadIssue) => `${issue.project_root || issue.project_id || issue.source || "来源"} · ${issue.error}`;
 interface Workspace {
   api: WorkbenchApi;
   root: HTMLElement;
@@ -18,7 +20,7 @@ interface Workspace {
   structure: StructurePane;
   parameters: ParametersPane;
   tasks: TasksPane;
-  views: Record<Exclude<View, "results">, HTMLElement>;
+  views: Record<Exclude<View, "results" | "hub">, HTMLElement>;
   path: string;
 }
 
@@ -32,22 +34,27 @@ class Workbench {
   private readonly content = document.createElement("div");
   private readonly results = document.createElement("iframe");
   private readonly workspaces = new Map<string, Workspace>();
+  private readonly hub: HubPane;
+  private readonly availability = document.createElement("p");
+  private overview: TaskOverview = { tasks: [] };
+  private refreshing: Promise<void> | null = null;
+  private refreshTimer: ReturnType<typeof setInterval>;
   private active: Workspace | null = null;
-  private view: View = "files";
+  private view: View = "hub";
   private eventStream: EventSource | null = null;
   private resultKey = "";
 
-  constructor(readonly root: HTMLElement, readonly catalog: Project[]) {
+  constructor(readonly root: HTMLElement, private catalog: Project[], initialError?: string) {
     root.replaceChildren(); root.className = "wb-shell";
     const header = document.createElement("header"); header.className = "wb-header";
     const title = document.createElement("strong"); title.textContent = "Chem Compute 项目工作台";
     this.projects.setAttribute("aria-label", "当前项目");
-    for (const project of catalog) { const option = document.createElement("option"); option.value = project.id; option.textContent = project.name; this.projects.append(option); }
-    this.projects.onchange = () => this.switchProject(this.projects.value);
+    this.projects.onchange = () => this.projects.value ? this.switchProject(this.projects.value) : this.show("hub");
     this.projectPath.className = "wb-project-root"; this.connection.className = "wb-connection";
-    header.append(title, this.projects, this.projectPath, this.connection);
+    const add = document.createElement("button"); add.textContent = "添加项目"; add.onclick = () => { this.show("hub"); this.hub.showAdd(); };
+    header.append(title, this.projects, add, this.projectPath, this.connection);
     const navigation = document.createElement("nav"); navigation.className = "wb-tabs"; navigation.setAttribute("aria-label", "项目工作步骤");
-    for (const [id, label] of [["files", "项目文件"], ["structure", "结构"], ["parameters", "参数"], ["tasks", "检查 · 提交 · 跟踪"], ["results", "结果与历史"]] as [View, string][]) {
+    for (const [id, label] of [["hub", "全部项目 / 任务总览"], ["files", "项目文件"], ["structure", "结构"], ["parameters", "参数"], ["tasks", "检查 · 提交 · 跟踪"], ["results", "结果与历史"]] as [View, string][]) {
       const button = document.createElement("button"); button.textContent = label; button.onclick = () => this.show(id);
       this.tabs.set(id, button); navigation.append(button);
     }
@@ -55,12 +62,25 @@ class Workbench {
     this.message.className = "wb-message"; this.message.setAttribute("role", "status"); this.message.hidden = true;
     this.content.className = "wb-content";
     this.results.title = "Chem Compute 现有结果与图表工作区"; this.results.className = "wb-results"; this.results.hidden = true;
-    root.append(header, navigation, this.message, this.content, this.results);
+    this.hub = new HubPane((project, taskId) => {
+      this.switchProject(project.id);
+      if (taskId && this.active?.api.project.id === project.id) { this.show("tasks"); void this.active.tasks.selectTask(taskId); }
+    }, () => this.refreshHub(), async () => { await this.refreshHub(); });
+    this.availability.className = "wb-project-availability"; this.availability.hidden = true;
+    root.append(header, navigation, this.message, this.availability, this.hub.node, this.content, this.results);
     window.addEventListener("resize", () => this.active?.files.resize());
     window.addEventListener("beforeunload", event => { if ([...this.workspaces.values()].some(ws => this.dirty(ws))) { event.preventDefault(); event.returnValue = ""; } });
+    this.updateCatalog(catalog);
     const requested = new URL(location.href).searchParams.get("project");
-    this.switchProject(catalog.some(p => p.id === requested) ? requested! : catalog[0].id);
+    const requestedTask = new URL(location.href).searchParams.get("task");
+    if (requested && catalog.some(project => project.id === requested && project.availability !== "unavailable")) {
+      this.switchProject(requested);
+      if (requestedTask && this.active) { this.show("tasks"); void this.active.tasks.selectTask(requestedTask); }
+    } else this.show("hub");
+    this.hub.update(this.catalog, this.overview); this.hub.connection(initialError);
     this.connectEvents();
+    void this.refreshHub(); this.refreshTimer = setInterval(() => void this.refreshHub(), 4000);
+    window.addEventListener("pagehide", () => { clearInterval(this.refreshTimer); this.eventStream?.close(); }, { once: true });
   }
 
   private notify = (text: string, error = false): void => {
@@ -80,7 +100,12 @@ class Workbench {
     const workspace = { api, root, views, path: "" } as Workspace;
     workspace.structure = new StructurePane(views.structure, api, this.notify);
     workspace.parameters = new ParametersPane(views.parameters, api, this.notify);
-    workspace.tasks = new TasksPane(views.tasks, api, this.notify, () => this.dirty(workspace), () => { if (this.active === workspace && this.view === "results") this.updateResults(); });
+    workspace.tasks = new TasksPane(views.tasks, api, this.notify, () => this.dirty(workspace), () => {
+      if (this.active === workspace) {
+        const url = new URL(location.href); workspace.tasks.taskId ? url.searchParams.set("task", workspace.tasks.taskId) : url.searchParams.delete("task"); history.replaceState(null, "", url);
+        if (this.view === "results") this.updateResults();
+      }
+    });
     workspace.files = new FilePane(fileHost, api, this.notify,
       path => { workspace.path = path; workspace.tasks.selectInput(path); if (this.active === workspace) this.updateFileStatus(); },
       (kind, path) => this.openSpecial(workspace, kind, path));
@@ -104,20 +129,25 @@ class Workbench {
   private switchProject(id: string): void {
     const project = this.catalog.find(item => item.id === id);
     if (!project) return;
+    if (project.availability === "unavailable") { this.notify(`项目目录不可用：${project.root} · ${project.error || "Not provided"}`, true); this.projects.value = this.view === "hub" ? "" : this.active?.api.project.id || ""; return; }
+    const previous = this.workspaces.get(id);
+    if (previous && previous.api.project.root !== project.root) { this.notify("项目标识对应的目录已变化，已保留原工作区和草稿。请重新添加正确目录并选择其独立项目。", true); return; }
     if (!this.workspaces.has(id)) this.workspaces.set(id, this.create(project));
     this.active = this.workspaces.get(id)!; this.projects.value = id;
     for (const workspace of this.workspaces.values()) workspace.root.hidden = workspace !== this.active;
-    this.projectPath.textContent = project.root; this.projectPath.title = project.root;
-    const url = new URL(location.href); url.searchParams.set("project", id); history.replaceState(null, "", url);
-    this.message.hidden = true; this.show(this.view);
+    const url = new URL(location.href); url.searchParams.set("project", id); url.searchParams.delete("task"); history.replaceState(null, "", url);
+    this.message.hidden = true; this.show(this.view === "hub" ? "files" : this.view);
   }
 
   private show(view: View): void {
     this.view = view;
     for (const [id, button] of this.tabs) button.setAttribute("aria-pressed", String(id === view));
-    if (!this.active) return;
+    this.hub.node.hidden = view !== "hub"; this.content.hidden = view === "hub" || view === "results"; this.results.hidden = view !== "results";
+    this.projects.value = view === "hub" ? "" : this.active?.api.project.id || "";
+    if (view === "hub") { const url = new URL(location.href); url.searchParams.delete("project"); url.searchParams.delete("task"); history.replaceState(null, "", url); }
+    this.updateAvailability();
+    if (!this.active || view === "hub") { this.updateFileStatus(); return; }
     for (const [id, host] of Object.entries(this.active.views)) host.hidden = id !== view;
-    this.content.hidden = view === "results"; this.results.hidden = view !== "results";
     if (view === "files") requestAnimationFrame(() => this.active?.files.resize());
     if (view === "structure") requestAnimationFrame(() => this.active?.structure.resize());
     if (view === "tasks") void this.active.tasks.refresh();
@@ -146,16 +176,68 @@ class Workbench {
   private dirty(workspace: Workspace): boolean { return workspace.files?.dirty || workspace.structure.dirty || workspace.parameters.dirty; }
 
   private updateFileStatus(): void {
-    if (!this.active) return;
+    if (!this.active || this.view === "hub") this.fileStatus.textContent = "跨项目状态来自已记录观察；进入项目可继续操作";
+    else {
     const workspace = this.active;
     const state = workspace.files.drive.documentState(workspace.path);
     this.fileStatus.textContent = workspace.path ? `${workspace.path} · ${state && !state.hash ? "正在加载版本" : state?.readOnly ? "只读 · 已封存输入或不可写文件" : state?.dirty ? "未保存" : state ? "已保存 · 待检查" : "已选择"}${state?.recordingPending ? " · 版本记录未完成" : ""}${state?.external ? " · 外部版本已变" : ""}` : "未保存草稿仅在浏览器；显式保存后写入真实项目文件";
     this.fileStatus.title = state?.hash ? `加载 / 保存版本 SHA-256 ${state.hash}` : "";
-    for (const option of this.projects.options) {
-      const project = this.catalog.find(item => item.id === option.value)!;
-      const ws = this.workspaces.get(option.value);
-      option.textContent = project.name + (ws && this.dirty(ws) ? " · 未保存" : "");
     }
+    for (const option of this.projects.options) {
+      const project = this.catalog.find(item => item.id === option.value);
+      if (!project) continue;
+      const ws = this.workspaces.get(option.value);
+      option.textContent = projectLabel(project) + (ws && this.dirty(ws) ? " · 未保存" : ""); option.title = project.root;
+    }
+  }
+
+  private updateCatalog(projects: Project[]): void {
+    this.catalog = projects;
+    for (const project of projects) {
+      const workspace = this.workspaces.get(project.id);
+      if (workspace?.api.project.root === project.root) Object.assign(workspace.api.project, project);
+    }
+    // Keep already opened workspaces even if discovery temporarily omits one.
+    // Their editors, path and task selection are never reconstructed here.
+    const selected = this.view === "hub" ? "" : this.active?.api.project.id || "";
+    const existing = new Map(Array.from(this.projects.options).map(option => [option.value, option]));
+    const all = [{ id: "", name: "全部项目 / 任务总览", root: "" } as Project, ...projects];
+    for (const workspace of this.workspaces.values()) if (!projects.some(project => project.id === workspace.api.project.id)) all.push({ ...workspace.api.project, availability: "unavailable", error: "本次发现未返回该目录；已保留打开的工作区与草稿" });
+    for (const project of all) { const option = existing.get(project.id) || document.createElement("option"); option.value = project.id; option.textContent = project.id ? projectLabel(project) : project.name; option.title = project.root; option.disabled = project.availability === "unavailable" && project.id !== selected; this.projects.append(option); existing.delete(project.id); }
+    existing.forEach(option => option.remove()); this.projects.value = selected; this.updateAvailability(); this.updateFileStatus();
+  }
+  private updateAvailability(): void {
+    const project = this.active && this.catalog.find(project => project.id === this.active!.api.project.id);
+    const unavailable = this.active && (!project || project.availability === "unavailable" || project.root !== this.active.api.project.root);
+    this.availability.hidden = this.view === "hub" || !unavailable;
+    this.availability.textContent = unavailable ? `项目目录不可用：${this.active!.api.project.root} · ${project?.error || "本次未发现可访问目录"}。已打开的草稿保留，请先恢复目录。` : "";
+    this.projectPath.textContent = this.view === "hub" ? `${this.catalog.filter(project => project.availability !== "unavailable").length} 个可用项目 · 常驻自动发现` : this.active?.api.project.root || "";
+    this.projectPath.title = this.view === "hub" ? "" : this.active?.api.project.root || "";
+    for (const [id, button] of this.tabs) button.disabled = id !== "hub" && !this.active;
+  }
+  private refreshHub(): Promise<void> {
+    if (this.refreshing) return this.refreshing;
+    this.refreshing = (async () => {
+      const [catalog, tasks] = await Promise.allSettled([requestJson<ProjectCatalog>("/api/projects"), requestJson<TaskOverview>("/api/tasks")]);
+      const failures: string[] = [];
+      if (catalog.status === "fulfilled" && Array.isArray(catalog.value.projects)) {
+        const issues = catalog.value.catalog_errors || [];
+        const projects = [...catalog.value.projects];
+        if (issues.length) { failures.push(`项目来源读取未完成：${issues.map(issueText).join("；")}`); for (const old of this.catalog) if (!projects.some(project => project.id === old.id)) projects.push(old); }
+        this.updateCatalog(projects);
+      }
+      else failures.push(`项目列表：${catalog.status === "rejected" ? errorText(catalog.reason) : "响应缺少项目列表"}`);
+      if (tasks.status === "fulfilled" && Array.isArray(tasks.value.tasks)) {
+        const issues = tasks.value.project_errors || [], globalIssues = issues.filter(issue => !issue.project_id);
+        if (globalIssues.length) failures.push(`任务来源读取未完成：${globalIssues.map(issueText).join("；")}`);
+        const rows = [...tasks.value.tasks], failedIds = new Set(issues.map(issue => issue.project_id));
+        for (const old of this.overview.tasks) if ((globalIssues.length || failedIds.has(old.project_id)) && !rows.some(task => task.project_id === old.project_id && task.project_root === old.project_root && task.task_id === old.task_id)) rows.push(old);
+        this.overview = { ...tasks.value, tasks: rows };
+      }
+      else failures.push(`跨项目任务：${tasks.status === "rejected" ? errorText(tasks.reason) : "响应缺少任务列表"}`);
+      this.hub.update(this.catalog, this.overview); this.hub.connection(failures.join(" · ") || undefined);
+    })().finally(() => { this.refreshing = null; });
+    return this.refreshing;
   }
 
   private connectEvents(): void {
@@ -163,6 +245,7 @@ class Workbench {
     stream.onopen = () => {
       if (this.eventStream !== stream) return;
       this.connection.textContent = "本地服务已连接";
+      void this.refreshHub();
       // Reconnect reads fresh snapshots; no editor buffers are reloaded.
       for (const workspace of this.workspaces.values()) {
         void workspace.tasks.refresh(); void workspace.files.browser.model.refresh();
@@ -173,9 +256,10 @@ class Workbench {
       if (this.eventStream !== stream) return;
       let data: Record<string, any>;
       try { data = JSON.parse(event.data); } catch { return; }
+      const eventType = type || data.type || data.event;
+      if (["projects.updated", "task.updated", "operation.updated"].includes(eventType)) void this.refreshHub();
       const workspace = this.workspaces.get(data.project_id);
       if (!workspace) return;
-      const eventType = type || data.type || data.event;
       if (eventType === "file.changed" && typeof data.path === "string") {
         workspace.files.drive.externalChange(data.path, data.hash || data.sha256);
         workspace.structure.externalChange(data.path, data.hash || data.sha256);
@@ -185,7 +269,7 @@ class Workbench {
       if (["task.updated", "operation.updated", "file.changed"].includes(eventType)) void workspace.tasks.refresh();
     };
     stream.onmessage = event => dispatch(event);
-    for (const name of ["file.changed", "task.updated", "operation.updated"]) stream.addEventListener(name, event => dispatch(event as MessageEvent, name));
+    for (const name of ["projects.updated", "file.changed", "task.updated", "operation.updated"]) stream.addEventListener(name, event => dispatch(event as MessageEvent, name));
     stream.onerror = () => { if (this.eventStream === stream) this.connection.textContent = `连接中断 / 数据可能过期 · ${new Date().toLocaleTimeString()}`; };
   }
 }
@@ -196,10 +280,10 @@ async function main(): Promise<void> {
     const response = await fetch("/api/projects", { cache: "no-store" });
     if (!response.ok) throw new Error(`项目列表 HTTP ${response.status}`);
     const data = await response.json();
-    if (!Array.isArray(data.projects) || !data.projects.length) throw new Error("尚未登记项目。请使用 chem-compute workbench start --project <项目绝对路径> 启动。");
-    new Workbench(root, data.projects);
+    if (!Array.isArray(data.projects)) throw new Error("项目列表响应缺少 projects。");
+    new Workbench(root, data.projects, data.catalog_errors?.length ? data.catalog_errors.map(issueText).join("；") : undefined);
   } catch (error) {
-    root.textContent = `无法连接本地项目工作台：${errorText(error)}。请核查服务是否启动；原项目文件保持在所选项目目录。`;
+    new Workbench(root, [], errorText(error));
   }
 }
 

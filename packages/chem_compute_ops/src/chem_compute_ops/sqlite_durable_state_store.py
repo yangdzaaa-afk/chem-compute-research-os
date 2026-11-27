@@ -154,6 +154,33 @@ class SqliteDurableStateStore:
             for row in rows
         ]
 
+    def read_scope_page(
+        self, scope: str, *, after_entity_id: str | None = None, limit: int = 500
+    ) -> list[DurableStateRecord]:
+        """Read a bounded keyset page without truncating large project catalogs."""
+        if not isinstance(scope, str) or not scope.strip():
+            raise ValueError("durable state scope must be non-empty")
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("durable state page limit invalid")
+        if after_entity_id is not None:
+            DurableStateKey(scope=scope, entity_id=after_entity_id)
+        try:
+            with self._connect() as connection:
+                rows = connection.execute(
+                    "select scope, entity_id, schema_ref, revision, payload_json, payload_sha256, "
+                    "recorded_at from durable_state_records "
+                    "where scope = ? and (? is null or entity_id > ?) order by entity_id limit ?",
+                    (scope, after_entity_id, after_entity_id, limit),
+                ).fetchall()
+        except sqlite3.Error as exc:
+            raise DurableStateIntegrityError("durable state page read failed") from exc
+        return [
+            _record_from_row(
+                row, expected_key=DurableStateKey(scope=str(row[0]), entity_id=str(row[1]))
+            )
+            for row in rows
+        ]
+
     def read_revision(self, key: DurableStateKey, revision: int) -> DurableStateRecord | None:
         """Read an immutable historical revision for a durable state key."""
         checked_key = DurableStateKey.model_validate(key.model_dump(mode="python"))

@@ -33,7 +33,7 @@ async function main() {
     const initialStructure = await (await fetch(api + "/structures/water.gjf")).json();
     const before = fs.readFileSync(path.join(projectRoot, "README.md"), "utf8");
     const text = before + "\nProduction UI explicit save verified.\n";
-    await page.goto(origin);
+    await page.goto(`${origin}/?project=${encodeURIComponent(project.id)}`);
     await page.locator(".jp-DirListing-item").filter({ hasText: "README.md" }).dblclick();
     await page.waitForFunction(() => document.querySelector(".wb-file-status")?.title.includes("SHA-256"));
     const editor = page.locator(".cm-content"); await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText(text);

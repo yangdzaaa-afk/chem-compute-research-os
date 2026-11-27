@@ -99,6 +99,29 @@ class PostgresqlDurableStateStore:
             for row in rows
         ]
 
+    def read_scope_page(
+        self, scope: str, *, after_entity_id: str | None = None, limit: int = 500
+    ) -> list[DurableStateRecord]:
+        """Read a bounded keyset page using the existing authority connection."""
+        if not isinstance(scope, str) or not scope.strip():
+            raise ValueError("durable state scope must be non-empty")
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("durable state page limit invalid")
+        if after_entity_id is not None:
+            DurableStateKey(scope=scope, entity_id=after_entity_id)
+        rows = self._fetchall(
+            f"select scope, entity_id, schema_ref, revision, payload_json, payload_sha256, "
+            f"recorded_at from {self.schema}.durable_state_records "
+            "where scope = %s and (%s::text is null or entity_id > %s) order by entity_id limit %s",
+            (scope, after_entity_id, after_entity_id, limit),
+        )
+        return [
+            _record_from_row(
+                row, expected_key=DurableStateKey(scope=str(row[0]), entity_id=str(row[1]))
+            )
+            for row in rows
+        ]
+
     def read_revision(self, key: DurableStateKey, revision: int) -> DurableStateRecord | None:
         checked = DurableStateKey.model_validate(key.model_dump(mode="python"))
         if revision < 1:
