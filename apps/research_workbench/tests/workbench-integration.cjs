@@ -20,6 +20,8 @@ const files = new Map([
   ["INCAR", "ENCUT = 400\nCUSTOM_UNKNOWN = keep-me\n# preserve comment\n"],
   ["POSCAR", "Stage-0 fixture\n1\n3 0 0\n0 3 0\n0 0 3\nSi O\n1 1\nCartesian\n0 0 0\n1.5 1.5 1.5\n"]
 ]);
+const directories = new Set(["", "models", "models/empty"]);
+files.set("models/POSCAR", files.get("POSCAR"));
 const requestLog = [], networks = [], errors = [], sse = new Set();
 const checkpoints = new Map();
 let raceOnMetadata = false;
@@ -27,6 +29,9 @@ let delaySaveOnce = false;
 let releaseSave = null;
 let hubOutage = false;
 let hubAuthorityOutage = false;
+let directoryOutage = false;
+let delayDirectoryOnce = false;
+let releaseDirectory = null;
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const now = () => new Date().toISOString();
 const taskTimestamp = "2026-11-25T14:08:39.538640+00:00";
@@ -35,7 +40,10 @@ const unavailableProjects = [1, 2].map(index => ({ id: `historical-${index}`, na
 const task = { task_id: "ui-fixture", title: "阶段0任务", engine: "vasp", status: "prepared", updated_at: taskTimestamp, input_revision: "rev-stage-0", can_submit: true, check_stale: false, check: { status: "passed" }, scientific_qualification: "not_evaluated", job_id: "42", scheduler: { state: "RUNNING", job_id: "42", partition: "fixture", source: "mock scheduler", observed_at: taskTimestamp, stale: false, requested: { cpus: 8, nodes: 1, partition: "fixture", max_ntasks: 8, whole_node: false, max_walltime_minutes: 60 }, allocated: { cpus: 4, nodes: 1 }, elapsed: "00:00:03", time_limit: "00:01:00" }, monitor: { status: "running", deadline: null, stale: false }, logs: { source: "mock-output", truncated: true, observed_at: now(), text: "fixture log only" } };
 let geometry = { symbols: ["Si", "O"], positions: [[0, 0, 0], [1.5, 1.5, 1.5]], cell: [[3, 0, 0], [0, 3, 0], [0, 0, 3]], pbc: [true, true, true], site_ids: ["site:0", "site:1"] };
 function model(filename, content = true) {
-  if (!filename) return { name: "", path: "", type: "directory", content: [...files.keys()].filter(name => !name.includes("/")).map(name => model(name, false)), format: "json", mimetype: null, writable: true, created: now(), last_modified: now(), hash: sha([...files.keys()].join("\n")), hash_algorithm: "sha256" };
+  if (directories.has(filename)) {
+    const children = [...directories, ...files.keys()].filter(name => name && path.posix.dirname(name) === (filename || "."));
+    return { name: path.posix.basename(filename), path: filename, type: "directory", content: content ? children.map(name => model(name, false)) : null, format: content ? "json" : null, mimetype: null, writable: true, created: now(), last_modified: now(), hash: content ? null : sha(children.join("\n")), hash_algorithm: content ? null : "sha256" };
+  }
   const text = files.get(filename);
   if (text === undefined) return null;
   return { name: path.posix.basename(filename), path: filename, type: "file", content: content ? text : null, format: content ? "text" : null, mimetype: "text/plain", writable: true, size: Buffer.byteLength(text), created: now(), last_modified: now(), hash: sha(text), hash_algorithm: "sha256" };
@@ -98,6 +106,10 @@ const server = http.createServer(async (request, response) => {
         const value = { id: `cp-${checkpoints.size + 1}`, last_modified: now() }; checkpoints.set(value.id, { ...value, path: file, content: files.get(file) }); return json(response, value, 201);
       }
       if (request.method === "GET") {
+        if (directories.has(filename)) {
+          if (directoryOutage) return json(response, { message: "deliberate_contents_outage" }, 503);
+          if (delayDirectoryOnce) { delayDirectoryOnce = false; await new Promise(resolve => { releaseDirectory = resolve; }); }
+        }
         const value = model(filename, url.searchParams.get("content") !== "0");
         if (!value) return json(response, { message: "not found" }, 404);
         if (url.searchParams.get("download") === "1") { response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${path.basename(filename)}"` }); response.end(files.get(filename)); return; }
@@ -149,7 +161,7 @@ async function run() {
     const text = args.join(" ") || msg.text();
     // The deliberate CAS-race response is expected to surface as a network
     // resource error in Chrome; application/runtime errors remain failures.
-    if (/Failed to load resource.*(?:409|404)/.test(text) || /Failed to load resource.*503/.test(text) && /\/api\/(projects|tasks)$/.test(msg.location().url)) return;
+    if (/Failed to load resource.*(?:409|404)/.test(text) || /Failed to load resource.*503/.test(text) && /\/api\/(?:(?:projects|tasks)$|projects\/[^/]+\/contents)/.test(msg.location().url)) return;
     if (!errors.includes(text)) errors.push(text);
   });
   await page.route("**/*", route => {
@@ -216,7 +228,40 @@ async function run() {
     await page.getByRole("button", { name: "记录为失败 0", exact: true }).click();
     assert.equal(await page.locator(".wb-hub-task").count(), 0);
     await page.getByRole("button", { name: "全部任务 3", exact: true }).click();
+    delayDirectoryOnce = true;
     await page.getByLabel("当前项目").selectOption(projectId);
+    await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="loading"]').waitFor();
+    await page.waitForFunction(() => document.querySelector('.wb-filebrowser[aria-busy="true"]'));
+    assert.ok(releaseDirectory); releaseDirectory(); releaseDirectory = null;
+    const fileRows = name => page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: name });
+    await fileRows("models").dblclick();
+    await fileRows("empty").click();
+    await page.keyboard.press("Enter");
+    await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="empty"]').waitFor();
+    assert.equal(await page.locator('.wb-workspace:not([hidden]) .lm-DockPanel .lm-TabBar-tab').count(), 0, "directories never open as text-editor tabs");
+    await page.locator('.wb-workspace:not([hidden]) .jp-BreadCrumbs span').first().click();
+    await fileRows("models").click({ button: "right" });
+    // Lumino's native menu exposes the shortcut glyph as part of the
+    // accessible name in some JupyterLab builds; target the rendered item
+    // text so this assertion covers the actual user-visible command.
+    await page.locator(".lm-Menu-item").filter({ hasText: "打开" }).first().click();
+    await fileRows("empty").waitFor();
+    directoryOutage = true;
+    await page.locator('.wb-workspace:not([hidden]) .jp-ToolbarButtonComponent-label').filter({ hasText: /^刷新$/ }).click();
+    await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="error"]').waitFor();
+    assert.match(await page.locator('.wb-workspace:not([hidden]) .wb-directory-status').innerText(), /读取失败/);
+    directoryOutage = false;
+    await page.getByRole("button", { name: "重新读取目录", exact: true }).click();
+    await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="ready"]').waitFor({ state: "attached" });
+    await page.getByRole("button", { name: "结构", exact: true }).click();
+    await page.getByRole("button", { name: "选择结构文件", exact: true }).click();
+    const structureDialog = page.locator(".jp-Dialog");
+    await structureDialog.locator(".jp-DirListing-item").filter({ hasText: "POSCAR" }).click();
+    await structureDialog.locator(".jp-Dialog-button.jp-mod-accept").click();
+    await page.locator(".wb-weas-stage canvas").first().waitFor();
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, 0, "selecting and displaying a structure never writes input bytes");
+    await page.getByRole("button", { name: "项目文件", exact: true }).click();
+    await page.locator('.wb-workspace:not([hidden]) .jp-BreadCrumbs span').first().click();
     await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "notes.txt" }).dblclick();
     const editor = page.locator(".cm-content:visible"); await editor.waitFor();
     await page.waitForFunction(() => document.querySelector(".wb-file-status")?.title.includes("SHA-256"));

@@ -68,6 +68,7 @@ class ProjectFileStore:
         *,
         durable_store: DurableStateStorePort,
         is_protected: Callable[[str], bool] | None = None,
+        protection_snapshot: Callable[[], Callable[[str], bool]] | None = None,
         on_change: Callable[[dict[str, Any]], None] | None = None,
         adapters: Iterable[ProjectScientificAdapter] | ProjectScientificRegistry = (),
         max_file_bytes: int = _MAX_FILE_BYTES,
@@ -87,6 +88,7 @@ class ProjectFileStore:
         self.project_identity = hashlib.sha256(str(self.root).encode()).hexdigest()
         self.durable_store = durable_store
         self.is_protected = is_protected or (lambda path: False)
+        self.protection_snapshot = protection_snapshot
         self.on_change = on_change
         self.registry = (
             adapters
@@ -117,23 +119,30 @@ class ProjectFileStore:
         format: str | None = None,
     ) -> dict[str, Any]:
         relative = self._relative(path)
-        model = self._model(relative, content=content, requested_format=format)
+        # A normal Contents listing must stay responsive for projects that
+        # contain large calculation trees.  ``content=False`` remains the
+        # explicit exact-directory path used by CAS/mutation operations; the
+        # browser-facing ``content=True`` form only needs direct-child metadata
+        # and must not read/hash every descendant.
+        protection_checker = self.is_protected
+        if content and self.protection_snapshot is not None:
+            protection_checker = self.protection_snapshot()
+        model = self._model(
+            relative,
+            content=content,
+            requested_format=format,
+            protection_checker=protection_checker,
+        )
         if model["type"] == "directory":
-            manifest = self._directory_manifest(relative)
-            model["hash"] = self._manifest_hash(manifest)
-            model["sha256"] = model["hash"]
-            for child in model.get("content") or []:
-                if child["type"] == "directory":
-                    prefix = (
-                        PurePosixPath(child["path"]).relative_to(relative or ".").as_posix() + "/"
-                    )
-                    subtree = [
-                        {**item, "path": item["path"][len(prefix) :]}
-                        for item in manifest
-                        if item["path"].startswith(prefix)
-                    ]
-                    child["hash"] = self._manifest_hash(subtree)
-                    child["sha256"] = child["hash"]
+            if not content:
+                manifest = self._directory_manifest(relative)
+                model["hash"] = self._manifest_hash(manifest)
+                model["sha256"] = model["hash"]
+            else:
+                # A shallow listing has no content hash.  Callers that need
+                # compare-and-swap must request ``content=False`` explicitly.
+                model["hash"] = None
+                model["sha256"] = None
         if type is not None and type != model["type"]:
             raise ProjectFileError("contents_type_mismatch")
         return model
@@ -1003,7 +1012,16 @@ class ProjectFileStore:
             with suppress(FileNotFoundError):
                 os.unlink(name)
 
-    def _model(self, path: str, *, content: bool, requested_format: str | None) -> dict[str, Any]:
+    def _model(
+        self,
+        path: str,
+        *,
+        content: bool,
+        requested_format: str | None,
+        include_file_hash: bool = True,
+        protection_checker: Callable[[str], bool] | None = None,
+    ) -> dict[str, Any]:
+        protection_checker = protection_checker or self.is_protected
         with self._parent(path) as (parent, leaf):
             info = self._stat_at(parent, leaf)
             if info is None:
@@ -1021,7 +1039,7 @@ class ProjectFileStore:
                 "path": path,
                 "type": "directory" if is_directory else "file",
                 "writable": not _sensitive(path)
-                and not self.is_protected(protection_path)
+                and not protection_checker(protection_path)
                 and os.access(self.root / path, os.W_OK),
                 "created": _timestamp(getattr(info, "st_birthtime", info.st_ctime)),
                 "last_modified": _timestamp(info.st_mtime),
@@ -1047,7 +1065,15 @@ class ProjectFileStore:
                         relative = f"{path}/{child}" if path else child
                         try:
                             model["content"].append(
-                                self._model(relative, content=False, requested_format=None)
+                                self._model(
+                                    relative,
+                                    content=False,
+                                    requested_format=None,
+                                    # Directory listings are metadata only;
+                                    # never hash direct children while browsing.
+                                    include_file_hash=False,
+                                    protection_checker=protection_checker,
+                                )
                             )
                         except ProjectFileError as exc:
                             if exc.code not in {
@@ -1061,6 +1087,8 @@ class ProjectFileStore:
             if content:
                 raise ProjectFileError("file_size_limit_exceeded", status_code=413)
             model["blockers"] = ["file_size_limit_exceeded"]
+            return model
+        if not include_file_hash:
             return model
         data, _ = self._read(path)
         model["hash"] = _sha(data)

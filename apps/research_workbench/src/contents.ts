@@ -135,16 +135,29 @@ export class ProjectDrive implements Contents.IDrive {
     return this.observed.get(path) ?? null;
   }
 
+  private async mutationBase(path: string): Promise<string | null> {
+    // Listing a real project is metadata-only. Request the exact target
+    // revision only for a mutation, preserving an opened document's base.
+    if (this.documents.has(path)) return this.expected(path);
+    if (this.observedTypes.get(path) === "directory" || !this.observed.get(path)) {
+      const model = await this.get(path, { content: false, hash: true });
+      if (!model.hash) throw new Error("文件版本尚未取得，不能修改。");
+      return model.hash;
+    }
+    return this.expected(path);
+  }
+
   async delete(path: string): Promise<void> {
-    const expected = this.expected(path);
+    const expected = await this.mutationBase(path);
     await this.api.request<void>(`${this.api.url("contents", path)}?base_sha256=${encodeURIComponent(expected || "")}`, "DELETE");
     this.observed.delete(path);
     this.fileChanged.emit({ type: "delete", oldValue: { path }, newValue: null });
   }
 
   async rename(oldPath: string, newPath: string): Promise<Contents.IModel> {
+    const expected = await this.mutationBase(oldPath);
     const model = this.remember(await this.api.request<Contents.IModel>(this.api.url("contents", oldPath), "PATCH", {
-      path: newPath, base_sha256: this.expected(oldPath)
+      path: newPath, base_sha256: expected
     }));
     this.observed.delete(oldPath);
     this.fileChanged.emit({ type: "rename", oldValue: { path: oldPath }, newValue: model });

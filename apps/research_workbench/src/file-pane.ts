@@ -6,15 +6,39 @@ import { CodeMirrorEditorFactory, CodeMirrorMimeTypeService, EditorExtensionRegi
 import type { IYText } from "@jupyter/ydoc";
 import { DocumentManager } from "@jupyterlab/docmanager";
 import { DocumentRegistry } from "@jupyterlab/docregistry";
-import { FileBrowser, Uploader, FilterFileBrowserModel } from "@jupyterlab/filebrowser";
+import { FileBrowser, FileDialog, Uploader, FilterFileBrowserModel } from "@jupyterlab/filebrowser";
+import type { Contents } from "@jupyterlab/services";
 import { FileEditorFactory } from "@jupyterlab/fileeditor";
 import { Dialog, InputDialog, showDialog } from "@jupyterlab/apputils";
 import { nullTranslator } from "@jupyterlab/translation";
 import { ToolbarButton } from "@jupyterlab/ui-components";
 import { CommandRegistry } from "@lumino/commands";
+import { Signal } from "@lumino/signaling";
 import { DockPanel, Menu, SplitPanel, Widget } from "@lumino/widgets";
 import { ProjectDrive, createServices } from "./contents";
 import { WorkbenchApi, errorText } from "./api";
+
+class ProjectFileBrowserModel extends FilterFileBrowserModel {
+  readonly directoryLoaded = new Signal<this, void>(this);
+
+  protected handleContents(contents: Contents.IModel): void {
+    super.handleContents(contents);
+    this.directoryLoaded.emit();
+  }
+}
+
+/** Keep directory request state next to the upstream listing it describes. */
+class ProjectFileBrowser extends FileBrowser {
+  readonly directoryStatus = new Widget();
+
+  constructor(options: FileBrowser.IOptions) {
+    super(options);
+    this.directoryStatus.addClass("wb-directory-status");
+    this.directoryStatus.node.setAttribute("role", "status");
+    this.directoryStatus.node.setAttribute("aria-live", "polite");
+    this.mainPanel.insertWidget(2, this.directoryStatus);
+  }
+}
 
 export class FilePane {
   readonly drive: ProjectDrive;
@@ -98,9 +122,36 @@ export class FilePane {
         preferKernel: false, canStartKernel: false
       }
     }));
-    const model = new FilterFileBrowserModel({ manager: this.docs });
-    this.browser = new FileBrowser({ id: `files-${api.project.id}`, model, translator: nullTranslator });
+    const model = new ProjectFileBrowserModel({ manager: this.docs });
+    const browser = new ProjectFileBrowser({ id: `files-${api.project.id}`, model, translator: nullTranslator });
+    this.browser = browser;
     this.browser.addClass("wb-filebrowser");
+    const directoryMessage = document.createElement("span");
+    const retryDirectory = document.createElement("button");
+    retryDirectory.textContent = "重新读取目录";
+    retryDirectory.addEventListener("click", () => void this.perform(() => model.cd(".")));
+    browser.directoryStatus.node.append(directoryMessage, retryDirectory);
+    const directoryState = (state: "loading" | "error" | "empty" | "ready", message: string) => {
+      browser.directoryStatus.node.dataset.state = state;
+      directoryMessage.textContent = message;
+      browser.directoryStatus.setHidden(state === "ready");
+      retryDirectory.hidden = state !== "error";
+      browser.node.setAttribute("aria-busy", String(state === "loading"));
+    };
+    // Upstream cd emits connectionFailure and resolves after a failed request;
+    // catching the returned promise alone would leave an apparently empty tree.
+    const originalCd = model.cd.bind(model);
+    model.cd = async (path = ".") => {
+      directoryState("loading", "正在读取项目文件…");
+      await originalCd(path);
+    };
+    model.directoryLoaded.connect(() => {
+      const empty = model.items().next().done;
+      directoryState(empty ? "empty" : "ready", empty ? "此目录暂无文件。可新建文件、文件夹或上传。" : "");
+    });
+    model.connectionFailure.connect((_sender, error) => {
+      directoryState("error", `文件目录读取失败：${errorText(error)}`);
+    });
     this.browser.toolbar.addItem("new-file", new ToolbarButton({ label: "新文件", onClick: () => void this.perform(async () => {
       const created = await this.docs.newUntitled({ type: "file", path: model.path });
       this.docs.open(created.path);
@@ -124,7 +175,15 @@ export class FilePane {
       return selected.length > 0 && selected.every(item => item.type !== "directory");
     };
     const actions: Record<string, { label: string; execute: () => unknown; isEnabled?: () => boolean; caption?: string }> = {
-      "file-open": { label: "打开文本", execute: () => { for (const item of this.browser.selectedItems()) this.docs.openOrReveal(item.path); } },
+      "file-open": { label: "打开", execute: async () => {
+        const items = [...this.browser.selectedItems()];
+        const directory = items.find(item => item.type === "directory");
+        if (directory) {
+          await model.cd("/" + this.services.contents.localPath(directory.path));
+        } else {
+          for (const item of items) this.docs.openOrReveal(item.path);
+        }
+      } },
       "file-rename": { label: "重命名", execute: () => this.browser.rename() },
       "file-cut": { label: "剪切", execute: () => this.browser.cut() },
       "file-copy": { label: "复制", isEnabled: filesOnly, caption: "仅复制文件；目录可剪切移动或重命名。", execute: () => this.browser.copy() },
@@ -175,6 +234,33 @@ export class FilePane {
 
   get currentPath(): string {
     return this.selectedPath || this.browser.selectedItems().next().value?.path || this.context?.localPath || "";
+  }
+
+  /** Use Jupyter's native project-scoped browser for entries outside the file tab. */
+  async chooseProjectFile(): Promise<string | null> {
+    const path = this.browser.model.path;
+    try {
+      // OpenDialog creates its browser asynchronously and only logs initial
+      // failures. Check the same directory first so an unavailable project is
+      // reported to the user instead of opening an empty dialog.
+      await this.drive.get(path, { type: "directory", content: true });
+      const result = await FileDialog.getOpenFiles({
+        manager: this.docs,
+        title: "选择结构文件",
+        label: "浏览当前项目，选择 POSCAR、CIF、XYZ、GRO 或 Gaussian 结构文件。目录可双击进入。",
+        defaultPath: path,
+        host: this.host.closest(".wb-shell") as HTMLElement | undefined
+      });
+      if (!result.button.accept) return null;
+      const selected = result.value?.find(item => item.type !== "directory");
+      if (!selected) { this.notify("请选择一个结构文件；目录可双击进入。"); return null; }
+      this.selectedPath = selected.path;
+      this.selected(selected.path);
+      return selected.path;
+    } catch (error) {
+      this.notify(`项目文件读取失败，无法选择结构：${errorText(error)}`, true);
+      return null;
+    }
   }
 
   private publishActive(): void {

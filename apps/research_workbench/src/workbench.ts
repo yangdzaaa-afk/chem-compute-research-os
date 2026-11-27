@@ -98,7 +98,12 @@ class Workbench {
     const fileHost = document.createElement("div"); fileHost.className = "wb-file-host";
     views.files.append(toolbar, fileHost);
     const workspace = { api, root, views, path: "" } as Workspace;
-    workspace.structure = new StructurePane(views.structure, api, this.notify);
+    workspace.structure = new StructurePane(views.structure, api, this.notify, () => {
+      void (async () => {
+        const path = await workspace.files.chooseProjectFile();
+        if (path) await workspace.structure.open(path);
+      })();
+    });
     workspace.parameters = new ParametersPane(views.parameters, api, this.notify);
     workspace.tasks = new TasksPane(views.tasks, api, this.notify, () => this.dirty(workspace), () => {
       if (this.active === workspace) {

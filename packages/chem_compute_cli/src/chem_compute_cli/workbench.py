@@ -201,6 +201,7 @@ def build_project(root: Path, *, configuration: dict[str, Any], catalog_entry: d
         application.engines = build_project_engines(runtime, defaults)
     files = ProjectFileStore(root, Path(application.authority_context["evidence_root"]),
         durable_store=application.durable_store, is_protected=application.is_protected,
+        protection_snapshot=application.protection_snapshot,
         adapters=build_scientific_adapters())
     return WorkbenchProject(root, files, application, defaults=defaults,
         capabilities={"execution_modes": ["assist", "reproducible"], "engines": list(application.engines),

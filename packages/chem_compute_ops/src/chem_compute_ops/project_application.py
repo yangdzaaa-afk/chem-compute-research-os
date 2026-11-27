@@ -32,6 +32,7 @@ from chem_compute_ops.project_task_store import (
     read_task_record,
     task_integrations_scope,
 )
+from chem_compute_ops.task_record_storage import EVENT_SCHEMA, apply_record_changes
 
 
 class ProjectApplication:
@@ -265,51 +266,79 @@ class ProjectApplication:
 
     def is_protected(self, relative_path: str) -> bool:
         """Protect sealed input bundles through every file mutation entry point."""
-        relative = Path(relative_path)
-        if relative.is_absolute() or ".." in relative.parts:
-            return True
-        candidate = (self.project_root / relative).resolve()
-        if not candidate.is_relative_to(self.project_root):
-            return True
+        return self.protection_snapshot()(relative_path)
+
+    def protection_snapshot(self) -> Callable[[str], bool]:
+        """Read sealed inputs once for one file listing, without caching writes.
+
+        All rows of a Contents response share this snapshot.  Mutation checks
+        continue through ``is_protected`` and therefore read fresh authority.
+        """
+        protected: set[tuple[Path, bool]] = set()
+
+        def remember(value):
+            record = value.get("record", value)
+            if not record.get("input_identity") and not record.get("job_ids"):
+                return
+            context = record.get("context") or {}
+            plan = record.get("preparation_plan") or {}
+            for raw in (context.get("local_bundle_dir"), context.get("workdir"),
+                        plan.get("local_bundle_dir")):
+                if not raw:
+                    continue
+                bundle = Path(raw).resolve()
+                if not bundle.is_relative_to(self.project_root):
+                    continue
+                if bundle == self.project_root:
+                    protected.update((bundle / name, False) for name in record.get("input_identity") or {})
+                else:
+                    protected.add((bundle, True))
+
         with project_authorization_scope(str(self.project_root), read_only=True):
             records = read_task_authority_scope(self.configuration, read_only=True)
             for entry in records:
-                task_id = entry["payload"].get("task_id")
+                payload = entry["payload"]
+                task_id = payload.get("task_id")
                 if not task_id:
                     continue
-                history = self.durable_store.read_history(
-                    _task_authority_key({**self.configuration, "task_id": task_id})
-                )
+                values = {**self.configuration, "task_id": task_id}
+                key = _task_authority_key(values)
+                history = self.durable_store.read_history(key)
                 # Current authority carries a full record. History may carry
-                # deltas, so hydrate its task as well and retain origin paths.
-                values = [entry["payload"]]
+                # deltas. Replay them once, retaining every former input path
+                # rather than resolving each event with another history query.
+                remember(payload)
+                reconstructed = {}
                 for item in history:
-                    event_id = item.payload.get("event_id")
-                    if event_id:
-                        reference = "chem-task://" + _task_authority_key({**self.configuration, "task_id": task_id}).entity_id.replace(":", "/") + "/" + event_id
-                        values.append(read_task_record(reference, self.configuration))
-                current = latest_task({**self.configuration, "task_id": task_id})
-                if current:
-                    values.append(current)
-                for value in values:
-                    record = value.get("record", value)
-                    if not record.get("input_identity") and not record.get("job_ids"):
-                        continue
-                    context = record.get("context") or {}
-                    plan = record.get("preparation_plan") or {}
-                    for raw in (context.get("local_bundle_dir"), context.get("workdir"),
-                                plan.get("local_bundle_dir")):
-                        if not raw:
-                            continue
-                        bundle = Path(raw).resolve()
-                        if not bundle.is_relative_to(self.project_root):
-                            continue
-                        if bundle == self.project_root:
-                            for name in record.get("input_identity") or {}:
-                                source = bundle / name
-                                if candidate == source or source.is_relative_to(candidate):
-                                    return True
-                            continue
-                        if candidate == bundle or candidate.is_relative_to(bundle) or bundle.is_relative_to(candidate):
-                            return True
-        return False
+                    event = item.payload
+                    if event.get("version") == EVENT_SCHEMA:
+                        previous_event_id = event.get("previous_event_id")
+                        if not reconstructed and previous_event_id and previous_event_id != event.get("event_id"):
+                            reference = "chem-task://" + key.entity_id.replace(":", "/") + "/" + previous_event_id
+                            reconstructed = read_task_record(reference, self.configuration)
+                        reconstructed = apply_record_changes(reconstructed, event["changes"])
+                    elif isinstance(event.get("record"), dict):
+                        reconstructed = event["record"]
+                    elif event.get("event_id"):
+                        reference = "chem-task://" + key.entity_id.replace(":", "/") + "/" + event["event_id"]
+                        reconstructed = read_task_record(reference, self.configuration)
+                    remember(reconstructed)
+                if not isinstance(payload.get("record"), dict):
+                    current = latest_task(values)
+                    if current:
+                        remember(current)
+
+        def check(relative_path: str) -> bool:
+            relative = Path(relative_path)
+            if relative.is_absolute() or ".." in relative.parts:
+                return True
+            candidate = (self.project_root / relative).resolve()
+            if not candidate.is_relative_to(self.project_root):
+                return True
+            return any(
+                candidate == source or source.is_relative_to(candidate)
+                or (subtree and candidate.is_relative_to(source))
+                for source, subtree in protected
+            )
+
+        return check

@@ -92,6 +92,69 @@ def test_external_editor_change_is_visible_and_never_uses_latest_get_as_base(fil
     assert path.read_text() == "ENCUT = 500\n"
 
 
+def test_directory_browsing_only_stats_direct_children(files, monkeypatch):
+    (files.root / "notes.txt").write_text("root file")
+    nested = files.root / "inputs"
+    nested.mkdir()
+    (nested / "POSCAR").write_text("structure")
+    (nested / "deep").mkdir()
+    (nested / "deep" / "OUTCAR").write_text("calculation output")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("ordinary directory browsing must not read or hash file bytes")
+
+    monkeypatch.setattr(files, "_read", forbidden)
+    monkeypatch.setattr(files, "_directory_manifest", forbidden)
+    for path, expected in (("", {"inputs", "notes.txt"}), ("inputs", {"POSCAR", "deep"})):
+        listing = files.get(path)
+        assert {item["name"] for item in listing["content"]} == expected
+        assert listing["hash"] is None
+        assert all(item["hash"] is None for item in listing["content"])
+        assert all(item["content"] is None for item in listing["content"])
+
+
+def test_explicit_metadata_still_returns_exact_file_and_directory_hashes(files):
+    (files.root / "inputs").mkdir()
+    path = files.root / "inputs" / "POSCAR"
+    path.write_text("first structure")
+    assert files.get("inputs/POSCAR", content=False)["hash"] == _digest("first structure")
+    original = files.get("inputs", content=False)["hash"]
+    assert original
+    path.write_text("external change")
+    assert files.get("inputs", content=False)["hash"] != original
+    with pytest.raises(ProjectFileError, match="file_revision_conflict"):
+        files.rename("inputs", "renamed", base_sha256=original)
+
+
+def test_directory_listing_uses_one_protection_snapshot_but_save_checks_current_state(tmp_path):
+    protected = set()
+    snapshots = []
+
+    def snapshot():
+        snapshots.append(frozenset(protected))
+        return snapshots[-1].__contains__
+
+    files = _store(
+        tmp_path / "project",
+        tmp_path / "evidence",
+        is_protected=protected.__contains__,
+        protection_snapshot=snapshot,
+    )
+    (files.root / "inputs").mkdir()
+    path = files.root / "inputs" / "POSCAR"
+    path.write_text("structure")
+    listing = files.get("inputs")
+    assert len(snapshots) == 1
+    assert listing["content"][0]["writable"]
+    protected.add("inputs/POSCAR")
+    with pytest.raises(ProjectFileError, match="immutable_run_input"):
+        files.save("inputs/POSCAR", {"content": "changed", "base_sha256": _digest("structure")})
+    assert len(snapshots) == 1
+    assert not files.get("inputs")["content"][0]["writable"]
+    assert len(snapshots) == 2
+    assert path.read_text() == "structure"
+
+
 def test_file_saved_db_failure_is_partial_success_and_restart_repairs(files):
     underlying = files.durable_store
 

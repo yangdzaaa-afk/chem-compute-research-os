@@ -54,6 +54,9 @@ body { font-family: var(--jp-ui-font-family); font-size: var(--jp-ui-font-size1)
 .wb-file-panel { position: absolute; inset: 0; }
 .wb-filebrowser { min-width: 260px; max-width: 560px; }
 .wb-filebrowser .jp-FileBrowser-toolbar { min-height: 29px; }
+.wb-directory-status { flex: 0 0 auto; padding: 10px 12px; color: var(--wb-muted, #526174); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.wb-directory-status[data-state="error"] { background: #fff4e5; color: #83501e; }
+.wb-directory-status button { display: block; margin-top: 7px; border: 1px solid var(--wb-border, #d5dce4); border-radius: 5px; background: #fff; padding: 4px 8px; }
 .wb-results { width: 100%; border: 0; }
 .wb-structure-pane { display: flex; flex-direction: column; overflow: hidden; background: #f5f6f8; }
 .wb-structure-header { flex-shrink: 0; background: #fff; }

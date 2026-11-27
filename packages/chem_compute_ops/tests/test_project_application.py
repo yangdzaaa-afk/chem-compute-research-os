@@ -4,6 +4,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from chem_compute_campaign.project_workbench import build_project_engines
@@ -15,6 +16,7 @@ from chem_compute_ops.project_execution import (
     project_files_lock,
 )
 from chem_compute_ops.project_task_store import latest_task
+from chem_compute_ops.task_record_storage import task_event
 
 
 @pytest.fixture
@@ -66,6 +68,50 @@ def test_native_prepare_snapshot_history_and_stale_check(application):
     rejected = app.call("submit", {"task_id": "water", "execute": True})
     assert "source_inputs_changed_check_stale" in rejected["blockers"], rejected
     assert not app.task("water").get("submission_uncertain")
+
+
+def test_protection_snapshot_replays_history_once_and_retains_old_input_paths(application, monkeypatch):
+    import chem_compute_ops.project_application as module
+
+    app, _, root, _ = application
+    old = {
+        "task_id": "water", "event_id": "a" * 32, "recorded_at_ns": 1,
+        "action": "prepare", "status": "prepared",
+        "input_identity": {"water.gjf": {"sha256": "a" * 64}},
+        "context": {"local_bundle_dir": str(root / "03_计算/old")},
+    }
+    current = {**old, "event_id": "b" * 32, "recorded_at_ns": 2,
+        "context": {"local_bundle_dir": str(root / "03_计算/current")}}
+    entries = [{"payload": {"task_id": "water", "record": current}}]
+    events = [SimpleNamespace(payload=task_event(old, {})),
+              SimpleNamespace(payload=task_event(current, old))]
+    history_reads = []
+
+    def history(key):
+        history_reads.append(key)
+        return events
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("native history must be replayed once, not fetched again for each event")
+
+    monkeypatch.setattr(module, "read_task_authority_scope", lambda *args, **kwargs: entries)
+    monkeypatch.setattr(module, "read_task_record", forbidden)
+    monkeypatch.setattr(module, "latest_task", forbidden)
+    monkeypatch.setattr(app.durable_store, "read_history", history)
+    snapshot = app.protection_snapshot()
+    assert len(history_reads) == 1
+    for path in ("", "03_计算", "03_计算/old/water.gjf", "03_计算/current"):
+        assert snapshot(path), path
+    assert not snapshot("inputs/water.gjf")
+    assert not snapshot("new.txt")
+    assert snapshot("../outside")
+    assert len(history_reads) == 1
+
+    entries[0]["payload"]["record"] = {
+        **current, "context": {"local_bundle_dir": str(root / "03_计算/new")}}
+    assert not snapshot("03_计算/new")
+    assert app.is_protected("03_计算/new")
+    assert len(history_reads) == 2
 
 
 def test_native_workbench_never_runs_controlled_without_its_existing_gates(application):

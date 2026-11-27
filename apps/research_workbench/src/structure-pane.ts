@@ -35,7 +35,12 @@ export class StructurePane {
   private draftConstraints: Geometry["constraints"];
   private draftSiteProperties: Geometry["site_properties"] = {};
 
-  constructor(readonly host: HTMLElement, readonly api: WorkbenchApi, readonly notify: (text: string, error?: boolean) => void) {
+  constructor(
+    readonly host: HTMLElement,
+    readonly api: WorkbenchApi,
+    readonly notify: (text: string, error?: boolean) => void,
+    readonly chooseFile: () => void = () => notify("请先进入“项目文件”选择结构文件。")
+  ) {
     host.classList.add("wb-structure-pane");
     const toolbar = document.createElement("div"); toolbar.className = "wb-toolbar wb-structure-header";
     this.saveButton.textContent = "保存结构"; this.saveButton.disabled = true;
@@ -44,7 +49,10 @@ export class StructurePane {
     saveAs.onclick = () => void this.save(true).catch(error => notify(errorText(error), true));
     const reload = document.createElement("button"); reload.textContent = "重新读取结构";
     reload.onclick = () => { if (this.source) void this.open(this.source.path); };
-    toolbar.append(this.saveButton, saveAs, reload);
+    const choose = document.createElement("button"); choose.textContent = "选择结构文件";
+    choose.title = "从当前项目文件中选择 POSCAR、CIF、XYZ、GRO 或 Gaussian 结构文件";
+    choose.onclick = () => this.chooseFile();
+    toolbar.append(choose, this.saveButton, saveAs, reload);
     const release = document.createElement("button"); release.textContent = "释放三维资源";
     release.onclick = () => void (async () => {
       if (this.dirty) {
@@ -53,7 +61,7 @@ export class StructurePane {
       }
       this.dispose(); this.notify("三维资源已释放；重新打开结构可继续。");
     })(); toolbar.append(release);
-    this.status.className = "wb-input-status"; this.status.textContent = "在文件目录右键选择“打开结构”。";
+    this.status.className = "wb-input-status"; this.status.textContent = "尚未加载结构。点击“选择结构文件”开始。";
     this.stage.className = "wb-weas-stage";
     this.stage.setAttribute("aria-label", "WEAS 原生结构编辑器");
     // Native dat.gui "Adjust Last Operation" updates the geometry without an
@@ -212,7 +220,12 @@ export class StructurePane {
       this.fields.clear();
       this.stage.dataset.atomCount = String(source.symbols.length);
       this.refreshCell(); this.renderStatus(); this.resize(); fitVisible(this.viewer);
-    } catch (error) { this.notify(errorText(error), true); }
+    } catch (error) {
+      if (sequence !== this.sequence) return;
+      const message = errorText(error);
+      this.status.textContent = `结构读取失败 · ${message}`;
+      this.notify(message, true);
+    }
     finally { if (sequence === this.sequence) this.controls.loading.hidden = true; }
   }
 
