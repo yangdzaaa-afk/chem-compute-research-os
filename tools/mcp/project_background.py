@@ -1132,10 +1132,23 @@ def _load_events(directory: Path, *, limit: int = 100) -> list[JsonDict]:
         item["handled"] = item.get("handled", False) or item.get("event_id") in handled
         if decision := decisions.get(str(item.get("event_id"))):
             item["notification"] = decision
+            if decision.get("qualification_snapshot_sha256"):
+                item["first_snapshot_sha256"] = decision.get("first_snapshot_sha256")
+                item["snapshot_sha256"] = decision["qualification_snapshot_sha256"]
+                item["snapshot_ref"] = (
+                    "chem-monitor://" + directory.name + "/" + item["snapshot_sha256"]
+                )
     return sorted(rows, key=lambda item: (
         str(item.get("observed_at") or ""), item.get("recorded_at_ns", 0),
         str(item.get("event_id") or ""),
     ))[-limit:]
+
+
+def _suppressed_event_count(directory: Path) -> int:
+    return sum(
+        bool((event.get("notification") or {}).get("ever_suppressed"))
+        for event in _load_events(directory, limit=10000)
+    )
 
 
 def _append_event(
@@ -1146,12 +1159,45 @@ def _append_event(
         dedupe_key = event["dedupe_key"]
         previous = next((item for item in existing if item.get("dedupe_key") == dedupe_key), None)
         notification = event.pop("notification", None)
+        previous_notification = (previous or {}).get("notification") or {}
         if previous:
             event["event_id"] = previous["event_id"]
         if notification is not None:
+            if previous_notification.get("eligible") is True:
+                # Once an event qualified for notification, later samples must
+                # not downgrade it or move its evidence to a weaker observation.
+                notification["eligible"] = True
+                notification["reason"] = previous_notification.get("reason", "selected")
+                for key in ("qualification_snapshot_sha256", "first_snapshot_sha256"):
+                    if previous_notification.get(key):
+                        notification[key] = previous_notification[key]
+            elif previous and notification["eligible"]:
+                first_snapshot = previous.get("snapshot_sha256")
+                if first_snapshot:
+                    notification["first_snapshot_sha256"] = first_snapshot
+                if snapshot is not None:
+                    qualifying_sha256 = str(event.get("snapshot_sha256") or "")
+                    actual_sha256 = hashlib.sha256(_json_bytes(snapshot)).hexdigest()
+                    if actual_sha256 != qualifying_sha256:
+                        raise ValueError("monitor_event_snapshot_hash_mismatch")
+                    monitor_storage.write(
+                        directory,
+                        f"snapshot-{qualifying_sha256}.json",
+                        snapshot,
+                        immutable=True,
+                    )
+                    notification["qualification_snapshot_sha256"] = qualifying_sha256
+            elif previous_notification.get("qualification_snapshot_sha256"):
+                notification["qualification_snapshot_sha256"] = previous_notification[
+                    "qualification_snapshot_sha256"
+                ]
+                notification["first_snapshot_sha256"] = previous_notification.get(
+                    "first_snapshot_sha256"
+                )
             notification.update(
                 event_id=event["event_id"],
-                ever_suppressed=not notification["eligible"] or bool(((previous or {}).get("notification") or {}).get("ever_suppressed")),
+                ever_suppressed=not notification["eligible"]
+                or bool(previous_notification.get("ever_suppressed")),
             )
             monitor_storage.write(directory, "notification:" + event["event_id"], notification)
             event["notification"] = notification
@@ -1762,6 +1808,7 @@ def monitor_tick(
         }
         apply_notification_policy(state, [event], now=now)
         _append_event(directory, event, latest_snapshot)
+        state["suppressed_event_count"] = _suppressed_event_count(directory)
         final_status = "delivery_pending" if needs_delivery_window else "expired"
         state.update(
             status=final_status,
@@ -1840,7 +1887,7 @@ def monitor_tick(
             state["last_event_id"] = event["event_id"]
     state["updated_at"] = _utc_now()
     unhandled_events = _load_events(directory, limit=10000)
-    state["suppressed_event_count"] = sum(bool((e.get("notification") or {}).get("ever_suppressed")) for e in unhandled_events)
+    state["suppressed_event_count"] = _suppressed_event_count(directory)
     has_unhandled_events = any(not event.get("handled") and (event.get("notification") or {}).get("eligible", True) for event in unhandled_events)
     if terminal_event_detected:
         state["completion_reason"] = "all_jobs_terminal"
@@ -2292,6 +2339,7 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
             return {"status": "recovered", "monitor_id": monitor_id, "pid": pid, "can_promote_to_success": False}
     if action == "status":
         _refresh_notification_delivery(directory, state)
+        state["suppressed_event_count"] = _suppressed_event_count(directory)
         state["effective_notification_profile"] = state["settings"].get("effective_notification_profile", "legacy")
         return {
             "status": "ok",
@@ -2311,6 +2359,33 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
             events = [event for event in events if not event.get("handled")]
         return {"status": "ok", "monitor_id": monitor_id, "events": events, "can_promote_to_success": False}
     if action == "snapshot":
+        snapshot_ref = arguments.get("snapshot_ref")
+        if snapshot_ref is not None:
+            prefix = "chem-monitor://" + monitor_id + "/"
+            if not isinstance(snapshot_ref, str) or not snapshot_ref.startswith(prefix):
+                raise ValueError("monitor_snapshot_ref_invalid")
+            reference_value = snapshot_ref[len(prefix):]
+            if reference_value == "latest":
+                expected_hash = str(state.get("last_snapshot_sha256") or "")
+                snapshot_path = directory / "latest_snapshot.json"
+            elif re.fullmatch(r"[0-9a-f]{64}", reference_value):
+                expected_hash = reference_value
+                snapshot_path = directory / f"snapshot-{expected_hash}.json"
+            else:
+                raise ValueError("monitor_snapshot_ref_invalid")
+            snapshot = _stored_json(snapshot_path)
+            if snapshot is None or snapshot_path.is_symlink():
+                raise ValueError("monitor_snapshot_missing")
+            digest = hashlib.sha256(_json_bytes(snapshot)).hexdigest()
+            if not expected_hash or digest != expected_hash:
+                raise ValueError("monitor_snapshot_hash_mismatch")
+            return {
+                "status": "ok",
+                "snapshot_ref": snapshot_ref,
+                "snapshot_sha256": digest,
+                "snapshot": snapshot,
+                "can_promote_to_success": False,
+            }
         event_id = str(arguments.get("event_id") or "")
         events = _load_events(directory, limit=10000)
         event = next((item for item in events if item.get("event_id") == event_id), None)
@@ -2341,6 +2416,9 @@ def background_monitor_control(arguments: JsonDict) -> JsonDict:
             "status": "ok",
             "event_id": event_id,
             "snapshot_sha256": digest,
+            "snapshot_ref": event.get("snapshot_ref"),
+            **({"first_snapshot_sha256": event["first_snapshot_sha256"]}
+               if event.get("first_snapshot_sha256") else {}),
             "snapshot": snapshot,
             "can_promote_to_success": False,
         }
@@ -2435,6 +2513,10 @@ def background_monitor_tools() -> list[ToolSpec]:
                     "action": {"type": "string", "enum": ["start", "update", "status", "events", "snapshot", "acknowledge", "stop", "recover", "recover_all"]},
                     "monitor_id": {"type": "string"},
                     "event_id": {"type": "string"},
+                    "snapshot_ref": {
+                        "type": "string",
+                        "description": "chem-monitor://<monitor_id>/latest or a snapshot SHA-256 reference from status/events.",
+                    },
                     "evidence_root": {"type": "string"},
                     "monitor_kind": {"type": "string", "enum": ["vasp", "slurm"], "default": "vasp"},
                     "project_root": {"type": "string"},

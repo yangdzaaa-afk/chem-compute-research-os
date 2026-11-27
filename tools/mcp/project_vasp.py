@@ -239,6 +239,7 @@ def stage_remote_inputs(arguments, executor):
 
 
 def recover_remote_geometry(arguments, source, record, executor):
+    from project_layout import recovery_paths
     from project_tasks import latest_task, save_task_event, task_directory
 
     electronic = arguments.get("recovery_mode") == "electronic"
@@ -248,6 +249,13 @@ def recover_remote_geometry(arguments, source, record, executor):
     ):
         raise ValueError("recovery_mode_unsupported")
     new_id = str(arguments.get("new_task_id") or "")
+    if not arguments.get("_recovery_workdir"):
+        paths = recovery_paths(source, arguments)
+        arguments = {
+            **arguments,
+            "new_remote_workdir": paths.get("remote_workdir"),
+            "_recovery_workdir": paths["workdir"],
+        }
     task_directory({**source, "task_id": new_id})
     if new_id == record["task_id"] or latest_task({**source, "task_id": new_id}):
         raise ValueError("new_task_identity_required")
@@ -863,10 +871,18 @@ def project_vasp_tools(executor, *, facade=None):
             ):
                 raise ValueError("upstream_input_identity_changed:" + name)
         sources = {}
-        if (input_directory / "POTCAR").is_file():
+        remote_parent_workdir = str(values.get("remote_workdir") or "").rstrip("/")
+        reuse_remote_potcar = (
+            binding is not None
+            and str(values.get("backend") or "remote").lower() != "local"
+            and bool(remote_parent_workdir)
+        )
+        if (input_directory / "POTCAR").is_file() and not reuse_remote_potcar:
             data["POTCAR"] = (input_directory / "POTCAR").read_bytes()
+        elif remote_parent_workdir:
+            sources["POTCAR"] = remote_parent_workdir + "/POTCAR"
         else:
-            sources["POTCAR"] = str(values["remote_workdir"]).rstrip("/") + "/POTCAR"
+            raise ValueError("continuation_potcar_source_unavailable")
         remote = str(paths.get("remote_workdir") or "")
         scoped_paths(values, remote)
         next_values = {

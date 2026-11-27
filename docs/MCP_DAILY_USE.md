@@ -257,8 +257,9 @@ VASP 常规新任务提交示例，所有路径和软件名均由实际环境确
 常规默认配置为异常连续 3 次、停滞连续 6 次、身份违例至少 2 次确认、同类异常冷却 1800 秒，恢复消息默认关闭。
 已有趋势与身份确认计数直接复用，不再叠加相同等待窗口。持续同一异常只提醒一次；恢复后的同类异常仍受冷却限制。
 科学收敛及终止分别去重，已报告收敛后的正常结束合并；失败、超时等终态仍提醒。
-`status` 返回 `sampled_count`、`suppressed_event_count`（曾被抑制的独立事件数）、`wake_count`（确认入队次数）、
+`status` 返回 `sampled_count`、`suppressed_event_count`（最近保留的 10,000 条事件中曾被抑制的独立事件数，包含已确认处理的事件）、`wake_count`（确认入队次数）、
 `last_sampled_at`、`last_notified_at` 和 `effective_notification_profile`。
+`status.latest_snapshot_ref` 可直接作为 `action="snapshot"` 的 `snapshot_ref` 读取，并校验返回内容与该引用绑定的 SHA-256 一致；事件达到连续确认阈值时，事件快照引用指向确认该阈值的采样，同时保留首次观察的哈希。
 
 调用 `chem_compute_background_monitor(action="update",monitor_id=...,notification_profile="quiet_science",poll_seconds=180)`
 可原地修改模式、事件、轮询、去抖、冷却、恢复消息及 `scientific_profile`。保留原 ID、deadline、任务/会话绑定、

@@ -20,6 +20,12 @@ def tool(name, executor, facade=None):
     )
 
 
+def calculation_bundle(arguments, name="Cu111_static_01"):
+    path = Path(arguments["project_root"]) / "03_计算" / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def test_busy_nodes_queue_and_launcher_is_explicit(daily, monkeypatch):
     module, args, _, _ = daily
     monkeypatch.setattr(
@@ -89,8 +95,8 @@ def test_project_queue_counts_jobs_running_at_project_root(tmp_path):
 @pytest.mark.parametrize(
     "owner,path,accepted",
     [
-        ("me", "/scratch/project/daily-1", True),
-        ("other", "/scratch/project/daily-1", False),
+        ("me", "/scratch/project/calculations/Cu111_static_01", True),
+        ("other", "/scratch/project/calculations/Cu111_static_01", False),
         ("me", "/scratch/project/other", False),
     ],
 )
@@ -232,17 +238,18 @@ def test_remote_only_potcar_staging_is_scoped_and_hash_verified(project, monkeyp
 
     root = tmp_path / "remote"
     root.mkdir()
-    (root / "potential").write_text("test fixture; no licensed potential\n")
-    local = Path(args["project_root"]) / "inputs"
-    local.mkdir()
+    potential = root / "calculations" / "potential_01" / "POTCAR"
+    potential.parent.mkdir(parents=True)
+    potential.write_text("test fixture; no licensed potential\n")
+    local = calculation_bundle(args)
     for name in ("POSCAR", "INCAR", "KPOINTS"):
         (local / name).write_text(name + "\n")
     values = {
         **args,
         "remote_root": str(root),
-        "remote_workdir": str(root / "fresh"),
+        "remote_workdir": str(root / "calculations" / "fresh_01"),
         "local_bundle_dir": str(local),
-        "remote_input_sources": {"POTCAR": str(root / "potential")},
+        "remote_input_sources": {"POTCAR": str(potential)},
         "execute": True,
     }
 
@@ -273,8 +280,7 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
     import project_vasp
 
     _, args, _ = project
-    local = Path(args["project_root"]) / "inputs"
-    local.mkdir()
+    local = calculation_bundle(args)
     payloads = {
         name: (name + " fixture\n").encode()
         for name in ("INCAR", "POSCAR", "KPOINTS", "candidate-source.json")
@@ -282,7 +288,7 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
     for name, data in payloads.items():
         (local / name).write_bytes(data)
 
-    remote_workdir = "/scratch/project/potcar-deferred"
+    remote_workdir = "/scratch/project/calculations/potcar-deferred_01"
     observed = {}
 
     def mutation(arguments, executor, command, **kwargs):
@@ -317,7 +323,7 @@ def test_remote_potcar_generation_stages_only_nonlicensed_inputs(project, monkey
         "KPOINTS",
     }
     assert "POTCAR" not in observed["command"]
-    assert observed["paths"] == [remote_workdir]
+    assert observed["paths"] == ["/scratch/project", remote_workdir]
     assert not (local / "POTCAR").exists()
 
 
@@ -399,7 +405,7 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
     )
     assert lease["status"] == "ok", lease
     args["project_lease_path"] = lease["lease_path"]
-    local_bundle = Path(args["project_root"]) / "inputs"
+    local_bundle = calculation_bundle(args)
     calls = []
     staged_hashes = {
         name: f"{index:064x}" for index, name in enumerate(("INCAR", "POSCAR", "KPOINTS"), 1)
@@ -600,7 +606,7 @@ def test_public_prepare_stops_after_remote_potcar_generation_failure(project, mo
         server.build_tools("compute"),
         {
             **args,
-            "local_bundle_dir": str(Path(args["project_root"]) / "inputs"),
+            "local_bundle_dir": str(calculation_bundle(args)),
             "input_bundle_arguments": {"task_family": "static"},
             "project_lease_path": lease["lease_path"],
             "execute": True,
@@ -628,8 +634,7 @@ def test_public_prepare_preview_cannot_write_local_inputs_or_remote_potcar(proje
             {},
         ),
     )
-    local_bundle = Path(args["project_root"]) / "inputs"
-    local_bundle.mkdir()
+    local_bundle = calculation_bundle(args)
     calls = []
     monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(
@@ -678,8 +683,7 @@ def test_public_prepare_preview_cannot_write_local_inputs_or_remote_potcar(proje
 
 def test_public_prepare_rejects_conflicting_local_and_remote_poscar_sources(project, monkeypatch):
     server, args, _ = project
-    local_bundle = Path(args["project_root"]) / "inputs"
-    local_bundle.mkdir()
+    local_bundle = calculation_bundle(args)
     (local_bundle / "POSCAR").write_text("local structure fixture\n", encoding="utf-8")
     monkeypatch.setattr(
         server,
@@ -728,11 +732,11 @@ STATIC_PARAMETER_REASONS = {
 }
 
 
-def scientific_source(args):
+def scientific_source(args, *, workdir=None):
     from project_tasks import save_task_event
 
-    path = Path(args["project_root"]) / args["task_id"]
-    path.mkdir()
+    path = Path(workdir) if workdir is not None else Path(args["project_root"]) / args["task_id"]
+    path.mkdir(parents=True)
     geometry = "H\n1\n10 0 0\n0 10 0\n0 0 10\nH\n1\nSelective dynamics\nCartesian\n0 0 0 T T T\n"
     for name in ("POSCAR", "CONTCAR"):
         (path / name).write_text(geometry)
@@ -768,7 +772,7 @@ def test_advance_prepares_and_submits_only_after_independent_science_gate(projec
     values = {
         **args,
         "new_task_id": "static-next",
-        "new_remote_workdir": "/scratch/project/static-next",
+        "new_remote_workdir": "/scratch/project/calculations/static_next_01",
         "execute": True,
         "submit_next": True,
         "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
@@ -779,7 +783,8 @@ def test_advance_prepares_and_submits_only_after_independent_science_gate(projec
     assert [action for action, _ in calls] == ["prepare", "submit"]
     assert calls[-1][1]["scheduler_dependency"] == "afterok:123"
     assert calls[-1][1]["scientific_spec"] == args["scientific_spec"]
-    assert (Path(args["project_root"]) / "static-next" / "POSCAR").read_text() == (
+    assert Path(result["next_task"]["workdir"]).relative_to(args["project_root"]).parts[0] == "03_计算"
+    assert (Path(result["next_task"]["workdir"]) / "POSCAR").read_text() == (
         path / "CONTCAR"
     ).read_text()
 
@@ -792,12 +797,12 @@ def test_advance_failed_science_creates_no_next_task(project):
         {
             **args,
             "new_task_id": "blocked-next",
-            "new_remote_workdir": "/scratch/project/blocked-next",
+            "new_remote_workdir": "/scratch/project/calculations/blocked_next_01",
             "execute": True,
         }
     )
     assert result["status"] == "blocked"
-    assert not (Path(args["project_root"]) / "blocked-next").exists()
+    assert not (Path(args["project_root"]) / "03_计算" / "daily_1_静态计算_01").exists()
 
 
 def test_reusing_accepted_terminal_source_does_not_depend_on_retired_slurm_id(project):
@@ -814,7 +819,7 @@ def test_reusing_accepted_terminal_source_does_not_depend_on_retired_slurm_id(pr
         {
             **args,
             "new_task_id": "historical-static",
-            "new_remote_workdir": "/scratch/project/historical-static",
+            "new_remote_workdir": "/scratch/project/calculations/historical_static_01",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
         }
     )
@@ -853,7 +858,7 @@ def test_geometry_recovery_uses_contcar_and_preserves_source(project, monkeypatc
     )
     request = {
         **args, "recovery_mode": "final_geometry", "new_task_id": "restart",
-        "new_remote_workdir": "/scratch/project/restart",
+        "new_remote_workdir": "/scratch/project/calculations/restart_01",
     }
     preview = tool("recover", executor)(request)
     assert preview["status"] == "planned", preview
@@ -862,7 +867,7 @@ def test_geometry_recovery_uses_contcar_and_preserves_source(project, monkeypatc
     result = tool("recover", executor)({**request, "execute": True})
     assert result["status"] == "prepared", result
     assert result["potcar"]["action"] == "reused_parent"
-    assert not (Path(args["project_root"]) / "restart" / "POSCAR").exists()
+    assert not list((Path(args["project_root"]) / "03_计算").glob("*restart*"))
     assert len(observed_scripts) == 1
 
 
@@ -892,13 +897,20 @@ def test_project_remote_vaspkit_dos_verifies_derived_tables(project, tmp_path, m
     )
     binary.chmod(0o700)
     remote_calls = []
+    transferred_outputs = []
 
     def fake_ssh(**kwargs):
         remote_calls.append(kwargs)
         assert kwargs["expected_outputs"] == []
-        code = shlex.split(kwargs["remote_command"])[-1]
+        command = shlex.split(kwargs["remote_command"])
+        if command[:2] == ["bash", "-lc"]:
+            code = command[2]
+            shell_arguments = command[3:]
+        else:
+            code = command[-1]
+            shell_arguments = []
         result = subprocess.run(
-            ["bash", "-c", code],
+            ["bash", "-c", code, *shell_arguments],
             env={**os.environ, "PATH": os.pathsep.join([str(tmp_path), os.environ["PATH"]])},
             capture_output=True, text=True, check=True,
         )
@@ -907,7 +919,28 @@ def test_project_remote_vaspkit_dos_verifies_derived_tables(project, tmp_path, m
             "execution_location": "remote_target",
         }
 
+    def resolve_source(_target, path, **_kwargs):
+        return {"status": "completed", "path": path}
+
+    def transfer_output(values):
+        transferred_outputs.append(values["remote_path"])
+        source_path = Path(values["remote_path"])
+        local_path = Path(values["local_path"])
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        local_path.write_bytes(source_path.read_bytes())
+        return {
+            "status": "completed",
+            "artifacts": [{"size": local_path.stat().st_size}],
+        }
+
+    def checksum_output(values):
+        digest = hashlib.sha256(Path(values["path"]).read_bytes()).hexdigest()
+        return {"status": "completed", "stdout": f"{digest}  {values['path']}\n"}
+
     monkeypatch.setattr(server, "run_remote_process", fake_ssh)
+    monkeypatch.setattr(server, "resolve_remote_transfer_source", resolve_source)
+    monkeypatch.setattr(server, "remote_transfer_get", transfer_output)
+    monkeypatch.setattr(server, "remote_checksum", checksum_output)
     monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
     result = server.invoke_mcp_tool(
         "compute", "chem_compute_project_analyze", server.build_tools("compute"),
@@ -919,7 +952,8 @@ def test_project_remote_vaspkit_dos_verifies_derived_tables(project, tmp_path, m
         },
         execution_mode="assist",
     )["payload"]
-    assert len(remote_calls) == 1
+    assert sum(call["tool_id"] == "vaspkit" for call in remote_calls) == 1
+    assert len(transferred_outputs) == (2 if shape == "valid" else 0)
     assert raw.stat().st_size == 40 * 1024 * 1024
     assert not (Path(args["project_root"]) / args["task_id"]).exists()
     if shape == "valid":
@@ -988,11 +1022,13 @@ def test_electronic_recovery_requires_reasons_for_inherited_incar_tags(project, 
         "recovery_mode": "electronic",
         "electronic_restart_mode": "charge",
         "new_task_id": "restart-checked-charge",
-        "new_remote_workdir": "/scratch/project/restart-checked-charge",
+        "new_remote_workdir": "/scratch/project/calculations/restart_checked_charge_01",
         "execute": True,
     }
+    from project_layout import recovery_paths
+
+    destination = Path(recovery_paths(args, request)["workdir"])
     missing = project_vasp.recover_remote_geometry(request, args, record, executor)
-    destination = Path(args["project_root"]) / request["new_task_id"]
     assert missing["blockers"] == ["missing_incar_parameter_reasons"]
     assert missing["missing_incar_parameter_reasons"] == ["IBRION", "NSW"]
     assert not destination.exists()
@@ -1024,7 +1060,7 @@ def test_final_geometry_recovery_executes_remote_script_and_records_receipt(proj
 
     _, source, _ = project
     new_task_id = "daily-1-geometry-v1"
-    new_remote_workdir = f"{source['remote_root']}/{new_task_id}"
+    new_remote_workdir = f"{source['remote_root']}/calculations/{new_task_id}_01"
     request = {
         **source,
         "recovery_mode": "final_geometry",
@@ -1080,7 +1116,7 @@ def test_final_geometry_recovery_executes_remote_script_and_records_receipt(proj
     remote_script = shlex.split(execution_calls[0]["remote_command"])[-1]
     assert "def recover_on_cluster(config)" in remote_script
     assert "CONTCAR" in remote_script
-    assert not (Path(source["project_root"]) / new_task_id / "CONTCAR").exists()
+    assert not list((Path(source["project_root"]) / "03_计算").glob("*geometry*"))
 
 
 def test_project_concurrency_limit_comes_from_lease_not_call(project):

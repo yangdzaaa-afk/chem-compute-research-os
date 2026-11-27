@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -113,6 +114,96 @@ def test_three_configured_stalled_observations_wake_once(tmp_path, queue_calls):
     background.monitor_tick(tmp_path, state, lambda _args: snapshot(job_state="COMPLETED"))
     assert len(queue_calls) == 2
     assert state["wake_count"] == 2
+
+
+def test_threshold_notification_snapshot_is_the_confirming_observation(
+    monitor_context, queue_calls
+):
+    project, evidence = monitor_context
+    state = quiet_state(abnormal_min_consecutive=3)
+    state["project_root"] = str(project)
+    state["monitor_id"] = "monitor.qualifying-snapshot"
+    directory = evidence / "background-monitors" / state["monitor_id"]
+    directory.mkdir(parents=True)
+    background._atomic_json(directory / "state.json", state)
+    first_digest = None
+    last_digest = None
+    for sample_number in range(1, 4):
+        state["sampled_count"] = sample_number
+        observed = snapshot(fatal_markers=[{"marker": "BRMIX", "source_refs": ["progress:run:OUTCAR"]}])
+        observed["progress"] = []
+        observed["observation_number"] = sample_number
+        digest = hashlib.sha256(background._json_bytes(observed)).hexdigest()
+        first_digest = first_digest or digest
+        last_digest = digest
+        event = {
+            "event_id": f"abnormal-{sample_number}", "monitor_id": state["monitor_id"],
+            "event_type": "abnormal", "severity": "error", "observed_at": str(sample_number),
+            "dedupe_key": "same-abnormal-episode", "snapshot_sha256": digest,
+            "details": {"marker": "BRMIX", "source_ref": "progress:run:OUTCAR"}, "handled": False,
+        }
+        background.apply_notification_policy(state, [event], now=float(sample_number))
+        background._append_event(directory, event, observed)
+
+    events = background._load_events(directory)
+    assert len(events) == 1
+    assert events[0]["notification"]["eligible"] is True
+    assert events[0]["notification"]["consecutive_observations"] == 3
+    assert events[0]["first_snapshot_sha256"] == first_digest
+    assert events[0]["snapshot_sha256"] == last_digest
+    result = background.background_monitor_control({
+        "action": "snapshot", "project_root": str(project),
+        "monitor_id": state["monitor_id"], "event_id": events[0]["event_id"],
+    })
+    assert result["snapshot"]["observation_number"] == 3
+
+
+def test_status_latest_snapshot_ref_can_be_read_directly(monitor_context):
+    project, evidence = monitor_context
+    monitor_id = "monitor.latest-snapshot"
+    directory = evidence / "background-monitors" / monitor_id
+    directory.mkdir(parents=True)
+    state = monitor_state()
+    state.update(monitor_id=monitor_id, status="completed", project_root=str(project))
+    observed = {"status": "completed", "sample": "latest", "can_promote_to_success": False}
+    digest = hashlib.sha256(background._json_bytes(observed)).hexdigest()
+    state["last_snapshot_sha256"] = digest
+    background._atomic_json(directory / "state.json", state)
+    background._atomic_json(directory / "latest_snapshot.json", observed)
+
+    status = background.background_monitor_control({
+        "action": "status", "project_root": str(project), "monitor_id": monitor_id,
+    })
+    result = background.background_monitor_control({
+        "action": "snapshot", "project_root": str(project), "monitor_id": monitor_id,
+        "snapshot_ref": status["latest_snapshot_ref"],
+    })
+
+    assert result["status"] == "ok"
+    assert result["snapshot_sha256"] == digest
+    assert result["snapshot"] == observed
+
+
+def test_suppressed_event_count_includes_acknowledged_events(monitor_context):
+    project, evidence = monitor_context
+    state = quiet_state(notification_profile="custom", wake_on=[])
+    state["project_root"] = str(project)
+    state["monitor_id"] = "monitor.suppressed-count"
+    directory = evidence / "background-monitors" / state["monitor_id"]
+    directory.mkdir(parents=True)
+    background._atomic_json(directory / "state.json", state)
+    observed = snapshot(fatal_markers=[{"marker": "BRMIX", "source_refs": ["progress:run:OUTCAR"]}])
+    observed["progress"] = []
+    background.monitor_tick(directory, state, lambda _args: observed)
+    event_id = background._load_events(directory)[0]["event_id"]
+    request = {"project_root": str(project), "monitor_id": state["monitor_id"]}
+    before = background.background_monitor_control({**request, "action": "status"})["monitor"]
+    assert before["suppressed_event_count"] == 1
+    background.background_monitor_control({
+        **request, "action": "acknowledge", "event_ids": [event_id],
+    })
+    after = background.background_monitor_control({**request, "action": "status"})["monitor"]
+    assert after["suppressed_event_count"] == 1
 
 
 def test_update_keeps_identity_deadline_snapshot_and_delivery_state(monitor_context, monkeypatch):
@@ -329,6 +420,7 @@ def test_nullable_and_nested_scientific_profile_refs_resolve():
     from jsonschema import Draft202012Validator
 
     control_schema = background.background_monitor_tools()[0].input_schema
+    assert "snapshot_ref" in control_schema["properties"]
     Draft202012Validator(control_schema).validate({"action": "update", "scientific_profile": None})
     schema = {"type": "object", "properties": {"monitor_options": background.submission_monitor_options_schema()}}
     profile = {

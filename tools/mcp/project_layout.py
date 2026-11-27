@@ -196,6 +196,38 @@ def run_names(arguments):
     return base, remote
 
 
+def _remote_path_key(target, path):
+    if not path:
+        return None
+    target = str(target or "").strip()
+    if target:
+        from chem_mcp_shared import normalize_remote_target
+
+        target = normalize_remote_target(target)
+    return target, PurePosixPath(path).as_posix()
+
+
+def _assert_remote_path_available(
+    bindings, identity, *, target, path, path_field="remote_workdir", name_field="remote_name"
+):
+    candidate = _remote_path_key(target, path)
+    if candidate is None:
+        return
+    basename = PurePosixPath(path).name
+    for owner, item in bindings.items():
+        if owner == identity:
+            continue
+        existing_path = item.get(path_field)
+        if existing_path:
+            existing = _remote_path_key(item.get("remote_target", target), existing_path)
+            if existing == candidate:
+                raise ValueError("layout_remote_path_owned_by_another_task")
+        elif item.get(name_field) == basename:
+            # Older bindings do not include target/root identity. Reserve their
+            # basename conservatively rather than risk attaching two tasks to it.
+            raise ValueError("layout_legacy_remote_name_collision_requires_review")
+
+
 def allocate_run(arguments, *, persist=True):
     root = Path(arguments["project_root"]).resolve()
     identity = str(arguments["task_id"])
@@ -210,8 +242,14 @@ def allocate_run(arguments, *, persist=True):
             supplied = arguments.get("workdir") or arguments.get("local_bundle_dir")
             if supplied and str(directory_path(root, supplied, role="03_计算")) != item["local"]:
                 raise ValueError("layout_run_path_already_bound")
-            if arguments.get("remote_workdir") and PurePosixPath(arguments["remote_workdir"]).name != item.get("remote_name"):
-                raise ValueError("layout_remote_name_already_bound")
+            if arguments.get("remote_workdir"):
+                if PurePosixPath(arguments["remote_workdir"]).name != item.get("remote_name"):
+                    raise ValueError("layout_remote_name_already_bound")
+                bound_path = item.get("remote_workdir")
+                if bound_path and _remote_path_key(
+                    item.get("remote_target"), bound_path
+                ) != _remote_path_key(arguments.get("target"), arguments["remote_workdir"]):
+                    raise ValueError("layout_remote_path_already_bound")
             return item
         used = {Path(item["local"]).name for item in bindings["runs"].values()}
         used.update(p.name for p in (root / "03_计算").glob("*"))
@@ -231,6 +269,21 @@ def allocate_run(arguments, *, persist=True):
                 raise ValueError("layout_run_path_owned_by_another_task")
         if arguments.get("remote_workdir"):
             item["remote_name"] = PurePosixPath(arguments["remote_workdir"]).name
+            item["remote_workdir"] = str(PurePosixPath(arguments["remote_workdir"]))
+            item["remote_target"] = str(arguments.get("target") or "")
+            _assert_remote_path_available(
+                bindings["runs"], identity, target=arguments.get("target"),
+                path=item["remote_workdir"],
+            )
+        elif arguments.get("remote_root") and item.get("remote_name"):
+            item["remote_workdir"] = str(
+                PurePosixPath(arguments["remote_root"]) / "calculations" / item["remote_name"]
+            )
+            item["remote_target"] = str(arguments.get("target") or "")
+            _assert_remote_path_available(
+                bindings["runs"], identity, target=arguments.get("target"),
+                path=item["remote_workdir"],
+            )
         directory_path(root, item["local"], role="03_计算")
         bindings["runs"][identity] = item
         if not persist or save_layout_state(backend, key, current, bindings):
@@ -318,23 +371,58 @@ def analysis_directory(arguments, *, persist=True, remote=False):
                 item["remote"] = str(directory_path(arguments["remote_root"],
                     f"analyses/{english}_{arguments.get('analysis_kind') or 'analysis'}_{int(version[1]) if version else 1:02d}",
                     role="analyses", remote=True))
+                item["remote_target"] = str(arguments.get("target") or "")
+                item["remote_root"] = str(PurePosixPath(arguments["remote_root"]))
+                _assert_remote_path_available(
+                    bindings["analyses"], digest, target=arguments.get("target"),
+                    path=item["remote"], path_field="remote", name_field="",
+                )
                 if persist and not save_layout_state(backend, key, current, bindings):
                     continue
+            elif remote and item.get("remote"):
+                requested_key = _remote_path_key(arguments.get("target"), item["remote"])
+                bound_key = _remote_path_key(item.get("remote_target", arguments.get("target")), item["remote"])
+                if requested_key != bound_key:
+                    raise ValueError("layout_analysis_remote_binding_conflict")
             return PurePosixPath(item["remote"]) if remote else Path(item["local"])
         used = {Path(x["local"]).name for x in bindings["analyses"].values()}
         used.update(p.name for p in (root / "04_分析").glob("*"))
         n = 1
-        while f"{base}_版本{n:02d}" in used:
+        english = run_names(arguments)[1] if arguments.get("remote_root") else None
+        remote_path = None
+        while True:
+            local_name_used = f"{base}_版本{n:02d}" in used
+            if english:
+                remote_path = str(directory_path(
+                    arguments["remote_root"],
+                    f"analyses/{english}_{arguments.get('analysis_kind') or 'analysis'}_{n:02d}",
+                    role="analyses", remote=True,
+                ))
+                try:
+                    _assert_remote_path_available(
+                        bindings["analyses"], digest, target=arguments.get("target"),
+                        path=remote_path, path_field="remote", name_field="",
+                    )
+                    remote_path_used = False
+                except ValueError as exc:
+                    if str(exc) != "layout_remote_path_owned_by_another_task":
+                        raise
+                    remote_path_used = True
+            else:
+                remote_path_used = False
+            if not local_name_used and not remote_path_used:
+                break
             n += 1
         path = directory_path(root, Path("04_分析") / f"{base}_版本{n:02d}", role="04_分析")
         entry = {"local": str(path), "sources": source, "parameters": parameters}
-        if arguments.get("remote_root"):
-            english = run_names(arguments)[1]
+        if remote_path:
             if not english:
                 raise ValueError("stable_english_remote_name_required")
-            entry["remote"] = str(directory_path(arguments["remote_root"],
-                f"analyses/{english}_{arguments.get('analysis_kind') or 'analysis'}_{n:02d}",
-                role="analyses", remote=True))
+            entry.update(
+                remote=remote_path,
+                remote_target=str(arguments.get("target") or ""),
+                remote_root=str(PurePosixPath(arguments["remote_root"])),
+            )
         bindings["analyses"][digest] = entry
         if not persist or save_layout_state(backend, key, current, bindings):
             return PurePosixPath(entry["remote"]) if remote else path

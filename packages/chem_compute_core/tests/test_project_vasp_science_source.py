@@ -76,7 +76,14 @@ def science_source_case(request, project, monkeypatch):
     server, arguments, _ = project
     mode, layout = request.param
     monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", mode)
-    arguments, original = scientific_source(arguments)
+    run_directory = Path(arguments["project_root"]) / "03_计算" / "Cu111_纯Cu_结构优化_01"
+    arguments.update(
+        task_family="relax",
+        display_name="Cu111_纯Cu_结构优化",
+        remote_name="Cu111_clean_relax",
+        remote_workdir="/scratch/project/calculations/Cu111_clean_relax_01",
+    )
+    arguments, original = scientific_source(arguments, workdir=run_directory)
     original_geometry = (original / "POSCAR").read_bytes()
     final_geometry = original_geometry.replace(b"0 0 0 T T T", b"0.1 0 0 T T T")
     assert final_geometry != original_geometry
@@ -92,7 +99,7 @@ def science_source_case(request, project, monkeypatch):
         )
     (original / "OUTCAR").unlink()
     (original / "CONTCAR").unlink()
-    collected_directory = Path(arguments["project_root"]) / "collected" / arguments["task_id"]
+    collected_directory = original
     calls = []
 
     def resolve(target, path, **kwargs):
@@ -163,9 +170,7 @@ def _collect(case, monkeypatch):
 
     record = project_tasks.latest_task(case.arguments)
     assert record["retained_vasp_collection"]["calculation_id"] == record["calculation_id"]
-    assert {path.name for path in case.collected_directory.iterdir()} == set(case.payloads)
-    assert not (case.original / "OUTCAR").exists()
-    assert not (case.original / "CONTCAR").exists()
+    assert all((case.collected_directory / name).read_bytes() == content for name, content in case.payloads.items())
 
     def forbidden(*args, **kwargs):
         pytest.fail("scientific assessment or continuation attempted remote access")
@@ -237,7 +242,7 @@ def test_public_collected_source_reaches_actual_assessment_and_continuation(
     assert task_recovery_card(latest_task(minimal))["next_action"] == "done"
     continuation = minimal | {
         "new_task_id": "retained-static-next",
-        "new_remote_workdir": "/scratch/project/retained-static-next",
+        "new_remote_workdir": "/scratch/project/calculations/Cu111_clean_static_01",
         "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
         "parameter_reasons": STATIC_PARAMETER_REASONS,
         "vasp_version": "6.6.1",
@@ -245,7 +250,10 @@ def test_public_collected_source_reaches_actual_assessment_and_continuation(
     preview = _public(case, "advance", continuation)
     assert preview["status"] == "planned", preview
     assert "chem.compute.retained-vasp-collection.v1" not in json.dumps(preview)
-    destination = Path(case.arguments["project_root"]) / continuation["new_task_id"]
+    destination = Path(preview["next_task"]["workdir"])
+    assert destination.relative_to(case.arguments["project_root"]).parts == (
+        "03_计算", "Cu111_纯Cu_静态计算_01"
+    )
     assert not destination.exists()
     missing = _public(
         case, "advance", continuation | {"execute": True, "parameter_reasons": {}}
@@ -299,7 +307,7 @@ def test_advance_rejects_conflicting_stage_before_creating_destination(
 ):
     case = science_source_case
     _collect(case, monkeypatch)
-    destination = Path(case.arguments["project_root"]) / "conflicting-stage-next"
+    destination = Path(case.arguments["project_root"]) / "03_计算" / "Cu111_纯Cu_静态计算_01"
     result = _public(
         case,
         "advance",
@@ -308,7 +316,7 @@ def test_advance_rejects_conflicting_stage_before_creating_destination(
             "task_id": case.arguments["task_id"],
             "stage": "static",
             "new_task_id": destination.name,
-            "new_remote_workdir": "/scratch/project/conflicting-stage-next",
+            "new_remote_workdir": "/scratch/project/calculations/Cu111_clean_static_01",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
             "execute": True,
             "submit_next": False,
@@ -322,35 +330,26 @@ def test_advance_rejects_conflicting_stage_before_creating_destination(
 @pytest.mark.parametrize(
     "science_source_case,fault",
     [
-        (("assist", "full"), "collected-input"),
-        (("assist", "outputs"), "collected-output"),
-        (("assist", "full"), "original-input"),
-        (("assist", "outputs"), "original-input"),
+        (("assist", "full"), "input"),
+        (("assist", "full"), "output"),
+        (("assist", "outputs"), "input"),
+        (("assist", "outputs"), "output"),
     ],
     indirect=["science_source_case"],
 )
-def test_retained_science_validates_only_its_bound_original_or_collected_inputs(
+def test_retained_science_revalidates_bound_run_inputs_and_outputs(
     science_source_case, monkeypatch, fault
 ):
     case = science_source_case
     _collect(case, monkeypatch)
-    if fault == "collected-input":
-        path = case.collected_directory / "INCAR"
-    elif fault == "collected-output":
-        path = case.collected_directory / "OUTCAR"
-    else:
-        path = case.original / "POSCAR"
+    path = case.original / ("POSCAR" if fault == "input" else "OUTCAR")
     path.write_bytes(path.read_bytes() + b"\nchanged after original binding\n")
     result = _public(
         case,
         "vasp_assess",
         {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]},
     )
-    if fault == "original-input" and case.layout == "full":
-        assert result["status"] == "accepted", result
-        assert Path(result["input_dir"]) == case.collected_directory
-    else:
-        assert result["status"] == "blocked", result
+    assert result["status"] == "blocked", result
 
 
 @pytest.mark.parametrize("science_source_case", [("assist", "full")], indirect=True)
@@ -359,13 +358,16 @@ def test_retained_science_rejects_collected_input_not_matching_original(
 ):
     case = science_source_case
     case.payloads["INCAR"] += b"# different collected input bytes\n"
-    _collect(case, monkeypatch)
-    result = _public(
-        case,
-        "vasp_assess",
-        {"project_root": case.arguments["project_root"], "task_id": case.arguments["task_id"]},
-    )
+    result = _public(case, "collect", {
+        "project_root": case.arguments["project_root"],
+        "task_id": case.arguments["task_id"],
+        "artifact_names": list(case.payloads),
+        "local_dir": str(case.collected_directory),
+        "execute": True,
+    })
     assert result["status"] == "blocked", result
+    assert "collection_existing_content_conflict:INCAR" in json.dumps(result)
+    assert (case.original / "INCAR").read_bytes() != case.payloads["INCAR"]
 
 
 @pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
@@ -387,7 +389,7 @@ def test_incomplete_retained_outputs_never_fall_back_to_original_workdir(
         minimal
         | {
             "new_task_id": "incomplete-source-next",
-            "new_remote_workdir": "/scratch/project/incomplete-source-next",
+            "new_remote_workdir": "/scratch/project/calculations/Cu111_clean_static_01",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
             "execute": True,
             "submit_next": False,
@@ -395,7 +397,9 @@ def test_incomplete_retained_outputs_never_fall_back_to_original_workdir(
     )
     assert continuation["status"] == "blocked", continuation
     assert "retained_scientific_outputs_incomplete" in json.dumps(continuation)
-    assert not (Path(case.arguments["project_root"]) / "incomplete-source-next").exists()
+    assert not (
+        Path(case.arguments["project_root"]) / "03_计算" / "Cu111_纯Cu_静态计算_01"
+    ).exists()
 
 
 @pytest.mark.parametrize("science_source_case", [("assist", "outputs")], indirect=True)
@@ -428,14 +432,14 @@ def test_retained_science_ignores_caller_substituted_input_workdir(
             "task_id": case.arguments["task_id"],
             "workdir": str(replacement),
             "new_task_id": "trusted-input-next",
-            "new_remote_workdir": "/scratch/project/trusted-input-next",
+            "new_remote_workdir": "/scratch/project/calculations/Cu111_clean_static_01",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
             "parameter_reasons": STATIC_PARAMETER_REASONS,
             "execute": True,
         },
     )
     assert prepared["status"] == "stage_inputs_prepared", prepared
-    destination = Path(case.arguments["project_root"]) / "trusted-input-next"
+    destination = Path(prepared["next_task"]["workdir"])
     assert (destination / "POSCAR").read_bytes() == case.final_geometry
     assert b"caller replacement" not in (destination / "INCAR").read_bytes()
 
@@ -466,7 +470,7 @@ def test_advance_revalidates_collected_source_after_assessment_before_creating_d
             "project_root": case.arguments["project_root"],
             "task_id": case.arguments["task_id"],
             "new_task_id": "changed-source-next",
-            "new_remote_workdir": "/scratch/project/changed-source-next",
+            "new_remote_workdir": "/scratch/project/calculations/Cu111_clean_static_01",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
             "parameter_reasons": STATIC_PARAMETER_REASONS,
             "execute": True,
@@ -474,7 +478,9 @@ def test_advance_revalidates_collected_source_after_assessment_before_creating_d
     )
     assert changes, result
     assert result["status"] == "blocked", result
-    assert not (Path(case.arguments["project_root"]) / "changed-source-next").exists()
+    assert not (
+        Path(case.arguments["project_root"]) / "03_计算" / "Cu111_纯Cu_静态计算_01"
+    ).exists()
 
 
 @pytest.mark.parametrize("science_source_case", [("assist", "full")], indirect=True)
@@ -501,7 +507,7 @@ def test_static_to_frequency_uses_original_static_poscar_and_retains_remote_potc
             "task_id": case.arguments["task_id"],
             "stage": "static",
             "new_task_id": "frequency-next",
-            "new_remote_workdir": "/scratch/project/frequency-next",
+            "new_remote_workdir": "/scratch/project/calculations/Cu111_clean_phonon_01",
             "stage_incar_overrides": {
                 "IBRION": 5,
                 "NFREE": 2,
@@ -577,7 +583,7 @@ def test_explicit_unbound_local_scientific_directory_cannot_advance(
             "task_id": case.arguments["task_id"],
             "source_dir": str(directory),
             "new_task_id": destination.name,
-            "new_remote_workdir": "/scratch/project/unbound-next",
+            "new_remote_workdir": "/scratch/project/calculations/unbound_next_01",
             "stage_incar_overrides": {"IBRION": -1, "NSW": 0, "ISTART": 0, "ICHARG": 2},
             "execute": True,
             "submit_next": False,

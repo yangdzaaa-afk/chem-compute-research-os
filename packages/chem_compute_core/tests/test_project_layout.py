@@ -39,6 +39,51 @@ def test_fixed_layout_and_native_remote_paths(project):
     assert not list(root.rglob("layout_policy.json"))
 
 
+def test_explicit_remote_directory_cannot_be_bound_to_two_tasks(project):
+    _, arguments, _ = project
+    from project_layout import allocate_run
+
+    shared = arguments["remote_root"] + "/calculations/explicit_collision_01"
+    first = allocate_run({
+        **clean_arguments(arguments),
+        "task_id": "remote-owner-a",
+        "display_name": "Cu111_结构优化",
+        "remote_workdir": shared,
+    })
+    assert first["remote_workdir"] == shared
+    with pytest.raises(ValueError, match="remote_path_owned_by_another_task"):
+        allocate_run({
+            **clean_arguments(arguments),
+            "task_id": "remote-owner-b",
+            "display_name": "Zn000_结构优化",
+            "remote_workdir": shared,
+        })
+
+
+def test_remote_analysis_directories_remain_unique_across_distinct_inputs(project):
+    _, arguments, _ = project
+    from project_layout import analysis_directory
+    from project_tasks import save_task_event
+
+    paths = []
+    for task_id, display_name in (
+        ("analysis-source-a", "Cu111_对照分析"),
+        ("analysis-source-b", "Zn000_对照分析"),
+    ):
+        values = {
+            **clean_arguments(arguments),
+            "task_id": task_id,
+            "display_name": display_name,
+            "remote_name": "shared_source_01",
+            "remote_workdir": arguments["remote_root"] + "/calculations/shared_source_01",
+            "analysis_kind": "energy",
+        }
+        save_task_event(values, action="prepare", result={"status": "prepared"})
+        paths.append(analysis_directory(values, remote=True))
+
+    assert paths[0] != paths[1]
+
+
 def test_parallel_allocations_and_retries_survive_restart(project):
     _, arguments, _ = project
     from project_layout import allocate_run, ensure_project
