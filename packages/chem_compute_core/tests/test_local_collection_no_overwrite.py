@@ -164,6 +164,33 @@ def test_local_vasp_collects_new_files_and_directories_without_changing_unrelate
     assert Path(artifacts["diagnostics"]["path"]).is_dir()
 
 
+@pytest.mark.parametrize("name", ["POSCAR", "CONTCAR"])
+def test_local_vasp_structures_are_saved_with_vesta_extension(collection_case, name):
+    case = collection_case
+    content = b"VASP structure bytes\n"
+    _write(case.source / name, content)
+
+    result = case.server.remote_collect_vasp_artifacts(_arguments(case, [name]))
+
+    target = case.destination / f"{name}.vasp"
+    assert result["status"] == "ok", result
+    assert target.read_bytes() == content
+    assert not (case.destination / name).exists()
+    assert result["artifacts"][0]["path"] == str(target)
+
+
+def test_local_vasp_structure_rename_respects_existing_vesta_file(collection_case):
+    case = collection_case
+    _write(case.source / "POSCAR", b"new structure\n")
+    _write(case.destination / "POSCAR.vasp", b"user-owned structure\n")
+    before = _files(case.destination)
+
+    result = case.server.remote_collect_vasp_artifacts(_arguments(case, ["POSCAR"]))
+
+    assert _files(case.destination) == before
+    _assert_not_published(result)
+
+
 @pytest.mark.parametrize("recursive", [False, True])
 def test_local_gaussian_collects_globbed_files_and_preserves_recursive_paths(
     collection_case, recursive

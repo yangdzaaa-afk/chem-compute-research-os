@@ -33,6 +33,7 @@ def collector_case(request, tmp_path, monkeypatch):
     directory = tmp_path / "user-results"
     directory.mkdir()
     filename = "OUTCAR" if engine == "vasp" else "job.log"
+    filename_holder = {"value": filename}
     archive = directory / f"remote_{engine}_artifacts.tgz"
     manifest = directory / "gaussian_collect_manifest.json"
     output = directory / filename
@@ -58,7 +59,7 @@ def collector_case(request, tmp_path, monkeypatch):
         calls.append(kwargs)
         tool = kwargs["tool_id"]
         if tool in {"remote-list-vasp-artifacts", "remote-list-gaussian-artifacts"}:
-            return {"status": "completed", "stdout": filename + "\n"}
+            return {"status": "completed", "stdout": filename_holder["value"] + "\n"}
         if tool == "remote-pack-vasp-artifacts":
             return {
                 "status": "completed",
@@ -88,6 +89,7 @@ def collector_case(request, tmp_path, monkeypatch):
         "engine": engine,
         "directory": directory,
         "filename": filename,
+        "filename_holder": filename_holder,
         "archive": archive,
         "manifest": manifest,
         "output": output,
@@ -187,3 +189,25 @@ def test_successful_download_still_extracts_actual_archive_and_reports_content(
     else:
         assert c["manifest"].is_file()
         assert result["output_refs"] == [str(c["manifest"])]
+
+
+@pytest.mark.parametrize("name", ["POSCAR", "CONTCAR"])
+def test_remote_vasp_structure_archive_extracts_with_vesta_extension(
+    collector_case, monkeypatch, name
+):
+    c = collector_case
+    if c["engine"] != "vasp":
+        pytest.skip("VASP collection only")
+    c["filename"] = name
+    c["filename_holder"]["value"] = name
+    c["output"] = c["directory"] / f"{name}.vasp"
+    c["arguments"]["artifact_names"] = [name]
+    content = b"downloaded VASP structure\n"
+    _transfer(c, monkeypatch, "completed", downloaded=content)
+
+    result = c["handler"](c["arguments"])
+
+    assert result["status"] == "ok", result
+    assert c["output"].read_bytes() == content
+    assert not (c["directory"] / name).exists()
+    assert result["artifacts"][0]["path"] == str(c["output"])

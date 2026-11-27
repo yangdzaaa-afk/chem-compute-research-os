@@ -24817,6 +24817,12 @@ def _copy_new_download_file(source: str, destination: str) -> str:
     return destination
 
 
+def _local_vasp_structure_path(path: Path) -> Path:
+    if path.name in {"POSCAR", "CONTCAR"}:
+        return path.with_name(f"{path.name}.vasp")
+    return path
+
+
 def remote_transfer_get(arguments: JsonDict) -> JsonDict:
     target = normalize_remote_target(optional_string(arguments.get("target")))
     requested_remote_path = str(arguments["remote_path"])
@@ -24861,6 +24867,9 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     requested_local_path = Path(str(arguments["local_path"])).expanduser()
+    remote_name = posixpath.basename(requested_remote_path.rstrip("/"))
+    if remote_name in {"POSCAR", "CONTCAR"}:
+        requested_local_path = requested_local_path.with_name(f"{remote_name}.vasp")
     if not requested_local_path.is_absolute():
         requested_local_path = allowed_local_root / requested_local_path
     if requested_local_path.exists() or requested_local_path.is_symlink():
@@ -25038,6 +25047,16 @@ def remote_transfer_put(arguments: JsonDict) -> JsonDict:
         requested_local_path = PROJECT_ROOT / requested_local_path
     local_path = str(requested_local_path.resolve())
     requested_remote_path = str(arguments["remote_path"])
+    local_name = Path(local_path).name
+    remote_name = posixpath.basename(requested_remote_path.rstrip("/"))
+    if local_name in {"POSCAR.vasp", "CONTCAR.vasp"}:
+        canonical_name = local_name.removesuffix(".vasp")
+        if requested_remote_path.endswith("/"):
+            requested_remote_path = posixpath.join(requested_remote_path, canonical_name)
+        elif remote_name in {local_name, canonical_name}:
+            requested_remote_path = posixpath.join(
+                posixpath.dirname(requested_remote_path), canonical_name
+            )
     method = str(arguments.get("method") or "scp").lower()
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
     expected_artifacts = [str(path) for path in arguments.get("expected_outputs") or []]
@@ -25684,6 +25703,7 @@ def _copy_local_collection_entries(
     source_root: Path,
     destination_root: Path,
     reserved_paths: tuple[Path, ...] = (),
+    rename_vasp_structures: bool = False,
 ) -> None:
     targets: dict[Path, Path] = {}
     directories: set[Path] = set()
@@ -25699,6 +25719,8 @@ def _copy_local_collection_entries(
             if not item.is_file() and not item.is_dir():
                 raise ValueError("collection source must be a regular file or directory")
             target = destination if item == source else destination / item.relative_to(source)
+            if rename_vasp_structures and item.is_file():
+                target = _local_vasp_structure_path(target)
             if target == item:
                 raise ValueError("collection source and destination are the same")
             if target in targets and targets[target] != item:
@@ -25959,9 +25981,19 @@ def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
                 assert_no_reparse_path(source, source / name)
                 present[name] = (source / name).exists()
             _copy_local_collection_entries(
-                ((source / name, local_dir / name) for name in artifact_names if present[name]),
+                (
+                    (
+                        source / name,
+                        _local_vasp_structure_path(local_dir / name)
+                        if (source / name).is_file()
+                        else local_dir / name,
+                    )
+                    for name in artifact_names
+                    if present[name]
+                ),
                 source_root=source,
                 destination_root=local_dir,
+                rename_vasp_structures=True,
             )
         except (OSError, ValueError) as exc:
             return {
@@ -25979,7 +26011,11 @@ def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
             }
         for name in artifact_names:
             src = source / name
-            dst = local_dir / name
+            dst = (
+                _local_vasp_structure_path(local_dir / name)
+                if present[name] and src.is_file()
+                else local_dir / name
+            )
             exists = present[name] and dst.exists()
             artifacts.append(
                 {
@@ -26283,9 +26319,10 @@ def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
                 local_dir,
                 expected_paths=existing_remote_artifacts,
                 reserved_names=(archive.name,),
+                rename_vasp_structures=True,
             )
         for name in existing_remote_artifacts:
-            path = local_dir / name
+            path = _local_vasp_structure_path(local_dir / name)
             artifacts.append(
                 {
                     "name": name,
@@ -28978,6 +29015,7 @@ def safe_extract_tar(
     expected_paths: Iterable[str] | None = None,
     expected_files_only: bool = False,
     reserved_names: tuple[str, ...] = (),
+    rename_vasp_structures: bool = False,
 ) -> None:
     """Check the entire namespace, then stream files into exclusive new names."""
     destination = destination.resolve()
@@ -29037,26 +29075,49 @@ def safe_extract_tar(
             for path in members
         ):
             raise ValueError("archive contains unlisted output paths")
+    target_paths = {
+        path: (
+            _local_vasp_structure_path(destination.joinpath(*path.parts)).relative_to(destination)
+            if rename_vasp_structures and member.isfile()
+            else path
+        )
+        for path, member in members.items()
+    }
+    if len(set(target_paths.values())) != len(target_paths):
+        raise ValueError("archive files map to the same local destination")
+    target_directories = set(directories)
+    target_directories.update(
+        parent
+        for target in target_paths.values()
+        for parent in target.parents
+        if parent.parts
+    )
+    file_targets = {
+        target_paths[path] for path, member in members.items() if member.isfile()
+    }
+    if any(path in file_targets for path in target_directories):
+        raise ValueError("archive file conflicts with a renamed directory path")
     # Reject every known conflict before the first directory or file is created.
     for path, member in members.items():
-        target = destination.joinpath(*path.parts)
+        target_path = target_paths[path]
+        target = destination.joinpath(*target_path.parts)
         assert_no_reparse_path(destination, target)
         if target.exists() and (not member.isdir() or not target.is_dir()):
             raise FileExistsError(f"cannot replace existing archive destination: {target}")
-    for path in directories:
+    for path in target_directories:
         target = destination.joinpath(*path.parts)
         assert_no_reparse_path(destination, target)
         if target.exists() and not target.is_dir():
             raise FileExistsError(f"archive parent is not a directory: {target}")
     destination.mkdir(parents=True, exist_ok=True)
-    for path in sorted(directories, key=lambda value: (len(value.parts), value.parts)):
+    for path in sorted(target_directories, key=lambda value: (len(value.parts), value.parts)):
         target = destination.joinpath(*path.parts)
         assert_no_reparse_path(destination, target)
         target.mkdir(exist_ok=True)
     for path, member in members.items():
         if member.isdir():
             continue
-        target = destination.joinpath(*path.parts)
+        target = destination.joinpath(*target_paths[path].parts)
         assert_no_reparse_path(destination, target)
         reader = archive.extractfile(member)
         if reader is None:

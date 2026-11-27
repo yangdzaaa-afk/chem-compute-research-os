@@ -4641,6 +4641,99 @@ def test_remote_transfer_get_can_create_local_parent_directory(
     assert staged.parent.name.startswith(".chem-download-")
 
 
+@pytest.mark.parametrize("structure_name", ["POSCAR", "CONTCAR"])
+def test_remote_transfer_get_saves_vasp_structures_with_vesta_extension(
+    monkeypatch: Any, tmp_path: Path, structure_name: str
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    remote_path = f"/home/gengzi/yzw/security/transfer/{structure_name}"
+    target = tmp_path / "custom-download-name"
+    staged_paths = []
+
+    def fake_transfer(**kwargs: Any) -> dict[str, Any]:
+        staged = Path(kwargs["command"][-1])
+        staged.write_bytes(b"structure bytes\n")
+        staged_paths.append(staged)
+        return {"status": "completed", "exit_code": 0}
+
+    monkeypatch.setattr(chem_mcp_server, "run_process", fake_transfer)
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "resolve_remote_transfer_source",
+        lambda *_args, **_kwargs: {"status": "completed", "path": remote_path},
+    )
+
+    result = chem_mcp_server.remote_transfer_get(
+        {
+            "target": "default",
+            "remote_path": remote_path,
+            "local_path": str(target),
+            "allowed_local_root": str(tmp_path),
+        }
+    )
+
+    destination = tmp_path / f"{structure_name}.vasp"
+    assert result["status"] == "completed", result
+    assert result["local_path"] == str(destination)
+    assert destination.read_bytes() == b"structure bytes\n"
+    assert not target.exists()
+    assert staged_paths[0].name == destination.name
+
+
+@pytest.mark.parametrize("structure_name", ["POSCAR", "CONTCAR"])
+def test_remote_transfer_put_strips_vesta_extension_for_vasp(
+    monkeypatch: Any, tmp_path: Path, structure_name: str
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    source = tmp_path / f"{structure_name}.vasp"
+    source.write_bytes(b"structure bytes\n")
+    resolved_paths = []
+    receipts = []
+    monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "/remote/project")
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (None, {"status": "authorized"}),
+    )
+
+    def resolve(_target: str, path: str, **_kwargs: Any) -> dict[str, Any]:
+        resolved_paths.append(path)
+        return {"status": "completed", "path": path}
+
+    def execute(receipt: Any) -> dict[str, Any]:
+        receipts.append(receipt)
+        return {"status": "completed", "resolved_remote_path": receipt.resolved_remote_path}
+
+    monkeypatch.setattr(chem_mcp_server, "resolve_remote_transfer_destination", resolve)
+    monkeypatch.setattr(chem_mcp_server, "_execute_remote_transfer_put", execute)
+
+    result = chem_mcp_server.remote_transfer_put(
+        {
+            "target": "default",
+            "local_path": str(source),
+            "remote_path": f"/remote/project/run/{structure_name}.vasp",
+        }
+    )
+    directory_result = chem_mcp_server.remote_transfer_put(
+        {
+            "target": "default",
+            "local_path": str(source),
+            "remote_path": "/remote/project/run/",
+        }
+    )
+
+    expected_path = f"/remote/project/run/{structure_name}"
+    assert result["status"] == "completed", result
+    assert directory_result["status"] == "completed", directory_result
+    assert resolved_paths == [expected_path, expected_path]
+    assert receipts[0].resolved_remote_path == expected_path
+    assert receipts[1].resolved_remote_path == expected_path
+
+
 @pytest.mark.parametrize("cleanup_error", [FileNotFoundError, PermissionError])
 def test_remote_transfer_get_handles_disappearing_staging_entry_only(
     monkeypatch: Any, tmp_path: Path, cleanup_error: type[OSError]
