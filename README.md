@@ -75,7 +75,7 @@ COD 公开 CIF 和 JARVIS-DFT 的公开 `JVASP-*` CIF 不需要密钥；NOMAD �
 
 ## 技术基线
 
-- Python: `>=3.12,<3.14`，本机推荐 3.12。
+- Python: `>=3.12`，本机推荐 3.12。
 - Package manager: `uv` workspace。
 - CLI: Typer。
 - Schema/model: Pydantic v2。

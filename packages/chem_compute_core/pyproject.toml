@@ -2,7 +2,7 @@
 name = "chem-compute-core"
 version = "0.1.0"
 description = "Core contracts, models, and registries."
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.12"
 dependencies = [
   "pydantic>=2.10",
 ]

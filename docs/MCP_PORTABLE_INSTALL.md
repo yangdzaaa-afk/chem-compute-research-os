@@ -101,7 +101,7 @@ Codex 也可以取安装结果中的 `workbench_argv`，追加 `--projection` �
 即停止服务。接口不自动启动服务或打开客户端面板。已有旧副本需要生成包含此入口的
 新副本，禁止直接修改旧副本绕过清单。它不会把真实结果带进安装目录。
 
-需要 Python 3.12 或 3.13。先在源码仓库之外准备 Python 虚拟环境，使用该环境的 Python 运行安装器：
+需要 Python 3.12 或更新版本。先在源码仓库之外准备 Python 虚拟环境，使用该环境的 Python 运行安装器：
 
 ```text
 python tools/mcp/install_portable_mcp.py --install-root "/absolute/path/to/chem-mcp"

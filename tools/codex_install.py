@@ -21,7 +21,6 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 MIN_PYTHON = (3, 12)
-MAX_PYTHON = (3, 14)
 _REQUIREMENT_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^]]+\])?(?:[<>=!~].*)?$")
 
 
@@ -49,13 +48,13 @@ def _distribution_status(name: str) -> dict[str, Any]:
 
 def _python_status() -> dict[str, Any]:
     current = tuple(sys.version_info[:2])
-    supported = MIN_PYTHON <= current < MAX_PYTHON
+    supported = current >= MIN_PYTHON
     return {
         "version": platform.python_version(),
         # Resolving a venv symlink selects the base Python and loses its libraries.
         "executable": str(Path(sys.executable).absolute()),
         "supported": supported,
-        "required": ">=3.12,<3.14",
+        "required": ">=3.12",
     }
 
 
@@ -144,7 +143,7 @@ def _next_actions(
                 "kind": "install_python",
                 "required": True,
                 "automatic": False,
-                "message": "请先提供 Python 3.12 或 3.13, 再重新运行安装接口。",
+                "message": "请先提供 Python 3.12 或更新版本, 再重新运行安装接口。",
             }
         )
     if missing:
