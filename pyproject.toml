@@ -2,7 +2,7 @@
 name = "chem-compute-research-os"
 version = "0.1.0"
 description = "Greenfield automated computational chemistry Research OS monorepo."
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.12,<3.14"
 readme = "README.md"
 license = { text = "Proprietary-Research-Internal" }
 authors = [{ name = "chem-compute maintainers" }]
@@ -54,7 +54,7 @@ markers = [
 ]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 line-length = 100
 src = ["packages", "tools"]
 

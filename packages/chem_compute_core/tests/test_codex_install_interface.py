@@ -95,6 +95,18 @@ def test_check_preserves_virtualenv_interpreter_path(monkeypatch, tmp_path):
     assert interface._python_status()["executable"] == str(executable)
 
 
+@pytest.mark.parametrize(
+    ("version", "supported"),
+    [((3, 11, 99), False), ((3, 12, 0), True), ((3, 13, 0), True), ((3, 14, 0), False)],
+)
+def test_installer_python_support_starts_at_312(monkeypatch, version, supported):
+    interface = _load_interface()
+    monkeypatch.setattr(interface.sys, "version_info", version)
+
+    assert interface._python_status()["supported"] is supported
+    assert interface._python_status()["required"] == ">=3.12,<3.14"
+
+
 def test_invalid_source_does_not_report_ready_or_call_installer(monkeypatch, tmp_path):
     interface = _load_interface()
     assert interface.build_check_report(tmp_path)["status"] == "invalid_source"

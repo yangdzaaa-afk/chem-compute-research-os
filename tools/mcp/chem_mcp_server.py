@@ -2809,6 +2809,12 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_list_servers",
         "chem_compute_list_tools",
         "chem_compute_call_tool",
+        "chem_compute_mp_status",
+        "chem_compute_mp_search",
+        "chem_compute_mp_fetch",
+        "chem_compute_mp_fetch_many",
+        "chem_compute_mp_fetch_all",
+        "chem_compute_mp_get_phase_diagram_from_elements",
         "chem_compute_project_prepare",
         "chem_compute_project_structure_screen",
         "chem_compute_project_submit",
@@ -3049,6 +3055,115 @@ def project_facade_output_schema(*, compact_submit: bool = False) -> JsonDict:
     return schema
 
 
+def materials_project_router_tools() -> list[ToolSpec]:
+    def delegate(structure_tool: str):
+        def call(arguments: JsonDict) -> JsonDict:
+            mode = active_execution_mode() or configured_execution_mode()
+            result = chem_compute_call_tool(
+                {
+                    "server": "structure",
+                    "tool": structure_tool,
+                    "arguments": dict(arguments),
+                    "execution_mode": mode.value,
+                }
+            )
+            if result.get("call_status") != "ok":
+                error = result.get("error")
+                error = error if isinstance(error, dict) else {}
+                return {
+                    "status": result.get("result_status") or "failed",
+                    "blockers": [error.get("code") or "materials_project_tool_call_failed"],
+                    "details": error.get("details") or {},
+                }
+            payload = result.get("result")
+            return payload if isinstance(payload, dict) else {"status": "unknown"}
+
+        return call
+
+    common_annotations = {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    }
+    return [
+        ToolSpec(
+            name="chem_compute_mp_status",
+            description=(
+                "Check MP SDK, API key, network, and live authentication independently "
+                "through the internal structure tools."
+            ),
+            input_schema=object_schema({}),
+            handler=delegate("mp_status"),
+            annotations={"title": "Check Materials Project access", **common_annotations},
+        ),
+        ToolSpec(
+            name="chem_compute_mp_search",
+            description=(
+                "Search Materials Project by formula, chemical system, or comma-delimited "
+                "Robocrystallographer keywords."
+            ),
+            input_schema=object_schema(
+                {"query": {"type": "string", "minLength": 1}}, required=["query"]
+            ),
+            handler=delegate("mp_search"),
+            annotations={"title": "Search Materials Project", **common_annotations},
+        ),
+        ToolSpec(
+            name="chem_compute_mp_fetch",
+            description="Fetch one Materials Project entry by ID, formula, or chemical system.",
+            input_schema=object_schema(
+                {"idx": {"type": "string", "minLength": 1}}, required=["idx"]
+            ),
+            handler=delegate("mp_fetch"),
+            annotations={"title": "Fetch a Materials Project entry", **common_annotations},
+        ),
+        ToolSpec(
+            name="chem_compute_mp_fetch_many",
+            description=(
+                "Fetch up to 100 Materials Project entries by comma-separated IDs, formulas, "
+                "or chemical systems."
+            ),
+            input_schema=object_schema(
+                {
+                    "str_idxs": {"type": "string", "minLength": 1},
+                    "limit_one_per_chemsys": {"type": "boolean", "default": False},
+                },
+                required=["str_idxs"],
+            ),
+            handler=delegate("mp_fetch_many"),
+            annotations={"title": "Fetch Materials Project entries", **common_annotations},
+        ),
+        ToolSpec(
+            name="chem_compute_mp_fetch_all",
+            description=(
+                "Fetch all Materials Project summary entries with the official MCP metadata "
+                "fields. The result may be very large."
+            ),
+            input_schema=object_schema({}),
+            handler=delegate("mp_fetch_all"),
+            annotations={"title": "Fetch all Materials Project summaries", **common_annotations},
+        ),
+        ToolSpec(
+            name="chem_compute_mp_get_phase_diagram_from_elements",
+            description="Get an MP phase diagram for a chemical system.",
+            input_schema=object_schema(
+                {
+                    "elements": {"type": "string", "minLength": 1},
+                    "thermo_type": {
+                        "type": "string",
+                        "enum": ["GGA_GGA+U", "GGA_GGA+U_R2SCAN", "R2SCAN"],
+                        "default": "GGA_GGA+U_R2SCAN",
+                    },
+                },
+                required=["elements"],
+            ),
+            handler=delegate("mp_get_phase_diagram_from_elements"),
+            annotations={"title": "Get Materials Project phase diagram", **common_annotations},
+        ),
+    ]
+
+
 def compute_router_tools() -> list[ToolSpec]:
     from chem_compute_vasp.modeling import StructureScreeningWorkflowRequest
     from servers.vasp_submission_outputs import SubmissionOutputsRequest
@@ -3150,8 +3265,9 @@ def compute_router_tools() -> list[ToolSpec]:
                 "classify_vasp_campaign, vasp_validate_input_set, "
                 "preflight_vasp_submission_strategy, remote_submit_canonical_vasp_task, "
                 "remote_submit_gaussian_slurm, remote_job_detail, "
-                "gaussian_audit_modredundant, gaussian_parse_log_summary, and related "
-                "Chem Compute VASP/Gaussian safe-submit tools."
+                "gaussian_audit_modredundant, gaussian_parse_log_summary, mp_status, "
+                "mp_search, mp_fetch, mp_fetch_many, mp_fetch_all, "
+                "mp_get_phase_diagram_from_elements, and related Chem Compute tools."
             ),
             input_schema=object_schema(
                 {
@@ -3228,6 +3344,7 @@ def compute_router_tools() -> list[ToolSpec]:
                 },
             ),
         ),
+        *materials_project_router_tools(),
         *project_task_tools(
             run_remote_process,
             facade={
@@ -25014,13 +25131,7 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
             if not isinstance(error, FileNotFoundError) or Path(path) == staging_root:
                 raise error
 
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(staging_root, onexc=cleanup_missing_entry)
-        else:
-            shutil.rmtree(
-                staging_root,
-                onerror=lambda function, path, info: cleanup_missing_entry(function, path, info[1]),
-            )
+        shutil.rmtree(staging_root, onexc=cleanup_missing_entry)
         result["artifacts"] = [
             {
                 "path": final_path,

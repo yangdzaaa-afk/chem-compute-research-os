@@ -2,7 +2,7 @@
 
 ## Python
 
-- Python `>=3.11,<3.13`.
+- Python `>=3.12,<3.14`.
 - Prefer Python 3.12 locally.
 - Use type hints for public functions.
 - Use Pydantic v2 for serialized boundary models.

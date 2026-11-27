@@ -1546,7 +1546,7 @@ def test_structure_provider_catalog_distinguishes_canonical_and_metadata_sources
     providers = {provider["provider_id"]: provider for provider in payload["providers"]}
 
     assert providers["provider.cod"]["adapter_status"] == "live_http_available"
-    assert providers["provider.materials-project"]["adapter_status"] == "live_http_requires_secret"
+    assert providers["provider.materials-project"]["adapter_status"] == "live_sdk_requires_secret"
     assert providers["provider.jarvis"]["adapter_status"] == "live_http_available"
     assert providers["provider.oqmd"]["adapter_status"] == "metadata_only"
     assert providers["provider.aflow"]["adapter_status"] == "metadata_only"

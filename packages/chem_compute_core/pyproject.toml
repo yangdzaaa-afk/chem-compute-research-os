@@ -2,7 +2,7 @@
 name = "chem-compute-core"
 version = "0.1.0"
 description = "Core contracts, models, and registries."
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.12,<3.14"
 dependencies = [
   "pydantic>=2.10",
 ]
@@ -10,6 +10,7 @@ dependencies = [
 [project.optional-dependencies]
 structure = [
   "ase>=3.29,<4",
+  "mp-api>=0.47,<0.48",
   "pint>=0.25.3,<1",
   "pymatgen>=2026.5.4,<2027",
   "rdkit==2025.9.3; sys_platform == 'darwin' and platform_machine == 'x86_64'",

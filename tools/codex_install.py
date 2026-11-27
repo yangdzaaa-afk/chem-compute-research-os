@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-MIN_PYTHON = (3, 11)
-MAX_PYTHON = (3, 13)
+MIN_PYTHON = (3, 12)
+MAX_PYTHON = (3, 14)
 _REQUIREMENT_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[^]]+\])?(?:[<>=!~].*)?$")
 
 
@@ -55,7 +55,7 @@ def _python_status() -> dict[str, Any]:
         # Resolving a venv symlink selects the base Python and loses its libraries.
         "executable": str(Path(sys.executable).absolute()),
         "supported": supported,
-        "required": ">=3.11,<3.13",
+        "required": ">=3.12,<3.14",
     }
 
 
@@ -144,7 +144,7 @@ def _next_actions(
                 "kind": "install_python",
                 "required": True,
                 "automatic": False,
-                "message": "请先提供 Python 3.11 或 3.12, 再重新运行安装接口。",
+                "message": "请先提供 Python 3.12 或 3.13, 再重新运行安装接口。",
             }
         )
     if missing:

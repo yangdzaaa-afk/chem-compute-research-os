@@ -101,7 +101,7 @@ Codex 也可以取安装结果中的 `workbench_argv`，追加 `--projection` �
 即停止服务。接口不自动启动服务或打开客户端面板。已有旧副本需要生成包含此入口的
 新副本，禁止直接修改旧副本绕过清单。它不会把真实结果带进安装目录。
 
-需要 Python 3.11 或 3.12。先在源码仓库之外准备 Python 虚拟环境，使用该环境的 Python 运行安装器：
+需要 Python 3.12 或 3.13。先在源码仓库之外准备 Python 虚拟环境，使用该环境的 Python 运行安装器：
 
 ```text
 python tools/mcp/install_portable_mcp.py --install-root "/absolute/path/to/chem-mcp"
@@ -131,13 +131,13 @@ Windows 的解释器通常位于独立环境的 `Scripts/python.exe`。客户端
 
 安装目录包含 `install-manifest.json`，记录来源提交、源码是否有未提交修改、包版本、程序文件大小与 SHA-256。启动器每次启动都检查清单；文件缺失或内容改变会拒绝启动。清单用于检查副本完整性，不是发布者数字签名。`mcp-config.json` 是本机连接配置，不参与文件哈希检查，移动目录后可调整它。
 
-核心依赖使用带版本和分发文件哈希的通用锁定清单，适用范围为 Python 3.11/3.12。当前工具注册方式使用 MCP SDK 1.x，依赖范围明确限制为 `mcp>=1.28.0,<2`；SDK 2.x 需要另行迁移，不能直接升级。开发者修改运行依赖后，应更新 `tools/mcp/portable-requirements.in`，再用 `uv pip compile ... --universal --python-version 3.11 --generate-hashes` 重新生成 `portable-requirements.lock`。安装器会检查声明依赖是否与输入清单一致。
+核心依赖使用带版本和分发文件哈希的通用锁定清单，适用范围为 Python 3.12/3.13。当前工具注册方式使用 MCP SDK 1.x，依赖范围明确限制为 `mcp>=1.28.0,<2`；SDK 2.x 需要另行迁移，不能直接升级。开发者修改运行依赖后，应更新 `tools/mcp/portable-requirements.in`，再用 `uv pip compile ... --universal --python-version 3.12 --generate-hashes` 重新生成 `portable-requirements.lock`。安装器会检查声明依赖是否与输入清单一致。
 
-随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的六个计算技能，其中 `vasp-calculation-brain` 是 VASP 科学规划与证据审查补充包，包含检索索引和辅助脚本；不打包开发工作流提示词。该技能中的来源资料按其 `NOTICE` 和来源许可说明保留，未完成逐来源再分发审查前仅限本项目内部使用，不得作为公开发行包发布。科学可选依赖按当前包声明导出到 `requirements-extras/`，每组都有版本和分发文件哈希锁，包含结构建模、缺陷、声子、机器学习势、搜索、结构审查、Gaussian 的 cclib 解析和可视化。只在隔离科学环境中用 `python -m pip install --require-hashes -r <选择的文件>` 安装实际需要的集合。锁文件不代表对应平台或科学流程已经验收；互斥依赖应保留独立环境。更新包的可选依赖时也要更新 `tools/mcp/portable-extras/` 中对应的 `.in` 与 `.lock`，安装器拒绝过期声明。
+随包提供 `docs/MCP_DAILY_USE.md` 和 `skills/` 中的六个计算技能，其中 `vasp-calculation-brain` 是 VASP 科学规划与证据审查补充包，包含检索索引和辅助脚本；不打包开发工作流提示词。该技能中的来源资料按其 `NOTICE` 和来源许可说明保留，未完成逐来源再分发审查前仅限本项目内部使用，不得作为公开发行包发布。科学可选依赖按当前包声明导出到 `requirements-extras/`，每组都有版本和分发文件哈希锁，包含结构建模与 Materials Project 的 `mp-api` SDK、缺陷、声子、机器学习势、搜索、结构审查、Gaussian 的 cclib 解析和可视化。MP 工具使用时仍需配置 `CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY`；未安装 SDK 不影响 MCP 启动，`chem_compute_mp_status` 会报告 MP 能力当前不可用。只在隔离科学环境中用 `python -m pip install --require-hashes -r <选择的文件>` 安装实际需要的集合。锁文件不代表对应平台或科学流程已经验收；互斥依赖应保留独立环境。更新包的可选依赖时也要更新 `tools/mcp/portable-extras/` 中对应的 `.in` 与 `.lock`，安装器拒绝过期声明。
 
 ### 科学库的平台兼容
 
-结构依赖会根据平台选择 RDKit：Intel Mac 固定使用已验证且提供 Python 3.11/3.12 安装包的 `2025.9.3`，其他平台保留 `>=2026.3.4,<2027`。实际版本由锁定清单确定；跨版本比较构象或分子结果时保留对应软件版本，不能将安装兼容解释成科学结果一致。晶体搜索依赖同时包含 `setuptools>=75,<81`，为 PyXtal 0.6.7 提供其仍在使用的 `pkg_resources`。
+结构依赖会根据平台选择 RDKit：Intel Mac 固定使用 `2025.9.3`，其他平台保留 `>=2026.3.4,<2027`。实际版本由锁定清单确定；跨版本比较构象或分子结果时保留对应软件版本，不能将安装兼容解释成科学结果一致。晶体搜索依赖同时包含 `setuptools>=75,<81`，为 PyXtal 0.6.7 提供其仍在使用的 `pkg_resources`。
 
 Intel Mac 开发验证中的 `phonopy==2.48.0` 从官方源码分发包构建时，使用以下包级构建设置解决旧构建参数兼容及 OpenMP 工具链缺失问题：
 
@@ -180,7 +180,7 @@ python /absolute/path/release/manage.py rollback --manager-root /absolute/path/m
 
 命令行的 `chem-compute project <action> --request /absolute/path/request.json [--manager-root /absolute/path/manager]` 使用同一已安装 MCP 项目入口，支持准备、提交、状态、回收、分析、列任务、取消、核查和恢复。未提供 flag 时也可用 `CHEM_COMPUTE_MANAGER_ROOT`；两者都未设置时采用上方平台默认与旧路径回退规则。便携副本也可直接运行 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json`；JSON 中仍需明确项目范围，写入仍检查许可。`chem-compute run` 仅为开发模拟，不生成真实计算证据。
 
-持续验证脚本 `tools/portable_install_smoke.py` 检查新安装、目录移动、启用、切换、回滚、临时 HOME 默认路径、安装副本完整性和真实协议工具发现。自动工作流覆盖 macOS/Windows/Linux 的 Python 3.11/3.12；每个平台必须在对应 runner 实际完成后才能报告通过，macOS 结果不代表 Windows 行为。
+持续验证脚本 `tools/portable_install_smoke.py` 检查新安装、目录移动、启用、切换、回滚、临时 HOME 默认路径、安装副本完整性和真实协议工具发现。自动工作流覆盖 macOS/Windows/Linux 的 Python 3.12/3.13；每个平台必须在对应 runner 实际完成后才能报告通过，macOS 结果不代表 Windows 行为。
 
 ## 项目和远程配置
 
