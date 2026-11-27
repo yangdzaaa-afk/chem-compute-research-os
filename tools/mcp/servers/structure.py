@@ -1364,7 +1364,7 @@ def mp_status(_arguments: JsonDict) -> JsonDict:
     api_key = (os.environ.get("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY") or "").strip()
     api_key_configured = bool(api_key)
     network = _probe_materials_project_network()
-    authenticated: bool | None = None
+    authenticated = False
     authentication_status = "not_checked"
     authentication_error_type = None
     if sdk_installed and api_key_configured and network["available"]:
@@ -1376,7 +1376,7 @@ def mp_status(_arguments: JsonDict) -> JsonDict:
         sdk_installed
         and api_key_configured
         and network["available"]
-        and authenticated is True
+        and authenticated
     )
     try:
         sdk_version = importlib.metadata.version("mp-api") if sdk_installed else None

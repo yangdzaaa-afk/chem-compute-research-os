@@ -141,7 +141,7 @@ def test_mp_status_does_not_import_sdk_when_it_is_unavailable(
     assert result["sdk_installed"] is False
     assert result["api_key_configured"] is True
     assert result["network_available"] is False
-    assert result["authenticated"] is None
+    assert result["authenticated"] is False
     assert result["available"] is False
 
 
