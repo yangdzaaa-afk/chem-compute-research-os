@@ -1,8 +1,9 @@
 import { errorText, HubTask, Project, requestJson, TaskOverview } from "./api";
+import { formatDuration, formatLocalTime, formatResource, formatSource, formatStatus, formatText, rawValue } from "./task-presentation";
 
 type Filter = "all" | "running" | "pending" | "failed" | "attention";
 const filterLabels: [Filter, string][] = [["all", "全部任务"], ["running", "记录为运行中"], ["pending", "记录为排队 / 待运行"], ["failed", "记录为失败"], ["attention", "需处理"]];
-const missing = (value: unknown): string => value === undefined || value === null || value === "" ? "Not provided" : typeof value === "object" ? JSON.stringify(value) : String(value);
+const missing = formatText;
 const taskId = (task: HubTask) => task.task_id || task.id || task.logical_task_id;
 const taskKey = (task: HubTask) => JSON.stringify([task.project_id, task.project_root, taskId(task)]);
 function observation(task: HubTask): Record<string, any> { return task.scheduler || task.scheduler_observation || task.observation || {}; }
@@ -82,7 +83,7 @@ export class HubPane {
   }
   showAdd(): void { this.addDetails.open = true; requestAnimationFrame(() => this.path.focus()); }
   update(projects: Project[], overview: TaskOverview): void { this.projects = projects; this.overview = overview; this.render(); }
-  connection(error?: string): void { this.readError = error || ""; this.status.textContent = error ? `读取未完成，保留上次总览：${error}` : `自动发现已启用 · 每 4 秒刷新 · 最近读取 ${this.overview.observed_at || "Not provided"}`; this.status.classList.toggle("wb-hub-stale", !!error); this.render(); }
+  connection(error?: string): void { this.readError = error || ""; this.status.textContent = error ? `读取未完成，保留上次总览：${error}` : `自动发现已启用 · 每 4 秒刷新 · 最近读取 ${formatLocalTime(this.overview.observed_at)}`; this.status.title = rawValue(this.overview.observed_at) || ""; this.status.classList.toggle("wb-hub-stale", !!error); this.render(); }
 
   private render(force = false): void {
     const signature = JSON.stringify([this.projects, this.overview, this.filter, this.search.value, this.readError]);
@@ -119,7 +120,7 @@ export class HubPane {
       if (project.availability === "unavailable") { const error = document.createElement("p"); error.className = "wb-hub-unavailable"; error.textContent = `目录不可用：${project.error || project.blockers?.join(" · ") || "Not provided"}`; card.append(error); }
       const latest = [...this.overview.tasks].filter(task => task.project_id === project.id && task.project_root === project.root).sort((a, b) => taskTime(b).localeCompare(taskTime(a))).slice(0, 3);
       if (!latest.length) { const note = document.createElement("p"); note.textContent = this.readError || project.availability === "unavailable" || this.overview.project_errors?.some(error => error.project_id === project.id) ? "任务历史本次未能读取。" : "暂无已登记任务"; card.append(note); }
-      for (const task of latest) { const link = document.createElement("button"); link.className = "wb-hub-recent-task"; link.textContent = `${task.title || taskId(task)} · ${missing(task.engine)} · ${missing(task.status || task.stage || task.phase)}`; link.dataset.hubKey = `recent:${taskKey(task)}`; link.onclick = () => this.open(project, taskId(task)); link.disabled = project.availability === "unavailable"; card.append(link); }
+      for (const task of latest) { const link = document.createElement("button"); link.className = "wb-hub-recent-task"; link.textContent = `${task.title || taskId(task)} · ${missing(task.engine)} · ${formatStatus(task.status || task.stage || task.phase)}`; link.title = rawValue(task.status || task.stage || task.phase) || ""; link.dataset.hubKey = `recent:${taskKey(task)}`; link.onclick = () => this.open(project, taskId(task)); link.disabled = project.availability === "unavailable"; card.append(link); }
       (project.availability === "unavailable" ? unavailable : this.projectsNode).append(card);
     }
     if (unavailable.childElementCount > 1) this.projectsNode.append(unavailable);
@@ -132,20 +133,23 @@ export class HubPane {
     title.onclick = () => { if (project) this.open(project, taskId(task)); }; title.disabled = !project || project.availability === "unavailable";
     const source = document.createElement("p"); source.className = "wb-hub-root"; source.textContent = `${task.project_name || project?.name || task.project_id} · ${task.project_root}`; source.title = task.project_root;
     const record = observation(task), schedulerEvidence = hasSchedulerEvidence(task), unsubmitted = !schedulerEvidence && !task.submission_uncertain && ["prepared", "preparing", "draft", "checked"].includes(String(task.stage || task.phase || task.status));
-    const values: [string, unknown][] = [
-      ["已记录阶段", task.stage || task.phase || task.status], ["调度器 / 作业", unsubmitted ? "尚未提交 / 尚无调度器采样" : schedulerEvidence ? [record.state || record.scheduler_state || task.scheduler_state, record.job_id || task.job_id || task.job_ids].map(missing).join(" / ") : "尚无已记录作业 / 尚无调度器采样"],
-      ["记录更新时间", task.updated_at],
-      ["申请 / 分配资源", [record.requested || record.requested_resources || task.resources, record.allocated || record.allocated_resources].map(missing).join(" / ")],
-      ["运行时长 / 时限", [record.elapsed || record.run_time, record.time_limit].map(missing).join(" / ")],
-      ["已记录观察 / 采样时间", [record.source || task.state_source, record.observed_at || record.updated_at].map(missing).join(" / ")],
-      ["输入 / 科学资格", [task.input_revision, task.scientific_qualification || task.qualification_ceiling || task.qualification || (task.scientific_qualification_passed === undefined ? undefined : `通过标志 ${task.scientific_qualification_passed}`)].map(missing).join(" / ")]
+    const stage = task.stage || task.phase || task.status;
+    const requested = record.requested || record.requested_resources || task.resources, allocated = record.allocated || record.allocated_resources;
+    const qualification = task.scientific_qualification || task.qualification_ceiling || task.qualification;
+    const values: [string, unknown, unknown?][] = [
+      ["状态", formatStatus(stage), stage], ["调度器 / 作业", unsubmitted ? "尚未提交 / 尚无调度器采样" : schedulerEvidence ? [formatStatus(record.state || record.scheduler_state || task.scheduler_state), record.job_id || task.job_id || task.job_ids].map(missing).join(" / ") : "尚无已记录作业 / 尚无调度器采样", { state: record.state || record.scheduler_state || task.scheduler_state, job_id: record.job_id || task.job_id || task.job_ids }],
+      ["最近更新", formatLocalTime(task.updated_at), task.updated_at],
+      ["申请 / 分配资源", `${formatResource(requested)} / ${formatResource(allocated)}`, { requested, allocated }],
+      ["运行时长 / 时限", [formatDuration(record.elapsed ?? record.run_time), formatDuration(record.time_limit)].map(missing).join(" / "), { elapsed: record.elapsed ?? record.run_time, time_limit: record.time_limit }],
+      ["采样时间", [formatSource(record.source || task.state_source), formatLocalTime(record.observed_at || record.updated_at)].map(missing).join(" / "), { source: record.source || task.state_source, observed_at: record.observed_at || record.updated_at }],
+      ["输入 / 科学资格", [task.input_revision, qualification ? formatStatus(qualification) : task.scientific_qualification_passed === undefined ? undefined : task.scientific_qualification_passed ? "已记录通过" : "未记录通过"].map(missing).join(" / "), { input_revision: task.input_revision, scientific_qualification: qualification, scientific_qualification_passed: task.scientific_qualification_passed }]
     ];
     const fields = document.createElement("dl");
-    for (const [key, value] of values) { const term = document.createElement("dt"), text = document.createElement("dd"); term.textContent = key; text.textContent = missing(value); fields.append(term, text); }
+    for (const [key, value, original] of values) { const term = document.createElement("dt"), text = document.createElement("dd"); term.textContent = key; text.textContent = missing(value); const detail = rawValue(original ?? value); if (detail && detail !== text.textContent) text.title = detail; fields.append(term, text); }
     card.append(title, source, fields);
     if (categories(task).includes("attention")) { const attention = document.createElement("p"); attention.className = "wb-hub-attention"; attention.textContent = `需处理${schedulerEvidence && (record.stale === true || task.stale === true || task.monitor?.stale) ? " · 观察已过期" : ""}${task.submission_uncertain ? " · 提交待核对" : ""}${task.blockers?.length ? " · " + task.blockers.join(" · ") : ""}`; card.append(attention); }
     const failure = task.failure || task.diagnostics || record.error || record.reason;
-    if (failure) { const note = document.createElement("p"); note.textContent = `原因 / 诊断：${missing(failure)}`; card.append(note); }
+    if (failure) { const note = document.createElement("p"); note.textContent = `原因 / 诊断：${missing(failure)}`; note.title = rawValue(failure) || ""; card.append(note); }
     return card;
   }
 }

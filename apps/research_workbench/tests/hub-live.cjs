@@ -48,7 +48,8 @@ async function prepare(root) {
     const options = await page.getByLabel("当前项目", { exact: true }).locator("option").allTextContents(); assert.ok(options.some(label => label.includes(projectA.replace(/\/project$/, ""))) && options.some(label => label.includes(projectB.replace(/\/project$/, ""))));
     await page.getByRole("button", { name: "全部项目 / 任务总览", exact: true }).click();
     const aTask = page.locator(`.wb-hub-task[data-project-id="${a.id}"][data-task-id="same-task"]`), bTask = page.locator(`.wb-hub-task[data-project-id="${b.id}"][data-task-id="same-task"]`);
-    await aTask.waitFor(); await bTask.waitFor(); assert.match(await aTask.innerText(), /prepared/); assert.match(await bTask.innerText(), /prepared/);
+    await aTask.waitFor(); await bTask.waitFor(); assert.match(await aTask.innerText(), /已准备/); assert.match(await bTask.innerText(), /已准备/);
+    assert.doesNotMatch(await aTask.innerText(), /\bprepared\b|Not provided/); assert.doesNotMatch(await bTask.innerText(), /\bprepared\b|Not provided/);
     assert.match(await aTask.innerText(), /尚未提交 \/ 尚无调度器采样/); assert.equal(await aTask.locator(".wb-hub-attention").count(), 0);
     await aTask.locator(".wb-hub-task-open").click(); await page.locator('.wb-workspace:not([hidden]) .wb-task-list button[data-task-id="same-task"][aria-pressed="true"]').waitFor(); assert.equal(await page.getByLabel("当前项目", { exact: true }).inputValue(), a.id);
     await page.getByRole("button", { name: "全部项目 / 任务总览", exact: true }).click(); await bTask.locator(".wb-hub-task-open").click(); await page.locator('.wb-workspace:not([hidden]) .wb-task-list button[data-task-id="same-task"][aria-pressed="true"]').waitFor(); assert.equal(await page.getByLabel("当前项目", { exact: true }).inputValue(), b.id);

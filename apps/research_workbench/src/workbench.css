@@ -1,5 +1,6 @@
 /* Container integration only. FileBrowser, FileEditor and WEAS retain their
-   upstream layouts, controls and themes. Results live in one isolated pane. */
+   upstream layouts and behavior while sharing the workbench visual system.
+   Results live in one isolated pane. */
 html, body, #workbench-root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 body { font-family: var(--jp-ui-font-family); font-size: var(--jp-ui-font-size1); color: var(--jp-ui-font-color1); background: var(--jp-layout-color0); }
 [hidden] { display: none !important; }
@@ -124,3 +125,384 @@ body { font-family: var(--jp-ui-font-family); font-size: var(--jp-ui-font-size1)
 .wb-loading { padding: 20px; }
 @media (max-width: 750px) { .wb-project-root { flex-basis: 100%; } .wb-file-status { max-width: 100%; width: 100%; } .wb-task-list { width: 170px; } .wb-filebrowser { min-width: 220px; } }
 @media (max-width: 900px) { .wb-structure-inspector { width: 230px; } .wb-structure-tools { gap: 2px; } }
+
+/* -------------------------------------------------------------------------
+ * Workbench visual system
+ *
+ * The standalone Jupyter widgets are deliberately kept, but their neutral
+ * defaults used to leave the file browser and the workbench toolbars looking
+ * like separate applications.  Keep all overrides below the layout rules so
+ * that this remains a presentation-only layer.
+ * ------------------------------------------------------------------------- */
+.wb-shell {
+  --wb-page: #f4f7fb;
+  --wb-surface: #ffffff;
+  --wb-surface-muted: #f8fafc;
+  --wb-border: #d8e1ec;
+  --wb-border-strong: #bccbda;
+  --wb-text: #1f2b3a;
+  --wb-muted: #607187;
+  --wb-accent: #3d6ea8;
+  --wb-accent-hover: #2f5e96;
+  --wb-accent-soft: #eaf2fb;
+  --wb-focus: #79a9dc;
+  --wb-danger: #a43d4a;
+  --wb-shadow: 0 1px 2px rgb(31 53 79 / 8%), 0 3px 12px rgb(31 53 79 / 5%);
+
+  /* Feed the same palette into JupyterLab's published components. */
+  --jp-layout-color0: var(--wb-page);
+  --jp-layout-color1: var(--wb-surface);
+  --jp-layout-color2: var(--wb-surface-muted);
+  --jp-layout-color3: #eef3f8;
+  --jp-border-color0: var(--wb-border-strong);
+  --jp-border-color1: var(--wb-border);
+  --jp-border-color2: #e5ebf2;
+  --jp-ui-font-color1: var(--wb-text);
+  --jp-ui-font-color2: var(--wb-muted);
+  --jp-brand-color1: var(--wb-accent);
+  --jp-brand-color2: #6f99c8;
+  --jp-brand-color3: var(--wb-accent-soft);
+  --jp-info-color1: var(--wb-accent);
+  --jp-info-color2: #6f99c8;
+  --jp-info-color3: var(--wb-accent-soft);
+  --jp-error-color0: var(--wb-danger);
+  --jp-error-color1: #cf6b76;
+  --jp-error-color2: #f7e9eb;
+  color: var(--wb-text);
+  background: var(--wb-page);
+}
+
+body.jp-ThemedContainer { background: #f4f7fb; }
+
+.wb-shell .wb-header,
+.wb-shell .wb-tabs,
+.wb-shell .wb-toolbar {
+  box-sizing: border-box;
+  gap: 8px;
+  padding: 7px 12px;
+  border-color: var(--wb-border);
+  background: var(--wb-surface);
+}
+
+.wb-shell .wb-header {
+  min-height: 44px;
+  box-shadow: 0 1px 0 rgb(31 53 79 / 4%);
+}
+
+.wb-shell .wb-header strong { color: var(--wb-text); }
+.wb-shell .wb-project-root,
+.wb-shell .wb-connection,
+.wb-shell .wb-file-status { color: var(--wb-muted); }
+
+.wb-shell :is(button, select, input, textarea):not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)) {
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.wb-shell button:not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)) {
+  appearance: none;
+  min-height: 32px;
+  padding: 6px 11px;
+  border: 1px solid var(--wb-border-strong);
+  border-radius: 7px;
+  background: var(--wb-surface);
+  color: var(--wb-text);
+  box-shadow: 0 1px 1px rgb(31 53 79 / 5%);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease,
+    box-shadow 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.wb-shell button:hover:not(:disabled):not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)) {
+  border-color: #98b3d0;
+  background: var(--wb-accent-soft);
+  color: #254e7c;
+  box-shadow: var(--wb-shadow);
+}
+
+.wb-shell button:active:not(:disabled):not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 1px rgb(31 53 79 / 6%);
+}
+
+.wb-shell :is(button, select, input, textarea):focus-visible:not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)),
+.wb-shell summary:focus-visible {
+  outline: 3px solid rgb(121 169 220 / 42%);
+  outline-offset: 1px;
+}
+
+.wb-shell button:disabled:not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)) {
+  border-color: var(--wb-border);
+  background: #f2f5f8;
+  color: #9aa8b8;
+  opacity: 1;
+  cursor: default;
+  box-shadow: none;
+}
+
+.wb-shell :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"])):not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)) {
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid var(--wb-border-strong);
+  border-radius: 7px;
+  background: var(--wb-surface);
+  color: var(--wb-text);
+}
+
+.wb-shell :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"])):hover:not(:where(.dg *, .jp-CodeMirrorEditor *, .wb-weas-stage *)) {
+  border-color: #98b3d0;
+}
+
+.wb-shell .wb-tabs { align-items: stretch; }
+.wb-shell .wb-tabs button {
+  min-height: 34px;
+  border-color: transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--wb-muted);
+  box-shadow: none;
+}
+
+.wb-shell .wb-tabs button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--wb-accent-soft);
+  color: #254e7c;
+  box-shadow: none;
+}
+
+.wb-shell .wb-tabs button[aria-pressed="true"] {
+  border-color: transparent;
+  border-bottom-color: var(--wb-accent);
+  background: var(--wb-accent-soft);
+  color: #254e7c;
+  font-weight: 600;
+}
+
+.wb-shell .wb-toolbar {
+  min-height: 46px;
+  border-bottom-color: var(--wb-border);
+}
+
+.wb-shell .wb-toolbar > button,
+.wb-shell .wb-header > button {
+  white-space: nowrap;
+}
+
+.wb-shell .wb-view-files > .wb-toolbar > button:first-child:not(:disabled) {
+  border-color: var(--wb-accent);
+  background: var(--wb-accent);
+  color: #fff;
+}
+
+.wb-shell .wb-view-files > .wb-toolbar > button:first-child:hover:not(:disabled) {
+  border-color: var(--wb-accent-hover);
+  background: var(--wb-accent-hover);
+}
+
+.wb-shell .wb-danger { color: var(--wb-danger) !important; }
+.wb-shell .wb-danger:hover:not(:disabled) { background: #f9e9eb; border-color: #dfabb2; color: #8f2e3b !important; }
+
+/* Hub and workspace surfaces use the same layers as the file browser. */
+.wb-shell .wb-hub,
+.wb-shell .wb-view-files,
+.wb-shell .wb-view-parameters,
+.wb-shell .wb-view-tasks { background: var(--wb-page); }
+
+.wb-shell .wb-hub button,
+.wb-shell .wb-hub-add input,
+.wb-shell .wb-header > button,
+.wb-shell .wb-structure-tools button,
+.wb-shell .wb-structure-tools select,
+.wb-shell .wb-structure-header button {
+  border-color: var(--wb-border-strong);
+  border-radius: 7px;
+  background: var(--wb-surface);
+}
+
+.wb-shell .wb-hub button:hover:not(:disabled),
+.wb-shell .wb-structure-tools button:hover:not(:disabled),
+.wb-shell .wb-structure-header button:hover:not(:disabled) {
+  border-color: #98b3d0;
+  background: var(--wb-accent-soft);
+}
+
+.wb-shell .wb-hub-counts button[aria-pressed="true"] {
+  border-color: #7da2ca;
+  background: var(--wb-accent-soft);
+  color: #254e7c;
+}
+
+.wb-shell .wb-hub-task,
+.wb-shell .wb-hub-project,
+.wb-shell .wb-hub > details,
+.wb-shell .wb-hub-unavailable-projects,
+.wb-shell .wb-hub-tasks > details {
+  border-color: var(--wb-border);
+  background: var(--wb-surface);
+  box-shadow: 0 1px 2px rgb(31 53 79 / 4%);
+}
+
+.wb-shell .wb-hub-unavailable-projects,
+.wb-shell .wb-hub-tasks > details { background: var(--wb-surface-muted); }
+
+/* JupyterLab FileBrowser and DockPanel.  These selectors are scoped to the
+   workbench panel, so the upstream editor's internal layout is untouched. */
+.wb-shell .wb-file-host,
+.wb-shell .wb-file-panel,
+.wb-shell .wb-file-panel > .lm-SplitPanel-child,
+.wb-shell .wb-file-panel .lm-DockPanel,
+.wb-shell .wb-file-panel .lm-DockPanel-widget,
+.wb-shell .wb-file-panel .jp-FileEditor {
+  background: var(--wb-surface);
+}
+
+.wb-shell .wb-file-panel { border: 1px solid var(--wb-border); }
+.wb-shell .wb-filebrowser {
+  min-width: 260px;
+  border-right: 1px solid var(--wb-border);
+  background: var(--wb-surface);
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar,
+.wb-shell .wb-filebrowser .jp-FileBrowser-filterToolbar,
+.wb-shell .wb-filebrowser .jp-FileBrowser-crumbs {
+  box-sizing: border-box;
+  min-height: 40px;
+  gap: 6px;
+  padding: 5px 8px;
+  border-color: var(--wb-border);
+  background: var(--wb-surface);
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar {
+  --toolbar-item-gap: 3px;
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar::part(positioning-region) {
+  row-gap: 6px;
+}
+
+.wb-shell .wb-filebrowser .jp-Toolbar-item,
+.wb-shell .wb-filebrowser .jp-ToolbarButtonComponent {
+  border-radius: 6px;
+}
+
+.wb-shell .wb-filebrowser .jp-ToolbarButtonComponent {
+  box-sizing: border-box;
+  width: auto;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--wb-text);
+}
+
+.wb-shell .wb-filebrowser .jp-ToolbarButtonComponent:hover {
+  border-color: var(--wb-border-strong);
+  background: var(--wb-accent-soft);
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-filterBox input {
+  min-height: 30px;
+  border-radius: 6px;
+  background: var(--wb-surface-muted);
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-listing,
+.wb-shell .wb-filebrowser .jp-DirListing-content {
+  background: var(--wb-surface);
+}
+
+.wb-shell .wb-filebrowser .jp-DirListing-header {
+  min-height: 32px;
+  border-top: 1px solid var(--wb-border);
+  border-bottom: 1px solid var(--wb-border);
+  background: var(--wb-surface-muted);
+  color: var(--wb-muted);
+}
+
+.wb-shell .wb-filebrowser .jp-DirListing-headerItem {
+  border-color: var(--wb-border);
+  color: var(--wb-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.wb-shell .wb-filebrowser .jp-DirListing-item {
+  min-height: 34px;
+  border-bottom: 1px solid #edf1f5;
+  color: var(--wb-text);
+}
+
+.wb-shell .wb-filebrowser .jp-DirListing-item:hover {
+  background: #f4f8fc;
+}
+
+.wb-shell .wb-filebrowser .jp-DirListing-item.jp-mod-selected {
+  background: var(--wb-accent-soft);
+  color: #254e7c;
+  box-shadow: inset 3px 0 0 var(--wb-accent);
+}
+
+.wb-shell .wb-filebrowser .jp-DirListing-item.jp-mod-selected:hover {
+  background: #e2eefb;
+}
+
+.wb-shell .wb-file-panel .lm-DockPanel,
+.wb-shell .wb-file-panel .lm-DockPanel-tabBar,
+.wb-shell .wb-file-panel .lm-TabBar {
+  background: var(--wb-surface);
+}
+
+.wb-shell .wb-file-panel .lm-DockPanel-tabBar,
+.wb-shell .wb-file-panel .lm-TabBar {
+  min-height: 36px;
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-shell .wb-file-panel .lm-TabBar-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: var(--wb-muted);
+}
+
+.wb-shell .wb-file-panel .lm-TabBar-tab:hover {
+  background: var(--wb-accent-soft);
+  color: #254e7c;
+}
+
+.wb-shell .wb-file-panel .lm-TabBar-tab.lm-mod-current {
+  border-bottom-color: var(--wb-accent);
+  background: var(--wb-accent-soft);
+  color: #254e7c;
+}
+
+.wb-shell .wb-file-panel .lm-DockPanel-widget {
+  border-left: 1px solid var(--wb-border);
+}
+
+.wb-shell .wb-file-panel .jp-CodeMirrorEditor,
+.wb-shell .wb-file-panel .cm-editor {
+  background: var(--wb-surface);
+}
+
+/* Keep structure controls and the inspector on the same surface hierarchy. */
+.wb-shell .wb-structure-pane { background: var(--wb-page); }
+.wb-shell .wb-structure-header,
+.wb-shell .wb-structure-tools { background: var(--wb-surface); border-color: var(--wb-border); }
+.wb-shell .wb-structure-inspector { background: var(--wb-surface-muted); border-color: var(--wb-border); color: var(--wb-text); }
+.wb-shell .wb-structure-inspector details,
+.wb-shell .wb-element-legend { border-color: var(--wb-border); }
+.wb-shell .wb-weas-stage { background: var(--wb-surface); }
+
+@media (max-width: 750px) {
+  .wb-shell .wb-filebrowser { min-width: 220px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-shell button { transition: none; }
+}

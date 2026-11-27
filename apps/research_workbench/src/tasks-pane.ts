@@ -1,5 +1,6 @@
 import { InputDialog } from "@jupyterlab/apputils";
 import { WorkbenchApi, errorText } from "./api";
+import { formatDuration, formatLocalTime, formatMonitor, formatResource, formatSource, formatStatus, formatText, rawValue } from "./task-presentation";
 
 type Task = Record<string, any>;
 const actions = [
@@ -7,14 +8,7 @@ const actions = [
   ["status", "查询状态"], ["logs", "读取日志"], ["reconcile", "核对提交"],
   ["collect", "回收"], ["analyze", "分析"], ["recover", "恢复 / 下一轮"], ["cancel", "取消作业"]
 ] as const;
-const missing = (value: unknown): string => value === undefined || value === null || value === "" ? "Not provided" : typeof value === "object" ? JSON.stringify(value) : String(value);
-function observedTime(value: unknown): string {
-  if (!value) return "Not provided";
-  const source = String(value);
-  const date = new Date(source);
-  return /(?:Z|[+-]\d{2}:\d{2})$/.test(source) && !Number.isNaN(date.valueOf())
-    ? `${date.toLocaleString(undefined, { timeZoneName: "short" })} · ${source}` : source;
-}
+const missing = formatText;
 
 export class TasksPane {
   private tasks: Task[] = [];
@@ -84,7 +78,8 @@ export class TasksPane {
     for (const task of this.tasks) {
       const button = document.createElement("button"); button.type = "button";
       button.dataset.taskId = this.id(task);
-      button.textContent = `${task.title || this.id(task)} · ${task.engine || "Not provided"} · ${task.status || task.phase || "unknown"}`;
+      button.textContent = `${task.title || this.id(task)} · ${task.engine || "未提供"} · ${formatStatus(task.status || task.phase)}`;
+      button.title = rawValue(task.status || task.phase) || "";
       button.setAttribute("aria-pressed", String(this.id(task) === this.selectedId));
       button.onclick = () => { this.selectedId = this.id(task); this.selectResult(this.selectedId); this.render(); };
       this.list.append(button);
@@ -95,9 +90,9 @@ export class TasksPane {
     const heading = document.createElement("h2"); heading.textContent = task.title || this.id(task);
     const stages = document.createElement("div"); stages.className = "wb-task-stages";
     this.addFields(stages, [
-      ["输入版本", task.input_revision], ["检查", task.check_stale ? "已过期 · 待检查" : task.check?.status || task.check_status],
-      ["运行阶段", task.phase || task.status], ["解析状态", task.analysis?.status || task.parse_status],
-      ["科学资格", task.scientific_qualification || task.qualification_ceiling || task.qualification],
+      ["输入版本", task.input_revision], ["检查", task.check_stale ? "已过期 · 待检查" : formatStatus(task.check?.status || task.check_status), task.check?.status || task.check_status],
+      ["运行阶段", formatStatus(task.phase || task.status), task.phase || task.status], ["解析状态", formatStatus(task.analysis?.status || task.parse_status), task.analysis?.status || task.parse_status],
+      ["科学资格", formatStatus(task.scientific_qualification || task.qualification_ceiling || task.qualification), task.scientific_qualification || task.qualification_ceiling || task.qualification],
       ["计算 / 运行标识", task.calculation_id || task.run_id], ["输入文件哈希", task.input_files || task.input_hashes]
     ]);
     const toolbar = document.createElement("div"); toolbar.className = "wb-toolbar";
@@ -115,23 +110,29 @@ export class TasksPane {
     const scheduler = document.createElement("section"); const schedulerTitle = document.createElement("h3"); schedulerTitle.textContent = "真实调度器观察"; scheduler.append(schedulerTitle);
     this.addFields(scheduler, [
       ["集群 / 作业号", [observation.cluster || task.cluster, observation.job_id || task.job_id].map(missing).join(" / ")],
-      ["状态 / 原因", [observation.state || observation.scheduler_state || task.scheduler_state, observation.reason].map(missing).join(" / ")],
-      ["来源 / 采样时间", [missing(observation.source), observedTime(observation.observed_at || observation.updated_at)].join(" / ")],
-      ["观察活性", observation.stale ? "已过期（保留上次观察）" : observation.stale === false ? "按最近采样记录" : "Not provided"],
-      ["监控服务 / 期限", task.monitor ? { status: task.monitor.status ?? "Not provided", deadline: task.monitor.deadline ?? "Not provided", stale: task.monitor.stale ?? "Not provided", last_attempt_at: task.monitor.last_attempt_at ?? "Not provided", last_success_at: task.monitor.last_success_at ?? "Not provided" } : "Not provided"],
+      ["状态 / 原因", [formatStatus(observation.state || observation.scheduler_state || task.scheduler_state), observation.reason].map(missing).join(" / "), { state: observation.state || observation.scheduler_state || task.scheduler_state, reason: observation.reason }],
+      ["来源 / 采样时间", [formatSource(observation.source), formatLocalTime(observation.observed_at || observation.updated_at)].join(" / "), { source: observation.source, observed_at: observation.observed_at || observation.updated_at }],
+      ["观察活性", observation.stale ? "已过期（保留上次观察）" : observation.stale === false ? "按最近采样记录" : "未提供"],
+      ["监控服务 / 期限", formatMonitor(task.monitor), task.monitor],
       ["分区 / 节点", [observation.partition, observation.nodes || observation.node_list].map(missing).join(" / ")],
       ["申请资源", observation.requested || observation.requested_resources || task.resources],
       ["已分配资源", observation.allocated || observation.allocated_resources],
       ["已观测用量", observation.used || observation.usage || observation.observed_usage],
-      ["提交 / 开始 / 结束时间", [observation.submit_time, observation.start_time, observation.end_time].map(observedTime).join(" / ")],
-      ["运行时长 / 时限", [observation.elapsed || observation.run_time, observation.time_limit].map(missing).join(" / ")],
+      ["提交 / 开始 / 结束时间", [observation.submit_time, observation.start_time, observation.end_time].map(formatLocalTime).join(" / "), { submit_time: observation.submit_time, start_time: observation.start_time, end_time: observation.end_time }],
+      ["运行时长 / 时限", [formatDuration(observation.elapsed ?? observation.run_time), formatDuration(observation.time_limit)].join(" / "), { elapsed: observation.elapsed ?? observation.run_time, time_limit: observation.time_limit }],
       ["退出码", observation.exit_code], ["程序进度及来源", task.progress || observation.progress],
       ["失败诊断", task.failure || task.diagnostics || observation.error]
     ]);
     const logs = document.createElement("section"); const logsTitle = document.createElement("h3"); logsTitle.textContent = "日志与产物";
-    const logText = document.createElement("pre"); logText.textContent = missing(task.logs || task.log_tail);
+    const logRecord = task.logs && typeof task.logs === "object" ? task.logs : {};
+    const logText = document.createElement("pre"); logText.textContent = missing(logRecord.text ?? logRecord.log_tail ?? (typeof task.logs === "string" ? task.logs : task.log_tail));
+    const logDetails = document.createElement("details"), logSummary = document.createElement("summary"); logSummary.textContent = "日志来源"; logDetails.append(logSummary);
+    this.addFields(logDetails, [
+      ["来源", formatSource(logRecord.source), logRecord.source], ["采样时间", formatLocalTime(logRecord.observed_at), logRecord.observed_at],
+      ["显示范围", logRecord.truncated === true ? "仅显示日志末尾" : logRecord.truncated === false ? "完整日志" : "未提供"],
+    ]);
     const artifactText = document.createElement("pre"); artifactText.textContent = JSON.stringify(task.artifacts || task.outputs || [], null, 2);
-    logs.append(logsTitle, logText, artifactText);
+    logs.append(logsTitle, logText, logDetails, artifactText);
     const history = document.createElement("details"); const summary = document.createElement("summary"); summary.textContent = "任务历史与输入 / 输出来源";
     const historyText = document.createElement("pre"); history.append(summary, historyText);
     history.ontoggle = () => { if (history.open) void this.api.get<unknown>("tasks", `${this.id(task)}/history`).then(value => { historyText.textContent = JSON.stringify(value, null, 2); }).catch(error => { historyText.textContent = errorText(error); }); };
@@ -139,9 +140,9 @@ export class TasksPane {
     this.detail.append(heading, stages, blockers, toolbar, scheduler, logs, history);
   }
 
-  private addFields(host: HTMLElement, fields: [string, unknown][]): void {
+  private addFields(host: HTMLElement, fields: [string, unknown, unknown?][]): void {
     const list = document.createElement("dl");
-    for (const [label, value] of fields) { const term = document.createElement("dt"); term.textContent = label; const description = document.createElement("dd"); description.textContent = missing(value); list.append(term, description); }
+    for (const [label, value, original] of fields) { const term = document.createElement("dt"); term.textContent = label; const description = document.createElement("dd"); description.textContent = /资源|用量/.test(label) ? formatResource(value) : missing(value); const detail = rawValue(original ?? value); if (detail && detail !== description.textContent) description.title = detail; list.append(term, description); }
     host.append(list);
   }
 

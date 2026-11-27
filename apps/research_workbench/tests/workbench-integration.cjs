@@ -29,9 +29,10 @@ let hubOutage = false;
 let hubAuthorityOutage = false;
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const now = () => new Date().toISOString();
+const taskTimestamp = "2026-11-25T14:08:39.538640+00:00";
 const projects = [projectId, secondProjectId].map((id, index) => ({ id, name: `隔离集成项目 ${index + 1}`, root: `/stage-0-memory-mock/project-${index + 1}`, engines: ["vasp", "gaussian"], capabilities: { task_actions: ["check", "prepare", "submit", "status", "logs", "collect", "analyze", "reconcile", "recover"] } }));
 const unavailableProjects = [1, 2].map(index => ({ id: `historical-${index}`, name: `旧项目 ${index}`, root: `/stage-0-memory-mock/removed-${index}`, availability: "unavailable", error: "directory_removed" }));
-const task = { task_id: "ui-fixture", title: "阶段0任务", engine: "vasp", status: "prepared", input_revision: "rev-stage-0", can_submit: true, check_stale: false, check: { status: "passed" }, scientific_qualification: "not_evaluated", job_id: "42", scheduler: { state: "RUNNING", job_id: "42", partition: "fixture", source: "mock scheduler", observed_at: now(), stale: false, requested: { cpus: 1 }, allocated: { cpus: 1 }, elapsed: "00:00:03", time_limit: "00:01:00" }, monitor: { status: "running", deadline: null, stale: false }, logs: { source: "mock-output", truncated: true, observed_at: now(), text: "fixture log only" } };
+const task = { task_id: "ui-fixture", title: "阶段0任务", engine: "vasp", status: "prepared", updated_at: taskTimestamp, input_revision: "rev-stage-0", can_submit: true, check_stale: false, check: { status: "passed" }, scientific_qualification: "not_evaluated", job_id: "42", scheduler: { state: "RUNNING", job_id: "42", partition: "fixture", source: "mock scheduler", observed_at: taskTimestamp, stale: false, requested: { cpus: 8, nodes: 1, partition: "fixture", max_ntasks: 8, whole_node: false, max_walltime_minutes: 60 }, allocated: { cpus: 4, nodes: 1 }, elapsed: "00:00:03", time_limit: "00:01:00" }, monitor: { status: "running", deadline: null, stale: false }, logs: { source: "mock-output", truncated: true, observed_at: now(), text: "fixture log only" } };
 let geometry = { symbols: ["Si", "O"], positions: [[0, 0, 0], [1.5, 1.5, 1.5]], cell: [[3, 0, 0], [0, 3, 0], [0, 0, 3]], pbc: [true, true, true], site_ids: ["site:0", "site:1"] };
 function model(filename, content = true) {
   if (!filename) return { name: "", path: "", type: "directory", content: [...files.keys()].filter(name => !name.includes("/")).map(name => model(name, false)), format: "json", mimetype: null, writable: true, created: now(), last_modified: now(), hash: sha([...files.keys()].join("\n")), hash_algorithm: "sha256" };
@@ -139,7 +140,7 @@ async function run() {
   const origin = `http://127.0.0.1:${server.address().port}`;
   const executable = process.env.CHEM_COMPUTE_BROWSER || (fs.existsSync(chromium.executablePath()) ? chromium.executablePath() : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
   const browser = await chromium.launch({ executablePath: executable, headless: true, args: ["--enable-unsafe-swiftshader"] });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "zh-CN", timezoneId: "America/New_York" });
   const page = await context.newPage();
   page.on("pageerror", error => errors.push(error.stack));
   page.on("console", async msg => {
@@ -156,6 +157,34 @@ async function run() {
     if (!url.startsWith(origin + "/") && !url.startsWith("data:")) { errors.push(`Unexpected external request: ${url}`); return route.abort(); }
     return route.continue();
   });
+  async function captureNarrowLayout(filename) {
+    const originalViewport = page.viewportSize();
+    try {
+      await page.setViewportSize({ width: 820, height: 759 });
+      const layout = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const buttons = [...document.querySelectorAll(".wb-toolbar button, .wb-hub-toolbar button, .wb-hub-counts button, .wb-header button, .jp-Toolbar button")].flatMap(button => {
+          const rect = button.getBoundingClientRect();
+          if (!button.getClientRects().length || getComputedStyle(button).visibility === "hidden" || rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) return [];
+          return [{ label: button.textContent.trim() || button.getAttribute("aria-label") || button.title, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }];
+        });
+        const overlaps = [];
+        for (let first = 0; first < buttons.length; first++) {
+          for (let second = first + 1; second < buttons.length; second++) {
+            const a = buttons[first], b = buttons[second];
+            if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) overlaps.push([a.label, b.label]);
+          }
+        }
+        return { viewportWidth: innerWidth, bodyWidth: document.body.scrollWidth, documentWidth: document.documentElement.scrollWidth, buttonCount: buttons.length, overlaps };
+      });
+      assert.ok(layout.bodyWidth <= layout.viewportWidth + 1 && layout.documentWidth <= layout.viewportWidth + 1, `${filename}: body has no horizontal overflow at 820px: ${JSON.stringify(layout)}`);
+      assert.ok(layout.buttonCount > 0, `${filename}: visible toolbar buttons were inspected`);
+      assert.deepEqual(layout.overlaps, [], `${filename}: visible toolbar buttons do not overlap at 820px`);
+      await page.screenshot({ path: path.join(evidence, filename) });
+    } finally {
+      await page.setViewportSize(originalViewport);
+    }
+  }
   try {
     await page.goto(origin);
     await page.locator(".wb-hub").waitFor({ state: "visible" });
@@ -163,11 +192,26 @@ async function run() {
     assert.equal(await page.getByLabel("当前项目").locator("option").count(), 3, "top menu contains overview and two available projects, no removed history");
     assert.equal(await page.locator(".wb-hub-unavailable-projects .wb-hub-project").count(), 2, "removed projects remain in the folded catalog");
     assert.equal(await page.locator('.wb-hub-task[data-task-id="ui-fixture"]').count(), 2, "same task ID is scoped to each project in the hub");
+    const taskCard = page.locator(`.wb-hub-task[data-project-id="${projectId}"][data-task-id="ui-fixture"]`);
+    const cardText = await taskCard.innerText();
+    assert.match(cardText, /已准备/);
+    assert.match(cardText, /运行中/);
+    assert.match(cardText, /CPU 8/);
+    assert.match(cardText, /节点 1/);
+    assert.match(cardText, /最多任务数 8/);
+    assert.match(cardText, /分区 fixture/);
+    assert.match(cardText, /(?:最长)?时限 1 小时/);
+    assert.match(cardText, /2026[\/.-]11[\/.-]25/);
+    assert.match(cardText, /09:08/);
+    assert.doesNotMatch(cardText, /prepared|RUNNING|not_evaluated|Not provided|max_ntasks|whole_node|partition|\"cpus\"|2026-11-25T14:08|\.538640/);
     const preparedCard = page.locator('.wb-hub-task[data-task-id="local-prepared"]');
+    assert.match(await preparedCard.innerText(), /已准备/);
     assert.match(await preparedCard.innerText(), /尚未提交 \/ 尚无调度器采样/);
     assert.equal(await preparedCard.locator(".wb-hub-attention").count(), 0, "no scheduler sample is normal before submission, not an expired-job alert");
+    await page.screenshot({ path: path.join(evidence, "project-hub.png") });
+    await captureNarrowLayout("project-hub-820.png");
     await page.getByRole("button", { name: "记录为运行中 2", exact: true }).click();
-    assert.match(await page.locator(".wb-hub-task").first().innerText(), /00:00:03/);
+    assert.match(await page.locator(".wb-hub-task").first().innerText(), /3 秒/);
     assert.match(await page.locator(".wb-hub-task").first().innerText(), /mock scheduler/);
     await page.getByRole("button", { name: "记录为失败 0", exact: true }).click();
     assert.equal(await page.locator(".wb-hub-task").count(), 0);
@@ -186,6 +230,7 @@ async function run() {
     assert.equal(files.get("notes.txt"), "browser explicit save\n");
     const savedHash = sha(files.get("notes.txt"));
     await page.screenshot({ path: path.join(evidence, "jupyter-files.png") });
+    await captureNarrowLayout("jupyter-files-820.png");
 
     await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("browser draft kept on conflict\n");
     raceOnMetadata = true;
@@ -376,7 +421,15 @@ async function run() {
 
     await page.getByRole("button", { name: "检查 · 提交 · 跟踪", exact: true }).click();
     await page.locator(".wb-task-list button").first().click();
-    assert.match(await page.locator(".wb-workspace:not([hidden]) .wb-task-body").innerText(), /Not provided/);
+    const taskDetails = page.locator(".wb-workspace:not([hidden]) .wb-task-body");
+    const detailFields = await taskDetails.locator("dl").allInnerTexts();
+    const detailsText = detailFields.join("\n");
+    assert.match(detailsText, /未提供/);
+    assert.match(detailsText, /运行中/);
+    assert.match(detailsText, /CPU 8/);
+    assert.match(detailsText, /最多任务数 8/);
+    assert.match(detailsText, /09:08/);
+    assert.doesNotMatch(detailsText, /prepared|RUNNING|not_evaluated|Not provided|max_ntasks|whole_node|\"partition\"|\"cpus\"|2026-11-25T14:08|\.538640/);
     await page.getByRole("button", { name: "查询状态", exact: true }).click();
     await page.waitForFunction(() => document.querySelector(".wb-operation:not([hidden])")?.textContent.includes('"completed"'));
     // One focused recovery-source scenario: native selection, cancellation and
@@ -417,7 +470,7 @@ async function run() {
     assert.equal(errors.length, 0, errors.slice(0, 3).join("\n\n"));
     const manifest = JSON.parse(fs.readFileSync(path.join(root, "workbench-assets", "asset-manifest.json")));
     for (const filename of manifest.files) assert.equal(sha(fs.readFileSync(path.join(root, filename))), manifest.sha256[filename], filename);
-    const summary = { stage: "0", scope: "mock UI adapter integration only; no scientific or remote execution claim", assertions: ["default project hub groups identical task IDs by project", "recorded scheduler filters retain exact source and elapsed fields", "prepared task without a job/sample has no expired-observation alert", "HTTP outage preserves hub cards and dirty editor", "HTTP 200 authority errors preserve prior catalog/tasks and first startup is not empty success", "real upstream Jupyter FileBrowser/FileEditor mounted", "explicit save writes canonical API", "GET-to-PUT race preserves original document base SHA-256 and dirty buffer", "typing while HTTP save is pending remains dirty after receipt", "SSE/project switch preserve dirty buffers", "disk/buffer comparison", "native duplicate/rename/download/delete/upload/SaveAs commands", "checkpoint create/restore keeps browser buffer until explicit reload", "native WEAS UI mounted; cell edit/save/undo/redo across repeated source hashes and site aliases", "parameter unknown text preserved", "task operation handle/result pane loaded", "recover selects original or collected final geometry; cancel and advanced mode preserved", "all runtime requests same-origin; no kernel/session/translation/CDN", "all static asset hashes verified"], request_count: networks.length, asset_count: manifest.files.length, bytes: manifest.files.reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0), forbidden_requests: forbidden, errors };
+    const summary = { stage: "0", scope: "mock UI adapter integration only; no scientific or remote execution claim", assertions: ["default project hub groups identical task IDs by project", "task cards and details show concise Chinese states, local short times and readable resources without protocol keys", "recorded scheduler filters retain source and elapsed meaning", "prepared task without a job/sample has no expired-observation alert", "HTTP outage preserves hub cards and dirty editor", "HTTP 200 authority errors preserve prior catalog/tasks and first startup is not empty success", "real upstream Jupyter FileBrowser/FileEditor mounted", "explicit save writes canonical API", "GET-to-PUT race preserves original document base SHA-256 and dirty buffer", "typing while HTTP save is pending remains dirty after receipt", "SSE/project switch preserve dirty buffers", "disk/buffer comparison", "native duplicate/rename/download/delete/upload/SaveAs commands", "checkpoint create/restore keeps browser buffer until explicit reload", "native WEAS UI mounted; cell edit/save/undo/redo across repeated source hashes and site aliases", "parameter unknown text preserved", "task operation handle/result pane loaded", "recover selects original or collected final geometry; cancel and advanced mode preserved", "all runtime requests same-origin; no kernel/session/translation/CDN", "all static asset hashes verified"], request_count: networks.length, asset_count: manifest.files.length, bytes: manifest.files.reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0), forbidden_requests: forbidden, errors };
     fs.writeFileSync(path.join(evidence, "integration-result.json"), JSON.stringify(summary, null, 2));
     fs.writeFileSync(path.join(evidence, "network-requests.json"), JSON.stringify(networks, null, 2));
     fs.writeFileSync(path.join(evidence, "api-requests.json"), JSON.stringify(requestLog, null, 2));
