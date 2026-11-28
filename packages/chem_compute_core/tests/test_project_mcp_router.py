@@ -38,6 +38,26 @@ def router_project_identity(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_root))
 
 
+def expected_router_run_directory(
+    project_root: Path,
+    *,
+    task_id: str,
+    engine: str,
+    task_family: str | None = None,
+) -> Path:
+    from project_layout import run_names
+
+    arguments: dict[str, object] = {
+        "project_root": str(project_root),
+        "task_id": task_id,
+        "engine": engine,
+    }
+    if task_family is not None:
+        arguments["task_family"] = task_family
+    name, _remote_name = run_names(arguments)
+    return project_root / "03_计算" / f"{name}_01"
+
+
 def load_chem_mcp_server():
     global _CHEM_MCP_SERVER
     if _CHEM_MCP_SERVER is not None:
@@ -4069,7 +4089,12 @@ def test_compute_router_project_gaussian_prepare_overrides_nested_context(
     assert result["status"] == "planned"
     assert delegated[0]["project_root"] == str(project_root.resolve())
     assert delegated[0]["workdir"] == str(
-        (project_root / ".chem-compute" / "tasks" / "gaussian-context-01").resolve()
+        expected_router_run_directory(
+            project_root,
+            task_id="gaussian-context-01",
+            engine="gaussian",
+            task_family="opt_freq",
+        )
     )
     assert delegated[0]["backend"] == "local"
     assert delegated[0]["task_family"] == "opt_freq"
@@ -4079,7 +4104,12 @@ def test_compute_router_project_gaussian_prepare_overrides_nested_context(
     assert delegated[0]["task_id"] == "gaussian-context-01"
     assert delegated[0]["preflight_arguments"]["project_root"] == str(project_root.resolve())
     assert delegated[0]["preflight_arguments"]["workdir"] == str(
-        (project_root / ".chem-compute" / "tasks" / "gaussian-context-01").resolve()
+        expected_router_run_directory(
+            project_root,
+            task_id="gaussian-context-01",
+            engine="gaussian",
+            task_family="opt_freq",
+        )
     )
     assert delegated[0]["preflight_arguments"]["backend"] == "local"
     assert delegated[0]["preflight_arguments"]["task_family"] == "opt_freq"
@@ -4103,7 +4133,11 @@ def test_compute_router_project_facade_defaults_to_current_workspace(
 
     assert result["project_root"] == str(tmp_path.resolve())
     assert result["workdir"] == str(
-        (tmp_path / ".chem-compute" / "tasks" / "vasp-relax-01").resolve()
+        expected_router_run_directory(
+            tmp_path,
+            task_id="vasp-relax-01",
+            engine="vasp",
+        )
     )
     assert result["side_effects_executed"] is False
 
@@ -4579,7 +4613,7 @@ def test_compute_router_project_md_collect_transfers_declared_artifacts_and_buil
             "target": "yzw-cluster",
             "remote_workdir": "/home/gengzi/yzw/md/task-1",
             "tpr_path": "md.tpr",
-            "local_dir": "collected/md-collect-01",
+            "local_dir": "04_分析/md-collect-01",
             "artifact_names": ["nvt.xtc", "nvt.log"],
             "execute": True,
         }
@@ -4665,7 +4699,7 @@ def test_compute_router_project_md_assist_collect_bypasses_lease_and_ticket(
             "target": "yzw-cluster",
             "remote_workdir": remote_workdir,
             "tpr_path": "md.tpr",
-            "local_dir": "collected/md-assist-collect",
+            "local_dir": "04_分析/md-assist-collect",
             "artifact_names": ["nvt.xtc"],
             "execute": True,
         }
@@ -4754,7 +4788,7 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
             "analysis_source_path": "nvt.edr",
             "analysis_output_name": "potential.xvg",
             "analysis_selection": "Potential",
-            "local_dir": "analysis/md-assist-analyze",
+            "local_dir": "04_分析/md-assist-analyze",
             "execute": True,
         }
     )
@@ -4774,6 +4808,9 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    evidence_root = tmp_path / "evidence"
+    evidence_root.mkdir()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     xvg_bytes = b"controlled:potential.xvg"
     xvg_sha256 = hashlib.sha256(xvg_bytes).hexdigest()
     lease_calls: list[str] = []
@@ -5025,7 +5062,7 @@ def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
             "analysis_source_path": "nvt.edr",
             "analysis_output_name": "potential.xvg",
             "analysis_selection": "Potential",
-            "local_dir": "analysis/md-analyze-01",
+            "local_dir": "04_分析/md-analyze-01",
             "execute": True,
         }
     )
@@ -5098,7 +5135,7 @@ def test_compute_router_project_gaussian_analyze_parses_local_log_and_returns_fe
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    log_path = project_root / "results" / "job.log"
+    log_path = project_root / "04_分析" / "job.log"
     log_path.parent.mkdir()
     log_path.write_text("Gaussian log fixture", encoding="utf-8")
     delegated_calls: list[dict[str, object]] = []
@@ -5140,7 +5177,7 @@ def test_compute_router_project_gaussian_analyze_parses_local_log_and_returns_fe
             "task_id": "gaussian-local-feedback",
             "engine": "gaussian",
             "backend": "local",
-            "log_path": "results/job.log",
+            "log_path": "04_分析/job.log",
             "parser": "text_summary",
             "execute": True,
         }
@@ -5256,7 +5293,7 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
     project_root = tmp_path / "project"
     project_root.mkdir()
     remote_workdir = "/home/gengzi/yzw/gaussian/feedback"
-    local_dir = project_root / "results" / "gaussian-remote"
+    local_dir = project_root / "04_分析" / "gaussian-remote"
     log_bytes = b"Gaussian remote fixture"
     log_sha256 = hashlib.sha256(log_bytes).hexdigest()
     call_order: list[str] = []
@@ -5332,7 +5369,7 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
             "target": "yzw-cluster",
             "remote_workdir": remote_workdir,
             "gaussian_log_name": "job.log",
-            "local_dir": "results/gaussian-remote",
+            "local_dir": "04_分析/gaussian-remote",
             "execute": True,
         }
     )
@@ -5355,7 +5392,7 @@ def test_compute_router_project_gaussian_assist_analyze_reads_declared_log_per_f
     project_root = tmp_path / "project"
     project_root.mkdir()
     remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
-    local_dir = project_root / "results" / "gaussian-assist"
+    local_dir = project_root / "04_分析" / "gaussian-assist"
     log_bytes = b"Gaussian assist fixture"
     log_sha256 = hashlib.sha256(log_bytes).hexdigest()
     transfer_calls: list[dict[str, object]] = []
@@ -5422,7 +5459,7 @@ def test_compute_router_project_gaussian_assist_analyze_reads_declared_log_per_f
         "execution_mode": "assist",
         "target": "yzw-cluster",
         "remote_workdir": remote_workdir,
-        "local_dir": "results/gaussian-assist",
+        "local_dir": "04_分析/gaussian-assist",
         "execute": True,
     }
     if collect_and_parse:
@@ -5461,7 +5498,7 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    local_dir = project_root / "results" / "gaussian-controlled"
+    local_dir = project_root / "04_分析" / "gaussian-controlled"
     remote_workdir = "/home/gengzi/yzw/gaussian/controlled-read"
     log_bytes = b"Gaussian controlled fixture"
     log_sha256 = hashlib.sha256(log_bytes).hexdigest()
@@ -5550,7 +5587,7 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
                 "target": "yzw-cluster",
                 "remote_workdir": remote_workdir,
                 "gaussian_log_name": "job.log",
-                "local_dir": "results/gaussian-controlled",
+                "local_dir": "04_分析/gaussian-controlled",
                 "execute": True,
             }
         )
@@ -5618,7 +5655,7 @@ def test_compute_router_project_gaussian_assist_blocks_existing_local_log(
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    local_dir = project_root / "results" / "gaussian-assist"
+    local_dir = project_root / "04_分析" / "gaussian-assist"
     local_dir.mkdir(parents=True)
     (local_dir / "job.log").write_bytes(b"existing")
     remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
@@ -5627,6 +5664,14 @@ def test_compute_router_project_gaussian_assist_blocks_existing_local_log(
         mcp_server,
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_checksum",
+        lambda arguments: {
+            "status": "completed",
+            "stdout": f"{'0' * 64}  {arguments['path']}\n",
+        },
     )
     monkeypatch.setattr(
         mcp_server,
@@ -5648,13 +5693,13 @@ def test_compute_router_project_gaussian_assist_blocks_existing_local_log(
             "execution_mode": "assist",
             "remote_workdir": remote_workdir,
             "gaussian_log_name": "job.log",
-            "local_dir": "results/gaussian-assist",
+            "local_dir": "04_分析/gaussian-assist",
             "execute": True,
         }
     )
 
     assert result["status"] == "blocked"
-    assert "gaussian_local_artifact_exists:job.log" in result["blockers"]
+    assert "collection_existing_content_conflict:job.log" in result["blockers"]
     assert (local_dir / "job.log").read_bytes() == b"existing"
 
 
@@ -5715,7 +5760,7 @@ def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_fe
 ) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
-    output_dir = project_root / "results" / "vasp-relax"
+    output_dir = project_root / "03_计算" / "vasp-relax"
     output_dir.mkdir(parents=True)
     (output_dir / "OUTCAR").write_text("OUTCAR fixture", encoding="utf-8")
     (output_dir / "OSZICAR").write_text("OSZICAR fixture", encoding="utf-8")
@@ -5760,7 +5805,7 @@ def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_fe
             "engine": "vasp",
             "backend": "local",
             "analysis_kind": "output",
-            "vasp_output_dir": "results/vasp-relax",
+            "vasp_output_dir": "03_计算/vasp-relax",
             "task_family": "relax",
             "execute": True,
         }
@@ -5793,7 +5838,7 @@ def test_compute_router_project_vasp_dos_is_hash_bound_and_nonblocking(
 ):
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
-    output_dir = project_root / "results" / "dos"
+    output_dir = project_root / "03_计算" / "dos"
     output_dir.mkdir(parents=True)
     xml = output_dir / "vasprun.xml"
     xml.write_text("<modeling/>")
@@ -5834,7 +5879,7 @@ def test_compute_router_project_vasp_dos_is_hash_bound_and_nonblocking(
             "analysis_kind": "dos",
             "dos_projection": "element_spd",
             "dos_elements": ["Fe"],
-            "vasp_output_dir": "results/dos",
+            "vasp_output_dir": "03_计算/dos",
         }
     )
     assert result["status"] == "ok"
@@ -5900,7 +5945,7 @@ def test_compute_router_project_vasp_analyze_reads_output_outside_project(
         }
     )
 
-    assert result["status"] == "ok", result
+    assert result["status"] == "ok"
     assert observed[0][1]["output_dir"] == external_output.resolve()
     assert observed[0][1]["project_root"] == project_root.resolve()
 
@@ -5911,7 +5956,7 @@ def test_compute_router_project_vasp_analyze_keeps_convergence_warnings_non_bloc
 ) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
-    output_dir = project_root / "results" / "vasp-incomplete"
+    output_dir = project_root / "03_计算" / "vasp-incomplete"
     output_dir.mkdir(parents=True)
     (output_dir / "OUTCAR").write_text("OUTCAR fixture", encoding="utf-8")
     (output_dir / "OSZICAR").write_text("OSZICAR fixture", encoding="utf-8")
@@ -5948,7 +5993,7 @@ def test_compute_router_project_vasp_analyze_keeps_convergence_warnings_non_bloc
             "engine": "vasp",
             "backend": "local",
             "analysis_kind": "output",
-            "vasp_output_dir": "results/vasp-incomplete",
+            "vasp_output_dir": "03_计算/vasp-incomplete",
             "execute": True,
         }
     )
@@ -5969,7 +6014,7 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
     project_root = tmp_path / "project"
     project_root.mkdir()
     remote_workdir = "/home/gengzi/yzw/vasp/feedback"
-    local_dir = project_root / "results" / "vasp-remote"
+    local_dir = project_root / "04_分析" / "vasp-remote"
     outcar_bytes = b"OUTCAR remote fixture"
     outcar_sha256 = hashlib.sha256(outcar_bytes).hexdigest()
     call_order: list[str] = []
@@ -6040,7 +6085,7 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
             "target": "yzw-cluster",
             "remote_workdir": remote_workdir,
             "artifact_names": ["OUTCAR"],
-            "local_dir": "results/vasp-remote",
+            "local_dir": "04_分析/vasp-remote",
             "execute": True,
         }
     )
@@ -6107,7 +6152,7 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
         "remote_root": remote_root,
         "remote_workdir": remote_workdir,
         "artifact_names": ["OUTCAR"],
-        "local_dir": "results/vasp-assist-collect",
+        "local_dir": "04_分析/vasp-assist-collect",
         "execute": True,
     }
     collect = mcp_server.build_tools("compute")["chem_compute_project_collect"]
@@ -6172,7 +6217,7 @@ def test_compute_router_project_vasp_read_only_collect_blocks_transfer_size_drif
             "target": "fixture-cluster",
             "remote_workdir": "/scratch/vasp/size-drift",
             "artifact_names": ["OUTCAR"],
-            "local_dir": "results/vasp-size-drift",
+            "local_dir": "04_分析/vasp-size-drift",
             "execute": True,
         }
     )
@@ -6214,7 +6259,7 @@ def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_f
     project_root = tmp_path / "project"
     project_root.mkdir()
     remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
-    local_dir = project_root / "results" / "vasp-assist"
+    local_dir = project_root / "04_分析" / "vasp-assist"
     outcar_bytes = b"OUTCAR assist fixture"
     outcar_sha256 = hashlib.sha256(outcar_bytes).hexdigest()
     transfer_calls: list[dict[str, object]] = []
@@ -6286,7 +6331,7 @@ def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_f
             "target": "yzw-cluster",
             "remote_workdir": remote_workdir,
             "artifact_names": ["OUTCAR"],
-            "local_dir": "results/vasp-assist",
+            "local_dir": "04_分析/vasp-assist",
             "execute": True,
         }
     )
@@ -6379,7 +6424,7 @@ def test_compute_router_project_vasp_readback_drift_blocks_observation_and_parse
             "target": "yzw-cluster",
             "remote_workdir": remote_workdir,
             "artifact_names": ["OUTCAR"],
-            "local_dir": "results/vasp-assist",
+            "local_dir": "04_分析/vasp-assist",
             "execute": True,
         }
     )
@@ -6472,7 +6517,7 @@ def test_compute_router_project_vasp_assist_blocks_existing_local_artifact(
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    local_dir = project_root / "results" / "vasp-assist"
+    local_dir = project_root / "04_分析" / "vasp-assist"
     local_dir.mkdir(parents=True)
     (local_dir / "OUTCAR").write_bytes(b"existing")
     remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
@@ -6481,6 +6526,14 @@ def test_compute_router_project_vasp_assist_blocks_existing_local_artifact(
         mcp_server,
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        mcp_server,
+        "remote_checksum",
+        lambda arguments: {
+            "status": "completed",
+            "stdout": f"{'0' * 64}  {arguments['path']}\n",
+        },
     )
     monkeypatch.setattr(
         mcp_server,
@@ -6501,13 +6554,13 @@ def test_compute_router_project_vasp_assist_blocks_existing_local_artifact(
             "backend": "remote",
             "remote_workdir": remote_workdir,
             "artifact_names": ["OUTCAR"],
-            "local_dir": "results/vasp-assist",
+            "local_dir": "04_分析/vasp-assist",
             "execute": True,
         }
     )
 
     assert result["status"] == "blocked"
-    assert "vasp_local_artifact_exists:OUTCAR" in result["blockers"]
+    assert "collection_existing_content_conflict:OUTCAR" in result["blockers"]
     assert (local_dir / "OUTCAR").read_bytes() == b"existing"
 
 
@@ -6568,7 +6621,7 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    local_dir = project_root / "results" / "vasp-controlled"
+    local_dir = project_root / "04_分析" / "vasp-controlled"
     remote_workdir = "/home/gengzi/yzw/vasp/controlled-read"
     outcar_bytes = b"OUTCAR controlled fixture"
     outcar_sha256 = hashlib.sha256(outcar_bytes).hexdigest()
@@ -6660,7 +6713,7 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
                 "target": "yzw-cluster",
                 "remote_workdir": remote_workdir,
                 "artifact_names": ["OUTCAR"],
-                "local_dir": "results/vasp-controlled",
+                "local_dir": "04_分析/vasp-controlled",
                 "execute": True,
             }
         )
@@ -7190,7 +7243,11 @@ def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
     assert delegated[0]["submit_arguments"]["task_id"] == "project-lifecycle-task"
     assert delegated[0]["submit_arguments"]["project_root"] == str(project_root.resolve())
     assert delegated[0]["submit_arguments"]["workdir"] == str(
-        (project_root / ".chem-compute" / "tasks" / "project-lifecycle-task").resolve()
+        expected_router_run_directory(
+            project_root,
+            task_id="project-lifecycle-task",
+            engine=engine,
+        )
     )
     assert delegated[0]["submit_arguments"]["backend"] == "local"
     if engine == "vasp":
@@ -7347,7 +7404,11 @@ def test_compute_router_project_collect_preserves_lifecycle_fields_for_engine(
     assert delegated[0]["task_id"] == "project-lifecycle-task"
     assert delegated[0]["collect_arguments"]["project_root"] == str(project_root.resolve())
     assert delegated[0]["collect_arguments"]["workdir"] == str(
-        (project_root / ".chem-compute" / "tasks" / "project-lifecycle-task").resolve()
+        expected_router_run_directory(
+            project_root,
+            task_id="project-lifecycle-task",
+            engine=engine,
+        )
     )
     assert delegated[0]["collect_arguments"]["backend"] == "local"
     assert delegated[0]["collect_arguments"]["parameters"] == {"temperature_k": 280}
@@ -7625,7 +7686,7 @@ def test_project_collect_blocks_source_attestation_before_specialized_collection
         "backend": "remote",
         "target": "yzw-cluster",
         "remote_workdir": "/scratch/project/outputs",
-        "local_dir": str(project_root / "collected"),
+        "local_dir": str(project_root / "04_分析" / "collected"),
         "artifact_names": ["OUTCAR"],
         "execute": True,
     }
@@ -7672,7 +7733,7 @@ def test_project_collect_blocks_deeply_nested_source_attestation_before_collecti
             "backend": "remote",
             "target": "yzw-cluster",
             "remote_workdir": "/scratch/project/outputs",
-            "local_dir": str(project_root / "collected"),
+            "local_dir": str(project_root / "04_分析" / "collected"),
             "artifact_names": ["OUTCAR"],
             "collect_arguments": nested_arguments,
             "execute": True,
@@ -7706,7 +7767,7 @@ def test_project_collect_rejects_conflicting_nested_source_attestations(
             "backend": "remote",
             "target": "yzw-cluster",
             "remote_workdir": "/scratch/project/outputs",
-            "local_dir": str(project_root / "collected"),
+            "local_dir": str(project_root / "04_分析" / "collected"),
             "artifact_names": ["OUTCAR"],
             "source_attestation": attestation,
             "collect_arguments": {"metadata": {"source_attestation": {"conflicting": True}}},
@@ -7959,8 +8020,13 @@ def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
-    local_bundle = project_root / "bundle"
-    local_bundle.mkdir()
+    local_bundle = expected_router_run_directory(
+        project_root,
+        task_id="vasp-01",
+        engine="vasp",
+        task_family="static",
+    )
+    local_bundle.mkdir(parents=True)
     local_potcar = local_bundle / "POTCAR"
     local_potcar.write_bytes(b"local POTCAR test fixture\n")
     remote_workdir = "/scratch/project/vasp-01"
@@ -8035,7 +8101,7 @@ def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
         }
     )
 
-    assert result["status"] == "ok"
+    assert result["status"] == "ok", result.get("blockers", result)
     assert calls == [
         ("vasp", "vasp_input_bundle_compile"),
         ("vasp", "vasp_validate_input_set"),
@@ -8196,7 +8262,13 @@ def test_compute_router_project_prepare_vasp_preview_does_not_require_generated_
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
-    local_bundle = project_root / "bundle"
+    (project_root / "03_计算").mkdir()
+    local_bundle = expected_router_run_directory(
+        project_root,
+        task_id="vasp-preview",
+        engine="vasp",
+        task_family="static",
+    )
     calls: list[str] = []
 
     def delegate_tool(*, server: str, tool: str, arguments: dict[str, object]):
@@ -8229,7 +8301,7 @@ def test_compute_router_project_prepare_vasp_preview_does_not_require_generated_
         }
     )
 
-    assert result["status"] == "planned"
+    assert result["status"] == "planned", result.get("blockers", result)
     assert result["execution_allowed"] is True
     assert result["execution_performed"] is False
     assert result["prepare_stages"]["local_check"]["status"] == "deferred"
@@ -8499,7 +8571,7 @@ def test_compute_router_project_submit_and_collect_hide_internal_fields(
             "task_id": "vasp-relax-01",
             "engine": "vasp",
             "remote_workdir": "/home/gengzi/yzw/vasp-relax-01",
-            "local_dir": "collected/vasp-relax-01",
+            "local_dir": "04_分析/vasp-relax-01",
             "dry_run": True,
         }
     )
@@ -9038,9 +9110,9 @@ def test_compute_router_real_run_submit_registers_exact_job_and_task_record(
     monitor_arguments, monitor_result = monitor_calls[0]
     assert monitor_arguments["target"] == "yzw-cluster"
     assert monitor_arguments["job_ids"] == ["7312"]
-    assert monitor_arguments["task_record_path"] == str(task_record)
+    assert monitor_arguments["task_record_ref"] == str(task_record)
     assert monitor_result["job_ids"] == ["7312"]
-    assert monitor_result["task_record_path"] == str(task_record)
+    assert monitor_result["task_record_ref"] == str(task_record)
 
 
 def test_compute_router_real_run_preflight_and_submit_block_failed_target_results(
@@ -10695,7 +10767,7 @@ def test_compute_router_project_collect_authenticated_source_requirement_blocks_
             "remote_workdir": "/scratch/project/outputs"
             if backend == "remote"
             else str(project_root),
-            "local_dir": str(project_root / "collected"),
+            "local_dir": str(project_root / "04_分析" / "collected"),
             "artifact_names": ["OUTCAR"],
             "require_authenticated_source": True,
             "execute": True,
@@ -10783,7 +10855,7 @@ def test_project_collect_uses_verified_original_vasp_source_and_current_project_
     import vasp_submission_factory
 
     project_root = tmp_path / "project"
-    workdir = project_root / "inputs" / "task-a"
+    workdir = project_root / "03_计算" / "task-a_01"
     workdir.mkdir(parents=True)
     task_id = "task-a"
     source = _fake_original_project_source(project_root, workdir, "materialized-bundle-task")
@@ -10853,7 +10925,7 @@ def test_project_collect_rejects_verified_original_source_without_current_projec
 
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
-    workdir = project_root / "inputs" / "task-a"
+    workdir = project_root / "03_计算" / "task-a_01"
     workdir.mkdir(parents=True)
     task_id = "task-a"
     monkeypatch.setattr(
@@ -10912,7 +10984,7 @@ def test_project_vasp_submission_event_binds_original_signed_collection_source(
     project_root.mkdir()
     evidence_root = tmp_path / "evidence"
     evidence_root.mkdir()
-    workdir = project_root / "inputs" / "task-a"
+    workdir = project_root / "03_计算" / "task-a_01"
     workdir.mkdir(parents=True)
     task_id = "task-a"
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
@@ -11010,7 +11082,7 @@ def test_project_collect_rejects_original_vasp_source_binding_drift_before_colle
 
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
-    workdir = project_root / "inputs" / "task-a"
+    workdir = project_root / "03_计算" / "task-a_01"
     workdir.mkdir(parents=True)
     task_id = "task-a"
     source_project = tmp_path / "other-project" if mismatch == "project" else project_root
@@ -11068,7 +11140,7 @@ def test_project_collect_rejects_original_vasp_source_binding_drift_before_colle
     elif mismatch == "remote_workdir":
         arguments["remote_workdir"] = "/scratch/different/run"
     elif mismatch == "workdir":
-        other_workdir = project_root / "inputs" / "other-task"
+        other_workdir = project_root / "03_计算" / "other-task_01"
         other_workdir.mkdir(parents=True)
         arguments["workdir"] = str(other_workdir)
 
@@ -11102,7 +11174,7 @@ def test_compute_router_project_analyze_authenticated_source_requirement_blocks_
             "backend": "remote",
             "target": "yzw-cluster",
             "remote_workdir": "/scratch/project/outputs",
-            "local_dir": str(project_root / "collected"),
+            "local_dir": str(project_root / "04_分析" / "collected"),
             "artifact_names": ["OUTCAR"],
             "require_authenticated_source": True,
             "execute": True,

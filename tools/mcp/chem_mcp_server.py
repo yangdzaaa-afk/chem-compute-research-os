@@ -5590,6 +5590,12 @@ def _project_facade_resolve_local_path(
     path = path.resolve(strict=False)
     if path.is_relative_to(project_root) and "回收站" in path.relative_to(project_root).parts:
         return None, {"status": "blocked", "blockers": ["recycled_material_not_an_input"]}
+    if not path.is_relative_to(project_root) and not allow_external_source:
+        return None, {
+            "status": "blocked",
+            "blockers": [f"{field}_outside_project"],
+            "message": f"{field} 的写入或项目产物路径必须位于当前项目目录内。",
+        }
     if field in {"local_dir", "local_bundle_dir"}:
         from project_layout import OBSERVATION_DIRECTORY, directory_path
 
@@ -5601,12 +5607,6 @@ def _project_facade_resolve_local_path(
                     raise ValueError("layout_directory_role_invalid")
         except ValueError as exc:
             return None, {"status": "blocked", "blockers": [str(exc)]}
-    if not path.is_relative_to(project_root) and not allow_external_source:
-        return None, {
-            "status": "blocked",
-            "blockers": [f"{field}_outside_project"],
-            "message": f"{field} 的写入或项目产物路径必须位于当前项目目录内。",
-        }
     return path, None
 
 
