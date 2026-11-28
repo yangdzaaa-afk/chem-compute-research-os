@@ -234,4 +234,16 @@ body { background: var(--page); color: var(--text); font-family: -apple-system, 
 .task-progress { margin-top: 7px; background: #e6edf4; }
 .task-progress i { background: var(--accent); }
 .stage-list { margin-top: 8px; }
-@media (max-width: 760px) { .topbar-status { min-width: 100%; max-width: none; margin-top: 14px; } .status-primary time { margin-left: 0; } .view-scope label { margin-left: 0; width: 100%; } }
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { max-height: 42vh; overflow: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .main-content { padding: 22px 20px 42px; }
+  .topbar { display: block; }
+  .topbar-status { width: 100%; min-width: 0; max-width: none; margin-top: 14px; }
+  .status-primary time { margin-left: 0; }
+  .view-scope label { margin-left: 0; width: 100%; }
+}
+@media (max-width: 560px) {
+  .sidebar { max-height: 38vh; padding: 14px 12px; }
+  .main-content { padding: 18px 14px 34px; }
+}

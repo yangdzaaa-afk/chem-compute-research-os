@@ -30,3 +30,10 @@ test("long result explanation and figure source notes are collapsed by default",
   assert.match(source, /figure\.output_origin/);
   assert.match(source, /figure\.parser_contract/);
 });
+
+test("narrow results view stacks the task rail above full-width content", () => {
+  const css = fs.readFileSync(path.join(__dirname, "../styles.css"), "utf8");
+  assert.match(css, /@media \(max-width: 900px\) \{[\s\S]*?\.app-shell \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(css, /\.sidebar \{ max-height: 42vh; overflow: auto;/);
+  assert.match(css, /\.topbar-status \{ width: 100%; min-width: 0; max-width: none;/);
+});
