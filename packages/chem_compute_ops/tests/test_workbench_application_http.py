@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
 from chem_compute_ops.project_field_store import ProjectFieldStore
 from chem_compute_ops.project_file_store import ProjectFileStore
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
@@ -88,6 +90,33 @@ def test_http_cas_uses_loaded_hash_and_rejects_cross_site(setup):
         assert client.get("/").status_code == 200
         assert client.get(f"/api/projects/{project.id}/tasks/").status_code == 200
         assert client.get(f"/api/projects/{project.id}/config/").status_code == 200
+
+
+@pytest.mark.parametrize("age_seconds, expected_stale", [(0, False), (600, True)])
+def test_scheduler_sample_freshness_is_not_identity_or_monitor_success(setup, age_seconds, expected_stale):
+    service, project, application = setup
+    observed_at = (datetime.now(UTC) - timedelta(seconds=age_seconds)).isoformat()
+    task = {"task_id": "historical", "scheduler": {
+        "state": "OUT_OF_MEMORY", "query_status": "unverified", "identity_verified": False,
+        "observed_at": observed_at, "stale": True,
+        "diagnostics": [{"failure_class": "scheduler_submission_identity_not_bound"}],
+    }}
+    application.call = lambda action, arguments: {"tasks": [task]} if action == "tasks" else {}
+    store = service.operations[project.id].store
+    store.compare_and_set(DurableStateWriteRequest(
+        key=DurableStateKey(scope="workbench_monitor", entity_id=project.id + ":historical"),
+        schema_ref="chem_compute.workbench.monitor.v1", expected_revision=0,
+        payload={"stale": True, "status": "observing", "last_attempt_at": observed_at,
+                 "error": ["scheduler_submission_identity_not_bound"]},
+        recorded_at=datetime.now(UTC),
+    ))
+    with TestClient(create_workbench_app(service), base_url="http://127.0.0.1") as client:
+        response = client.get(f"/api/projects/{project.id}/tasks/")
+    returned = response.json()["tasks"][0]
+    assert returned["scheduler"]["stale"] is expected_stale
+    assert returned["scheduler"]["query_status"] == "unverified"
+    assert returned["scheduler"]["identity_verified"] is False
+    assert returned["monitor"]["stale"] is True
 
 
 def test_field_route_is_derived_read_only_and_does_not_use_contents_limit(setup):

@@ -254,16 +254,20 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
             )
             if record:
                 task["monitor"] = record.payload
-                last_success = record.payload.get("last_success_at")
-                age = (
-                    (datetime.now(UTC) - datetime.fromisoformat(last_success)).total_seconds()
-                    if last_success
-                    else float("inf")
-                )
-                task.setdefault("scheduler", {}).update(
+                scheduler = task.setdefault("scheduler", {})
+                # Sampling freshness is independent of whether a historical
+                # allocation's identity has been verified by the monitor.
+                observed_at = scheduler.get("observed_at")
+                try:
+                    age = (
+                        (datetime.now(UTC) - datetime.fromisoformat(observed_at)).total_seconds()
+                        if observed_at else float("inf")
+                    )
+                except (TypeError, ValueError):
+                    age = float("inf")
+                scheduler.update(
                     {
-                        "stale": record.payload.get("stale", True)
-                        or age > max(90, service.monitor_seconds * 3),
+                        "stale": age > max(90, service.monitor_seconds * 3),
                         "last_attempt_at": record.payload.get("last_attempt_at"),
                         "last_success_at": record.payload.get("last_success_at"),
                     }
