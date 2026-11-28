@@ -1,3 +1,4 @@
+@import "./file-browser.css";
 /* Container integration only. FileBrowser, FileEditor and WEAS retain their
    upstream layouts and behavior while sharing the workbench visual system.
    Results live in one isolated pane. */
@@ -52,6 +53,21 @@ body { font-family: var(--jp-ui-font-family); font-size: var(--jp-ui-font-size1)
 .wb-view-files { display: flex; flex-direction: column; }
 .wb-file-host { flex: 1; min-height: 0; position: relative; }
 .wb-file-panel { position: absolute; inset: 0; }
+.wb-file-detail { min-width: 0; container-type: inline-size; background: var(--wb-surface, #fff); }
+.wb-workspace-modes { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--wb-border, #dbe2ea); background: var(--wb-surface, #fff); }
+.wb-workspace-modes button { border: 1px solid var(--wb-border, #dbe2ea); border-radius: 7px; padding: 6px 14px; background: var(--wb-surface, #fff); }
+.wb-workspace-modes button[aria-pressed="true"] { background: var(--wb-accent-soft, #e8f0fa); border-color: var(--wb-accent, #3c70ad); color: #254e7c; }
+.wb-workspace-modes span { margin-left: auto; color: var(--wb-muted, #526174); font-size: 12px; }
+.wb-file-empty { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; padding: 28px; color: var(--wb-muted, #526174); background: var(--wb-surface-muted, #f7f9fc); text-align: center; }
+.wb-file-empty h2 { color: var(--wb-text, #263449); font-size: 18px; margin: 0 0 10px; }
+.wb-file-empty p { max-width: 440px; line-height: 1.8; margin: 0; }
+@container (max-width: 650px) {
+  .wb-structure-workspace { flex-direction: column; overflow: auto; }
+  .wb-structure-viewport { min-height: 230px; }
+  .wb-shell .wb-structure-inspector { width: 100%; max-height: 36%; border-left: 0; border-top: 1px solid var(--wb-border, #dbe2ea); }
+  .wb-file-detail .wb-parameter-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+}
+@media (max-width: 650px) { .wb-workspace-modes span { display: none; } }
 .wb-filebrowser { min-width: 260px; max-width: 560px; }
 .wb-filebrowser .jp-FileBrowser-toolbar { min-height: 29px; }
 .wb-directory-status { flex: 0 0 auto; padding: 10px 12px; color: var(--wb-muted, #526174); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -363,6 +379,7 @@ body.jp-ThemedContainer { background: #f4f7fb; }
 .wb-shell .wb-file-panel { border: 1px solid var(--wb-border); }
 .wb-shell .wb-filebrowser {
   min-width: 260px;
+  max-width: clamp(220px, 28vw, 340px);
   border-right: 1px solid var(--wb-border);
   background: var(--wb-surface);
 }

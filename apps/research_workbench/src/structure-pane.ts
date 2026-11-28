@@ -103,6 +103,8 @@ export class StructurePane {
   }
 
   get path(): string | null { return this.source?.path ?? null; }
+  get sourceHash(): string | null { return this.source?.source_sha256 ?? null; }
+  get needsRefresh(): boolean { return this.external || !!this.source && !this.viewer; }
 
   async open(path: string): Promise<void> {
     if (this.dirty) {

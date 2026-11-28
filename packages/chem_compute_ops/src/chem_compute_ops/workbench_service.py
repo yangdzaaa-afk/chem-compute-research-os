@@ -27,6 +27,8 @@ from chem_compute_core.durable_state import (
     DurableStateWriteStatus,
 )
 
+from chem_compute_ops.workbench_catalog import is_expired_development_project
+
 OPERATION_SCOPE = "workbench_operation"
 OPERATION_SCHEMA = "chem_compute.workbench.operation.v1"
 _MOUNT_RETRY_SECONDS = 30.0
@@ -374,7 +376,8 @@ class WorkbenchService:
     def project_summaries(self) -> list[dict[str, Any]]:
         with self._registry_lock:
             identifiers = tuple(self._catalog_rows)
-        return [self.project_summary(project_id) for project_id in identifiers]
+        summaries = (self.project_summary(project_id) for project_id in identifiers)
+        return [row for row in summaries if not is_expired_development_project(row, self.evidence_root)]
 
     def task_overview(self, *, limit_per_project: int = 10000) -> dict[str, Any]:
         """Project stored authority fields without source hashing or remote reads."""

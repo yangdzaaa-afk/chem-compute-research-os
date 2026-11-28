@@ -114,6 +114,33 @@ def test_discovery_retains_original_evidence_and_missing_project_does_not_break_
     restarted.close()
 
 
+def test_retired_development_rows_no_longer_pollute_live_hub_errors(hub, tmp_path, monkeypatch):
+    from chem_compute_ops import workbench_catalog
+
+    service, _ = hub
+    temporary = tmp_path / "system-temp"
+    temporary.mkdir()
+    monkeypatch.setattr(workbench_catalog.tempfile, "gettempdir", lambda: str(temporary))
+    stale = temporary / "pytest-of-user" / "pytest-10" / "test_removed" / "project"
+    stale_development = service.evidence_root / "weas-upgrade-retired" / "project"
+    missing_user_project = tmp_path / "research" / "unmounted"
+    for index, root in enumerate([stale, stale_development, missing_user_project]):
+        identifier = f"project.{index}"
+        service._catalog_rows[identifier] = {
+            "id": identifier, "project_id": identifier, "root": str(root), "name": root.name,
+            "availability": "unavailable", "error": "project_directory_missing",
+        }
+    assert [row["root"] for row in service.project_summaries()] == [str(missing_user_project)]
+    overview = service.task_overview()
+    assert overview["tasks"] == []
+    assert overview["project_errors"] == [{
+        "project_id": "project.2", "project_root": str(missing_user_project),
+        "error": "project_directory_missing",
+    }]
+    assert len(service._catalog_rows) == 3
+    service.close()
+
+
 def test_catalog_registration_from_another_client_is_discovered_live(hub, tmp_path):
     from chem_compute_cli.workbench import build_project
     from chem_compute_ops.workbench_catalog import register_project

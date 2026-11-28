@@ -14,7 +14,7 @@ import { nullTranslator } from "@jupyterlab/translation";
 import { ToolbarButton } from "@jupyterlab/ui-components";
 import { CommandRegistry } from "@lumino/commands";
 import { Signal } from "@lumino/signaling";
-import { DockPanel, Menu, SplitPanel, Widget } from "@lumino/widgets";
+import { DockPanel, Menu, SplitPanel, StackedPanel, Widget } from "@lumino/widgets";
 import { ProjectDrive, createServices } from "./contents";
 import { WorkbenchApi, errorText } from "./api";
 
@@ -46,6 +46,9 @@ export class FilePane {
   readonly browser: FileBrowser;
   readonly panel: SplitPanel;
   readonly dock = new DockPanel();
+  private readonly detail = new StackedPanel();
+  private readonly scientificViews = new Map<string, Widget>();
+  private readonly empty = document.createElement("div");
   readonly commands = new CommandRegistry();
   private active: Widget | null = null;
   private selectedPath = "";
@@ -59,7 +62,8 @@ export class FilePane {
     api: WorkbenchApi,
     readonly notify: (text: string, error?: boolean) => void,
     readonly selected: (path: string) => void,
-    readonly openSpecial: (kind: "structure" | "parameters", path: string) => void
+    readonly openSpecial: (kind: "structure" | "parameters", path: string) => void,
+    readonly previewFile?: (path: string) => void
   ) {
     this.drive = new ProjectDrive(api);
     this.services = createServices(this.drive);
@@ -73,6 +77,7 @@ export class FilePane {
           if (!this.widgets.has(widget)) {
             this.dock.addWidget(widget, { mode: "tab-after" });
             this.widgets.add(widget);
+            this.empty.hidden = true;
             const context = this.docs.contextForWidget(widget);
             if (context) {
               this.drive.bind(context, context.localPath);
@@ -87,6 +92,7 @@ export class FilePane {
             }
             widget.disposed.connect(() => {
               this.widgets.delete(widget);
+              this.empty.hidden = this.widgets.size > 0;
               if (this.active === widget) { this.active = null; this.selectedPath = ""; this.selected(""); }
             });
           }
@@ -123,7 +129,10 @@ export class FilePane {
       }
     }));
     const model = new ProjectFileBrowserModel({ manager: this.docs });
-    const browser = new ProjectFileBrowser({ id: `files-${api.project.id}`, model, translator: nullTranslator });
+    const browser = new ProjectFileBrowser({
+      id: `files-${api.project.id}`, model, translator: nullTranslator,
+      handleOpenFile: path => this.previewFile ? this.previewFile(path) : void this.docs.openOrReveal(path)
+    });
     this.browser = browser;
     this.browser.addClass("wb-filebrowser");
     const directoryMessage = document.createElement("span");
@@ -154,7 +163,8 @@ export class FilePane {
     });
     this.browser.toolbar.addItem("new-file", new ToolbarButton({ label: "新文件", onClick: () => void this.perform(async () => {
       const created = await this.docs.newUntitled({ type: "file", path: model.path });
-      this.docs.open(created.path);
+      if (this.previewFile) this.previewFile(created.path);
+      else this.docs.open(created.path);
     }) }));
     this.browser.toolbar.addItem("new-directory", new ToolbarButton({ label: "文件夹", onClick: () => void this.perform(async () => {
       await this.docs.newUntitled({ type: "directory", path: model.path });
@@ -165,11 +175,17 @@ export class FilePane {
     this.panel.addClass("wb-file-panel");
     this.panel.addClass("jp-ThemedContainer");
     this.panel.addWidget(this.browser);
-    this.panel.addWidget(this.dock);
+    this.detail.addClass("wb-file-detail");
+    this.detail.addWidget(this.dock);
+    this.panel.addWidget(this.detail);
     SplitPanel.setStretch(this.browser, 0);
-    SplitPanel.setStretch(this.dock, 1);
+    SplitPanel.setStretch(this.detail, 1);
     this.panel.setRelativeSizes([0.3, 0.7]);
     this.dock.spacing = 5;
+    this.empty.className = "wb-file-empty";
+    const emptyTitle = document.createElement("h2"); emptyTitle.textContent = "从左侧选择文件开始";
+    const emptyHelp = document.createElement("p"); emptyHelp.textContent = "点击结构文件查看三维模型，点击参数文件编辑参数，其他文件直接显示原文。双击文件夹进入目录。";
+    this.empty.append(emptyTitle, emptyHelp); this.dock.node.append(this.empty);
     const filesOnly = () => {
       const selected = [...this.browser.selectedItems()];
       return selected.length > 0 && selected.every(item => item.type !== "directory");
@@ -181,7 +197,7 @@ export class FilePane {
         if (directory) {
           await model.cd("/" + this.services.contents.localPath(directory.path));
         } else {
-          for (const item of items) this.docs.openOrReveal(item.path);
+          for (const item of items) this.previewFile ? this.previewFile(item.path) : this.docs.openOrReveal(item.path);
         }
       } },
       "file-rename": { label: "重命名", execute: () => this.browser.rename() },
@@ -213,9 +229,15 @@ export class FilePane {
       event.preventDefault(); this.menu.open(event.clientX, event.clientY);
     });
     this.browser.selectionChanged.connect(() => {
-      const item = this.browser.selectedItems().next().value;
+      const items = [...this.browser.selectedItems()];
+      const item = items[0];
       this.selectedPath = item?.type === "directory" ? "" : item?.path || this.context?.localPath || "";
       this.selected(this.selectedPath);
+    });
+    this.browser.node.addEventListener("click", event => {
+      if (!(event.target as Element).closest(".jp-DirListing-item")) return;
+      const items = [...this.browser.selectedItems()];
+      if (items.length === 1 && items[0].type !== "directory") this.previewFile?.(items[0].path);
     });
     this.drive.documentChanged.connect((_sender, path) => {
       if (path === this.context?.localPath) this.publishActive();
@@ -233,6 +255,25 @@ export class FilePane {
   get currentPath(): string {
     return this.selectedPath;
   }
+
+  mountScientificViews(views: { structure: HTMLElement; parameters: HTMLElement }): void {
+    for (const [mode, node] of Object.entries(views)) {
+      node.hidden = false;
+      const widget = new Widget({ node });
+      this.scientificViews.set(mode, widget); this.detail.addWidget(widget); widget.hide();
+      node.hidden = true;
+    }
+  }
+
+  showMode(mode: "files" | "structure" | "parameters"): void {
+    this.dock.setHidden(mode !== "files");
+    for (const [id, widget] of this.scientificViews) {
+      widget.node.hidden = id !== mode; widget.setHidden(id !== mode);
+    }
+    this.resize();
+  }
+
+  openText(path: string): void { this.docs.openOrReveal(path); }
 
   /** Use Jupyter's native project-scoped browser for entries outside the file tab. */
   async chooseProjectFile(kind: "structure" | "parameters" = "structure"): Promise<string | null> {
@@ -349,7 +390,7 @@ export class FilePane {
     else { await this.drive.restoreCheckpoint(context.localPath, id); this.notify("检查点已恢复为磁盘新版本。编辑器草稿保持原样；请查看差异或显式重新读取。"); }
   }
 
-  resize(): void { this.panel.update(); }
+  resize(): void { this.panel.fit(); this.panel.update(); }
 
   dispose(): void {
     this.host.removeEventListener("keydown", this.keydown);

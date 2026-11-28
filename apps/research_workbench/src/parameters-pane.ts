@@ -67,6 +67,8 @@ export class ParametersPane {
 
   get dirty(): boolean { return !!this.source && (this.raw.value !== this.source.raw_text || Object.keys(this.updates()).length > 0); }
   get path(): string | null { return this.source?.path ?? null; }
+  get sourceHash(): string | null { return this.source?.source_sha256 ?? null; }
+  get needsRefresh(): boolean { return this.external; }
 
   async open(path: string, engine?: string): Promise<void> {
     if (this.dirty) {

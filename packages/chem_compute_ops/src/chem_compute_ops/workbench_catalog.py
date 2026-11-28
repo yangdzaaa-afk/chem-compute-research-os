@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import stat
+import tempfile
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -204,7 +206,48 @@ def discover_projects(
         errors.extend(diagnostics)
     elif diagnostics:
         raise ValueError(diagnostics[0]["error"])
-    return sorted(rows.values(), key=lambda item: (item["name"].casefold(), item["root"]))
+    return sorted(
+        (row for row in rows.values() if not is_expired_development_project(row, evidence)),
+        key=lambda item: (item["name"].casefold(), item["root"]),
+    )
+
+
+def is_expired_development_project(row: Mapping[str, Any], evidence_root: Path) -> bool:
+    """Omit retired development fixtures from the daily project projection.
+
+    Authority records remain available for inspection. A missing ordinary
+    project is still actionable; only a removed pytest session or an unavailable
+    development fixture inside the configured execution evidence tree is retired.
+    """
+    if row.get("availability") != "unavailable":
+        return False
+    if row.get("error") not in {
+        "project_directory_missing", "project_evidence_directory_unavailable"
+    }:
+        return False
+    raw = row.get("root") or row.get("project_root")
+    if not isinstance(raw, str):
+        return False
+    root = Path(raw)
+    try:
+        temporary = Path(tempfile.gettempdir()).resolve()
+        relative = root.resolve().relative_to(temporary)
+    except (OSError, ValueError):
+        pass
+    else:
+        parts = relative.parts
+        if (
+            len(parts) >= 3
+            and parts[0].startswith("pytest-of-")
+            and re.fullmatch(r"pytest-\d+", parts[1])
+            and not (temporary / parts[0] / parts[1]).exists()
+        ):
+            return True
+    try:
+        relative = root.relative_to(evidence_root)
+    except ValueError:
+        return False
+    return bool(relative.parts) and relative.parts[0].startswith(("weas-upgrade-", "workbench-"))
 
 
 class _CatalogEnumerationError(ValueError):

@@ -97,6 +97,49 @@ def test_independent_client_registration_is_discovered_without_restarting(tmp_pa
     assert catalog.discover_projects(evidence)[0]["availability"] == "available"
 
 
+def test_discovery_retires_only_expired_development_sources(tmp_path, monkeypatch):
+    temporary = tmp_path / "system-temp"
+    temporary.mkdir()
+    monkeypatch.setattr(catalog.tempfile, "gettempdir", lambda: str(temporary))
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    expired_pytest = temporary / "pytest-of-user" / "pytest-12" / "test_old" / "project"
+    active_session = temporary / "pytest-of-user" / "pytest-13"
+    active_session.mkdir(parents=True)
+    missing_active_fixture = active_session / "test_current" / "moved-project"
+    valid_pytest = _project(active_session / "test_current", "live-project")
+    missing_ordinary = tmp_path / "research" / "temporarily-unmounted"
+    expired_development = _project(evidence / "weas-upgrade-old", "project")
+    valid_development = _project(evidence / "workbench-current", "project")
+    ordinary_evidence_project = evidence / "research" / "missing-project"
+    roots = [expired_pytest, missing_active_fixture, valid_pytest, missing_ordinary,
+             expired_development, valid_development, ordinary_evidence_project]
+    records = [
+        _record(catalog.CATALOG_SCOPE, _digest(root), {
+            "root": str(root),
+            "evidence_root": str(evidence / "retired-evidence")
+            if root == expired_development else str(evidence),
+        })
+        for root in roots
+    ]
+    rows = catalog.discover_projects(evidence, store=PagedAuthority(records))
+    assert {row["root"] for row in rows} == {
+        str(root) for root in roots if root not in {expired_pytest, expired_development}
+    }
+    available = {row["root"] for row in rows if row["availability"] == "available"}
+    assert available == {str(valid_pytest), str(valid_development)}
+    # No record is deleted or rewritten when a stale fixture is omitted.
+    assert len(records) == len(roots)
+
+
+def test_development_identity_and_authority_failures_remain_visible(tmp_path, monkeypatch):
+    evidence = tmp_path / "evidence"
+    root = evidence / "workbench-current" / "project"
+    row = {"root": str(root), "availability": "unavailable"}
+    for error in ("project_directory_identity_changed", "catalog_authority_unavailable"):
+        assert not catalog.is_expired_development_project({**row, "error": error}, evidence)
+
+
 def test_same_basename_is_project_scoped_and_unavailable_roots_are_independent(tmp_path):
     evidence = tmp_path / "evidence"
     roots = [_project(tmp_path, f"{index}/same") for index in range(4)]

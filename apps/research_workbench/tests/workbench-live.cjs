@@ -47,7 +47,6 @@ async function main() {
     await page.screenshot({ path: path.join(evidence, "production-files.png") });
 
     await page.locator(".jp-DirListing-item").filter({ hasText: "water.gjf" }).click();
-    await page.getByRole("button", { name: "打开结构", exact: true }).click();
     const stage = page.locator(".wb-weas-stage"); await stage.locator("canvas").first().waitFor();
     const unchanged = fs.readFileSync(path.join(projectRoot, "water.gjf"));
     await stage.focus(); await page.keyboard.press("1");
@@ -78,7 +77,7 @@ async function main() {
 
     await page.getByRole("button", { name: "项目文件", exact: true }).click();
     await page.locator(".jp-DirListing-item").filter({ hasText: "water.gjf" }).click();
-    await page.getByRole("button", { name: "打开参数", exact: true }).click();
+    await page.getByRole("button", { name: "参数", exact: true }).click();
     const memory = (await page.getByLabel("%mem", { exact: true }).inputValue()) === "2GB" ? "1GB" : "2GB";
     await page.getByLabel("%mem", { exact: true }).fill(memory);
     await page.getByRole("button", { name: "保存字段修改", exact: true }).click();
@@ -112,6 +111,7 @@ async function main() {
     const readonlyPath = `${path.relative(projectRoot, op.result.workdir)}/water.gjf`;
     const beforeReadonlyOpen = requests.length;
     await page.locator(".jp-DirListing-item").filter({ hasText: "water.gjf" }).dblclick();
+    await page.getByRole("button", { name: "原文", exact: true }).click();
     await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("只读"));
     const readonlyEditor = page.locator(".cm-content:visible");
     const readonlyText = await readonlyEditor.innerText();

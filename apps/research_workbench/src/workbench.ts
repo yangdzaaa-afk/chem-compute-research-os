@@ -12,6 +12,14 @@ import { Project, ProjectCatalog, ReadIssue, TaskOverview, WorkbenchApi, errorTe
 import { HubPane, projectLabel } from "./hub-pane";
 
 type View = "hub" | "files" | "structure" | "parameters" | "tasks" | "results";
+type FileView = "files" | "structure" | "parameters";
+const isFileView = (view: View): view is FileView => ["files", "structure", "parameters"].includes(view);
+const preferredFileView = (path: string): FileView => {
+  const name = path.split("/").pop() || "";
+  if (/^(?:POSCAR|CONTCAR)(?:\..*)?$/i.test(name) || /\.(?:vasp|poscar|cif|xyz|extxyz|gro|gjf|com)$/i.test(name)) return "structure";
+  if (/^INCAR(?:\..*)?$/i.test(name) || /\.(?:incar|mdp)$/i.test(name)) return "parameters";
+  return "files";
+};
 const issueText = (issue: ReadIssue) => `${issue.project_root || issue.project_id || issue.source || "来源"} · ${issue.error}`;
 interface Workspace {
   api: WorkbenchApi;
@@ -23,6 +31,9 @@ interface Workspace {
   views: Record<Exclude<View, "results" | "hub">, HTMLElement>;
   path: string;
   fileButtons: Record<string, HTMLButtonElement>;
+  modeButtons: Map<FileView, HTMLButtonElement>;
+  fileToolbar: HTMLDivElement;
+  opening?: Map<string, string>;
 }
 
 class Workbench {
@@ -55,7 +66,7 @@ class Workbench {
     const add = document.createElement("button"); add.textContent = "添加项目"; add.onclick = () => { this.show("hub"); this.hub.showAdd(); };
     header.append(title, this.projects, add, this.projectPath, this.connection);
     const navigation = document.createElement("nav"); navigation.className = "wb-tabs"; navigation.setAttribute("aria-label", "项目工作步骤");
-    for (const [id, label] of [["hub", "全部项目 / 任务总览"], ["files", "项目文件"], ["structure", "结构"], ["parameters", "参数"], ["tasks", "检查 · 提交 · 跟踪"], ["results", "结果与历史"]] as [View, string][]) {
+    for (const [id, label] of [["hub", "全部项目 / 任务总览"], ["files", "项目文件"], ["tasks", "检查 · 提交 · 跟踪"], ["results", "结果与历史"]] as [View, string][]) {
       const button = document.createElement("button"); button.textContent = label; button.onclick = () => this.show(id);
       this.tabs.set(id, button); navigation.append(button);
     }
@@ -69,7 +80,7 @@ class Workbench {
     }, () => this.refreshHub(), async () => { await this.refreshHub(); });
     this.availability.className = "wb-project-availability"; this.availability.hidden = true;
     root.append(header, navigation, this.message, this.availability, this.hub.node, this.content, this.results);
-    window.addEventListener("resize", () => this.active?.files.resize());
+    window.addEventListener("resize", () => { this.active?.files.resize(); if (this.view === "structure") this.active?.structure.resize(); });
     window.addEventListener("beforeunload", event => { if ([...this.workspaces.values()].some(ws => this.dirty(ws))) { event.preventDefault(); event.returnValue = ""; } });
     this.updateCatalog(catalog);
     const requested = new URL(location.href).searchParams.get("project");
@@ -95,10 +106,17 @@ class Workbench {
     const views = {} as Workspace["views"];
     for (const id of ["files", "structure", "parameters", "tasks"] as const) { const view = document.createElement("section"); view.className = `wb-view wb-view-${id}`; view.hidden = true; root.append(view); views[id] = view; }
     this.content.append(root);
-    const toolbar = document.createElement("div"); toolbar.className = "wb-toolbar";
+    const modes = document.createElement("nav"); modes.className = "wb-workspace-modes"; modes.setAttribute("aria-label", "文件内容视图");
+    const toolbar = document.createElement("div"); toolbar.className = "wb-toolbar wb-editor-toolbar";
     const fileHost = document.createElement("div"); fileHost.className = "wb-file-host";
-    views.files.append(toolbar, fileHost);
-    const workspace = { api, root, views, path: "" } as Workspace;
+    views.files.append(modes, toolbar, fileHost);
+    const workspace = { api, root, views, path: "", fileToolbar: toolbar, modeButtons: new Map<FileView, HTMLButtonElement>() } as Workspace;
+    for (const [mode, label] of [["files", "原文"], ["structure", "结构"], ["parameters", "参数"]] as [FileView, string][]) {
+      const button = document.createElement("button"); button.textContent = label;
+      button.onclick = () => this.selectMode(workspace, mode);
+      workspace.modeButtons.set(mode, button); modes.append(button);
+    }
+    const modeHelp = document.createElement("span"); modeHelp.textContent = "左侧选择文件 · 右侧查看与编辑"; modes.append(modeHelp);
     workspace.structure = new StructurePane(views.structure, api, this.notify, () => {
       void (async () => {
         const path = await workspace.files.chooseProjectFile("structure");
@@ -114,7 +132,9 @@ class Workbench {
     });
     workspace.files = new FilePane(fileHost, api, this.notify,
       path => { workspace.path = path; workspace.tasks.selectInput(path); if (this.active === workspace) this.updateFileStatus(); },
-      (kind, path) => this.openSpecial(workspace, kind, path));
+      (kind, path) => this.openSpecial(workspace, kind, path),
+      path => this.previewFile(workspace, path));
+    workspace.files.mountScientificViews({ structure: views.structure, parameters: views.parameters });
     workspace.files.drive.documentChanged.connect(() => { if (this.active === workspace) this.updateFileStatus(); });
     const buttons: [string, () => unknown][] = [
       ["保存", () => workspace.files.perform(() => workspace.files.save())],
@@ -123,9 +143,7 @@ class Workbench {
       ["重新读取", () => workspace.files.perform(() => workspace.files.reload())],
       ["记录检查点", () => workspace.files.perform(() => workspace.files.checkpoint("create"))],
       ["恢复检查点", () => workspace.files.perform(() => workspace.files.checkpoint("restore"))],
-      ["删除检查点", () => workspace.files.perform(() => workspace.files.checkpoint("delete"))],
-      ["打开结构", () => this.openSpecial(workspace, "structure", workspace.files.currentPath)],
-      ["打开参数", () => this.openSpecial(workspace, "parameters", workspace.files.currentPath)]
+      ["删除检查点", () => workspace.files.perform(() => workspace.files.checkpoint("delete"))]
     ];
     workspace.fileButtons = Object.fromEntries(buttons.map(([label, action]) => {
       const button = document.createElement("button"); button.textContent = label; button.onclick = () => { void action(); }; toolbar.append(button); return [label, button];
@@ -150,15 +168,21 @@ class Workbench {
 
   private show(view: View): void {
     this.view = view;
-    for (const [id, button] of this.tabs) button.setAttribute("aria-pressed", String(id === view));
+    for (const [id, button] of this.tabs) button.setAttribute("aria-pressed", String(id === view || id === "files" && isFileView(view)));
     this.hub.node.hidden = view !== "hub"; this.content.hidden = view === "hub" || view === "results"; this.results.hidden = view !== "results";
     this.projects.value = view === "hub" ? "" : this.active?.api.project.id || "";
     if (view === "hub") { const url = new URL(location.href); url.searchParams.delete("project"); url.searchParams.delete("task"); history.replaceState(null, "", url); }
     this.updateAvailability();
     if (!this.active || view === "hub") { this.updateFileStatus(); return; }
-    for (const [id, host] of Object.entries(this.active.views)) host.hidden = id !== view;
-    if (view === "files") requestAnimationFrame(() => this.active?.files.resize());
-    if (view === "structure") requestAnimationFrame(() => this.active?.structure.resize());
+    this.active.views.files.hidden = !isFileView(view);
+    this.active.views.tasks.hidden = view !== "tasks";
+    if (isFileView(view)) {
+      this.active.fileToolbar.hidden = view !== "files";
+      this.active.files.showMode(view);
+      for (const [id, button] of this.active.modeButtons) button.setAttribute("aria-pressed", String(id === view));
+      const active = this.active;
+      requestAnimationFrame(() => { active.files.resize(); if (view === "structure") active.structure.resize(); });
+    }
     if (view === "tasks") void this.active.tasks.refresh();
     if (view === "results") this.updateResults();
     this.updateFileStatus();
@@ -167,8 +191,29 @@ class Workbench {
   private openSpecial(workspace: Workspace, kind: "structure" | "parameters", path: string): void {
     if (!path) { this.notify("请先选择一个项目文件。"); return; }
     this.show(kind);
-    if (kind === "structure") void workspace.structure.open(path);
-    else void workspace.parameters.open(path);
+    const pane = kind === "structure" ? workspace.structure : workspace.parameters;
+    const pending = workspace.opening?.get(kind);
+    const fileHash = workspace.files.drive.documentState(path)?.hash;
+    if (pending === path || !pending && pane.path === path && (pane.dirty || !pane.needsRefresh && (!fileHash || fileHash === pane.sourceHash))) return;
+    workspace.opening ??= new Map(); workspace.opening.set(kind, path);
+    void pane.open(path).finally(() => { if (workspace.opening?.get(kind) === path) workspace.opening.delete(kind); });
+  }
+
+  private previewFile(workspace: Workspace, path: string): void {
+    if (workspace !== this.active) return;
+    const kind = preferredFileView(path);
+    if (kind === "files") { this.show("files"); workspace.files.openText(path); }
+    else this.openSpecial(workspace, kind, path);
+  }
+
+  private selectMode(workspace: Workspace, mode: FileView): void {
+    const previous = this.view;
+    this.show(mode);
+    if (previous === mode) return;
+    const path = workspace.files.currentPath;
+    if (!path) return;
+    if (mode === "files") workspace.files.openText(path);
+    else if (preferredFileView(path) === mode || /\.(?:gjf|com)$/i.test(path) && mode === "parameters") this.openSpecial(workspace, mode, path);
   }
 
   private updateResults(): void {

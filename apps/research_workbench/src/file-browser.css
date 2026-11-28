@@ -1,0 +1,59 @@
+/* The native Jupyter toolbar wraps inside a shadow root, while SidePanel
+ * reserves one fixed-height row. Give it a measured height and balanced rows
+ * without replacing ToolbarButton, Uploader, or their keyboard behaviour. */
+.wb-shell .wb-filebrowser {
+  container-name: wb-project-files;
+  container-type: inline-size;
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  --toolbar-item-gap: 0;
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar::part(positioning-region) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  align-items: stretch;
+  justify-items: stretch;
+}
+
+/* FileBrowser uses only the default action slot. Its empty native start/end
+ * containers must not occupy cells in this grid. */
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar::part(start),
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar::part(end) {
+  display: none;
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar > .jp-Toolbar-item {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar .jp-ToolbarButtonComponent {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.wb-shell .wb-filebrowser .jp-FileBrowser-toolbar .jp-ToolbarButtonComponent::part(content) {
+  justify-content: center;
+}
+
+@container wb-project-files (min-width: 380px) {
+  .wb-shell .wb-filebrowser .jp-FileBrowser-toolbar::part(positioning-region) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

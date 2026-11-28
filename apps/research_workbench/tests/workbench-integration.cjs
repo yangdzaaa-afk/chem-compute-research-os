@@ -179,13 +179,13 @@ async function run() {
     if (!url.startsWith(origin + "/") && !url.startsWith("data:")) { errors.push(`Unexpected external request: ${url}`); return route.abort(); }
     return route.continue();
   });
-  async function captureNarrowLayout(filename) {
+  async function captureNarrowLayout(filename, width = 820) {
     const originalViewport = page.viewportSize();
     try {
-      await page.setViewportSize({ width: 820, height: 759 });
+      await page.setViewportSize({ width, height: 759 });
       const layout = await page.evaluate(async () => {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const buttons = [...document.querySelectorAll(".wb-toolbar button, .wb-hub-toolbar button, .wb-hub-counts button, .wb-header button, .jp-Toolbar button")].flatMap(button => {
+        const buttons = [...document.querySelectorAll(".wb-toolbar button, .wb-workspace-modes button, .wb-hub-toolbar button, .wb-hub-counts button, .wb-header button, .jp-Toolbar button")].flatMap(button => {
           const rect = button.getBoundingClientRect();
           if (!button.getClientRects().length || getComputedStyle(button).visibility === "hidden" || rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) return [];
           return [{ label: button.textContent.trim() || button.getAttribute("aria-label") || button.title, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }];
@@ -197,11 +197,22 @@ async function run() {
             if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) overlaps.push([a.label, b.label]);
           }
         }
-        return { viewportWidth: innerWidth, bodyWidth: document.body.scrollWidth, documentWidth: document.documentElement.scrollWidth, buttonCount: buttons.length, overlaps };
+        const nativeToolbars = [...document.querySelectorAll(".wb-filebrowser .jp-Toolbar")].filter(toolbar => toolbar.getClientRects().length).map(toolbar => {
+          const rect = toolbar.getBoundingClientRect();
+          const items = [...toolbar.querySelectorAll(".jp-Toolbar-item")].filter(item => item.getClientRects().length && item.getBoundingClientRect().width > 0).map(item => {
+            const bounds = item.getBoundingClientRect();
+            return { label: item.textContent.trim() || item.title, left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom };
+          });
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, items };
+        });
+        return { viewportWidth: innerWidth, bodyWidth: document.body.scrollWidth, documentWidth: document.documentElement.scrollWidth, buttonCount: buttons.length, overlaps, nativeToolbars };
       });
-      assert.ok(layout.bodyWidth <= layout.viewportWidth + 1 && layout.documentWidth <= layout.viewportWidth + 1, `${filename}: body has no horizontal overflow at 820px: ${JSON.stringify(layout)}`);
+      assert.ok(layout.bodyWidth <= layout.viewportWidth + 1 && layout.documentWidth <= layout.viewportWidth + 1, `${filename}: body has no horizontal overflow at ${width}px: ${JSON.stringify(layout)}`);
       assert.ok(layout.buttonCount > 0, `${filename}: visible toolbar buttons were inspected`);
-      assert.deepEqual(layout.overlaps, [], `${filename}: visible toolbar buttons do not overlap at 820px`);
+      assert.deepEqual(layout.overlaps, [], `${filename}: visible toolbar buttons do not overlap at ${width}px`);
+      for (const toolbar of layout.nativeToolbars) for (const item of toolbar.items) {
+        assert.ok(item.left >= toolbar.left - 1 && item.right <= toolbar.right + 1 && item.top >= toolbar.top - 1 && item.bottom <= toolbar.bottom + 1, `${filename}: native file action stays inside its toolbar: ${JSON.stringify({ toolbar, item })}`);
+      }
       await page.screenshot({ path: path.join(evidence, filename) });
     } finally {
       await page.setViewportSize(originalViewport);
@@ -244,13 +255,14 @@ async function run() {
     await page.waitForFunction(() => document.querySelector('.wb-filebrowser[aria-busy="true"]'));
     assert.ok(releaseDirectory); releaseDirectory(); releaseDirectory = null;
     const fileRows = name => page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: name });
-    const fileToolbar = page.locator('.wb-workspace:not([hidden]) .wb-view-files:not([hidden]) > .wb-toolbar');
+    const fileToolbar = page.locator('.wb-workspace:not([hidden]) .wb-editor-toolbar');
     for (const name of ["保存", "另存为", "查看磁盘差异", "重新读取", "记录检查点", "恢复检查点", "删除检查点"]) {
       assert.equal(await fileToolbar.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} requires an open text document`);
     }
+    await page.locator('.wb-workspace:not([hidden]) .wb-file-empty').waitFor({ state: "visible" });
     await fileRows("models").dblclick();
     await fileRows("empty").click();
-    for (const name of ["打开结构", "打开参数"]) assert.equal(await fileToolbar.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} cannot target a directory`);
+    assert.equal(requestLog.filter(request => /\/(?:structures|parameters)\//.test(request.path)).length, 0, "selecting a directory never opens it as scientific input");
     await page.keyboard.press("Enter");
     await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="empty"]').waitFor();
     assert.equal(await page.locator('.wb-workspace:not([hidden]) .lm-DockPanel .lm-TabBar-tab').count(), 0, "directories never open as text-editor tabs");
@@ -268,7 +280,10 @@ async function run() {
     directoryOutage = false;
     await page.getByRole("button", { name: "重新读取目录", exact: true }).click();
     await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="ready"]').waitFor({ state: "attached" });
-    await page.getByRole("button", { name: "结构", exact: true }).click();
+    await fileRows("POSCAR").click();
+    await page.locator(".wb-weas-stage canvas").first().waitFor();
+    assert.equal(await page.locator('.wb-workspace:not([hidden]) .wb-filebrowser').isVisible(), true, "the same project directory stays beside the structure viewer");
+    assert.equal(await page.locator('.wb-workspace:not([hidden]) .wb-view-structure').isVisible(), true, "one click on POSCAR opens its structure directly");
     await page.getByRole("button", { name: "选择结构文件", exact: true }).click();
     const structureDialog = page.locator(".jp-Dialog");
     await structureDialog.locator(".jp-DirListing-item").filter({ hasText: "POSCAR" }).click();
@@ -277,7 +292,7 @@ async function run() {
     assert.equal(requestLog.filter(request => request.method === "PUT").length, 0, "selecting and displaying a structure never writes input bytes");
     await page.getByRole("button", { name: "项目文件", exact: true }).click();
     await page.locator('.wb-workspace:not([hidden]) .jp-BreadCrumbs span').first().click();
-    await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "notes.txt" }).dblclick();
+    await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "notes.txt" }).click();
     const editor = page.locator(".cm-content:visible"); await editor.waitFor();
     await page.waitForFunction(() => document.querySelector(".wb-file-status")?.title.includes("SHA-256"));
     await editor.click();
@@ -285,12 +300,20 @@ async function run() {
     await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("未保存"));
     assert.equal(files.get("notes.txt"), "disk original\n");
     assert.equal(requestLog.filter(request => request.method === "PUT").length, 0);
+    await fileRows("POSCAR").click();
+    await page.locator('.wb-workspace:not([hidden]) .wb-view-structure:not([hidden])').waitFor({ state: "visible" });
+    await fileRows("notes.txt").click();
+    await editor.waitFor();
+    assert.match(await editor.innerText(), /browser explicit save/);
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("未保存"));
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, 0, "switching files and display modes keeps the text draft without saving it");
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("已保存 notes.txt"));
     assert.equal(files.get("notes.txt"), "browser explicit save\n");
     const savedHash = sha(files.get("notes.txt"));
     await page.screenshot({ path: path.join(evidence, "jupyter-files.png") });
     await captureNarrowLayout("jupyter-files-820.png");
+    for (const width of [839, 1101, 1440]) await captureNarrowLayout(`jupyter-files-${width}.png`, width);
 
     await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("browser draft kept on conflict\n");
     raceOnMetadata = true;
@@ -446,13 +469,22 @@ async function run() {
     await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent.includes("typed while save was in flight"));
 
     await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "POSCAR" }).click();
-    await page.getByRole("button", { name: "打开结构", exact: true }).click();
     await page.locator(".wb-weas-stage canvas").first().waitFor();
     const structureView = page.locator(".wb-view-structure:not([hidden])");
     await structureView.getByText("晶胞、PBC 和结构来源", { exact: true }).click();
     await structureView.getByLabel("cell-1-1 (Å)", { exact: true }).fill("3.25");
     await page.getByRole("button", { name: "将晶胞/PBC应用到草稿" }).click();
     await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("未保存结构"));
+    const writesBeforeModeSwitch = requestLog.filter(request => request.method === "PUT").length;
+    await fileRows("INCAR").click();
+    await page.locator('.wb-workspace:not([hidden]) .wb-view-parameters:not([hidden])').waitFor({ state: "visible" });
+    await page.locator('.wb-workspace:not([hidden]) .wb-view-parameters').getByLabel("ENCUT", { exact: true }).waitFor();
+    assert.equal(await page.locator('.wb-workspace:not([hidden]) .wb-filebrowser').isVisible(), true, "the directory stays beside the parameter editor");
+    await fileRows("POSCAR").click();
+    await structureView.waitFor({ state: "visible" });
+    assert.equal(await structureView.getByLabel("cell-1-1 (Å)", { exact: true }).inputValue(), "3.25");
+    assert.match(await structureView.locator(".wb-input-status").innerText(), /未保存结构/);
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, writesBeforeModeSwitch, "switching from structure to parameters and back retains the geometry draft without writing");
     await page.getByRole("button", { name: "保存结构", exact: true }).click();
     await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("结构已保存"));
     const savedStructure = requestLog.findLast(request => request.method === "PUT" && request.path.includes("/structures/"));
@@ -471,6 +503,7 @@ async function run() {
     assert.equal(geometry.cell[0][0], 3.25);
 
     async function beginChooseParameterFile(filename = "INCAR", waitForRead = true) {
+      if (!await page.getByRole("button", { name: "参数", exact: true }).isVisible()) await page.getByRole("button", { name: "项目文件", exact: true }).click();
       await page.getByRole("button", { name: "参数", exact: true }).click();
       await page.getByRole("button", { name: "选择参数文件", exact: true }).click();
       const dialog = page.locator(".jp-Dialog");
@@ -495,6 +528,28 @@ async function run() {
     await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("参数已保存"));
     assert.match(files.get("INCAR"), /CUSTOM_UNKNOWN = keep-me/);
     assert.match(files.get("INCAR"), /# preserve comment/);
+
+    // Scientific panes must refresh a clean same-path source after an explicit
+    // raw-text save. Reusing its old DTO here would show ENCUT=450 even though
+    // the real project file already contains the new revision.
+    await page.locator('.wb-workspace:not([hidden]) .wb-workspace-modes').getByRole("button", { name: "原文", exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.wb-workspace:not([hidden]) .cm-content')].some(editor => editor.getClientRects().length && editor.textContent.includes("CUSTOM_UNKNOWN")));
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("INCAR") && document.querySelector(".wb-file-status")?.title.includes("SHA-256"));
+    const rawIncar = page.locator('.wb-workspace:not([hidden]) .cm-content:visible');
+    await rawIncar.click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText(files.get("INCAR").replace(/ENCUT\s*=\s*\S+/, "ENCUT = 455"));
+    const rawParameterSaved = page.waitForResponse(response => response.request().method() === "PUT" && response.url().includes("/contents/INCAR"));
+    await fileToolbar.getByRole("button", { name: "保存", exact: true }).click();
+    await rawParameterSaved;
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("已保存"));
+    assert.match(files.get("INCAR"), /ENCUT = 455/);
+    const cleanParameterReload = page.waitForResponse(response => response.request().method() === "GET" && response.url().includes("/parameters/INCAR"));
+    await page.locator('.wb-workspace:not([hidden]) .wb-workspace-modes').getByRole("button", { name: "参数", exact: true }).click();
+    await cleanParameterReload;
+    await page.waitForFunction(() => document.querySelector('.wb-workspace:not([hidden]) .wb-view-parameters:not([hidden]) input[aria-label="ENCUT"]')?.value === "455");
+    assert.equal(await page.locator('.wb-workspace:not([hidden]) .wb-filebrowser').isVisible(), true, "the same directory remains visible after raw/scientific revision synchronization");
+    assert.match(files.get("INCAR"), /CUSTOM_UNKNOWN = keep-me/);
 
     // A failed switch must keep the old source, the dirty browser draft and
     // its engine selector.  A later successful save must also clear the old
