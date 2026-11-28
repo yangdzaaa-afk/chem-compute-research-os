@@ -50,6 +50,58 @@ _SecretResolver = Callable[[SecretRef], str | None]
 _NOT_FOUND_CODES = {"404", "NoSuchKey", "NoSuchVersion", "NotFound"}
 
 
+class S3FileTransfer:
+    """Content-verified everyday file copies; no retained-archive qualification.
+
+    Retained submission artifacts continue to use S3ArtifactStoreAdapter below.
+    The caller supplies its selected project namespace and persists the receipt.
+    """
+
+    def __init__(self, client, bucket: str):
+        self.client = client
+        self.bucket = bucket
+
+    def ensure_bucket(self):
+        try:
+            self.client.head_bucket(Bucket=self.bucket)
+        except ClientError as exc:
+            if exc.response["Error"]["Code"] not in _NOT_FOUND_CODES:
+                raise
+            region = self.client.meta.region_name
+            options = {} if region == "us-east-1" else {
+                "CreateBucketConfiguration": {"LocationConstraint": region}}
+            self.client.create_bucket(Bucket=self.bucket, **options)
+
+    def put_file(self, source, *, key: str, expected_sha256: str):
+        self.ensure_bucket()
+        with source.open("rb") as handle:
+            try:
+                self.client.put_object(Bucket=self.bucket, Key=key, Body=handle,
+                                       IfNoneMatch="*", Metadata={"sha256": expected_sha256})
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] not in {"PreconditionFailed", "412"}:
+                    raise
+        self.verify(key, expected_sha256)
+
+    def verify(self, key: str, expected_sha256: str):
+        import hashlib
+
+        response = self.client.get_object(Bucket=self.bucket, Key=key)
+        with response["Body"] as body:
+            actual = hashlib.file_digest(body, "sha256").hexdigest()
+        if actual != expected_sha256:
+            raise ArtifactStoreIntegrityError("daily_object_hash_mismatch")
+
+    def download(self, key: str, destination, expected_sha256: str):
+        import hashlib
+
+        self.client.download_file(self.bucket, key, str(destination))
+        with destination.open("rb") as handle:
+            actual = hashlib.file_digest(handle, "sha256").hexdigest()
+        if actual != expected_sha256:
+            raise ArtifactStoreIntegrityError("daily_object_hash_mismatch")
+
+
 class _SecretResolutionError(ValueError):
     pass
 

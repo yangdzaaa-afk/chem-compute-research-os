@@ -2,6 +2,69 @@
 
 目标是让 Codex 根据实际任务选择工具，准备输入、检查、提交、观察、回收和解释。默认 `assist`；`reproducible` 也不要求完整科研决策证明。只有明确选择 `controlled` 或正式发布科研结论时才进入完整治理流程。
 
+## 可选的文件存储、检索与缓存
+
+`chem-compute services` 与 MCP 的 `services` 领域使用同一实现。连接信息默认读取
+`~/.config/chem-compute/services.json`（`chem_compute.local_services.v1`），也可用
+`CHEM_COMPUTE_SERVICES_CONFIG` 或 CLI `--config` 指定文件；兼容本机已有的
+`services`、`credentials_file` 配置。凭据仍从受保护文件读取，不导入项目配置。
+CLI 复用已有本机配置读取器，继承 Codex 中配置的 evidence/services 路径；显式 shell
+环境覆盖本机默认值，因此 CLI 与 MCP 指向同一项目记录，也可显式隔离验证环境。
+`connect` 可更新机器连接，`configure` 仅选择当前项目的后端，两者分别执行。
+多个连接使用 `profiles.<名称>.<minio|qdrant|redis>`，项目分别用
+`minio_profile/qdrant_profile/redis_profile` 引用；未指定时使用 `services` 中的默认连接。
+
+项目默认 `artifacts=local`、`retrieval=local`、`cache=off`，无需运行三个服务。
+可独立选择文件 `local/minio/mirror`、检索 `local/qdrant/compare`、缓存 `off/redis`。
+配置、文件回执、检索快照及迁移进度复用现有 SQLite durable-state 实现，保存在仓库外
+`CHEM_COMPUTE_EVIDENCE_ROOT/services/<项目路径哈希>/`，彼此按项目隔离；不改变现有任务
+authority、计算回收目录或正式保留期归档配置。`file-put` 用于持久化用户选定的项目文件，
+`file-get` 将已登记副本取回新的项目文件名。镜像模式逐份复制并校验 SHA-256，部分失败返回
+`partial` 和成功副本回执，保留来源。普通文件复制不宣称已满足正式保留期归档要求。
+
+```sh
+chem-compute services status --project /path/to/project --probe
+chem-compute services configure --project /path/to/project --request '{"settings":{"artifacts":"mirror","cache":"redis"}}'
+chem-compute services file-put --project /path/to/project --request '{"source":"outputs/report.txt"}'
+chem-compute services search-import --project /path/to/project --request '{"source":"reports","format":"documents","activate":true}'
+chem-compute services search-query --project /path/to/project --request '{"query":"吸附能","mode":"lexical"}'
+```
+
+文档原件保持原位；本地文本检索无需 embedding 服务。文档导入目前接收 UTF-8 文本、
+Markdown、JSON/JSONL、YAML 和日志，使用显式版本 `characters-3000-v1` 切分，单文件上限
+10 MiB；不自动下载或处理 PDF。新文档生成向量须明确指定 `embedding` 的
+`provider=openai`、`model`、`dimension`，及需要时的 OpenAI-compatible `base_url` 和
+`api_key_env`。没有模型配置时不调用模型 API。既有 SQLite `chunks/metadata` 索引与
+`VectorIndexRecord` JSONL 可保留原向量导入；必须给出原 embedding 的 provider、model、
+dimension，SQLite 元数据存在时须匹配。已有模型不能通过所配 API 调用时，语义查询可
+提供该模型生成的显式 `vector`，不能用另一模型替换。`mode=semantic` 可生成查询向量，
+默认文字查询是 `lexical`；Qdrant 仅承担语义检索，文字检索继续读取保留的本地文本。
+`compare` 返回 Qdrant 和本地余弦检索两组结果及命中重合数，不把相似度当作科学证据。
+Qdrant 不可用时，`compare` 明确返回 `partial`、失败类型和保留的本地结果；严格
+`qdrant` 模式报告错误，用户仍可选择本地模式。不会将未完成的比对写入成功缓存。
+Redis 仅缓存检索结果，键隔离到项目及索引版本，按项目 TTL 过期；不可用时继续无缓存查询。
+运行租约、任务历史和科学结果不会因此切换到 Redis。
+
+迁移入口按 `migration-plan → migration-apply → migration-verify → migration-activate`
+运行，失败可继续 `apply`，切换后可 `migration-rollback`。`plan` 只在外置记录目录保存计划，
+不写目标服务、不调用 embedding API；`apply` 保留源、构建副本/新索引但不切换；`verify`
+读取目标文件或向量并核验内容；`activate` 再次核验并检查项目配置版本冲突后切换。
+`rollback` 恢复之前的配置，保留源、目标副本和旧索引。后续配置已被改动时不覆盖，需先
+用 `migration-status` 与 `status` 对照。服务迁移不自动删除任何已有项目文件或数据。
+
+例如，先预览已有本地向量到 Qdrant 的迁移（用真实的原模型标识替换示例字段），再将返回的
+`migration_id` 传给 `migration-apply/verify/activate/rollback`：
+
+```sh
+chem-compute services migration-plan --project /path/to/project --request '{"kind":"search","source":".kb/design_kb.sqlite","format":"sqlite","settings":{"retrieval":"compare","embedding":{"provider":"original-provider","model":"original-model","dimension":1024}}}'
+chem-compute services migration-status --project /path/to/project --request '{"migration_id":"migration.<id>"}'
+```
+
+MCP 使用 `chem_compute_list_tools(server="services")` 发现 `services_*` 操作，再通过现有
+`chem_compute_call_tool` 路由调用；不需要新增 Codex MCP 配置。`status --probe` 分别显示
+连接配置、监听、认证、项目选用状态以及最近一次功能操作的证据；历史操作通过不保证当前
+服务持续可用。安装器的 Python 包检查/`verify` 仍只证明程序副本，明确单列服务未检查状态。
+
 ## 一次配置
 
 按 [独立安装说明](MCP_PORTABLE_INSTALL.md) 安装。真实项目目录与程序安装、开发源码分开。配置本机外部记录目录 `CHEM_COMPUTE_EVIDENCE_ROOT`，以及自己的 SSH 别名和远端项目根目录。证据目录可以先不存在，首次记录时会在指定位置创建。没有固定的个人集群、Windows 盘符或项目名称。

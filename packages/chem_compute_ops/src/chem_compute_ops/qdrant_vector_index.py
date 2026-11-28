@@ -70,6 +70,7 @@ class QdrantVectorIndexAdapter:
         operator: str,
         purpose: str,
         client_factory: _ClientFactory | None = None,
+        secret_resolver: Callable[[Any], str | None] | None = None,
     ) -> None:
         if profile.backend != VectorIndexBackend.QDRANT:
             raise ValueError("Qdrant vector adapter requires a Qdrant profile")
@@ -78,6 +79,7 @@ class QdrantVectorIndexAdapter:
         self.operator = operator
         self.purpose = purpose
         self._client_factory = client_factory or _build_qdrant_client
+        self._secret_resolver = secret_resolver
         self._authorization_receipts = AuthorizationReceiptJournal()
 
     def get_authorization_receipt(
@@ -520,7 +522,8 @@ class QdrantVectorIndexAdapter:
         api_key = None
         secret_ref = self.profile.api_key_secret_ref
         if secret_ref is not None:
-            api_key = os.getenv(secret_ref.env_var)
+            api_key = (self._secret_resolver(secret_ref) if self._secret_resolver is not None
+                       else os.getenv(secret_ref.env_var))
             if api_key is None or not api_key.strip():
                 raise _SecretResolutionError("Qdrant API-key SecretRef could not be resolved")
         return self._client_factory(self.profile, api_key)

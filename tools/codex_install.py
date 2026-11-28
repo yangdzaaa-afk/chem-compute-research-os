@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import json
+import os
 import platform
 import re
 import shlex
@@ -99,6 +100,7 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
         "python": python,
         "project_dependencies": dependencies,
         "dependency_check": "distribution_presence_only",
+        "optional_services": optional_services_report(),
         "missing_python_dependencies": missing,
         "managed_scope": [
             "current Chem Compute source packages",
@@ -111,6 +113,7 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
             "VASP, Gaussian, Slurm, MPI, GROMACS, and other cluster software",
             "optional scientific Python environments",
             "real project data and execution evidence",
+            "MinIO, Qdrant and Redis server binaries, processes and data directories",
         ],
         "next_actions": [
             {
@@ -127,6 +130,25 @@ def build_check_report(source_root: Path = ROOT) -> dict[str, Any]:
             requirements_path=locked_requirements_path,
         ),
     }
+
+
+def optional_services_report() -> dict[str, Any]:
+    """Bootstrap stays stdlib-only; package presence never implies service readiness."""
+    path = Path(os.environ.get("CHEM_COMPUTE_SERVICES_CONFIG") or
+                Path.home() / ".config" / "chem-compute" / "services.json").expanduser()
+    result = {"config_path": str(path), "config_exists": path.is_file(),
+              "server_installation": "not_checked", "running": "not_checked",
+              "authentication": "not_checked", "workflow_usage": "project_specific",
+              "feature_validation": "not_checked",
+              "next_action": "chem-compute services status --project <project> --probe"}
+    if path.is_file():
+        try:
+            catalog = json.loads(path.read_text(encoding="utf-8"))
+            result["configured_services"] = [name for name in ("minio", "qdrant", "redis")
+                                              if name in catalog.get("services", {})]
+        except (ValueError, OSError, AttributeError):
+            result["configuration_status"] = "invalid"
+    return result
 
 
 def _command(argv: list[str]) -> str:

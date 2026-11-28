@@ -59,6 +59,7 @@ from chem_compute_campaign import (
     build_mission_seed,
     compile_research_decision_task_graph,
 )
+from chem_compute_cli.services import app as services_app
 from chem_compute_cli.workbench import app as workbench_app
 from chem_compute_ops import (
     LocalFakeRunner,
@@ -108,6 +109,7 @@ app.add_typer(validate_app, name="validate")
 app.add_typer(worker_app, name="worker")
 
 app.add_typer(workbench_app, name="workbench")
+app.add_typer(services_app, name="services")
 
 
 def _read_worker_payload(path: Path, limit: int) -> bytes:

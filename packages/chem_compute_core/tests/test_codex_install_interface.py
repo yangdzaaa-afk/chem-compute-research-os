@@ -33,6 +33,8 @@ def test_check_report_is_codex_machine_readable_and_scope_limited() -> None:
         "VASP, Gaussian, Slurm, MPI, GROMACS, and other cluster software" in report["not_managed"]
     )
     assert report["next_actions"]
+    assert report["optional_services"]["authentication"] == "not_checked"
+    assert report["optional_services"]["feature_validation"] == "not_checked"
     assert all(
         action["automatic"] is False
         for action in report["next_actions"]
