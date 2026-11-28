@@ -24,6 +24,7 @@ from chem_compute_core.runtime_support import (
     quote_linux_args,
     run_process,
     run_remote_process,
+    run_remote_snapshot_process,
 )
 
 from chem_compute_ops._file_lock import project_file_lock
@@ -98,11 +99,15 @@ def project_files_lock(arguments: JsonDict) -> Path:
 class ProjectExecutionRuntime:
     """Production file/remote port injected into engine-specific adapters."""
 
-    def __init__(self, *, executor=run_remote_process, transfer=run_process):
+    def __init__(self, *, executor=run_remote_process, transfer=run_process, snapshot_executor=None):
         def execute(**kwargs):
             kwargs.setdefault("expected_outputs", [])
             return executor(**kwargs)
         self.executor = execute
+        self._default_executor = execute
+        self.snapshot_executor = snapshot_executor or (
+            run_remote_snapshot_process if executor is run_remote_process else None
+        )
         self.transfer = transfer
 
     def run_remote_process(self, *args, **kwargs):
@@ -459,7 +464,12 @@ class ProjectExecutionRuntime:
             names = log_names[:4]
             command = build_remote_log_tail_command(workdir=arguments["remote_workdir"],
                 names=names, remote_root=arguments["remote_root"])
-            execution = self.executor(target=arguments.get("target"), remote_command=command,
+            # Structured JSON log frames exceed the general command runner's
+            # 20k-character display tail. The bounded snapshot transport keeps
+            # the complete frame for the existing decoder and checksum checks.
+            log_executor = (self.snapshot_executor if self.executor is self._default_executor
+                            and self.snapshot_executor is not None else self.executor)
+            execution = log_executor(target=arguments.get("target"), remote_command=command,
                 timeout_seconds=60, tool_id="project-log-tail", side_effect_level="P3_remote_probe")
             result["logs"] = decode_remote_log_tails(str(execution.get("stdout") or ""), names=names) if (
                 execution.get("status") == "completed" and execution.get("exit_code") == 0

@@ -81,3 +81,21 @@ test("task list shows an observed scheduler failure while identity remains unver
   assert.match(pane.detail.textContent, /记录身份待核对/);
   assert.match(pane.detail.textContent, /回收、取消等操作仍按原任务条件限制/);
 });
+
+test("empty logs show this task's last read failure without leaking it to another task", async () => {
+  const tasks = [{ task_id: "one", status: "submitted" }, { task_id: "two", status: "submitted" }];
+  const host = new Element("section");
+  const pane = new TasksPane(host, { get: async () => ({ tasks }) }, () => {}, () => false, () => {});
+  const failedLogRead = { label: "读取日志", pending: false, envelope: { status: "completed", result: { status: "blocked", blockers: ["log_tail_response_invalid"] } } };
+  pane.operations.set("one", failedLogRead); pane.logReads.set("one", failedLogRead);
+  await pane.selectTask("one");
+  const logSection = () => all(host).find(node => node.tagName === "section" && node.children[0]?.textContent === "日志与产物");
+  assert.equal(logSection().children[1].textContent, `本次日志读取失败：${presentation.formatDiagnostic("log_tail_response_invalid")}`);
+  assert.equal(pane.operationPanel.hidden, false);
+  pane.operations.set("one", { label: "查询状态", pending: false, envelope: { status: "completed", result: { status: "completed" } } });
+  await pane.refresh();
+  assert.match(logSection().children[1].textContent, /本次日志读取失败/);
+  await pane.selectTask("two");
+  assert.equal(logSection().children[1].textContent, "未提供");
+  assert.equal(pane.operationPanel.hidden, true);
+});

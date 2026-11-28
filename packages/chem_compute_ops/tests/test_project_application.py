@@ -231,6 +231,48 @@ def test_task_listing_formats_native_log_array_for_the_log_view(application):
     assert logs["observed_at"] == "2026-11-28T01:00:00+00:00"
 
 
+def test_large_native_log_frame_uses_bounded_snapshot_without_display_truncation(tmp_path, monkeypatch):
+    import shlex
+    import subprocess
+
+    from chem_compute_ops.remote_log_tail import build_remote_log_tail_command
+
+    from chem_compute_core import runtime_support
+    from chem_compute_ops import project_execution
+
+    root = tmp_path / "run"
+    root.mkdir()
+    (root / "OUTCAR").write_text("readable output line\n" * 4000)
+    names = ["OSZICAR", "OUTCAR", "vasp.out", "vasp.err"]
+    command = build_remote_log_tail_command(workdir=str(root), names=names, remote_root=str(tmp_path))
+    frame = subprocess.run(shlex.split(command), capture_output=True, text=True, check=True).stdout
+    assert len(frame) > 20000
+    calls = []
+
+    def snapshot(**kwargs):
+        calls.append(kwargs)
+        return {"status": "completed", "exit_code": 0, "stdout": frame, "stderr": ""}
+
+    def display_runner(**kwargs):
+        return {"status": "completed", "exit_code": 0, "stdout": frame[-20000:],
+                "stderr": "", "workdir": str(root)}
+
+    monkeypatch.setattr(runtime_support, "run_process", display_runner)
+    monkeypatch.setattr(project_execution, "run_remote_snapshot_process", snapshot)
+    monkeypatch.setattr(project_execution, "remote_slurm_monitor_snapshot", lambda args: {
+        "jobs": {"lookup_by_job": {}, "errors_by_job": {}, "accounting_by_job": {}}})
+    monkeypatch.setattr(project_execution, "latest_task", lambda args: {})
+    runtime = ProjectExecutionRuntime()
+    result = runtime.observe({"target": "fixture", "job_ids": ["123"], "execute": True,
+        "include_logs": True, "remote_workdir": str(root), "remote_root": str(tmp_path)}, names)
+    assert len(calls) == 1 and calls[0]["tool_id"] == "project-log-tail"
+    outcar = result["logs"][1]
+    assert outcar["status"] == "observed" and outcar["truncated"] is True
+    assert len(outcar["text"].encode()) == 32768
+    assert "readable output line" in outcar["text"]
+    assert result["logs"][0]["status"] == "missing"
+
+
 def test_submit_uses_existing_stage_and_daily_reservation_once(application):
     app, runtime, _root, _ = application
     lease = authorization_create_project_lease({**app.configuration, "lease_id": "lease.test.native",

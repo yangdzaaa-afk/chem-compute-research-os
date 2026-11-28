@@ -56,6 +56,9 @@ export class FilePane {
   private readonly right = new BoxPanel({ direction: "top-to-bottom", spacing: 0 });
   private readonly detail = new StackedPanel();
   private contentHeader: Widget | null = null;
+  private readonly contentResizeObserver: ResizeObserver;
+  private contentResizeFrame: number | null = null;
+  private contentWidth = 0;
   private expandedSizes = [0.3, 0.7];
   private dragStartSizes: number[] | null = null;
   private breadcrumbTimer: ReturnType<typeof setTimeout> | null = null;
@@ -276,6 +279,18 @@ export class FilePane {
       if (path === this.context?.localPath) this.publishActive();
     });
     Widget.attach(this.panel, host);
+    this.contentResizeObserver = new ResizeObserver(entries => {
+      const width = entries[0]?.contentRect.width || 0;
+      if (width <= 0) { this.contentWidth = 0; return; }
+      if (Math.abs(width - this.contentWidth) <= 0.5) return;
+      this.contentWidth = width;
+      if (this.contentResizeFrame !== null) cancelAnimationFrame(this.contentResizeFrame);
+      this.contentResizeFrame = requestAnimationFrame(() => {
+        this.contentResizeFrame = null;
+        if (!this.panel.isDisposed) this.resize();
+      });
+    });
+    this.contentResizeObserver.observe(this.right.node);
     void model.cd("").catch(error => this.notify(errorText(error), true));
   }
 
@@ -539,6 +554,8 @@ export class FilePane {
   }
 
   dispose(): void {
+    this.contentResizeObserver.disconnect();
+    if (this.contentResizeFrame !== null) cancelAnimationFrame(this.contentResizeFrame);
     if (this.breadcrumbTimer) clearTimeout(this.breadcrumbTimer);
     this.host.removeEventListener("keydown", this.keydown);
     this.menu.dispose(); this.panel.dispose(); this.docs.dispose(); this.services.dispose();

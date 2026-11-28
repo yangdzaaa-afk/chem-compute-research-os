@@ -184,6 +184,17 @@ async function run() {
     const originalViewport = page.viewportSize();
     try {
       await page.setViewportSize({ width, height: 759 });
+      await page.waitForFunction(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        return [...document.querySelectorAll(".wb-document-header")].filter(header => header.getClientRects().length).every(header => {
+        const bounds = header.getBoundingClientRect();
+        const detail = header.closest(".wb-file-content").querySelector(".wb-file-detail").getBoundingClientRect();
+        return detail.top >= bounds.bottom - 1 && [...header.querySelectorAll("button")].filter(button => button.getClientRects().length).every(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+        });
+        });
+      });
       const layout = await page.evaluate(async () => {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const buttons = [...document.querySelectorAll(".wb-toolbar button, .wb-workspace-modes button, .wb-hub-toolbar button, .wb-hub-counts button, .wb-header button, .jp-Toolbar button")].flatMap(button => {
@@ -207,11 +218,24 @@ async function run() {
           });
           return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, pane: { left: pane.left, right: pane.right, top: pane.top, bottom: pane.bottom }, items };
         });
-        return { viewportWidth: innerWidth, bodyWidth: document.body.scrollWidth, documentWidth: document.documentElement.scrollWidth, buttonCount: buttons.length, overlaps, nativeToolbars };
+        const documentHeaders = [...document.querySelectorAll(".wb-document-header")].filter(header => header.getClientRects().length).map(header => {
+          const bounds = header.getBoundingClientRect();
+          const overflow = [...header.querySelectorAll("button")].filter(button => button.getClientRects().length).filter(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.left < bounds.left - 1 || rect.right > bounds.right + 1 || rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1;
+          }).map(button => button.textContent.trim());
+          const detail = header.closest(".wb-file-content").querySelector(".wb-file-detail").getBoundingClientRect();
+          return { overflow, contentOverlaps: detail.top < bounds.bottom - 1 };
+        });
+        return { viewportWidth: innerWidth, bodyWidth: document.body.scrollWidth, documentWidth: document.documentElement.scrollWidth, buttonCount: buttons.length, overlaps, nativeToolbars, documentHeaders };
       });
       assert.ok(layout.bodyWidth <= layout.viewportWidth + 1 && layout.documentWidth <= layout.viewportWidth + 1, `${filename}: body has no horizontal overflow at ${width}px: ${JSON.stringify(layout)}`);
       assert.ok(layout.buttonCount > 0, `${filename}: visible toolbar buttons were inspected`);
       assert.deepEqual(layout.overlaps, [], `${filename}: visible toolbar buttons do not overlap at ${width}px`);
+      for (const header of layout.documentHeaders) {
+        assert.deepEqual(header.overflow, [], `${filename}: all document actions remain inside their header after resizing`);
+        assert.equal(header.contentOverlaps, false, `${filename}: the document does not overlap its header`);
+      }
       for (const toolbar of layout.nativeToolbars) {
         assert.ok(toolbar.left >= toolbar.pane.left - 1 && toolbar.right <= toolbar.pane.right + 1 && toolbar.top >= toolbar.pane.top - 1 && toolbar.bottom <= toolbar.pane.bottom + 1, `${filename}: native toolbar stays inside the directory pane`);
         for (const item of toolbar.items) assert.ok(item.left >= toolbar.left - 1 && item.right <= toolbar.right + 1 && item.top >= toolbar.top - 1 && item.bottom <= toolbar.bottom + 1, `${filename}: native file action stays inside its toolbar: ${JSON.stringify({ toolbar, item })}`);
@@ -348,6 +372,7 @@ async function run() {
     await page.mouse.down(); await page.mouse.move(560, handleBox.y + handleBox.height / 2, { steps: 12 }); await page.mouse.up();
     assert.ok((await browserPane.boundingBox()).width > 440, "the file directory can grow beyond the previous width cap");
     const expandedWidth = (await browserPane.boundingBox()).width;
+    for (const width of [839, 1101, 1440]) await captureNarrowLayout(`wide-directory-${width}.png`, width);
     await page.getByRole("button", { name: "收起目录", exact: true }).click();
     assert.equal(await browserPane.isVisible(), false);
     assert.ok((await page.locator('.wb-workspace:not([hidden]) .wb-file-content').boundingBox()).width > 1400, "the editor uses the full workspace when the directory is collapsed");

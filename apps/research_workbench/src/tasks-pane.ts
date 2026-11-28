@@ -16,6 +16,7 @@ export class TasksPane {
   private selectedId: string | null = null;
   private loadSequence = 0;
   private readonly operations = new Map<string, OperationView>();
+  private readonly logReads = new Map<string, OperationView>();
   private closed = false;
   private readonly list = document.createElement("nav");
   private readonly detail = document.createElement("div");
@@ -161,6 +162,13 @@ export class TasksPane {
     const logs = document.createElement("section"); const logsTitle = document.createElement("h3"); logsTitle.textContent = "日志与产物";
     const logRecord = task.logs && typeof task.logs === "object" ? task.logs : {};
     const logText = document.createElement("pre"); logText.textContent = missing(logRecord.text ?? logRecord.log_tail ?? (typeof task.logs === "string" ? task.logs : task.log_tail));
+    const lastLogRead = this.logReads.get(this.id(task));
+    if (logText.textContent === "未提供" && lastLogRead?.label === "读取日志" && !lastLogRead.pending) {
+      const envelope = lastLogRead.envelope, outcome = envelope.result || {};
+      if ([envelope.status, outcome.status].some(status => ["blocked", "failed", "error", "unknown"].includes(String(status)))) {
+        logText.textContent = `本次日志读取失败：${formatDiagnostic([envelope.error, outcome.blockers, outcome.error, outcome.diagnostics])}`;
+      }
+    }
     const logDetails = document.createElement("details"), logSummary = document.createElement("summary"); logSummary.textContent = "日志来源"; logDetails.append(logSummary);
     this.addFields(logDetails, [
       ["来源", formatSource(logRecord.source), logRecord.source], ["采样时间", formatLocalTime(logRecord.observed_at), logRecord.observed_at],
@@ -284,6 +292,7 @@ export class TasksPane {
     const previous = this.operations.get(key);
     if (previous?.timer) clearTimeout(previous.timer);
     const state: OperationView = { label, envelope: { status: "accepted" }, pending: true };
+    if (label === "读取日志") this.logReads.set(key, state);
     this.operations.set(key, state); this.render();
     return state;
   }
@@ -291,6 +300,7 @@ export class TasksPane {
   private failOperation(key: string, state: OperationView | undefined, label: string, error: unknown): void {
     const failed = state || { label, envelope: {}, pending: false };
     failed.envelope = { status: "failed", error: { message: errorText(error) } }; failed.pending = false;
+    if (label === "读取日志") this.logReads.set(key, failed);
     this.operations.set(key, failed); this.render(); this.notify(errorText(error), true);
   }
 

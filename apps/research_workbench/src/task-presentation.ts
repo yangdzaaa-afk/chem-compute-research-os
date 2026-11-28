@@ -105,6 +105,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const DIAGNOSTIC_LABELS: Record<string, string> = {
+  log_tail_response_invalid: "远端日志返回格式不符合预期，未取得日志内容",
   timeout: "查询超时",
   timed_out: "查询超时",
   remote_timeout: "远端查询超时",
