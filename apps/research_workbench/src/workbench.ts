@@ -108,15 +108,17 @@ class Workbench {
     this.content.append(root);
     const modes = document.createElement("nav"); modes.className = "wb-workspace-modes"; modes.setAttribute("aria-label", "文件内容视图");
     const toolbar = document.createElement("div"); toolbar.className = "wb-toolbar wb-editor-toolbar";
+    const contentHeader = document.createElement("div"); contentHeader.className = "wb-document-header";
+    const browserToggle = document.createElement("button"); browserToggle.className = "wb-browser-toggle";
+    contentHeader.append(browserToggle, modes, toolbar);
     const fileHost = document.createElement("div"); fileHost.className = "wb-file-host";
-    views.files.append(modes, toolbar, fileHost);
+    views.files.append(fileHost);
     const workspace = { api, root, views, path: "", fileToolbar: toolbar, modeButtons: new Map<FileView, HTMLButtonElement>() } as Workspace;
     for (const [mode, label] of [["files", "原文"], ["structure", "结构"], ["parameters", "参数"]] as [FileView, string][]) {
       const button = document.createElement("button"); button.textContent = label;
       button.onclick = () => this.selectMode(workspace, mode);
       workspace.modeButtons.set(mode, button); modes.append(button);
     }
-    const modeHelp = document.createElement("span"); modeHelp.textContent = "左侧选择文件 · 右侧查看与编辑"; modes.append(modeHelp);
     workspace.structure = new StructurePane(views.structure, api, this.notify, () => {
       void (async () => {
         const path = await workspace.files.chooseProjectFile("structure");
@@ -135,6 +137,13 @@ class Workbench {
       (kind, path) => this.openSpecial(workspace, kind, path),
       path => this.previewFile(workspace, path));
     workspace.files.mountScientificViews({ structure: views.structure, parameters: views.parameters });
+    workspace.files.mountContentHeader(contentHeader);
+    const syncBrowserToggle = () => {
+      browserToggle.textContent = workspace.files.browserCollapsed ? "展开目录" : "收起目录";
+      browserToggle.setAttribute("aria-expanded", String(!workspace.files.browserCollapsed));
+    };
+    browserToggle.onclick = () => workspace.files.toggleBrowser();
+    workspace.files.browserVisibilityChanged.connect(syncBrowserToggle); syncBrowserToggle();
     workspace.files.drive.documentChanged.connect(() => { if (this.active === workspace) this.updateFileStatus(); });
     const buttons: [string, () => unknown][] = [
       ["保存", () => workspace.files.perform(() => workspace.files.save())],
@@ -234,9 +243,14 @@ class Workbench {
     else {
     const workspace = this.active;
     this.updateFileStatusFor(workspace);
+    if (!isFileView(this.view)) {
+      this.fileStatus.textContent = workspace.tasks.taskId ? `当前任务：${workspace.tasks.taskId}` : "";
+      this.fileStatus.title = "";
+    } else {
     const state = workspace.files.drive.documentState(workspace.path);
     this.fileStatus.textContent = workspace.path ? `${workspace.path} · ${state && !state.hash ? "正在加载版本" : state?.readOnly ? "只读 · 已封存输入或不可写文件" : state?.dirty ? "未保存" : state ? "已保存 · 待检查" : "已选择"}${state?.recordingPending ? " · 版本记录未完成" : ""}${state?.external ? " · 外部版本已变" : ""}` : "未保存草稿仅在浏览器；显式保存后写入真实项目文件";
     this.fileStatus.title = state?.hash ? `加载 / 保存版本 SHA-256 ${state.hash}` : "";
+    }
     }
     for (const option of this.projects.options) {
       const project = this.catalog.find(item => item.id === option.value);

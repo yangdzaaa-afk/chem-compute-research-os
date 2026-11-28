@@ -6,6 +6,7 @@ import { CodeMirrorEditorFactory, CodeMirrorMimeTypeService, EditorExtensionRegi
 import type { IYText } from "@jupyter/ydoc";
 import { DocumentManager } from "@jupyterlab/docmanager";
 import { DocumentRegistry } from "@jupyterlab/docregistry";
+import { PathExt } from "@jupyterlab/coreutils";
 import { FileBrowser, FileDialog, Uploader, FilterFileBrowserModel } from "@jupyterlab/filebrowser";
 import type { Contents } from "@jupyterlab/services";
 import { FileEditorFactory } from "@jupyterlab/fileeditor";
@@ -14,7 +15,7 @@ import { nullTranslator } from "@jupyterlab/translation";
 import { ToolbarButton } from "@jupyterlab/ui-components";
 import { CommandRegistry } from "@lumino/commands";
 import { Signal } from "@lumino/signaling";
-import { DockPanel, Menu, SplitPanel, StackedPanel, Widget } from "@lumino/widgets";
+import { BoxPanel, DockPanel, Menu, SplitPanel, StackedPanel, Widget } from "@lumino/widgets";
 import { ProjectDrive, createServices } from "./contents";
 import { WorkbenchApi, errorText } from "./api";
 
@@ -30,6 +31,8 @@ class ProjectFileBrowserModel extends FilterFileBrowserModel {
 /** Keep directory request state next to the upstream listing it describes. */
 class ProjectFileBrowser extends FileBrowser {
   readonly directoryStatus = new Widget();
+  readonly addressEditor = new Widget();
+  get breadcrumbs(): Widget { return this.crumbs; }
 
   constructor(options: FileBrowser.IOptions) {
     super(options);
@@ -37,6 +40,9 @@ class ProjectFileBrowser extends FileBrowser {
     this.directoryStatus.node.setAttribute("role", "status");
     this.directoryStatus.node.setAttribute("aria-live", "polite");
     this.mainPanel.insertWidget(2, this.directoryStatus);
+    this.addressEditor.addClass("wb-directory-address");
+    this.addressEditor.hide();
+    this.mainPanel.insertWidget(1, this.addressEditor);
   }
 }
 
@@ -46,7 +52,14 @@ export class FilePane {
   readonly browser: FileBrowser;
   readonly panel: SplitPanel;
   readonly dock = new DockPanel();
+  readonly browserVisibilityChanged = new Signal<this, boolean>(this);
+  private readonly right = new BoxPanel({ direction: "top-to-bottom", spacing: 0 });
   private readonly detail = new StackedPanel();
+  private contentHeader: Widget | null = null;
+  private expandedSizes = [0.3, 0.7];
+  private dragStartSizes: number[] | null = null;
+  private breadcrumbTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly watchedTabBars = new WeakSet<object>();
   private readonly scientificViews = new Map<string, Widget>();
   private readonly empty = document.createElement("div");
   readonly commands = new CommandRegistry();
@@ -75,6 +88,7 @@ export class FilePane {
         opened: { connect: () => false, disconnect: () => false },
         open: widget => {
           if (!this.widgets.has(widget)) {
+            widget.title.closable = true;
             this.dock.addWidget(widget, { mode: "tab-after" });
             this.widgets.add(widget);
             this.empty.hidden = true;
@@ -94,6 +108,7 @@ export class FilePane {
               this.widgets.delete(widget);
               this.empty.hidden = this.widgets.size > 0;
               if (this.active === widget) { this.active = null; this.selectedPath = ""; this.selected(""); }
+              queueMicrotask(() => this.syncActiveTab());
             });
           }
           this.dock.activateWidget(widget);
@@ -135,6 +150,8 @@ export class FilePane {
     });
     this.browser = browser;
     this.browser.addClass("wb-filebrowser");
+    this.browser.showFullPath = true;
+    this.installDirectoryAddress(browser, model);
     const directoryMessage = document.createElement("span");
     const retryDirectory = document.createElement("button");
     retryDirectory.textContent = "重新读取目录";
@@ -151,7 +168,7 @@ export class FilePane {
     // catching the returned promise alone would leave an apparently empty tree.
     const originalCd = model.cd.bind(model);
     model.cd = async (path = ".") => {
-      directoryState("loading", "正在读取项目文件…");
+      if (path !== "." || model.items().next().done || browser.directoryStatus.node.dataset.state !== "ready") directoryState("loading", "正在读取项目文件…");
       await originalCd(path);
     };
     model.directoryLoaded.connect(() => {
@@ -175,13 +192,29 @@ export class FilePane {
     this.panel.addClass("wb-file-panel");
     this.panel.addClass("jp-ThemedContainer");
     this.panel.addWidget(this.browser);
+    this.right.addClass("wb-file-content");
     this.detail.addClass("wb-file-detail");
     this.detail.addWidget(this.dock);
-    this.panel.addWidget(this.detail);
+    this.right.addWidget(this.detail);
+    BoxPanel.setStretch(this.detail, 1);
+    this.panel.addWidget(this.right);
     SplitPanel.setStretch(this.browser, 0);
-    SplitPanel.setStretch(this.detail, 1);
+    SplitPanel.setStretch(this.right, 1);
     this.panel.setRelativeSizes([0.3, 0.7]);
     this.dock.spacing = 5;
+    this.dock.layoutModified.connect(() => this.syncActiveTab());
+    this.panel.node.addEventListener("pointerdown", event => {
+      if ((event.target as Element).closest(".lm-SplitPanel-handle")) this.dragStartSizes = this.panel.relativeSizes();
+    }, true);
+    this.panel.handleMoved.connect(() => {
+      requestAnimationFrame(() => {
+        if (!this.browser.isHidden && this.browser.node.getBoundingClientRect().width < 120) {
+          if (this.dragStartSizes) this.expandedSizes = this.dragStartSizes;
+          this.toggleBrowser(true);
+        } else if (!this.browser.isHidden) this.expandedSizes = this.panel.relativeSizes();
+        this.dragStartSizes = null; this.resize();
+      });
+    });
     this.empty.className = "wb-file-empty";
     const emptyTitle = document.createElement("h2"); emptyTitle.textContent = "从左侧选择文件开始";
     const emptyHelp = document.createElement("p"); emptyHelp.textContent = "点击结构文件查看三维模型，点击参数文件编辑参数，其他文件直接显示原文。双击文件夹进入目录。";
@@ -254,6 +287,107 @@ export class FilePane {
 
   get currentPath(): string {
     return this.selectedPath;
+  }
+
+  get browserCollapsed(): boolean { return this.browser.isHidden; }
+
+  toggleBrowser(collapsed = !this.browserCollapsed): void {
+    if (collapsed === this.browserCollapsed) return;
+    if (collapsed && this.browser.node.getBoundingClientRect().width >= 120) this.expandedSizes = this.panel.relativeSizes();
+    this.browser.setHidden(collapsed);
+    if (!collapsed) this.panel.setRelativeSizes(this.expandedSizes);
+    this.browserVisibilityChanged.emit(collapsed);
+    this.resize(); requestAnimationFrame(() => this.resize());
+  }
+
+  mountContentHeader(node: HTMLElement): void {
+    this.contentHeader?.dispose();
+    this.contentHeader = new Widget({ node });
+    BoxPanel.setStretch(this.contentHeader, 0);
+    this.right.insertWidget(0, this.contentHeader);
+    node.style.contain = "layout style";
+    this.resize();
+  }
+
+  private syncActiveTab(): void {
+    for (const bar of this.dock.tabBars()) {
+      if (!this.watchedTabBars.has(bar)) {
+        this.watchedTabBars.add(bar);
+        bar.currentChanged.connect(() => this.syncActiveTab());
+      }
+      requestAnimationFrame(() => {
+        [...bar.contentNode.children].forEach((tab, index) => {
+          const icon = tab.querySelector<HTMLElement>(".lm-TabBar-tabCloseIcon");
+          const title = bar.titles[index];
+          if (!icon || !title?.closable) return;
+          icon.setAttribute("role", "button"); icon.tabIndex = 0;
+          icon.setAttribute("aria-label", `关闭 ${title.label}`); icon.title = `关闭 ${title.label}`;
+          icon.onkeydown = event => {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); title.owner.close(); }
+          };
+        });
+      });
+    }
+    const selected = [...this.dock.selectedWidgets()].filter(widget => this.widgets.has(widget) && !widget.isDisposed);
+    if (this.active && selected.includes(this.active)) return;
+    this.active = selected[0] || null;
+    this.selectedPath = this.context?.localPath || "";
+    this.selected(this.selectedPath);
+  }
+
+  private installDirectoryAddress(browser: ProjectFileBrowser, model: ProjectFileBrowserModel): void {
+    let sequence = 0;
+    const crumbs = browser.breadcrumbs;
+    const input = document.createElement("input"); input.setAttribute("aria-label", "项目目录地址"); input.spellcheck = false;
+    const go = document.createElement("button"); go.textContent = "前往";
+    const cancel = document.createElement("button"); cancel.textContent = "取消";
+    const error = document.createElement("p"); error.className = "wb-directory-address-error"; error.setAttribute("role", "alert"); error.hidden = true;
+    browser.addressEditor.node.append(input, go, cancel, error);
+    const stopEditing = () => { sequence++; browser.addressEditor.hide(); crumbs.show(); error.hidden = true; this.resize(); browser.node.focus(); };
+    const edit = () => {
+      sequence++; this.toggleBrowser(false); input.disabled = false; go.disabled = false;
+      if (this.breadcrumbTimer) { clearTimeout(this.breadcrumbTimer); this.breadcrumbTimer = null; }
+      const path = this.services.contents.localPath(model.path);
+      input.value = this.drive.api.project.root.replace(/\/$/, "") + (path ? "/" + path : "");
+      crumbs.hide(); browser.addressEditor.show(); error.hidden = true; this.resize(); input.focus(); input.select();
+    };
+    const navigate = async () => {
+      const request = ++sequence;
+      const root = this.drive.api.project.root.replace(/\/$/, "");
+      const entered = input.value.trim();
+      let relative = (entered === root ? "" : entered.startsWith(root + "/") ? entered.slice(root.length + 1) : entered).replace(/^\/+|\/+$/g, "");
+      input.disabled = true; go.disabled = true; error.hidden = true;
+      try {
+        if (relative.split("/").includes("..")) throw new Error("目录地址不能越出当前项目。");
+        relative = PathExt.normalize(relative);
+        if (relative === ".") relative = "";
+        const target = await this.drive.get(relative, { type: "directory", content: false });
+        if (request !== sequence) return;
+        if (target.type !== "directory") throw new Error("请选择当前项目内的文件夹地址。");
+        await model.cd("/" + relative);
+        if (this.services.contents.localPath(model.path) !== relative) throw new Error("目录未能打开；当前目录和草稿已保留。");
+        stopEditing();
+      } catch (failure) { if (request === sequence) { error.textContent = `无法前往该目录：${errorText(failure)}`; error.hidden = false; } }
+      finally { if (request === sequence) { input.disabled = false; go.disabled = false; if (!browser.addressEditor.isHidden) input.focus(); } }
+    };
+    go.onclick = () => void navigate(); cancel.onclick = stopEditing;
+    input.onkeydown = event => {
+      if (event.key === "Enter") { event.preventDefault(); void navigate(); }
+      else if (event.key === "Escape") { event.preventDefault(); stopEditing(); }
+    };
+    crumbs.node.title = "单击任意层级跳转；双击编辑目录地址（Alt+D）";
+    crumbs.node.addEventListener("click", event => {
+      const target = (event.target as Element).closest<HTMLElement>(".jp-BreadCrumbs-item, .jp-BreadCrumbs-home");
+      if (!target) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (this.breadcrumbTimer) clearTimeout(this.breadcrumbTimer);
+      const destination = target.classList.contains("jp-BreadCrumbs-home") ? "/" : "/" + target.dataset.path;
+      this.breadcrumbTimer = setTimeout(() => { this.breadcrumbTimer = null; void this.perform(() => model.cd(destination)); }, 280);
+    }, true);
+    crumbs.node.addEventListener("dblclick", event => { event.preventDefault(); event.stopImmediatePropagation(); edit(); }, true);
+    this.host.addEventListener("keydown", event => {
+      if (event.altKey && event.key.toLowerCase() === "d") { event.preventDefault(); edit(); }
+    });
   }
 
   mountScientificViews(views: { structure: HTMLElement; parameters: HTMLElement }): void {
@@ -390,9 +524,22 @@ export class FilePane {
     else { await this.drive.restoreCheckpoint(context.localPath, id); this.notify("检查点已恢复为磁盘新版本。编辑器草稿保持原样；请查看差异或显式重新读取。"); }
   }
 
-  resize(): void { this.panel.fit(); this.panel.update(); }
+  resize(): void {
+    const header = this.contentHeader?.node;
+    if (header && this.right.node.getBoundingClientRect().width > 0) {
+      // Lumino LayoutItem defaults to contain:strict. Size containment would
+      // make height:auto measure only padding, excluding wrapped controls.
+      header.style.contain = "layout style";
+      header.style.minHeight = "0"; header.style.maxHeight = ""; header.style.height = "auto";
+      const height = Math.ceil(header.getBoundingClientRect().height);
+      header.style.minHeight = `${height}px`; header.style.maxHeight = `${height}px`;
+      BoxPanel.setSizeBasis(this.contentHeader!, height);
+    }
+    this.right.fit(); this.panel.fit(); this.panel.update();
+  }
 
   dispose(): void {
+    if (this.breadcrumbTimer) clearTimeout(this.breadcrumbTimer);
     this.host.removeEventListener("keydown", this.keydown);
     this.menu.dispose(); this.panel.dispose(); this.docs.dispose(); this.services.dispose();
   }

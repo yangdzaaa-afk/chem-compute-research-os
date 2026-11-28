@@ -6,6 +6,35 @@
   container-type: inline-size;
 }
 
+.wb-shell .wb-file-panel > .wb-filebrowser { min-width: 0; max-width: none; }
+.wb-shell .wb-file-content { min-width: 0; background: var(--wb-surface, #fff); }
+.wb-shell .wb-file-panel > .lm-SplitPanel-handle { background: #e4ebf3; cursor: col-resize; }
+.wb-shell .wb-file-panel > .lm-SplitPanel-handle:hover { background: #7f9fc6; }
+.wb-shell .wb-file-panel .lm-TabBar-tabCloseIcon {
+  display: grid; place-items: center; flex: 0 0 22px; width: 22px; height: 22px;
+  margin: 0 2px 0 8px; border-radius: 4px; color: #526174; background: transparent;
+  cursor: pointer; font: 20px/1 sans-serif;
+}
+.wb-shell .wb-file-panel .lm-TabBar-tabCloseIcon::before { content: "×"; }
+.wb-shell .wb-file-panel .lm-TabBar-tabCloseIcon:hover,
+.wb-shell .wb-file-panel .lm-TabBar-tabCloseIcon:focus-visible { color: #254e7c; background: #dbe8f6; outline: 1px solid #8da9cd; }
+.wb-shell .wb-filebrowser .jp-BreadCrumbs {
+  display: flex; align-items: center; gap: 2px; box-sizing: border-box;
+  height: auto; min-height: 40px; max-height: 64px; min-width: 0;
+  margin: 0; padding: 7px 8px; overflow-x: auto; white-space: nowrap;
+}
+.wb-shell .wb-filebrowser .jp-BreadCrumbs > span { flex: 0 0 auto; }
+.wb-shell .wb-filebrowser .jp-BreadCrumbs-item,
+.wb-shell .wb-filebrowser .jp-BreadCrumbs-home {
+  border-radius: 4px; padding: 3px 5px; cursor: pointer; user-select: none;
+}
+.wb-shell .wb-filebrowser .jp-BreadCrumbs-item:hover,
+.wb-shell .wb-filebrowser .jp-BreadCrumbs-home:hover { background: #e8f0fa; color: #254e7c; }
+.wb-directory-address { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 7px 8px; }
+.wb-directory-address input { box-sizing: border-box; flex: 1 1 100%; min-width: 0; width: 100%; padding: 5px; border: 1px solid #8da9cd; border-radius: 4px; }
+.wb-directory-address button { padding: 4px 7px; border: 1px solid #bdcde1; border-radius: 4px; background: #fff; }
+.wb-directory-address-error { flex-basis: 100%; margin: 4px 0; color: #9a3b25; overflow-wrap: anywhere; }
+
 .wb-shell .wb-filebrowser .jp-FileBrowser-toolbar {
   box-sizing: border-box;
   width: 100%;

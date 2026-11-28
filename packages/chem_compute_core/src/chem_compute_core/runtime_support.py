@@ -1369,7 +1369,7 @@ def run_remote_process(
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
     result = run_process(
-        command=[local_command_path("ssh"), ssh_target, remote_command],
+        command=[local_command_path("ssh"), "-x", "-T", ssh_target, remote_command],
         workdir=str(PROJECT_ROOT),
         timeout_seconds=timeout_seconds,
         expected_outputs=expected_outputs,
@@ -1559,7 +1559,10 @@ def run_remote_snapshot_process(
     preserve_stdout_bytes: bool = False,
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
-    command = [local_command_path("ssh"), ssh_target, remote_command]
+    # These are headless commands. Inheriting ForwardX11 from a user's SSH
+    # profile can keep a channel open after stdout has completed and turn a
+    # successful scheduler query into a timeout.
+    command = [local_command_path("ssh"), "-x", "-T", ssh_target, remote_command]
     started = time.time()
 
     def finalize(payload: JsonDict) -> JsonDict:

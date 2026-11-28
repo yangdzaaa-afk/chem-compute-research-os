@@ -174,6 +174,61 @@ def test_independent_scheduler_resources_and_unknown_identity(application, monke
     failed = app.call("status", {"task_id": "water"})
     assert failed["status"] == "unknown"
     assert not failed["scheduler_terminal_confirmed"]
+    failed_task = app.call("tasks", {"view": "full"})["tasks"][0]
+    assert failed_task["scheduler"]["query_status"] == "failed"
+    assert failed_task["scheduler"]["diagnostics"]
+    assert failed_task["action_reasons"]["submit"]
+
+
+def test_historical_unbound_job_keeps_observed_facts_without_mutation_actions(application):
+    app, runtime, _, _ = application
+    prepare_gaussian(app)
+    from chem_compute_ops.project_task_store import save_task_event
+
+    hydrated, _ = app.hydrate({**app.configuration, "task_id": "water"})
+    save_task_event(hydrated, action="submit", result={"status": "submitted", "job_id": "123"})
+    workdir = hydrated["remote_workdir"]
+
+    def executor(**values):
+        if values["tool_id"].startswith("slurm-scontrol:"):
+            return {"status": "failed", "exit_code": 1, "stdout": "", "stderr": "Invalid job id specified"}
+        return {"status": "completed", "exit_code": 0, "stdout":
+            "JobID|JobIDRaw|JobName|State|ExitCode|WorkDir|User|AllocCPUS|Elapsed|Submit|End|\n"
+            f"123|123|water|OUT_OF_MEMORY|0:125|{workdir}|fixture|52|00:02:06|2026-11-25T14:32:43|2026-11-25T14:34:49|\n"}
+
+    runtime.executor = executor
+    observed = app.call("status", {"task_id": "water"})
+    assert observed["status"] == "unknown"
+    assert observed["scheduler_identity_verified"] is False
+    assert observed["scheduler_terminal_confirmed"] is False
+    task = app.call("tasks", {"view": "full"})["tasks"][0]
+    assert task["scheduler"]["state"] == "OUT_OF_MEMORY"
+    assert task["scheduler"]["query_status"] == "unverified"
+    assert task["scheduler"]["identity_verified"] is False
+    assert task["scheduler"]["allocated"]["cpus"] == "52"
+    assert task["scheduler"]["elapsed"] == "00:02:06"
+    assert task["scheduler"]["exit_code"] == "0:125"
+    assert not set(task["available_actions"]) & {"cancel", "collect", "recover"}
+    for action in ("cancel", "collect", "recover"):
+        assert "历史记录" in task["action_reasons"][action]
+
+
+def test_task_listing_formats_native_log_array_for_the_log_view(application):
+    app, _, _, _ = application
+    prepare_gaussian(app)
+    from chem_compute_ops.project_task_store import save_task_event
+
+    hydrated, _ = app.hydrate({**app.configuration, "task_id": "water"})
+    files = [{"name": "gaussian.log", "status": "observed", "text": "SCF Done: -75.0\n", "truncated": True},
+             {"name": "stderr.log", "status": "missing"}]
+    save_task_event(hydrated, action="status", result={"status": "running", "logs": files,
+                    "observed_at": "2026-11-28T01:00:00+00:00"})
+    logs = app.call("tasks", {"view": "full"})["tasks"][0]["logs"]
+    assert "SCF Done: -75.0" in logs["text"]
+    assert "stderr.log" in logs["text"] and "文件不存在" in logs["text"]
+    assert logs["truncated"] is True
+    assert logs["files"] == files
+    assert logs["observed_at"] == "2026-11-28T01:00:00+00:00"
 
 
 def test_submit_uses_existing_stage_and_daily_reservation_once(application):

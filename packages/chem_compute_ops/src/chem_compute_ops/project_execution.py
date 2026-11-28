@@ -402,6 +402,10 @@ class ProjectExecutionRuntime:
             if not row or str(job) in errors:
                 states.append("UNKNOWN")
                 continue
+            # Keep observed resource facts visible even when an older task
+            # lacks a submission identity. They do not authorize mutations.
+            accounting = snapshot.get("jobs", {}).get("accounting_by_job", {}).get(str(job)) or {}
+            resources[str(job)] = scheduler_resources({**accounting, **row})
             if not expected:
                 errors[str(job)] = {"failure_class": "scheduler_submission_identity_not_bound"}
                 states.append("UNKNOWN")
@@ -429,8 +433,6 @@ class ProjectExecutionRuntime:
                     states.append("UNKNOWN")
                     continue
             states.append(str(row.get("JobState") or "UNKNOWN"))
-            accounting = snapshot.get("jobs", {}).get("accounting_by_job", {}).get(str(job)) or {}
-            resources[str(job)] = scheduler_resources({**accounting, **row})
         terminal = bool(states) and all(state in {"COMPLETED", "CANCELLED", "FAILED", "TIMEOUT",
             "NODE_FAIL", "OUT_OF_MEMORY", "BOOT_FAIL", "DEADLINE", "OOM"} for state in states)
         if "UNKNOWN" in states:
@@ -445,8 +447,11 @@ class ProjectExecutionRuntime:
         result = {"status": status, "job_ids": jobs, "scheduler": snapshot,
                   "scheduler_states": states, "scheduler_resources": resources,
                   "scheduler_terminal_confirmed": terminal,
+                  "scheduler_identity_verified": bool(states) and "UNKNOWN" not in states,
                   "submission_uncertain": False if all(lookup.get(str(job)) for job in jobs) else record.get("submission_uncertain", False),
-                  "observed_at": snapshot.get("observed_at"), "blockers": [],
+                  "observed_at": snapshot.get("observed_at"),
+                  "blockers": sorted({str(error.get("failure_class")) for error in errors.values()
+                                      if error.get("failure_class")}),
                   "scientific_qualification_passed": False}
         if pending_identity:
             result["scheduler_identity"] = pending_identity

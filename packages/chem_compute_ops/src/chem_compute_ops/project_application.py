@@ -155,7 +155,7 @@ class ProjectApplication:
             actions = ["status", "history", "check"]
             if full.get("job_ids"):
                 actions.append("logs")
-                if not full.get("scheduler_terminal_confirmed"):
+                if not full.get("scheduler_terminal_confirmed") and full.get("scheduler_identity"):
                     actions.append("cancel")
             if not full.get("job_ids") and not full.get("submission_uncertain"):
                 actions.append("prepare")
@@ -176,6 +176,47 @@ class ProjectApplication:
             raw_job = snapshot.get("jobs", {}).get("lookup_by_job", {}).get(first_job) or {}
             resources = (observed.get("scheduler_resources") or {}).get(first_job) or {}
             scheduler_time = resources.get("time") or {}
+            job_error = snapshot.get("jobs", {}).get("errors_by_job", {}).get(first_job)
+            diagnostics = [
+                {"source_id": source.get("source_id"), **(source.get("error") or {})}
+                for source in snapshot.get("sources", [])
+                if source.get("status") == "failed" and source.get("error")
+            ]
+            if job_error:
+                diagnostics.append({"source_id": "job:" + str(first_job), **job_error})
+            identity_verified = observed.get("scheduler_identity_verified") is True
+            query_status = "not_observed" if not snapshot else (
+                "failed" if not raw_job else "unverified" if job_error or not identity_verified else "available"
+            )
+            action_reasons = {
+                "prepare": "本任务已绑定运行记录。如需重算请从“恢复 / 下一轮”创建独立运行。",
+                "submit": "需要对已保存输入完成有效检查。且本任务尚未提交。",
+                "reconcile": "当前没有待核对的提交。",
+                "collect": "需先查询并核实本次作业已经结束。",
+                "analyze": "需先回收可解析的输出文件。",
+                "recover": "需先核实本次运行已结束再创建下一轮。",
+                "cancel": "尚未核实作业归属。请先查询状态。已结束作业不需要取消。",
+                "logs": "本任务尚未登记作业号。",
+            }
+            if stale:
+                action_reasons["submit"] = "输入或资源配置已变化。请重新检查。"
+            elif full.get("job_ids"):
+                action_reasons["submit"] = "本任务已经提交。不能重复提交。"
+            if full.get("submission_uncertain"):
+                action_reasons["submit"] = "原提交结果尚未确认。请先核对提交。"
+            identity_failure = (job_error or {}).get("failure_class")
+            if raw_job and identity_failure in {
+                "scheduler_submission_identity_not_bound", "scheduler_job_identity_mismatch"
+            }:
+                reason = (
+                    "已读到调度器状态。但这条历史记录缺少可核验的作业归属。需核对历史登记后再操作。"
+                    if identity_failure == "scheduler_submission_identity_not_bound"
+                    else "读到的作业信息与本次计算登记不一致。需核对项目目录和提交记录后再操作。"
+                )
+                for action in ("cancel", "collect", "recover"):
+                    if action in actions:
+                        actions.remove(action)
+                    action_reasons[action] = reason
             scheduler = {"cluster": context.get("target"), "job_id": first_job,
                 "state": raw_job.get("JobState") or observed.get("status") or "Not provided",
                 "reason": raw_job.get("Reason") or "Not provided", "source": raw_job.get("detail_source") or "scontrol/sacct",
@@ -185,8 +226,24 @@ class ProjectApplication:
                 "submit_time": scheduler_time.get("submit_utc"), "start_time": scheduler_time.get("start_utc"),
                 "end_time": scheduler_time.get("end_utc"), "elapsed": scheduler_time.get("elapsed"),
                 "time_limit": scheduler_time.get("time_limit"), "exit_code": raw_job.get("ExitCode") or "Not provided",
-                "error": snapshot.get("jobs", {}).get("errors_by_job", {}).get(first_job),
+                "error": job_error, "query_status": query_status,
+                "identity_verified": identity_verified, "diagnostics": diagnostics,
             }
+            logs = observed.get("logs")
+            if isinstance(logs, list):
+                log_states = {"missing": "文件不存在", "unsafe": "路径不可读取",
+                              "changed": "读取期间文件发生变化", "unavailable": "读取失败"}
+                files = [entry for entry in logs if isinstance(entry, dict)]
+                logs = {
+                    "text": "\n\n".join(
+                        f"[{entry.get('name', '日志')}]\n" + (
+                            str(entry.get("text") or "日志当前为空") if entry.get("status") == "observed"
+                            else log_states.get(entry.get("status"), "尚未读取")
+                        ) for entry in files
+                    ),
+                    "source": "remote_file_tail", "observed_at": observed.get("observed_at"),
+                    "truncated": any(entry.get("truncated") for entry in files), "files": files,
+                }
             title = context.get("display_name") or full.get("task_id")
             state = "analyzed" if full.get("action") == "analyze" and full.get("parser_contract") else (
                 full.get("lifecycle_stage") or full.get("status") or "planned")
@@ -201,13 +258,15 @@ class ProjectApplication:
                 "backend": context.get("backend"), "task_phase": state, "stage": state,
                 "check_status": check_status, "configuration_blockers": check.get("configuration_blockers") or [],
                 "scheduler_resources": full.get("scheduler_resources") or {},
-                "scheduler": scheduler, "progress": observed.get("progress"), "logs": observed.get("logs"),
+                "scheduler": scheduler, "progress": observed.get("progress"), "logs": logs,
                 "job_id": first_job, "phase": state,
                 "input_files": full.get("input_identity") or {},
                 "parse_status": "parsed" if full.get("parser_contract") and full.get("output_identity") else "not_parsed",
                 "artifacts": (operations.get("collect") or {}).get("artifacts") or [],
                 "task_card": card, "can_submit": can_submit, "check_stale": stale,
                 "submission_uncertain": bool(full.get("submission_uncertain")), "available_actions": actions,
+                "action_reasons": {action: reason for action, reason in action_reasons.items()
+                                   if action not in actions},
                 "input_state": "待检查" if stale or not plan.get("check_id") else "已检查"}
 
         if isinstance(result.get("tasks"), list):

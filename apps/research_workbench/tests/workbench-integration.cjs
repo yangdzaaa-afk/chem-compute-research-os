@@ -17,6 +17,7 @@ const projectId = "project.111111111111111111111111";
 const secondProjectId = "project.222222222222222222222222";
 const files = new Map([
   ["notes.txt", "disk original\n"],
+  ["close-test.txt", "close fixture\n"],
   ["INCAR", "ENCUT = 400\nCUSTOM_UNKNOWN = keep-me\n# preserve comment\n"],
   ["retry.in", "ENCUT = 300\n"],
   ["POSCAR", "Stage-0 fixture\n1\n3 0 0\n0 3 0\n0 0 3\nSi O\n1 1\nCartesian\n0 0 0\n1.5 1.5 1.5\n"]
@@ -268,6 +269,20 @@ async function run() {
     await page.keyboard.press("Enter");
     await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="empty"]').waitFor();
     assert.equal(await page.locator('.wb-workspace:not([hidden]) .lm-DockPanel .lm-TabBar-tab').count(), 0, "directories never open as text-editor tabs");
+    const crumbs = page.locator('.wb-workspace:not([hidden]) .jp-BreadCrumbs');
+    await crumbs.getByText("models", { exact: true }).click();
+    await fileRows("empty").waitFor();
+    await crumbs.dblclick();
+    const address = page.getByLabel("项目目录地址", { exact: true });
+    await address.fill(projects[0].root + "/models/empty"); await address.press("Enter");
+    await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="empty"]').waitFor();
+    await crumbs.dblclick();
+    const writesBeforeAddress = requestLog.filter(request => request.method !== "GET").length;
+    await address.fill("../outside"); await address.press("Enter");
+    await page.locator('.wb-directory-address-error:visible').waitFor();
+    assert.equal(requestLog.filter(request => request.path.includes("outside")).length, 0, "an out-of-project address never reaches the file API");
+    await address.press("Escape");
+    assert.equal(requestLog.filter(request => request.method !== "GET").length, writesBeforeAddress);
     await page.locator('.wb-workspace:not([hidden]) .jp-BreadCrumbs span').first().click();
     await fileRows("models").click({ button: "right" });
     // Lumino's native menu exposes the shortcut glyph as part of the
@@ -313,6 +328,40 @@ async function run() {
     await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("已保存 notes.txt"));
     assert.equal(files.get("notes.txt"), "browser explicit save\n");
     const savedHash = sha(files.get("notes.txt"));
+    await fileRows("close-test.txt").click();
+    await page.waitForFunction(() => document.querySelector('.cm-content') && [...document.querySelectorAll('.cm-content')].some(node => node.getClientRects().length && node.textContent.includes("close fixture")));
+    await editor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("unsaved close draft\n");
+    const closeTab = page.getByRole("button", { name: "关闭 close-test.txt", exact: true });
+    await closeTab.click();
+    const closeDialog = page.locator('.jp-Dialog');
+    await closeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.match(await editor.innerText(), /unsaved close draft/);
+    await closeTab.click(); await closeDialog.getByRole("button", { name: "Discard changes to file", exact: true }).click();
+    await closeTab.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.querySelector('.wb-file-status')?.textContent.includes("notes.txt"));
+    assert.match(await editor.innerText(), /browser explicit save/);
+    assert.equal(files.get("close-test.txt"), "close fixture\n", "discarding a tab never saves its draft");
+    const browserPane = page.locator('.wb-workspace:not([hidden]) .wb-filebrowser');
+    const handle = page.locator('.wb-workspace:not([hidden]) .wb-file-panel > .lm-SplitPanel-handle:visible');
+    const handleBox = await handle.boundingBox();
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+    await page.mouse.down(); await page.mouse.move(560, handleBox.y + handleBox.height / 2, { steps: 12 }); await page.mouse.up();
+    assert.ok((await browserPane.boundingBox()).width > 440, "the file directory can grow beyond the previous width cap");
+    const expandedWidth = (await browserPane.boundingBox()).width;
+    await page.getByRole("button", { name: "收起目录", exact: true }).click();
+    assert.equal(await browserPane.isVisible(), false);
+    assert.ok((await page.locator('.wb-workspace:not([hidden]) .wb-file-content').boundingBox()).width > 1400, "the editor uses the full workspace when the directory is collapsed");
+    await page.getByRole("button", { name: "展开目录", exact: true }).click();
+    assert.ok(Math.abs((await browserPane.boundingBox()).width - expandedWidth) < 8, "expanding restores the dragged directory width");
+    const restoredHandle = await handle.boundingBox();
+    await page.mouse.move(restoredHandle.x + restoredHandle.width / 2, restoredHandle.y + restoredHandle.height / 2);
+    await page.mouse.down(); await page.mouse.move(75, restoredHandle.y + restoredHandle.height / 2, { steps: 12 }); await page.mouse.up();
+    await browserPane.waitFor({ state: "hidden" });
+    assert.equal(await browserPane.isVisible(), false, "dragging the directory to its minimum collapses it");
+    await page.getByRole("button", { name: "展开目录", exact: true }).click();
+    const resetHandle = await handle.boundingBox();
+    await page.mouse.move(resetHandle.x + resetHandle.width / 2, resetHandle.y + resetHandle.height / 2);
+    await page.mouse.down(); await page.mouse.move(270, resetHandle.y + resetHandle.height / 2, { steps: 12 }); await page.mouse.up();
     await page.screenshot({ path: path.join(evidence, "jupyter-files.png") });
     await captureNarrowLayout("jupyter-files-820.png");
     for (const width of [839, 1101, 1440]) await captureNarrowLayout(`jupyter-files-${width}.png`, width);

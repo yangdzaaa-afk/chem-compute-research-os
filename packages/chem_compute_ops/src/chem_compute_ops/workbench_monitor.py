@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -63,7 +66,7 @@ def observe_projects(service: WorkbenchService) -> None:
                 ):
                     continue
                 legacy = task.get("background_monitor") or {}
-                if legacy.get("monitor_id"):
+                if legacy.get("monitor_id") and _legacy_worker_is_live(project, legacy["monitor_id"]):
                     _defer_legacy_monitor(service, project, str(task_id), legacy["monitor_id"])
                     continue
                 candidates.append((project, str(task_id)))
@@ -100,13 +103,38 @@ def observe_projects(service: WorkbenchService) -> None:
             )
 
 
+def _legacy_worker_is_live(project, monitor_id: str) -> bool:
+    """Read the existing worker heartbeat; registration alone is not liveness."""
+    evidence = getattr(project.application, "authority_context", {}).get("evidence_root")
+    if not evidence or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", monitor_id):
+        return False
+    base = Path(evidence).resolve()
+    heartbeat_path = base / "background-monitors" / monitor_id / "heartbeat.json"
+    try:
+        if heartbeat_path.is_symlink() or not heartbeat_path.resolve().is_relative_to(base):
+            return False
+        if heartbeat_path.stat().st_size > 16384:
+            return False
+        heartbeat = json.loads(heartbeat_path.read_text(encoding="utf-8"))
+        age = (datetime.now(UTC) - datetime.fromisoformat(heartbeat["heartbeat_at"])).total_seconds()
+        pid = heartbeat["pid"]
+        if heartbeat.get("monitor_id") != monitor_id or type(pid) is not int or pid <= 0:
+            return False
+        if not 0 <= age <= 90:
+            return False
+        os.kill(pid, 0)
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
 def _defer_legacy_monitor(service, project, task_id: str, monitor_id: str) -> None:
-    # Registration alone is not liveness evidence. Preserve an existing user's
-    # worker and avoid adding a second automatic SSH sampler beside it.
+    # An active worker is left alone. Dead/missing workers are observed by the
+    # ordinary service sampler, without restarting or stopping the old worker.
     store = service.operations[project.id].store
     key = DurableStateKey(scope="workbench_monitor", entity_id=project.id + ":" + task_id)
     current = store.read(key)
-    if current and current.payload.get("legacy_monitor_id") == monitor_id:
+    if current and current.payload.get("legacy_monitor_id") == monitor_id and current.payload.get("status") == "external_worker_active":
         return
     store.compare_and_set(
         DurableStateWriteRequest(
@@ -114,11 +142,11 @@ def _defer_legacy_monitor(service, project, task_id: str, monitor_id: str) -> No
             schema_ref="chem_compute.workbench.monitor.v1",
             expected_revision=current.revision if current else 0,
             payload={
-                "status": "legacy_monitor_not_adopted",
+                "status": "external_worker_active",
                 "stale": True,
                 "legacy_monitor_id": monitor_id,
                 "task_id": task_id,
-                "error": "existing_monitor_registration_requires_explicit_status_read",
+                "error": None,
             },
             recorded_at=datetime.now(UTC),
         )

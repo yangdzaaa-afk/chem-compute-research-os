@@ -97,7 +97,80 @@ const STATUS_LABELS: Record<string, string> = {
   idle: "空闲",
   monitoring: "监测中",
   expired: "已过期",
+  accepted: "已接收",
+  observing: "监测中",
+  legacy_monitor_not_adopted: "旧监控尚未接管",
+  paused_deadline: "监控期限已到",
+  external_worker_active: "已有监控进程正在运行",
 };
+
+const DIAGNOSTIC_LABELS: Record<string, string> = {
+  timeout: "查询超时",
+  timed_out: "查询超时",
+  remote_timeout: "远端查询超时",
+  slurm_monitor_sources_failed: "Slurm 查询来源均未返回有效结果",
+  scheduler_query_failed: "调度器查询失败",
+  scheduler_submission_identity_not_bound: "尚未核实该作业与本次提交的身份对应关系",
+  scheduler_job_identity_mismatch: "查询到的作业身份与本次计算不一致",
+  scheduler_terminal_confirmation_required: "尚未确认作业结束，请先查询状态",
+  indexed_scheduler_job_required: "尚无已登记的调度器作业号",
+  existing_monitor_registration_requires_explicit_status_read: "旧监控记录尚未接管，请查询当前状态",
+  legacy_monitor_not_adopted: "旧监控记录尚未接管，请查询当前状态",
+  monitor_deadline_reached: "本轮监控期限已到，请查询当前状态",
+  operation_queue_full: "服务正在处理其他操作，请稍后重试",
+  connection_failed: "连接失败",
+  ssh_failed: "SSH 连接失败",
+  failed: "查询失败",
+  unknown: "未取得有效状态",
+};
+
+/** Explain query failures without replacing missing scientific values. */
+export function formatDiagnostic(value: unknown): string {
+  if (absent(value)) return MISSING_LABEL;
+  if (typeof value === "string") return DIAGNOSTIC_LABELS[key(value)] || (/timeout|timed out|TimeoutExpired/i.test(value) ? "查询超时" : value);
+  if (Array.isArray(value)) return [...new Set(value.map(formatDiagnostic).filter(item => item !== MISSING_LABEL))].join("；") || MISSING_LABEL;
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const sources = ["scontrol", "sacct"].filter(source => record[source] !== undefined).map(source => `${formatSource(source)}：${formatDiagnostic(record[source])}`);
+    if (sources.length) return sources.join("；");
+    const parts = ["message", "summary", "failure_class", "code", "reason", "error", "blockers", "errors", "sources", "query_errors"].filter(name => record[name] !== undefined).map(name => formatDiagnostic(record[name])).filter(item => item !== MISSING_LABEL);
+    const description = [...new Set(parts)].join("；") || "已保留查询诊断，展开技术详情查看";
+    return record.source_id ? `${formatSource(record.source_id)}：${description}` : description;
+  }
+  return String(value);
+}
+
+/** Existing backend action admission, expressed at the action's location. */
+export function taskActionReason(task: Record<string, any>, action: string): string {
+  const explicit = task.action_reasons?.[action];
+  if (explicit) return formatDiagnostic(explicit);
+  if (action === "submit" && task.submission_uncertain) return "提交结果待确认，请先核对原提交。";
+  if (action === "submit" && task.can_submit !== true) return "需要先对当前已保存输入完成有效检查。";
+  if (!Array.isArray(task.available_actions) || task.available_actions.includes(action)) return "";
+  if (action === "prepare" && (task.job_id || task.job_ids?.length)) return "该任务已绑定作业；重算请使用“恢复 / 下一轮”。";
+  if (action === "collect" || action === "recover") return "尚未确认作业结束，请先查询状态。";
+  if (action === "analyze") return "尚无可分析的已回收产物。";
+  if (action === "reconcile") return "此操作仅用于核对提交结果不确定的任务。";
+  return "该任务当前不提供此操作。";
+}
+
+export interface OperationFeedback { text: string; severity: "pending" | "success" | "warning" | "error"; pending: boolean }
+
+/** A completed HTTP worker can still contain a blocked or unknown domain result. */
+export function operationFeedback(label: string, envelope: Record<string, any>): OperationFeedback {
+  const status = String(envelope.status || "accepted");
+  const result = envelope.result && typeof envelope.result === "object" ? envelope.result : {};
+  if (!["completed", "failed", "uncertain", "cancelled"].includes(status)) return { text: envelope.observation_error ? `${label}：进度读取暂时中断，正在重试。${formatDiagnostic(envelope.observation_error)}。服务端操作仍可能继续，请勿重复发起。` : `${label}：${status === "accepted" ? "服务已接收，正在处理…" : "正在处理…"}`, severity: "pending", pending: true };
+  const outcome = String(result.status || status);
+  const reason = formatDiagnostic([envelope.error, result.blockers, result.error, result.diagnostics, result.scheduler?.errors]);
+  if (["failed", "error", "blocked", "unknown", "uncertain", "submission_unknown", "cancelled"].includes(status) || ["blocked", "unknown", "error", "failed", "submission_unknown"].includes(outcome)) {
+    const identityPending = outcome === "unknown" && Array.isArray(result.blockers) && result.blockers.some((code: string) => ["scheduler_submission_identity_not_bound", "scheduler_job_identity_mismatch"].includes(code));
+    const state = identityPending ? "调度器记录已读取，作业归属待核对" : outcome === "unknown" ? "未取得有效状态" : status === "uncertain" || outcome === "submission_unknown" ? "结果待核对" : outcome === "blocked" ? "暂未执行" : status === "cancelled" ? "已取消" : "失败";
+    return { text: `${label}：${state}${reason !== MISSING_LABEL ? `。${reason}` : "。请查看查询诊断或技术详情。"}`, severity: outcome === "blocked" || outcome === "unknown" || status === "uncertain" ? "warning" : "error", pending: false };
+  }
+  const scheduler = Array.isArray(result.scheduler_states) ? result.scheduler_states.map(formatStatus).join("、") : "";
+  return { text: `${label}：已完成${scheduler ? ` · ${scheduler}` : ""}。${label === "读取日志" ? "日志已更新到下方“日志与产物”。" : label === "查询状态" ? "下方显示最近一次实际查询结果。" : ""}`, severity: "success", pending: false };
+}
 
 function key(value: string): string {
   return value.trim().toLowerCase().replace(/[\s-]+/g, "_");
@@ -184,7 +257,7 @@ export function formatDuration(value: unknown): string {
 }
 
 export function formatSource(value: unknown): string {
-  const label = { recorded_task_authority: "任务记录", recorded_observation: "调度器采样记录", scontrol: "Slurm 实时查询", sacct: "Slurm 作业账单", "scontrol/sacct": "Slurm 查询" }[String(value)];
+  const label = { recorded_task_authority: "任务记录", recorded_observation: "调度器采样记录", remote_file_tail: "远端日志末尾", scontrol: "Slurm 实时查询", sacct: "Slurm 作业账单", "scontrol/sacct": "Slurm 查询" }[String(value)];
   return label || formatText(value);
 }
 
