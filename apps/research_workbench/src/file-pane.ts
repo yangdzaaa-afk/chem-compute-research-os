@@ -87,7 +87,7 @@ export class FilePane {
             }
             widget.disposed.connect(() => {
               this.widgets.delete(widget);
-              if (this.active === widget) this.active = null;
+              if (this.active === widget) { this.active = null; this.selectedPath = ""; this.selected(""); }
             });
           }
           this.dock.activateWidget(widget);
@@ -212,12 +212,10 @@ export class FilePane {
     this.browser.node.addEventListener("contextmenu", event => {
       event.preventDefault(); this.menu.open(event.clientX, event.clientY);
     });
-    this.browser.node.addEventListener("click", () => {
+    this.browser.selectionChanged.connect(() => {
       const item = this.browser.selectedItems().next().value;
-      if (item?.type !== "directory") {
-        this.selectedPath = item?.path || this.context?.localPath || "";
-        this.selected(this.selectedPath);
-      }
+      this.selectedPath = item?.type === "directory" ? "" : item?.path || this.context?.localPath || "";
+      this.selected(this.selectedPath);
     });
     this.drive.documentChanged.connect((_sender, path) => {
       if (path === this.context?.localPath) this.publishActive();
@@ -233,11 +231,11 @@ export class FilePane {
   get dirty(): boolean { return [...this.widgets].some(widget => this.docs.contextForWidget(widget)?.model.dirty); }
 
   get currentPath(): string {
-    return this.selectedPath || this.browser.selectedItems().next().value?.path || this.context?.localPath || "";
+    return this.selectedPath;
   }
 
   /** Use Jupyter's native project-scoped browser for entries outside the file tab. */
-  async chooseProjectFile(): Promise<string | null> {
+  async chooseProjectFile(kind: "structure" | "parameters" = "structure"): Promise<string | null> {
     const path = this.browser.model.path;
     try {
       // OpenDialog creates its browser asynchronously and only logs initial
@@ -246,19 +244,21 @@ export class FilePane {
       await this.drive.get(path, { type: "directory", content: true });
       const result = await FileDialog.getOpenFiles({
         manager: this.docs,
-        title: "选择结构文件",
-        label: "浏览当前项目，选择 POSCAR、CIF、XYZ、GRO 或 Gaussian 结构文件。目录可双击进入。",
+        title: kind === "parameters" ? "选择参数文件" : "选择结构文件",
+        label: kind === "parameters"
+          ? "浏览当前项目，选择 INCAR、Gaussian、GROMACS 或其他参数文件。目录可双击进入。"
+          : "浏览当前项目，选择 POSCAR、CIF、XYZ、GRO 或 Gaussian 结构文件。目录可双击进入。",
         defaultPath: path,
         host: this.host.closest(".wb-shell") as HTMLElement | undefined
       });
       if (!result.button.accept) return null;
       const selected = result.value?.find(item => item.type !== "directory");
-      if (!selected) { this.notify("请选择一个结构文件；目录可双击进入。"); return null; }
+      if (!selected) { this.notify(`请选择一个${kind === "parameters" ? "参数" : "结构"}文件；目录可双击进入。`); return null; }
       this.selectedPath = selected.path;
       this.selected(selected.path);
       return selected.path;
     } catch (error) {
-      this.notify(`项目文件读取失败，无法选择结构：${errorText(error)}`, true);
+      this.notify(`项目文件读取失败，无法选择${kind === "parameters" ? "参数" : "结构"}：${errorText(error)}`, true);
       return null;
     }
   }

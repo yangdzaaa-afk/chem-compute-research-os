@@ -117,7 +117,7 @@ async function main() {
     const readonlyText = await readonlyEditor.innerText();
     await readonlyEditor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("must not alter historical input");
     assert.equal(await readonlyEditor.innerText(), readonlyText);
-    await page.getByRole("button", { name: "保存", exact: true }).click();
+    assert.equal(await page.getByRole("button", { name: "保存", exact: true }).isDisabled(), true);
     assert.equal(sha(fs.readFileSync(path.join(op.result.workdir, "water.gjf"))), op.result.source_input_identity["water.gjf"].sha256);
     assert.equal(requests.slice(beforeReadonlyOpen).filter(request => request.url.includes(encodeURI(readonlyPath)) && request.method !== "GET").length, 0);
     await page.screenshot({ path: path.join(evidence, "production-readonly-run.png") });

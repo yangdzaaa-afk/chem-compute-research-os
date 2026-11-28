@@ -22,6 +22,7 @@ interface Workspace {
   tasks: TasksPane;
   views: Record<Exclude<View, "results" | "hub">, HTMLElement>;
   path: string;
+  fileButtons: Record<string, HTMLButtonElement>;
 }
 
 class Workbench {
@@ -100,11 +101,11 @@ class Workbench {
     const workspace = { api, root, views, path: "" } as Workspace;
     workspace.structure = new StructurePane(views.structure, api, this.notify, () => {
       void (async () => {
-        const path = await workspace.files.chooseProjectFile();
+        const path = await workspace.files.chooseProjectFile("structure");
         if (path) await workspace.structure.open(path);
       })();
     });
-    workspace.parameters = new ParametersPane(views.parameters, api, this.notify);
+    workspace.parameters = new ParametersPane(views.parameters, api, this.notify, async () => workspace.files.chooseProjectFile("parameters"));
     workspace.tasks = new TasksPane(views.tasks, api, this.notify, () => this.dirty(workspace), () => {
       if (this.active === workspace) {
         const url = new URL(location.href); workspace.tasks.taskId ? url.searchParams.set("task", workspace.tasks.taskId) : url.searchParams.delete("task"); history.replaceState(null, "", url);
@@ -123,10 +124,13 @@ class Workbench {
       ["记录检查点", () => workspace.files.perform(() => workspace.files.checkpoint("create"))],
       ["恢复检查点", () => workspace.files.perform(() => workspace.files.checkpoint("restore"))],
       ["删除检查点", () => workspace.files.perform(() => workspace.files.checkpoint("delete"))],
-      ["打开结构", () => this.openSpecial(workspace, "structure", workspace.path)],
-      ["打开参数", () => this.openSpecial(workspace, "parameters", workspace.path)]
+      ["打开结构", () => this.openSpecial(workspace, "structure", workspace.files.currentPath)],
+      ["打开参数", () => this.openSpecial(workspace, "parameters", workspace.files.currentPath)]
     ];
-    for (const [label, action] of buttons) { const button = document.createElement("button"); button.textContent = label; button.onclick = () => { void action(); }; toolbar.append(button); }
+    workspace.fileButtons = Object.fromEntries(buttons.map(([label, action]) => {
+      const button = document.createElement("button"); button.textContent = label; button.onclick = () => { void action(); }; toolbar.append(button); return [label, button];
+    }));
+    this.updateFileStatusFor(workspace);
     void workspace.tasks.refresh();
     return workspace;
   }
@@ -184,6 +188,7 @@ class Workbench {
     if (!this.active || this.view === "hub") this.fileStatus.textContent = "跨项目状态来自已记录观察；进入项目可继续操作";
     else {
     const workspace = this.active;
+    this.updateFileStatusFor(workspace);
     const state = workspace.files.drive.documentState(workspace.path);
     this.fileStatus.textContent = workspace.path ? `${workspace.path} · ${state && !state.hash ? "正在加载版本" : state?.readOnly ? "只读 · 已封存输入或不可写文件" : state?.dirty ? "未保存" : state ? "已保存 · 待检查" : "已选择"}${state?.recordingPending ? " · 版本记录未完成" : ""}${state?.external ? " · 外部版本已变" : ""}` : "未保存草稿仅在浏览器；显式保存后写入真实项目文件";
     this.fileStatus.title = state?.hash ? `加载 / 保存版本 SHA-256 ${state.hash}` : "";
@@ -194,6 +199,24 @@ class Workbench {
       const ws = this.workspaces.get(option.value);
       option.textContent = projectLabel(project) + (ws && this.dirty(ws) ? " · 未保存" : ""); option.title = project.root;
     }
+  }
+
+  private updateFileStatusFor(workspace: Workspace): void {
+    const context = workspace.files?.context;
+    const canSave = !!context?.canSave;
+    const hasContext = !!context;
+    const readOnly = hasContext && !canSave;
+    const buttons = workspace.fileButtons || {};
+    if (buttons["保存"]) buttons["保存"].disabled = !canSave;
+    if (buttons["另存为"]) buttons["另存为"].disabled = !hasContext;
+    if (buttons["查看磁盘差异"]) buttons["查看磁盘差异"].disabled = !hasContext;
+    if (buttons["重新读取"]) buttons["重新读取"].disabled = !hasContext;
+    if (buttons["记录检查点"]) buttons["记录检查点"].disabled = !canSave;
+    if (buttons["恢复检查点"]) buttons["恢复检查点"].disabled = !canSave;
+    if (buttons["删除检查点"]) buttons["删除检查点"].disabled = !hasContext;
+    if (buttons["打开结构"]) buttons["打开结构"].disabled = !workspace.files.currentPath;
+    if (buttons["打开参数"]) buttons["打开参数"].disabled = !workspace.files.currentPath;
+    for (const [label, button] of Object.entries(buttons)) button.title = readOnly && ["保存", "记录检查点", "恢复检查点"].includes(label) ? "该输入已封存，只读；请创建下一轮后修改" : "";
   }
 
   private updateCatalog(projects: Project[]): void {

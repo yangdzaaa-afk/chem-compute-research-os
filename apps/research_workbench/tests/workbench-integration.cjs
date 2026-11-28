@@ -18,6 +18,7 @@ const secondProjectId = "project.222222222222222222222222";
 const files = new Map([
   ["notes.txt", "disk original\n"],
   ["INCAR", "ENCUT = 400\nCUSTOM_UNKNOWN = keep-me\n# preserve comment\n"],
+  ["retry.in", "ENCUT = 300\n"],
   ["POSCAR", "Stage-0 fixture\n1\n3 0 0\n0 3 0\n0 0 3\nSi O\n1 1\nCartesian\n0 0 0\n1.5 1.5 1.5\n"]
 ]);
 const directories = new Set(["", "models", "models/empty"]);
@@ -32,6 +33,8 @@ let hubAuthorityOutage = false;
 let directoryOutage = false;
 let delayDirectoryOnce = false;
 let releaseDirectory = null;
+let filesWritable = true;
+let parameterOutage = false;
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const now = () => new Date().toISOString();
 const taskTimestamp = "2026-11-25T14:08:39.538640+00:00";
@@ -46,10 +49,10 @@ function model(filename, content = true) {
   }
   const text = files.get(filename);
   if (text === undefined) return null;
-  return { name: path.posix.basename(filename), path: filename, type: "file", content: content ? text : null, format: content ? "text" : null, mimetype: "text/plain", writable: true, size: Buffer.byteLength(text), created: now(), last_modified: now(), hash: sha(text), hash_algorithm: "sha256" };
+  return { name: path.posix.basename(filename), path: filename, type: "file", content: content ? text : null, format: content ? "text" : null, mimetype: "text/plain", writable: filesWritable, size: Buffer.byteLength(text), created: now(), last_modified: now(), hash: sha(text), hash_algorithm: "sha256" };
 }
 function structure(filename) { return { ...geometry, path: filename, engine: "vasp", format: "vasp", source_sha256: sha(files.get(filename)), editable: true, blockers: [], metadata: { coordinates: "cartesian", length_unit: "angstrom", stage_0_mock: true } }; }
-function parameters(filename) { return { path: filename, engine: "vasp", source_sha256: sha(files.get(filename)), raw_text: files.get(filename), fields: [{ key: "ENCUT", value: files.get(filename).match(/ENCUT\s*=\s*(\S+)/)[1], unit: "eV", editable: true }], blockers: [] }; }
+function parameters(filename) { return { path: filename, engine: "vasp", writable: filesWritable, source_sha256: sha(files.get(filename)), raw_text: files.get(filename), fields: [{ key: "ENCUT", value: files.get(filename).match(/ENCUT\s*=\s*(\S+)/)[1], unit: "eV", editable: true }], blockers: [] }; }
 function emit(type, data) { for (const response of sse) response.write(`id: ${Date.now()}\nevent: ${type}\ndata: ${JSON.stringify({ project_id: projectId, ...data })}\n\n`); }
 function json(response, value, status = 200) { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(value)); }
 async function body(request) { const chunks = []; for await (const chunk of request) chunks.push(chunk); const text = Buffer.concat(chunks).toString(); return text ? JSON.parse(text) : {}; }
@@ -89,7 +92,14 @@ const server = http.createServer(async (request, response) => {
         json(response, value); emit("file.changed", { path: payload.save_as || filename, hash: value.source_sha256 }); return;
       }
       if (resource === "parameters") {
-        if (request.method === "GET") return json(response, parameters(filename));
+        // Production registry restricts an explicit engine to that adapter.
+        // All parameter fixtures here contain VASP data; do not let a stale
+        // selector silently succeed when the real backend would reject it.
+        if (url.searchParams.has("engine") && url.searchParams.get("engine") !== "vasp") return json(response, { message: "parameters_format_not_supported" }, 422);
+        if (request.method === "GET") {
+          if (parameterOutage && filename === "retry.in") return json(response, { message: "deliberate_parameter_outage" }, 503);
+          return json(response, parameters(filename));
+        }
         if (payload.base_sha256 !== sha(files.get(filename))) return conflict(response, payload.base_sha256, sha(files.get(filename)));
         files.set(filename, payload.raw_text ?? files.get(filename).replace(/ENCUT\s*=\s*\S+/, `ENCUT = ${payload.updates.ENCUT}`));
         json(response, parameters(filename)); emit("file.changed", { path: filename, hash: sha(files.get(filename)) }); return;
@@ -161,7 +171,7 @@ async function run() {
     const text = args.join(" ") || msg.text();
     // The deliberate CAS-race response is expected to surface as a network
     // resource error in Chrome; application/runtime errors remain failures.
-    if (/Failed to load resource.*(?:409|404)/.test(text) || /Failed to load resource.*503/.test(text) && /\/api\/(?:(?:projects|tasks)$|projects\/[^/]+\/contents)/.test(msg.location().url)) return;
+    if (/Failed to load resource.*(?:409|404)/.test(text) || /Failed to load resource.*503/.test(text) && /\/api\/(?:(?:projects|tasks)$|projects\/[^/]+\/(?:contents(?:\/|$)|parameters\/retry\.in(?:\?|$)))/.test(msg.location().url)) return;
     if (!errors.includes(text)) errors.push(text);
   });
   await page.route("**/*", route => {
@@ -234,8 +244,13 @@ async function run() {
     await page.waitForFunction(() => document.querySelector('.wb-filebrowser[aria-busy="true"]'));
     assert.ok(releaseDirectory); releaseDirectory(); releaseDirectory = null;
     const fileRows = name => page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: name });
+    const fileToolbar = page.locator('.wb-workspace:not([hidden]) .wb-view-files:not([hidden]) > .wb-toolbar');
+    for (const name of ["保存", "另存为", "查看磁盘差异", "重新读取", "记录检查点", "恢复检查点", "删除检查点"]) {
+      assert.equal(await fileToolbar.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} requires an open text document`);
+    }
     await fileRows("models").dblclick();
     await fileRows("empty").click();
+    for (const name of ["打开结构", "打开参数"]) assert.equal(await fileToolbar.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} cannot target a directory`);
     await page.keyboard.press("Enter");
     await page.locator('.wb-workspace:not([hidden]) .wb-directory-status[data-state="empty"]').waitFor();
     assert.equal(await page.locator('.wb-workspace:not([hidden]) .lm-DockPanel .lm-TabBar-tab').count(), 0, "directories never open as text-editor tabs");
@@ -455,14 +470,97 @@ async function run() {
     await page.waitForFunction(() => document.querySelector(".wb-view-structure:not([hidden]) .wb-input-status")?.textContent.includes("已保存"));
     assert.equal(geometry.cell[0][0], 3.25);
 
-    await page.getByRole("button", { name: "项目文件", exact: true }).click();
-    await page.locator(".wb-workspace:not([hidden]) .jp-DirListing-item").filter({ hasText: "INCAR" }).click();
-    await page.getByRole("button", { name: "打开参数", exact: true }).click();
+    async function beginChooseParameterFile(filename = "INCAR", waitForRead = true) {
+      await page.getByRole("button", { name: "参数", exact: true }).click();
+      await page.getByRole("button", { name: "选择参数文件", exact: true }).click();
+      const dialog = page.locator(".jp-Dialog");
+      await dialog.locator(".jp-DirListing-item").filter({ hasText: filename }).click();
+      const loaded = waitForRead ? page.waitForResponse(response => response.request().method() === "GET" && response.url().includes(`/parameters/${encodeURIComponent(filename)}`)) : null;
+      await dialog.locator(".jp-Dialog-button.jp-mod-accept").click();
+      // Keep the response promise in an object.  A dirty parameter switch
+      // opens a second confirmation dialog before the target GET is sent, so
+      // awaiting the response here would deadlock the browser test.
+      return { loaded };
+    }
+    async function chooseParameters() {
+      const attempt = await beginChooseParameterFile("INCAR");
+      await attempt.loaded;
+    }
+    const writesBeforeParameterSelection = requestLog.filter(request => request.method === "PUT").length;
+    await chooseParameters();
+    await page.locator(".wb-workspace:not([hidden])").getByLabel("ENCUT", { exact: true }).waitFor();
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, writesBeforeParameterSelection, "choosing parameters only reads the selected file");
     await page.locator(".wb-workspace:not([hidden])").getByLabel("ENCUT", { exact: true }).fill("450");
     await page.getByRole("button", { name: "保存字段修改", exact: true }).click();
     await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("参数已保存"));
     assert.match(files.get("INCAR"), /CUSTOM_UNKNOWN = keep-me/);
     assert.match(files.get("INCAR"), /# preserve comment/);
+
+    // A failed switch must keep the old source, the dirty browser draft and
+    // its engine selector.  A later successful save must also clear the old
+    // read-error status before the next switch is attempted.
+    const parameterRegressionView = page.locator('.wb-workspace:not([hidden]) .wb-view-parameters:not([hidden])');
+    const parameterRegressionStatus = parameterRegressionView.locator('.wb-input-status');
+    await parameterRegressionView.getByLabel("ENCUT", { exact: true }).fill("460");
+    // Change the selector temporarily so the failed read proves that open()
+    // restores the source engine rather than merely leaving the current UI
+    // value unchanged.  The source itself remains a VASP INCAR.
+    await parameterRegressionView.getByLabel("参数引擎", { exact: true }).selectOption("gromacs");
+    parameterOutage = true;
+    const failedSwitch = await beginChooseParameterFile("retry.in");
+    const failedDialog = page.locator(".jp-Dialog").filter({ hasText: "读取失败时仍保留原草稿" });
+    await failedDialog.waitFor();
+    assert.match(await failedDialog.innerText(), /切换成功后会丢弃这份草稿/);
+    await failedDialog.getByRole("button", { name: "丢弃草稿并读取", exact: true }).click();
+    await failedSwitch.loaded;
+    await page.waitForFunction(() => document.querySelector('.wb-view-parameters:not([hidden]) .wb-input-status')?.textContent.includes("retry.in 读取失败"));
+    assert.equal(await parameterRegressionView.getByLabel("ENCUT", { exact: true }).inputValue(), "460");
+    assert.match(await parameterRegressionStatus.innerText(), /retry\.in 读取失败/);
+    assert.match(await parameterRegressionStatus.innerText(), /仍保留 INCAR 及其草稿/);
+    assert.equal(await parameterRegressionView.getByLabel("参数引擎", { exact: true }).inputValue(), "vasp");
+
+    parameterOutage = false;
+    const saveOldSource = page.waitForResponse(response => response.request().method() === "PUT" && response.url().includes("/parameters/INCAR"));
+    await parameterRegressionView.getByRole("button", { name: "保存字段修改", exact: true }).click();
+    await saveOldSource;
+    await page.waitForFunction(() => document.querySelector(".wb-message")?.textContent.includes("参数已保存"));
+    assert.match(files.get("INCAR"), /ENCUT = 460/);
+    assert.doesNotMatch(await parameterRegressionStatus.innerText(), /读取失败/);
+
+    // A clean successful switch loads the new source.  If that source is then
+    // edited, cancelling a second switch keeps its draft; confirming the
+    // switch discards it and loads the selected target.
+    const retryLoaded = await beginChooseParameterFile("retry.in");
+    await retryLoaded.loaded;
+    await page.waitForFunction(() => document.querySelector('.wb-view-parameters:not([hidden]) .wb-input-status')?.textContent.includes("retry.in"));
+    assert.equal(await parameterRegressionView.getByLabel("ENCUT", { exact: true }).inputValue(), "300");
+    await parameterRegressionView.getByLabel("ENCUT", { exact: true }).fill("350");
+    const targetGetsBeforeCancel = requestLog.filter(request => request.method === "GET" && request.path.includes("/parameters/INCAR")).length;
+    await beginChooseParameterFile("INCAR", false);
+    const cancelDialog = page.locator(".jp-Dialog").last();
+    await cancelDialog.waitFor();
+    assert.match(await cancelDialog.innerText(), /未保存草稿/);
+    await cancelDialog.locator(".jp-Dialog-button.jp-mod-reject").click();
+    await cancelDialog.waitFor({ state: "detached" });
+    await page.waitForTimeout(25);
+    assert.equal(requestLog.filter(request => request.method === "GET" && request.path.includes("/parameters/INCAR")).length, targetGetsBeforeCancel);
+    assert.equal(await parameterRegressionView.getByLabel("ENCUT", { exact: true }).inputValue(), "350");
+    assert.match(await parameterRegressionStatus.innerText(), /retry\.in/);
+
+    // Selecting another file must detect its engine rather than reuse a
+    // previous GROMACS choice for this VASP INCAR.
+    await parameterRegressionView.getByLabel("参数引擎", { exact: true }).selectOption("gromacs");
+    const confirmedSwitch = await beginChooseParameterFile("INCAR");
+    const confirmDialog = page.locator(".jp-Dialog").last();
+    await confirmDialog.waitFor();
+    assert.match(await confirmDialog.innerText(), /未保存草稿/);
+    await confirmDialog.getByRole("button", { name: "丢弃草稿并读取", exact: true }).click();
+    const switchedResponse = await confirmedSwitch.loaded;
+    assert.equal(switchedResponse.status(), 200, "a previous engine selection cannot reject a valid INCAR");
+    assert.equal(new URL(switchedResponse.url()).searchParams.has("engine"), false, "file selection delegates engine detection to the scientific registry");
+    await page.waitForFunction(() => document.querySelector('.wb-view-parameters:not([hidden]) .wb-input-status')?.textContent.includes("INCAR"));
+    assert.equal(await parameterRegressionView.getByLabel("ENCUT", { exact: true }).inputValue(), "460");
+    assert.equal(await parameterRegressionView.getByLabel("参数引擎", { exact: true }).inputValue(), "vasp");
 
     await page.getByRole("button", { name: "检查 · 提交 · 跟踪", exact: true }).click();
     await page.locator(".wb-task-list button").first().click();
@@ -510,12 +608,35 @@ async function run() {
     await page.getByRole("button", { name: "结果与历史", exact: true }).click();
     await page.frameLocator(".wb-results").locator("#workspace-title").waitFor();
     await page.screenshot({ path: path.join(evidence, "results-pane.png") });
+    // Sealed input metadata must reach the real parameter and text editors.
+    // Keep this last so writable fixtures still exercise save/conflict/drafts.
+    filesWritable = false;
+    const writesBeforeSealedRead = requestLog.filter(request => request.method === "PUT").length;
+    const sealedParameters = files.get("INCAR");
+    await chooseParameters();
+    const parameterView = page.locator('.wb-workspace:not([hidden]) .wb-view-parameters:not([hidden])');
+    await page.waitForFunction(() => document.querySelector('.wb-view-parameters:not([hidden]) .wb-input-status')?.textContent.includes("已封存"));
+    assert.equal(await parameterView.getByLabel("ENCUT", { exact: true }).isDisabled(), true);
+    assert.equal(await parameterView.getByLabel("参数文件原文", { exact: true }).evaluate(input => input.readOnly), true);
+    for (const name of ["保存字段修改", "保存原文"]) assert.equal(await parameterView.getByRole("button", { name, exact: true }).isDisabled(), true);
+    await page.screenshot({ path: path.join(evidence, "sealed-parameters.png") });
+    assert.equal(files.get("INCAR"), sealedParameters);
+    await page.getByRole("button", { name: "项目文件", exact: true }).click();
+    await fileRows("uploaded.txt").dblclick();
+    await page.waitForFunction(() => document.querySelector(".wb-file-status")?.textContent.includes("只读"));
+    for (const name of ["保存", "记录检查点", "恢复检查点"]) assert.equal(await fileToolbar.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} cannot mutate a sealed document`);
+    const sealedEditor = page.locator(".cm-content:visible");
+    const sealedText = await sealedEditor.innerText();
+    await sealedEditor.click(); await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.insertText("must not edit a sealed input\n");
+    assert.equal(await sealedEditor.innerText(), sealedText, "the native file editor rejects edits to a sealed input");
+    assert.equal(files.get("uploaded.txt"), "upload adapter bytes\n");
+    assert.equal(requestLog.filter(request => request.method === "PUT").length, writesBeforeSealedRead, "read-only parameter/text interactions never send PUT");
     const forbidden = networks.filter(url => /\/api\/(sessions|kernels|kernelspecs|terminals)|\/api\/translations|cdn\./.test(url));
     assert.deepEqual(forbidden, []);
     assert.equal(errors.length, 0, errors.slice(0, 3).join("\n\n"));
     const manifest = JSON.parse(fs.readFileSync(path.join(root, "workbench-assets", "asset-manifest.json")));
     for (const filename of manifest.files) assert.equal(sha(fs.readFileSync(path.join(root, filename))), manifest.sha256[filename], filename);
-    const summary = { stage: "0", scope: "mock UI adapter integration only; no scientific or remote execution claim", assertions: ["default project hub groups identical task IDs by project", "task cards and details show concise Chinese states, local short times and readable resources without protocol keys", "recorded scheduler filters retain source and elapsed meaning", "prepared task without a job/sample has no expired-observation alert", "HTTP outage preserves hub cards and dirty editor", "HTTP 200 authority errors preserve prior catalog/tasks and first startup is not empty success", "real upstream Jupyter FileBrowser/FileEditor mounted", "explicit save writes canonical API", "GET-to-PUT race preserves original document base SHA-256 and dirty buffer", "typing while HTTP save is pending remains dirty after receipt", "SSE/project switch preserve dirty buffers", "disk/buffer comparison", "native duplicate/rename/download/delete/upload/SaveAs commands", "checkpoint create/restore keeps browser buffer until explicit reload", "native WEAS UI mounted; cell edit/save/undo/redo across repeated source hashes and site aliases", "parameter unknown text preserved", "task operation handle/result pane loaded", "recover selects original or collected final geometry; cancel and advanced mode preserved", "all runtime requests same-origin; no kernel/session/translation/CDN", "all static asset hashes verified"], request_count: networks.length, asset_count: manifest.files.length, bytes: manifest.files.reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0), forbidden_requests: forbidden, errors };
+    const summary = { stage: "0", scope: "mock UI adapter integration only; no scientific or remote execution claim", assertions: ["default project hub groups identical task IDs by project", "task cards and details show concise Chinese states, local short times and readable resources without protocol keys", "recorded scheduler filters retain source and elapsed meaning", "prepared task without a job/sample has no expired-observation alert", "HTTP outage preserves hub cards and dirty editor", "HTTP 200 authority errors preserve prior catalog/tasks and first startup is not empty success", "real upstream Jupyter FileBrowser/FileEditor mounted", "file toolbar disables document actions without an editor and structure/parameter actions on directories", "explicit save writes canonical API", "GET-to-PUT race preserves original document base SHA-256 and dirty buffer", "typing while HTTP save is pending remains dirty after receipt", "SSE/project switch preserve dirty buffers", "disk/buffer comparison", "native duplicate/rename/download/delete/upload/SaveAs commands", "checkpoint create/restore keeps browser buffer until explicit reload", "native WEAS UI mounted; cell edit/save/undo/redo across repeated source hashes and site aliases", "parameter picker loads without writing and unknown text survives explicit save", "sealed parameter/text inputs are read-only with save/checkpoint actions disabled and no PUT", "task operation handle/result pane loaded", "recover selects original or collected final geometry; cancel and advanced mode preserved", "all runtime requests same-origin; no kernel/session/translation/CDN", "all static asset hashes verified"], request_count: networks.length, asset_count: manifest.files.length, bytes: manifest.files.reduce((sum, file) => sum + fs.statSync(path.join(root, file)).size, 0), forbidden_requests: forbidden, errors };
     fs.writeFileSync(path.join(evidence, "integration-result.json"), JSON.stringify(summary, null, 2));
     fs.writeFileSync(path.join(evidence, "network-requests.json"), JSON.stringify(networks, null, 2));
     fs.writeFileSync(path.join(evidence, "api-requests.json"), JSON.stringify(requestLog, null, 2));

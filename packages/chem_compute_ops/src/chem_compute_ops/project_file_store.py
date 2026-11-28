@@ -572,9 +572,9 @@ class ProjectFileStore:
                 if kind == "structure"
                 else adapter.read_parameters(relative, data)
             )
+            writable = not self.is_protected(relative)
+            result["writable"] = writable
             if kind == "structure":
-                writable = not self.is_protected(relative)
-                result["writable"] = writable
                 result.setdefault("capabilities", {})["save_in_place"] = {
                     "supported": writable and result["editable"],
                     "reason": None if writable else "immutable_run_input",

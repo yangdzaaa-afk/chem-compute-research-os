@@ -659,3 +659,27 @@ def test_parameters_save_preserves_unknown_raw_fields_and_checks_protection(file
     files.is_protected = lambda path: path == "INCAR"
     with pytest.raises(ProjectFileError, match="immutable_run_input"):
         files.save_parameters("INCAR", {"base_sha256": result["hash"], "updates": {"ENCUT": 600}})
+
+
+def test_parameter_reads_expose_writable_state_for_sealed_inputs(files):
+    from chem_compute_campaign.project_scientific import build_scientific_adapters
+    from chem_compute_core.project_scientific import ProjectScientificRegistry
+
+    files.registry = ProjectScientificRegistry(build_scientific_adapters())
+    content = b"ENCUT=400\nUSER_FUTURE=custom\n"
+    (files.root / "INCAR").write_bytes(content)
+    writable = files.get_parameters("INCAR")
+    assert writable["writable"] is True
+
+    files.is_protected = lambda path: path == "INCAR"
+    sealed = files.get_parameters("INCAR")
+    assert sealed["writable"] is False
+    assert sealed["raw_text"] == content.decode()
+    assert sealed["source_sha256"] == writable["source_sha256"]
+    assert sealed["fields"] == writable["fields"]
+    with pytest.raises(ProjectFileError, match="immutable_run_input") as error:
+        files.save_parameters(
+            "INCAR", {"base_sha256": sealed["source_sha256"], "updates": {"ENCUT": 600}}
+        )
+    assert error.value.status_code == 409
+    assert (files.root / "INCAR").read_bytes() == content
