@@ -11,6 +11,7 @@
   width: 100%;
   height: auto;
   flex: 0 0 auto;
+  margin: 0;
   padding: 6px 8px;
   --toolbar-item-gap: 0;
 }

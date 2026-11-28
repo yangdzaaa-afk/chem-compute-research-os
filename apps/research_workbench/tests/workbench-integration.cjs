@@ -199,19 +199,21 @@ async function run() {
         }
         const nativeToolbars = [...document.querySelectorAll(".wb-filebrowser .jp-Toolbar")].filter(toolbar => toolbar.getClientRects().length).map(toolbar => {
           const rect = toolbar.getBoundingClientRect();
+          const pane = toolbar.closest(".wb-filebrowser").getBoundingClientRect();
           const items = [...toolbar.querySelectorAll(".jp-Toolbar-item")].filter(item => item.getClientRects().length && item.getBoundingClientRect().width > 0).map(item => {
             const bounds = item.getBoundingClientRect();
             return { label: item.textContent.trim() || item.title, left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom };
           });
-          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, items };
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, pane: { left: pane.left, right: pane.right, top: pane.top, bottom: pane.bottom }, items };
         });
         return { viewportWidth: innerWidth, bodyWidth: document.body.scrollWidth, documentWidth: document.documentElement.scrollWidth, buttonCount: buttons.length, overlaps, nativeToolbars };
       });
       assert.ok(layout.bodyWidth <= layout.viewportWidth + 1 && layout.documentWidth <= layout.viewportWidth + 1, `${filename}: body has no horizontal overflow at ${width}px: ${JSON.stringify(layout)}`);
       assert.ok(layout.buttonCount > 0, `${filename}: visible toolbar buttons were inspected`);
       assert.deepEqual(layout.overlaps, [], `${filename}: visible toolbar buttons do not overlap at ${width}px`);
-      for (const toolbar of layout.nativeToolbars) for (const item of toolbar.items) {
-        assert.ok(item.left >= toolbar.left - 1 && item.right <= toolbar.right + 1 && item.top >= toolbar.top - 1 && item.bottom <= toolbar.bottom + 1, `${filename}: native file action stays inside its toolbar: ${JSON.stringify({ toolbar, item })}`);
+      for (const toolbar of layout.nativeToolbars) {
+        assert.ok(toolbar.left >= toolbar.pane.left - 1 && toolbar.right <= toolbar.pane.right + 1 && toolbar.top >= toolbar.pane.top - 1 && toolbar.bottom <= toolbar.pane.bottom + 1, `${filename}: native toolbar stays inside the directory pane`);
+        for (const item of toolbar.items) assert.ok(item.left >= toolbar.left - 1 && item.right <= toolbar.right + 1 && item.top >= toolbar.top - 1 && item.bottom <= toolbar.bottom + 1, `${filename}: native file action stays inside its toolbar: ${JSON.stringify({ toolbar, item })}`);
       }
       await page.screenshot({ path: path.join(evidence, filename) });
     } finally {
