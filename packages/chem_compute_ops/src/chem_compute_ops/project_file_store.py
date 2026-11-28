@@ -39,6 +39,7 @@ from chem_compute_core.project_scientific import (
 )
 
 from chem_compute_ops._file_lock import project_file_lock
+from chem_compute_ops.project_identity import directory_identity, directory_identity_matches
 
 _SCHEMA = "chem_compute.ops.project_file_revisions.v1"
 _MAX_FILE_BYTES = 16 * 1024 * 1024
@@ -85,6 +86,7 @@ class ProjectFileStore:
         self.max_file_bytes = max_file_bytes
         identity = self.root.stat()
         self._root_identity = (identity.st_dev, identity.st_ino)
+        self._root_directory_identity = directory_identity(self.root)
         self.project_identity = hashlib.sha256(str(self.root).encode()).hexdigest()
         self.durable_store = durable_store
         self.is_protected = is_protected or (lambda path: False)
@@ -297,6 +299,7 @@ class ProjectFileStore:
                         "base_sha256": source_digest,
                         "new_sha256": source_digest,
                         "root_identity": list(self._root_identity),
+                        "root_directory_identity": self._root_directory_identity,
                         "moves": moves,
                         "inherited_revisions": source_state["revisions"],
                         "inherited_checkpoints": source_state["checkpoints"],
@@ -524,7 +527,8 @@ class ProjectFileStore:
                     raise ProjectFileError(
                         "file_revision_project_root_identity_changed", status_code=409
                     )
-                operation.setdefault("root_identity", list(self._root_identity))
+                operation["root_identity"] = list(self._root_identity)
+                operation["root_directory_identity"] = self._root_directory_identity
                 target = operation.get("destination") or operation["path"]
                 try:
                     actual = self.fingerprint(target)["hash"]
@@ -807,6 +811,7 @@ class ProjectFileStore:
             "path": path,
             "project_identity": self.project_identity,
             "root_identity": list(self._root_identity),
+            "root_directory_identity": self._root_directory_identity,
             "action": action,
             "base_sha256": self._put_blob(old) if old is not None else None,
             "new_sha256": self._put_blob(new) if new is not None else None,
@@ -899,6 +904,7 @@ class ProjectFileStore:
             return {
                 "project_identity": self.project_identity,
                 "root_identity": list(self._root_identity),
+                "root_directory_identity": self._root_directory_identity,
                 "path": path,
                 "revisions": [],
                 "checkpoints": {},
@@ -911,14 +917,25 @@ class ProjectFileStore:
         ):
             raise ProjectFileError("file_revision_identity_mismatch", status_code=409)
         state = json.loads(json.dumps(payload))
-        state.setdefault("root_identity", list(self._root_identity))
+        state["root_identity"] = list(self._root_identity)
+        state["root_directory_identity"] = self._root_directory_identity
         return state, record.revision
 
     def _matches_root_identity(
         self, payload: Mapping[str, Any], recorded_at: datetime | str | None
     ) -> bool:
+        expected = payload.get("root_directory_identity")
+        if expected is not None:
+            return directory_identity_matches(self._root_directory_identity, expected, recorded_at)
         if "root_identity" in payload:
-            return payload["root_identity"] == list(self._root_identity)
+            pair = payload["root_identity"]
+            if not isinstance(pair, list) or len(pair) != 2:
+                return False
+            return directory_identity_matches(
+                self._root_directory_identity,
+                {"project_root": str(self.root), "device": pair[0], "inode": pair[1]},
+                recorded_at,
+            )
         # Early v1 records omitted root_identity. Preserve their history only
         # when the authority already bound this same directory at that time.
         # A binding first created during upgrade cannot identify older files.
@@ -936,12 +953,9 @@ class ProjectFileStore:
         return (
             binding is not None
             and binding.recorded_at <= recorded_at
-            and binding.payload
-            == {
-                "project_root": str(self.root),
-                "device": self._root_identity[0],
-                "inode": self._root_identity[1],
-            }
+            and directory_identity_matches(
+                self._root_directory_identity, binding.payload, binding.recorded_at
+            )
         )
 
     def _write_state(self, path: str, payload: dict[str, Any], expected_revision: int) -> None:

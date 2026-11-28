@@ -14,6 +14,7 @@ from chem_compute_core.durable_state import (
 from chem_compute_ops.project_identity import directory_identity
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 
+from chem_compute_ops import project_identity
 from chem_compute_ops import workbench_catalog as catalog
 
 NOW = datetime(2026, 11, 28, 12, tzinfo=UTC)
@@ -119,6 +120,68 @@ def test_same_basename_is_project_scoped_and_unavailable_roots_are_independent(t
     store, scoped = _store(evidence, roots[1])
     with pytest.raises(ValueError, match="identity_changed"):
         catalog.register_project(store, roots[1], scoped)
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_catalog_reopens_legacy_directory_binding_after_macos_remount(
+    tmp_path, monkeypatch, platform
+):
+    root = _project(tmp_path)
+    actual = directory_identity(root)
+    if "birthtime_ns" not in actual:
+        pytest.skip("legacy remount recovery requires filesystem creation-time evidence")
+    monkeypatch.setattr(project_identity.sys, "platform", platform)
+    evidence = tmp_path / "evidence"
+    store, scoped = _store(evidence, root)
+    old_identity = {
+        key: value for key, value in actual.items() if key != "birthtime_ns"
+    }
+    old_identity["device"] -= 1
+    recorded_at = datetime.now(UTC)
+    binding_key = DurableStateKey(scope="project_directory_identity", entity_id=_digest(root))
+    store.compare_and_set(
+        DurableStateWriteRequest(
+            key=binding_key,
+            schema_ref="chem_compute.project.directory_identity.v1",
+            expected_revision=0,
+            payload=old_identity,
+            recorded_at=recorded_at,
+        )
+    )
+    catalog_key = DurableStateKey(scope=catalog.CATALOG_SCOPE, entity_id=_digest(root))
+    store.compare_and_set(
+        DurableStateWriteRequest(
+            key=catalog_key,
+            schema_ref=catalog.CATALOG_SCHEMA,
+            expected_revision=0,
+            payload={
+                "root": str(root),
+                "evidence_root": str(scoped),
+                "name": "原有项目",
+                "directory_identity": old_identity,
+                "first_seen_at": recorded_at.isoformat(),
+                "last_seen_at": recorded_at.isoformat(),
+            },
+            recorded_at=recorded_at,
+        )
+    )
+    binding_before = store.read(binding_key)
+    row = catalog.discover_projects(evidence)[0]
+    if platform == "linux":
+        assert row["availability"] == "unavailable"
+        assert row["error"] == "project_directory_identity_changed"
+        with pytest.raises(ValueError, match="identity_changed"):
+            catalog.register_project(store, root, scoped)
+    else:
+        assert row["availability"] == "available"
+        assert row["directory_identity"] == actual
+        assert row["name"] == "原有项目"
+        catalog.register_project(store, root, scoped, source="workbench")
+        assert store.read(catalog_key).payload["directory_identity"] == actual
+        assert catalog.discover_projects(evidence)[0]["availability"] == "available"
+    # Discovery is read-only; registration updates the catalog without rebinding
+    # the old authority record or moving its original recording timestamp.
+    assert store.read(binding_key) == binding_before
 
 
 def test_concurrent_clients_preserve_name_first_seen_and_all_evidence_locations(tmp_path):

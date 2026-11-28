@@ -24,7 +24,11 @@ from chem_compute_core.durable_state import (
     DurableStateWriteStatus,
 )
 
-from chem_compute_ops.project_identity import bind_project_directory
+from chem_compute_ops.project_identity import (
+    bind_project_directory,
+    directory_identity,
+    directory_identity_matches,
+)
 
 CATALOG_SCOPE = "workbench_project_catalog"
 CATALOG_SCHEMA = "chem_compute.workbench.project_catalog.v1"
@@ -74,7 +78,10 @@ def register_project(
         current = store.read(key)
         previous = current.payload if current else {}
         if previous and (
-            previous.get("root") != str(root) or previous.get("directory_identity") != identity
+            previous.get("root") != str(root)
+            or not directory_identity_matches(
+                identity, previous.get("directory_identity"), current.recorded_at
+            )
         ):
             raise ValueError("catalog_project_directory_identity_changed")
         last_seen = max(now.isoformat(), str(previous.get("last_seen_at") or ""))
@@ -214,6 +221,7 @@ def _discover_store(
     diagnostics: list[dict[str, str]],
 ) -> None:
     bindings: dict[str, dict[str, Any]] = {}
+    binding_times: dict[str, datetime] = {}
     for record in _records(store, _IDENTITY_SCOPE):
         payload = record.payload
         raw = payload.get("project_root")
@@ -227,6 +235,7 @@ def _discover_store(
         if record.key.entity_id != _root_digest(root):
             continue
         bindings[str(root)] = dict(payload)
+        binding_times[str(root)] = record.recorded_at
     legacy: dict[str, tuple[Path, str, str, str]] = {}
     for record in _records(store, _TASK_SCOPE):
         full = record.payload.get("record") or record.payload
@@ -268,6 +277,7 @@ def _discover_store(
             "root": root_string,
             "evidence_root": str(pointer),
             "directory_identity": binding,
+            "directory_identity_recorded_at": binding_times[root_string],
             "last_seen_at": seen,
             "evidence_source": evidence_source,
         }
@@ -287,6 +297,7 @@ def _discover_store(
             "root": root_string,
             "evidence_root": str(pointer),
             "directory_identity": bindings.get(root_string),
+            "directory_identity_recorded_at": binding_times.get(root_string),
             "last_seen_at": seen,
             "evidence_source": evidence_source,
         }
@@ -311,6 +322,7 @@ def _discover_store(
         if record.key.entity_id != _root_digest(root):
             continue
         payload["directory_identity"] = bindings.get(str(root)) or payload.get("directory_identity")
+        payload["directory_identity_recorded_at"] = binding_times.get(str(root)) or record.recorded_at
         row = _project_row(payload, "catalog", scoped_evidence or evidence, diagnostics)
         if row is None:
             continue
@@ -383,15 +395,20 @@ def _public_row(
     error = _path_error(root)
     if error is None:
         try:
-            info = root.stat()
+            actual = directory_identity(root)
         except FileNotFoundError:
             error = "project_directory_missing"
         except OSError:
             error = "project_directory_unavailable"
         else:
-            actual = {"project_root": str(root), "device": info.st_dev, "inode": info.st_ino}
-            if binding is not None and binding != actual:
+            if binding is not None and not directory_identity_matches(
+                actual, binding, payload.get("directory_identity_recorded_at")
+            ):
                 error = "project_directory_identity_changed"
+            elif binding is not None:
+                # Mount using this process's device number, without rewriting
+                # the authority binding or the identity of historical runs.
+                binding = actual
     if error is None and _path_error(pointer) is not None:
         error = "project_evidence_directory_unavailable"
     return {

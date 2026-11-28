@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
 from chem_compute_ops.project_file_store import ProjectFileError, ProjectFileStore
-from chem_compute_ops.project_identity import bind_project_directory
+from chem_compute_ops.project_identity import bind_project_directory, directory_identity
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
+
+from chem_compute_ops import project_identity
 
 
 def _digest(value: str | bytes) -> str:
@@ -475,7 +477,11 @@ def test_legacy_file_history_reopens_and_preserves_checkpoints_and_cas(files):
     changed = files.save("notes.txt", {"content": "changed", "base_sha256": saved["hash"]})
     key = files._key("notes.txt")
     record = files.durable_store.read(key)
-    legacy = {key: value for key, value in record.payload.items() if key != "root_identity"}
+    legacy = {
+        key: value
+        for key, value in record.payload.items()
+        if key not in {"root_identity", "root_directory_identity"}
+    }
     receipt = files.durable_store.compare_and_set(
         DurableStateWriteRequest(
             key=record.key,
@@ -502,6 +508,79 @@ def test_legacy_file_history_reopens_and_preserves_checkpoints_and_cas(files):
     assert reopened.list_checkpoints("notes.txt") == [checkpoint]
 
 
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+@pytest.mark.parametrize("identity_format", ["legacy_pair", "early_without_identity"])
+def test_file_history_and_checkpoints_survive_macos_remount_without_rebinding(
+    files, monkeypatch, platform, identity_format
+):
+    actual = directory_identity(files.root)
+    if "birthtime_ns" not in actual:
+        pytest.skip("legacy remount recovery requires filesystem creation-time evidence")
+    monkeypatch.setattr(project_identity.sys, "platform", platform)
+    bind_project_directory(files.root, files.durable_store)
+    saved = files.save("notes.txt", {"content": "original"})
+    checkpoint = files.create_checkpoint("notes.txt")
+    changed = files.save("notes.txt", {"content": "changed", "base_sha256": saved["hash"]})
+    binding_key = DurableStateKey(
+        scope="project_directory_identity", entity_id=files.project_identity
+    )
+    binding = files.durable_store.read(binding_key)
+    old_identity = {
+        key: value for key, value in actual.items() if key != "birthtime_ns"
+    }
+    old_identity["device"] -= 1
+    files.durable_store.compare_and_set(
+        DurableStateWriteRequest(
+            key=binding_key,
+            schema_ref=binding.schema_ref,
+            expected_revision=binding.revision,
+            payload=old_identity,
+            recorded_at=datetime.now(UTC),
+        )
+    )
+    binding_before = files.durable_store.read(binding_key)
+    record = files.durable_store.read(files._key("notes.txt"))
+    legacy = dict(record.payload)
+    legacy.pop("root_directory_identity", None)
+    if identity_format == "legacy_pair":
+        legacy["root_identity"] = [old_identity["device"], old_identity["inode"]]
+    else:
+        legacy.pop("root_identity")
+    files.durable_store.compare_and_set(
+        DurableStateWriteRequest(
+            key=record.key,
+            schema_ref=record.schema_ref,
+            expected_revision=record.revision,
+            payload=legacy,
+            recorded_at=datetime.now(UTC),
+        )
+    )
+    history_before = files.durable_store.read(record.key)
+    reopened = _store(files.root, files.evidence_root)
+    if platform == "linux":
+        with pytest.raises(ProjectFileError, match="file_revision_identity_mismatch"):
+            reopened.list_revisions("notes.txt")
+        return
+    assert reopened.list_checkpoints("notes.txt") == [checkpoint]
+    assert reopened.list_revisions("notes.txt") == legacy["revisions"]
+    assert reopened.durable_store.read(record.key) == history_before
+    assert reopened.durable_store.read(binding_key) == binding_before
+    with pytest.raises(ProjectFileError, match="file_revision_conflict"):
+        reopened.save("notes.txt", {"content": "stale draft", "base_sha256": saved["hash"]})
+    assert (files.root / "notes.txt").read_text() == "changed"
+    restored = reopened.restore_checkpoint(
+        "notes.txt", checkpoint["id"], base_sha256=changed["hash"]
+    )
+    assert restored["recording_status"] == "recorded"
+    assert (files.root / "notes.txt").read_text() == "original"
+    current = reopened.durable_store.read(record.key)
+    assert current.payload["revisions"][:-1] == legacy["revisions"]
+    assert current.payload["root_identity"] == list(reopened._root_identity)
+    assert current.payload["root_directory_identity"] == actual
+    assert reopened.list_checkpoints("notes.txt") == [checkpoint]
+    assert reopened.durable_store.read(binding_key) == binding_before
+
+
 def test_legacy_pending_write_reconciles_with_the_same_directory_binding(files, monkeypatch):
     bind_project_directory(files.root, files.durable_store)
 
@@ -515,6 +594,7 @@ def test_legacy_pending_write_reconciles_with_the_same_directory_binding(files, 
     intent_path = files.directory / "intents" / (saved["revision_id"] + ".json")
     operation = json.loads(intent_path.read_text())
     del operation["root_identity"]
+    operation.pop("root_directory_identity", None)
     files._journal(operation)
     reopened = _store(files.root, files.evidence_root)
     assert reopened.reconcile()[0]["recording_status"] == "recorded"
@@ -533,7 +613,11 @@ def test_legacy_history_requires_the_existing_matching_directory_binding(files, 
             key=key,
             schema_ref=record.schema_ref,
             expected_revision=record.revision,
-            payload={key: value for key, value in record.payload.items() if key != "root_identity"},
+            payload={
+                key: value
+                for key, value in record.payload.items()
+                if key not in {"root_identity", "root_directory_identity"}
+            },
             recorded_at=datetime.now(UTC),
         )
     )
