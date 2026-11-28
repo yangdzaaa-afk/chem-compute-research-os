@@ -361,6 +361,14 @@ from chem_compute_core.monitor_trend import (
     evaluate_stall,
     warning_fingerprint,
 )
+from chem_compute_core.monotonic_checkpoint import (
+    MONOTONIC_CHECKPOINT_CONTRACT_VERSION,
+    MonotonicCheckpointAppendReceipt,
+    MonotonicCheckpointAppendRequest,
+    MonotonicCheckpointAppendStatus,
+    MonotonicCheckpointRecord,
+    MonotonicCheckpointStorePort,
+)
 from chem_compute_core.noop_runner import (
     ComputeRunRegistryEntry,
     NoOpRunner,
@@ -706,6 +714,7 @@ __all__ = [
     "MONITOR_PROGRESS_MAX_ITEM_BYTES",
     "MONITOR_SNAPSHOT_CONTRACT_VERSION",
     "MONITOR_TREND_CONTRACT_VERSION",
+    "MONOTONIC_CHECKPOINT_CONTRACT_VERSION",
     "PRODUCTION_ISOLATION_ATTESTATION_CONTRACT_VERSION",
     "PRODUCTION_ISOLATION_VERIFICATION_CONTRACT_VERSION",
     "PROVENANCE_STORE_CONTRACT_VERSION",
@@ -893,6 +902,11 @@ __all__ = [
     "MonitorSourceObservation",
     "MonitorSourceStatus",
     "MonitorWarningClass",
+    "MonotonicCheckpointAppendReceipt",
+    "MonotonicCheckpointAppendRequest",
+    "MonotonicCheckpointAppendStatus",
+    "MonotonicCheckpointRecord",
+    "MonotonicCheckpointStorePort",
     "NegativeResultKind",
     "NegativeResultPackage",
     "NextStageHandoff",

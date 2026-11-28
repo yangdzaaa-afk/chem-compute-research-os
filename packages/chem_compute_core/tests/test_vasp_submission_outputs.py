@@ -133,6 +133,7 @@ def outputs_case(submission_case, monkeypatch, tmp_path):
         assert kwargs["checked_request"] == case.request
 
     monkeypatch.setattr(factory, "_select_project_submission_runtime", select)
+    monkeypatch.setattr(factory, "_catalog_authority_store", lambda _settings: object())
     monkeypatch.setattr(factory, "OpenSshRemoteCommandExecutor", lambda *a: case.executor)
     monkeypatch.setattr(
         case.outputs,
@@ -595,6 +596,7 @@ factory._resolve_project_submission_authority=lambda *a,**kw:authority
 def select(**kw):
     assert kw['checked_request'].model_dump(mode='json')==data['request']
 factory._select_project_submission_runtime=select
+factory._catalog_authority_store=lambda _settings:object()
 class Executor:
     transport_profile=profile
     calls=[]

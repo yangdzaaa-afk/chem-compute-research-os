@@ -86,6 +86,11 @@ from chem_compute_ops.postgresql_campaign_ledger import (
     campaign_ledger_postgresql_migrations,
 )
 from chem_compute_ops.postgresql_metadata_store import PostgresqlMetadataStoreAdapter
+from chem_compute_ops.postgresql_monotonic_checkpoint import (
+    MonotonicCheckpointAuthorityError,
+    PostgresqlMonotonicCheckpointStore,
+    postgresql_monotonic_checkpoint_migration,
+)
 from chem_compute_ops.production_isolation_identity import (
     PRODUCTION_ISOLATION_IDENTITY_VERSION,
     Ed25519ProductionIsolationSigningIdentity,
@@ -243,6 +248,7 @@ __all__ = [
     "LocalArtifactStoreAdapter",
     "LocalExecutionReadinessPackageModel",
     "LocalFakeRunner",
+    "MonotonicCheckpointAuthorityError",
     "NatsJetStreamEventBus",
     "NatsLifecycleConsumerProfile",
     "NatsLifecycleEventConsumer",
@@ -259,6 +265,7 @@ __all__ = [
     "PersistentTaskAuthorityIntegrityError",
     "PostgresqlCampaignLedgerAdapter",
     "PostgresqlMetadataStoreAdapter",
+    "PostgresqlMonotonicCheckpointStore",
     "ProductionIsolationSigningIdentity",
     "ProductionSubmissionStagingAttemptV1",
     "ProductionSubmissionStagingContextV1",
@@ -332,6 +339,7 @@ __all__ = [
     "figure_capability_registry",
     "merge_workbench_projection",
     "plan_recovery_admission_events",
+    "postgresql_monotonic_checkpoint_migration",
     "read_local_metadata_record",
     "rebuild_project_projection_from_authority",
     "reconstruct_durable_recovery_state",
