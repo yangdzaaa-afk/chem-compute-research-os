@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import ClassVar
 
+from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.project_engine import NativeProjectEngine, project_source, resource_blockers
 from chem_compute_core.runtime_support import quote_linux
 
@@ -161,7 +163,30 @@ class VaspProjectEngine(NativeProjectEngine):
         from chem_compute_vasp.oszicar_electronic import parse_oszicar_electronic_history
 
         texts = {item["name"]: item.get("text", "") for item in logs}
-        history = parse_oszicar_electronic_history(texts.get("OSZICAR", ""))
+        oszicar = next((item for item in logs if item.get("name") == "OSZICAR"), {})
+        history = {"status": "unavailable", "reason": "oszicar_not_observed"}
+        if oszicar.get("status") == "observed":
+            text = texts.get("OSZICAR", "")
+            if not text:
+                history["reason"] = "oszicar_empty"
+            elif oszicar.get("truncated"):
+                history["reason"] = "oszicar_tail_requires_complete_header"
+            else:
+                # The source-bound parser accepts verified artifacts, not raw
+                # text. Materialize only this bounded observation temporarily;
+                # an empty/partial log must never prevent the log view itself.
+                data = text.encode("utf-8")
+                parent = arguments.get("evidence_root") or os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT")
+                with TemporaryDirectory(prefix="vasp-log-observation-", dir=parent) as directory:
+                    path = Path(directory) / "OSZICAR"
+                    path.write_bytes(data)
+                    artifact = ArtifactReceipt(artifact_id="workbench-oszicar-observation",
+                        uri=str(path), sha256=hashlib.sha256(data).hexdigest(), byte_size=len(data),
+                        media_type="text/plain", role="observation")
+                    try:
+                        history = parse_oszicar_electronic_history(artifact)
+                    except ValueError as exc:
+                        history = {"status": "unavailable", "reason": str(exc)}
         return {"status": "observed", "percentage": None, "electronic_history": history,
                 "source_files": [{key: item[key] for key in ("name", "tail_sha256", "mtime_ns", "truncated") if key in item} for item in logs],
                 "observed_incar": incar_values(texts.get("OUTCAR", ""))}

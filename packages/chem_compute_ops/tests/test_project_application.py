@@ -273,6 +273,36 @@ def test_large_native_log_frame_uses_bounded_snapshot_without_display_truncation
     assert result["logs"][0]["status"] == "missing"
 
 
+def test_vasp_logs_survive_empty_progress_and_reach_authority_and_listing(application):
+    from chem_compute_ops.project_task_store import save_task_event
+    from chem_compute_vasp.project_engine import VaspProjectEngine
+
+    app, runtime, root, evidence = application
+    args = {**app.configuration, "engine": "vasp", "task_id": "vasp-log",
+            "remote_workdir": "/fixture/project/vasp-log", "workdir": str(root / "03_计算/vasp-log")}
+    save_task_event(args, action="submit", result={"status": "submitted", "job_id": "123"})
+    text = "OUTCAR real diagnostic line\n" * 1500
+    logs = [{"name": "OSZICAR", "status": "observed", "text": "", "truncated": False},
+            {"name": "OUTCAR", "status": "observed", "text": text, "truncated": True},
+            {"name": "vasp.out", "status": "missing"}, {"name": "vasp.err", "status": "missing"}]
+    runtime.observe = lambda arguments, names: {
+        "status": "unknown", "scheduler_terminal_confirmed": False,
+        "blockers": ["scheduler_submission_identity_not_bound"], "logs": logs,
+        "observed_at": "2026-11-28T02:00:00+00:00"}
+    app.engines["vasp"] = VaspProjectEngine(runtime)
+    result = app.call("logs", {"task_id": "vasp-log"})
+    assert result["status"] == "unknown" and result["event_id"]
+    assert result["progress"]["electronic_history"] == {
+        "status": "unavailable", "reason": "oszicar_empty"}
+    task = next(task for task in app.call("tasks", {"view": "full"})["tasks"]
+                if task["task_id"] == "vasp-log")
+    assert len(task["logs"]["text"]) > 1000
+    assert text in task["logs"]["text"]
+    assert task["logs"]["source"] == "remote_file_tail"
+    assert task["logs"]["files"] == logs
+    assert not list(evidence.glob("vasp-log-observation-*"))
+
+
 def test_submit_uses_existing_stage_and_daily_reservation_once(application):
     app, runtime, _root, _ = application
     lease = authorization_create_project_lease({**app.configuration, "lease_id": "lease.test.native",
