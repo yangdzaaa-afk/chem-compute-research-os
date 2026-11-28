@@ -337,6 +337,34 @@ def test_organize_is_exposed_by_existing_task_tool(project):
     assert not list(Path(args["project_root"]).iterdir())
 
 
+def test_layout_inventory_separates_data_access_from_recorded_exceptions(project, tmp_path):
+    from project_layout_migration import inventory
+
+    root = tmp_path / "layout-project"
+    root.mkdir()
+    (root / "README.md").write_text("required project overview")
+    old = root / "历史研究树" / "论文脚本" / "版本01" / "deep"
+    old.mkdir(parents=True)
+    (old / "analyze.py").write_text("print('kept')")
+
+    pending = inventory(root)
+    assert pending["data_access_status"] == "complete"
+    assert pending["layout_policy_status"] == "pending"
+    assert pending["unassigned"] == ["README.md", "历史研究树"]
+    assert pending["deep_directories"]
+
+    retained = inventory(
+        root,
+        retained_root_files=["README.md"],
+        retained_directories=["历史研究树"],
+    )
+    assert retained["data_access_status"] == "complete"
+    assert retained["layout_policy_status"] == "exception_recorded"
+    assert retained["retained_exceptions"] == ["README.md", "历史研究树"]
+    assert retained["unassigned"] == []
+    assert retained["deep_directories"] == []
+
+
 def test_monitor_rebinding_keeps_snapshot_event_delivery_and_ack_keys(project, monkeypatch):
     _, args, _ = project
     import monitor_storage

@@ -2,9 +2,9 @@ const PROJECTION_SCHEMA_VERSION = "chem_compute.ops.research_workbench.v1";
 
 const statusLabels = {
   ok: "已返回",
-  completed: "已完成", failed: "失败", cancelled: "已取消", preliminary: "初步结果", pending: "等待计算",
+  completed: "已完成", analyzed: "解析完成", failed: "失败", cancelled: "已取消", preliminary: "初步结果", pending: "等待计算",
   qualified: "已通过检查", running: "进行中", waiting: "等待输入", submitted: "已提交",
-  collected: "已收回", planned: "已规划", blocked: "受阻", review: "需复核", unknown: "状态未知",
+  collected: "已收回", planned: "已规划", blocked: "受阻", review: "需复核", unknown: "未确认",
 };
 const resultStateLabels = {
   unavailable: "结果不可用", running_observation: "运行中观察", observed: "已有输出待核查",
@@ -82,6 +82,31 @@ function escapeHtml(value) {
 }
 function statusLabel(status) { return statusLabels[status] || status || "未标注"; }
 
+const diagnosticLabels = {
+  scheduler_submission_identity_not_bound: "调度身份待绑定",
+  scheduler_evidence_missing: "调度器证据缺失",
+  authorization_resource_scope_missing: "资源范围未确认",
+  remote_root_not_configured: "远端根目录未配置",
+  task_record_missing: "历史任务记录待迁移",
+  vasp_not_converged: "几何收敛未通过",
+  vasp_electronic_not_converged: "电子自洽未通过",
+  ionic_convergence_not_proven: "离子收敛尚未证明",
+  reference_state_required: "缺少参考态",
+  method_profile_required: "缺少方法配置",
+};
+function diagnosticLabel(value) {
+  const text = String(value || "");
+  return diagnosticLabels[text] || text.replaceAll("_", " ");
+}
+function taskAttentionReason(task) {
+  const codes = [...(task.blockers || []), ...(task.warnings || []), ...(task.stages || []).flatMap(stage => [...(stage.blockers || []), ...(stage.warnings || [])])];
+  const unique = [...new Set(codes.map(diagnosticLabel).filter(Boolean))];
+  if (unique.length) return unique.slice(0, 2).join("、");
+  if (task.status === "unknown") return "等待来源确认";
+  if (task.status === "review") return "结果需复核";
+  return "";
+}
+
 function projectionStateLabel(stateValue, stale = false) {
   if (stale) return "投影已过期";
   return ({ live: "实时投影", stale: "投影已过期", demo: "演示数据", unavailable: "投影不可用", unspecified: "状态未声明" })[stateValue] || "状态未声明";
@@ -125,27 +150,40 @@ function renderProjectionNotices() {
   const diagnosticDetails = (basis.diagnostic_details || []).slice(0, 8).map(item => {
     const severity = severityLabels[item.severity] || item.severity || "诊断";
     const scope = scopeLabels[item.scope] || item.scope || "来源";
-    const source = [item.task_id, item.stage_id, item.source_id].filter(Boolean).join("/");
-    const identity = [item.diagnostic_id, source].filter(Boolean).join(" · ");
-    return `${severity}/${scope}${identity ? ` [${identity}]` : ""}: ${item.message || item.code || "未命名诊断"}`;
+    const message = item.message || diagnosticLabel(item.code || item.diagnostic_id || "未命名诊断");
+    return `${severity} · ${scope}：${message}`;
   });
   byId("qualification-basis").textContent = [
     basis.summary,
     ...diagnosticDetails,
     ...(basis.missing_checks || []),
   ].filter(Boolean).join(" ") || "资格依据尚未声明";
+  const sourceLabels = {
+    "workbench.projection": "工作台任务记录",
+    "campaign_queue_observation": "队列观察",
+    collected: "集群结果收集",
+    local_import: "本地结果导入",
+  };
+  const stageLabels = {
+    execution_requested: "已请求执行",
+    submitted: "已提交",
+    running: "运行中",
+    collected: "文件已收回",
+    analyzed: "解析完成",
+    qualified: "已完成资格评估",
+  };
   const stageFacts = [
-    `来源：${stage.source_mode || "unknown"}`,
-    `阶段：${stage.stage || "unknown"}`,
-    `attempt：${stage.attempt_id || "未记录"}`,
-    `scheduler：${stage.scheduler_accepted === true ? "accepted" : "未确认"}`,
-    `process：${stage.process_started === true ? "started" : "未启动"}`,
-    `output：${stage.output_collected === true ? "collected" : "未收集"}`,
-    `parser：${stage.output_parsed === true ? "parsed" : "未解析"}`,
-    `science：${stage.scientific_qualification_passed === true ? "passed" : "未通过"}`,
-    `claim：${stage.claim_release_allowed === true ? "allowed" : "blocked"}`,
+    `来源：${sourceLabels[stage.source_mode] || "未声明"}`,
+    `阶段：${stageLabels[stage.stage] || "未声明"}`,
+    `执行记录：${stage.attempt_id ? "已记录" : "未记录"}`,
+    `调度器：${stage.scheduler_accepted === true ? "已接受" : "未确认"}`,
+    `进程：${stage.process_started === true ? "已启动" : "未启动"}`,
+    `输出文件：${stage.output_collected === true ? "已收回" : "未收回"}`,
+    `解析：${stage.output_parsed === true ? "已解析" : "未解析"}`,
+    `科学资格：${stage.scientific_qualification_passed === true ? "已通过" : "待核查"}`,
+    `发布状态：${stage.claim_release_allowed === true ? "允许" : "未开放"}`,
   ];
-  if (stage.blockers?.length) stageFacts.push(`阻塞：${stage.blockers.join("、")}`);
+  if (stage.blockers?.length) stageFacts.push(`需处理：${stage.blockers.map(diagnosticLabel).join("、")}`);
   if (emptyProjection) stageFacts.push("空列表不代表健康或完成");
   byId("stage-details").textContent = stageFacts.join(" · ");
 }
@@ -187,13 +225,17 @@ function renderTasks() {
     list.innerHTML = '<p class="empty-state">暂时没有任务</p>';
     return;
   }
-  list.innerHTML = state.projection.tasks.map(task => `
+  list.innerHTML = state.projection.tasks.map(task => {
+    const reason = taskAttentionReason(task);
+    return `
     <button class="task-item ${task.task_id === state.selectedTask ? "active" : ""} ${state.expandedTasks.has(task.task_id) ? "expanded" : ""}" data-task="${escapeHtml(task.task_id)}" aria-expanded="${state.expandedTasks.has(task.task_id)}" type="button">
       <span class="task-line"><strong>${escapeHtml(task.title)}</strong><span>${escapeHtml(statusLabel(task.status))}${task.needs_attention ? " · 需关注" : ""}</span></span>
+      ${reason ? `<span class="task-reason">${escapeHtml(reason)}</span>` : ""}
       <span class="stage-list">${task.stages.map(stage => {
         return `<span class="stage" data-status="${escapeHtml(stage.status)}"><span>${escapeHtml(stage.label)}</span><span class="stage-status">${escapeHtml(statusLabel(stage.status))}</span><span>${stage.completed}/${stage.total || "-"}</span></span>`;
       }).join("")}</span>
-    </button>`).join("");
+    </button>`;
+  }).join("");
   list.querySelectorAll(".task-item").forEach(button => {
     button.addEventListener("click", () => {
       if (state.selectedTask !== button.dataset.task) {
@@ -446,7 +488,21 @@ function renderScientificFigures() {
     card.querySelector("h3").textContent = figure.title;
     card.querySelector(".badge").textContent = `${figure.series.length} 组数据`;
     card.querySelector(".figure-chart").setAttribute("aria-label", figure.title);
-    card.querySelector("figcaption").innerHTML = `${escapeHtml(figure.version_note || "")} · ${escapeHtml(figure.data_note || "")}${figure.source_ref ? ` · 图源 ${escapeHtml(figure.source_ref.ref_id)}` : ""}<span class="figure-point-source"></span>${outputSourcesHtml(figure)}`;
+    const title = String(figure.title || "");
+    const shortNote = /E\(sigma|E\(σ/.test(title) ? "E(sigma→0) · 单独列示"
+      : /计算能量/.test(title) ? "TOTEN（计算能量）· 结果观察"
+      : /电子自由能/.test(title) ? "离子步 F · 电子自由能观察"
+      : /汇总 d E/.test(title) ? "离子步汇总 dE · 原始汇总值"
+      : /最大活动力/.test(title) ? "活动自由度最大力 · 几何收敛核查口径"
+      : /最大笛卡尔力/.test(title) ? "全原子最大力 · 含固定原子"
+      : /电子自洽/.test(title) ? "电子自洽能量 · SCF 观察"
+      : "结果观察 · 科学资格需核查";
+    const originLabel = ({ collected: "集群结果收集", local_import: "本地导入" })[figure.output_origin] || "来源未声明";
+    const outputNames = Object.keys(figure.output_identity || {});
+    const parseLabel = figure.parser_contract ? `解析：${figure.parser_contract}` : figure.analysis_id ? "解析：已关联分析记录" : "解析记录：未关联";
+    const binding = `来源：${originLabel} · 已绑定输出文件 ${outputNames.length} 个（${outputNames.join("、") || "未提供"}） · ${parseLabel}`;
+    const detail = [binding, figure.version_note, figure.data_note, figure.source_ref ? `图源 ${figure.source_ref.ref_id}` : ""].filter(Boolean).join("\n");
+    card.querySelector("figcaption").innerHTML = `<span class="figure-summary">${escapeHtml(shortNote)}</span><details class="figure-source"><summary>图表说明与来源</summary><p>${escapeHtml(detail)}</p></details><span class="figure-point-source"></span>${outputSourcesHtml(figure)}`;
     gallery.appendChild(card);
   }
 
@@ -660,7 +716,8 @@ function projectEndpoint(path, projectId = state.projectId) {
 }
 
 function renderProjects() {
-  byId("project-navigation").hidden = state.reportMode || !state.projects.length;
+  const embedded = typeof document !== "undefined" && document.body?.classList.contains("embedded-results");
+  byId("project-navigation").hidden = embedded || state.reportMode || !state.projects.length;
   byId("project-list").innerHTML = state.projects.map((project, index) => {
     const summary = project.status === "unavailable" ? "暂时无法读取"
       : project.empty ? "暂无任务或结果（不是健康证明）"
@@ -753,6 +810,7 @@ async function loadProjection({ serviceMode = state.serviceMode, projectId = sta
 }
 
 async function connectWorkbench() {
+  if (typeof URLSearchParams !== "undefined" && new URLSearchParams(window.location.search).get("api_base") === "/") document.body.classList.add("embedded-results");
   const reportElement = byId("workbench-report-data");
   if (reportElement) {
     // A snapshot must never probe a service or fall back to illustrative data.

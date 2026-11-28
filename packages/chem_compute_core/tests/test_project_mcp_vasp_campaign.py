@@ -2574,9 +2574,17 @@ def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_shared
     from servers import vasp_remote_audit
 
-    source = "/home/gengzi/yzw/vasp/projects/run"
+    configured_root = "/home/cluster-y/vasp/projects"
+    source = configured_root + "/run"
+    monkeypatch.setenv("CHEM_REMOTE_PROJECT_ROOTS", json.dumps({"yzw-cluster": configured_root}))
+    monkeypatch.setattr(
+        chem_mcp_shared,
+        "REMOTE_TARGET_ALIASES",
+        {"default": "zwyang", "remote-cluster": "zwyang", "zwyang": "zwyang", "yzw-cluster": "yzw-cluster"},
+    )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         vasp_remote_audit,
@@ -2598,7 +2606,7 @@ def test_vasp_remote_snapshot_command_has_fixed_readlink_root_guard(
     assert "remote_path_root_escape" in command
     assert 'tr "[:lower:]" "[:upper:]"' in command
     assert "__CHEM_FILE_META__|$f.tail|$tail_size|present|$tail_sha256" in command
-    assert "'/home/gengzi/yzw'" in command
+    assert f"'{configured_root}'" in command
     assert f"'{source}'" in command
 
 

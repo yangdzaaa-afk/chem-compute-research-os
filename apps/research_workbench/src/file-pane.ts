@@ -21,9 +21,12 @@ import { WorkbenchApi, errorText } from "./api";
 
 class ProjectFileBrowserModel extends FilterFileBrowserModel {
   readonly directoryLoaded = new Signal<this, void>(this);
+  protectionWarnings: Array<{ code?: string; task_id?: string; event_id?: string }> = [];
 
   protected handleContents(contents: Contents.IModel): void {
     super.handleContents(contents);
+    const warnings = (contents as Contents.IModel & { protection_warnings?: ProjectFileBrowserModel["protectionWarnings"] }).protection_warnings;
+    this.protectionWarnings = Array.isArray(warnings) ? warnings : [];
     this.directoryLoaded.emit();
   }
 }
@@ -160,7 +163,7 @@ export class FilePane {
     retryDirectory.textContent = "重新读取目录";
     retryDirectory.addEventListener("click", () => void this.perform(() => model.cd(".")));
     browser.directoryStatus.node.append(directoryMessage, retryDirectory);
-    const directoryState = (state: "loading" | "error" | "empty" | "ready", message: string) => {
+    const directoryState = (state: "loading" | "error" | "empty" | "ready" | "warning", message: string) => {
       browser.directoryStatus.node.dataset.state = state;
       directoryMessage.textContent = message;
       browser.directoryStatus.setHidden(state === "ready");
@@ -176,7 +179,13 @@ export class FilePane {
     };
     model.directoryLoaded.connect(() => {
       const empty = model.items().next().done;
-      directoryState(empty ? "empty" : "ready", empty ? "此目录暂无文件。可新建文件、文件夹或上传。" : "");
+      const warnings = model.protectionWarnings;
+      if (warnings.length) {
+        const targets = warnings.slice(0, 3).map(item => `${item.task_id || "任务"}/${item.event_id || "事件"}`);
+        directoryState("warning", `目录已打开。${warnings.length} 条旧任务记录待迁移：${targets.join("、")}${warnings.length > targets.length ? " 等" : ""}。为保护历史输入，当前项目文件暂设为只读。`);
+      } else {
+        directoryState(empty ? "empty" : "ready", empty ? "此目录暂无文件。可新建文件、文件夹或上传。" : "");
+      }
     });
     model.connectionFailure.connect((_sender, error) => {
       directoryState("error", `文件目录读取失败：${errorText(error)}`);

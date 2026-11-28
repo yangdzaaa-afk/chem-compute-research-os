@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -630,6 +631,51 @@ def test_project_operation_result_writes_safe_task_and_energy_figure(tmp_path: P
     ):
         assert forbidden not in serialized
     assert any(item["type"] == "warning" for item in projection.raw_results)
+
+
+def test_vasp_result_distinguishes_import_parse_convergence_forces_and_energy_kind(tmp_path: Path) -> None:
+    path = record_project_operation_result(
+        project_root=tmp_path,
+        task_id="imported-relax",
+        engine="vasp",
+        action="analyze",
+        result={
+            "status": "analyzed",
+            "output_origin": "local_import",
+            "output_parsed": True,
+            "parser_contract": "vasp.output.real_directory.v2",
+            "output_identity": {
+                "OUTCAR": {"sha256": "a" * 64, "bytes": 3000},
+                "OSZICAR": {"sha256": "b" * 64, "bytes": 500},
+            },
+            "analysis_result": {
+                "energy_ev": -167.1,
+                "max_force_ev_per_ang": 0.8,
+                "outcar_summary": {
+                    "total_energy_ev": -167.1,
+                    "energy_sigma0_ev": -167.0,
+                    "reached_required_accuracy": False,
+                    "nelm_reached": False,
+                    "max_force_ev_per_ang": 0.8,
+                    "active_max_force_ev_per_ang": 0.22,
+                },
+            },
+        },
+    )
+    projection = ResearchWorkbenchProjection.model_validate_json(path.read_text(encoding="utf-8"))
+    task = projection.tasks[0]
+    note = task.stages[0].result_note
+    assert task.status == "analyzed"
+    assert note is not None
+    assert "来源：本地导入；已绑定输出文件：2 个。" in note.findings
+    assert "解析：成功（vasp.output.real_directory.v2）。" in note.findings
+    assert "OUTCAR 几何精度标志：未出现。" in note.findings
+    assert "全原子最大力（含固定原子）：0.8 eV/Å。" in note.findings
+    assert "活动自由度最大力（几何收敛核查用）：0.22 eV/Å。" in note.findings
+    by_title = {figure.title.rsplit(" · ", 1)[-1]: figure for figure in projection.figures}
+    assert by_title["计算能量"].data_note.startswith("VASP OUTCAR TOTEN")
+    assert by_title["E(sigma→0)"].series[0].points[0].y == -167.0
+    assert by_title["计算能量"].parser_contract == "vasp.output.real_directory.v2"
 
 
 def test_project_operation_updates_merge_tasks_and_repeat_by_stable_ids(tmp_path: Path) -> None:

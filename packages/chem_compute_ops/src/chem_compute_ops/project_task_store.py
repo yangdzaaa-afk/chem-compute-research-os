@@ -2907,6 +2907,8 @@ def project_task_tools(executor, *, facade=None):
                     }, "required": ["source", "destination", "reason"], "additionalProperties": False}},
                     "legacy_record_paths": {"type": "array", "items": {"type": "string"}},
                     "reference_files": {"type": "array", "items": {"type": "string"}, "description": "Current manifests/links to rebind. Original text is retained in the migration record; historical evidence is unchanged."},
+                    "retained_root_files": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Necessary root files kept in place and reported as a layout exception."},
+                    "retained_directories": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Historical or required directories kept in place and reported separately from data access."},
                     "remote_layout_moves": {"type": "array", "items": {"type": "object", "properties": {
                         "source": {"type": "string"}, "destination": {"type": "string"},
                         "reason": {"type": "string", "minLength": 1},

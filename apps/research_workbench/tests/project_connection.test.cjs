@@ -170,8 +170,8 @@ test("qualification ceiling labels keep internal and publication boundaries dist
   assert.equal(elements.get("qualification-ceiling").textContent, "仅限内部审查，不能直接对外发布");
   assert.match(elements.get("qualification-basis").textContent, /资格依据不完整/);
   assert.match(elements.get("qualification-basis").textContent, /统计采样尚未评估/);
-  assert.match(elements.get("qualification-basis").textContent, /wb\.0123456789abcdef01234567/);
-  assert.match(elements.get("qualification-basis").textContent, /vasp:task-1\/stage\.analyze\/run\.1/);
+  assert.doesNotMatch(elements.get("qualification-basis").textContent, /wb\.0123456789abcdef01234567/);
+  assert.doesNotMatch(elements.get("qualification-basis").textContent, /vasp:task-1\/stage\.analyze\/run\.1/);
   assert.match(elements.get("qualification-basis").textContent, /核对方法适用性/);
   view.qualification_ceiling = "publication_ready";
   context.renderProjectionNotices();

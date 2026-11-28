@@ -114,6 +114,147 @@ def test_protection_snapshot_replays_history_once_and_retains_old_input_paths(ap
     assert len(history_reads) == 2
 
 
+def test_protection_snapshot_imports_hash_checked_legacy_event_from_task_directory(application, monkeypatch):
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    import chem_compute_ops.project_application as app_module
+    import chem_compute_ops.project_task_store as task_store
+    import chem_compute_ops.task_record_migration as migration
+    from chem_compute_ops.project_task_store import (
+        _task_authority_key,
+        latest_task,
+        save_task_event,
+    )
+
+    app, _runtime, root, _evidence = application
+    bundle = root / "03_计算" / "legacy-bundle"
+    bundle.mkdir(parents=True)
+    (bundle / "INCAR").write_text("ENCUT = 400\n")
+    arguments = {**app.configuration, "task_id": "legacy-event", "local_bundle_dir": str(bundle)}
+    save_task_event(
+        arguments,
+        action="prepare",
+        result={
+            "status": "prepared",
+            "input_identity": {"INCAR": {"sha256": "a" * 64, "bytes": 12}},
+        },
+    )
+    current = latest_task(arguments)
+    assert current is not None
+    legacy = deepcopy(current)
+    legacy["event_id"] = "c" * 32
+    legacy["recorded_at_ns"] -= 1
+    legacy["context"] = {**legacy["context"], "local_bundle_dir": str(bundle)}
+    task_directory = Path(app.authority_context["evidence_root"]) / "daily-tasks" / "legacy-event"
+    task_directory.mkdir(parents=True, exist_ok=True)
+    legacy_path = task_directory / f"{legacy['recorded_at_ns']:020d}-{legacy['event_id']}.json"
+    legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
+
+    compact_event = task_event(current, legacy)
+    calls = 0
+
+    def history(_key):
+        nonlocal calls
+        calls += 1
+        return [SimpleNamespace(payload=compact_event)] if calls == 1 else []
+
+    migration_calls = []
+    import_task_events = migration.import_task_events
+    def migration_spy(*args, **kwargs):
+        try:
+            result = import_task_events(*args, **kwargs)
+        except Exception as exc:
+            migration_calls.append(type(exc).__name__ + ":" + str(exc))
+            raise
+        migration_calls.append(result)
+        return result
+    monkeypatch.setattr(migration, "import_task_events", migration_spy)
+    monkeypatch.setattr(app.durable_store, "read_history", history)
+    monkeypatch.setattr(app_module, "_task_authority_store", lambda *_args, **_kwargs: app.durable_store)
+    monkeypatch.setattr(task_store, "_task_authority_store", lambda *_args, **_kwargs: app.durable_store)
+    monkeypatch.setattr(
+        app_module,
+        "read_task_authority_scope",
+        lambda *_args, **_kwargs: [{"payload": {"task_id": "legacy-event", "record": {**current, "input_identity": {}}}}],
+    )
+
+    snapshot = app.protection_snapshot()
+
+    assert migration_calls, (calls, legacy_path, app.authority_context)
+    assert snapshot("03_计算/legacy-bundle")
+    assert snapshot("03_计算/legacy-bundle/INCAR")
+    assert calls >= 2
+    assert legacy_path.is_file()
+    from chem_compute_core.durable_state import DurableStateKey
+    authority_key = _task_authority_key(arguments)
+    imported = app.durable_store.read(
+        DurableStateKey(scope="daily_task_legacy_event", entity_id=authority_key.entity_id + ":" + legacy["event_id"])
+    )
+    assert imported is not None
+    from chem_compute_ops.project_task_store import read_task_record
+
+    reference = f"chem-task://{legacy['project_root_sha256']}/legacy-event/{legacy['event_id']}"
+    assert read_task_record(reference, arguments)["event_id"] == legacy["event_id"]
+
+
+def test_missing_legacy_event_keeps_listing_readable_and_reports_exact_task_event(application, monkeypatch):
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    import chem_compute_ops.project_application as app_module
+    from chem_compute_ops.project_task_store import latest_task, save_task_event
+
+    app, _runtime, root, _evidence = application
+    bundle = root / "03_计算" / "uncertain-bundle"
+    bundle.mkdir(parents=True)
+    arguments = {**app.configuration, "task_id": "missing-event", "local_bundle_dir": str(bundle)}
+    save_task_event(
+        arguments,
+        action="prepare",
+        result={"status": "prepared", "input_identity": {"INCAR": {"sha256": "a" * 64, "bytes": 1}}},
+    )
+    current = latest_task(arguments)
+    assert current is not None
+    missing_id = "d" * 32
+    previous = deepcopy(current)
+    previous["event_id"] = missing_id
+    previous["recorded_at_ns"] -= 1
+    event = task_event(current, previous)
+    calls = 0
+
+    def history(_key):
+        nonlocal calls
+        calls += 1
+        return [SimpleNamespace(payload=event)] if calls == 1 else []
+
+    monkeypatch.setattr(app.durable_store, "read_history", history)
+    monkeypatch.setattr(
+        app_module,
+        "read_task_authority_scope",
+        lambda *_args, **_kwargs: [{"payload": {"task_id": "missing-event", "record": {**current, "input_identity": {}}}}],
+    )
+    snapshot = app.protection_snapshot()
+    assert snapshot("") is True
+    assert snapshot("03_计算/uncertain-bundle") is True
+    assert snapshot.protection_warnings == [
+        {"code": "task_record_missing", "task_id": "missing-event", "event_id": missing_id}
+    ]
+    calls = 0
+    from chem_compute_ops.project_file_store import ProjectFileStore
+
+    files = ProjectFileStore(
+        root,
+        Path(app.authority_context["evidence_root"]),
+        durable_store=app.durable_store,
+        is_protected=app.is_protected,
+        protection_snapshot=app.protection_snapshot,
+    )
+    listing = files.get("")
+    assert listing["writable"] is False
+    assert listing["protection_warnings"] == snapshot.protection_warnings
+
+
 def test_native_workbench_never_runs_controlled_without_its_existing_gates(application):
     app, _, root, _ = application
     result = prepare_gaussian(app, execution_mode="controlled")

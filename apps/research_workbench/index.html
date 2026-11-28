@@ -32,11 +32,17 @@
 
       <main class="main-content">
         <header class="topbar">
-          <div>
+          <div class="topbar-title">
             <p class="eyebrow">RESEARCH WORKSPACE</p>
             <h1 id="workspace-title">科研工作区</h1>
           </div>
-          <div class="topbar-status"><span class="status-dot"></span><span id="projection-state">状态未声明</span><span id="result-state">结果状态未声明</span><span id="updated-at">等待数据</span><small id="data-source">等待数据</small><small id="stage-details">来源/阶段尚未声明</small><small>结果用途：<span id="qualification-ceiling">尚待核查</span></small><small id="result-explanation">结果边界尚未声明</small><small id="qualification-basis">资格依据尚未声明</small></div>
+          <div class="topbar-status" aria-label="工作区状态">
+            <div class="status-primary"><span class="status-dot"></span><strong id="projection-state">状态未声明</strong><span id="result-state">结果状态未声明</span><time id="updated-at">等待数据</time></div>
+            <small id="data-source">等待数据</small>
+            <details class="stage-source"><summary>执行与解析阶段</summary><small id="stage-details">阶段尚未声明</small></details>
+            <div class="qualification-summary"><span>科学用途</span><strong id="qualification-ceiling">尚待核查</strong></div>
+            <details class="status-detail"><summary>状态说明与诊断</summary><p id="result-explanation">结果边界尚未声明</p><p id="qualification-basis">资格依据尚未声明</p></details>
+          </div>
         </header>
 
         <section class="overview-grid" aria-label="工作区摘要">

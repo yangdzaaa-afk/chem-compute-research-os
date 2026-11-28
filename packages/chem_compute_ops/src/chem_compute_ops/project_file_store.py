@@ -135,6 +135,9 @@ class ProjectFileStore:
             requested_format=format,
             protection_checker=protection_checker,
         )
+        warnings = getattr(protection_checker, "protection_warnings", [])
+        if content and warnings:
+            model["protection_warnings"] = list(warnings)
         if model["type"] == "directory":
             if not content:
                 manifest = self._directory_manifest(relative)

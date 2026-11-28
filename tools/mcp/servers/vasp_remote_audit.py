@@ -36,6 +36,7 @@ from chem_mcp_shared import (
     project_transport_receipt,
     quote_linux,
     quote_linux_args,
+    remote_project_root_for_target,
     remote_read_path_blocker,
 )
 from chem_mcp_shared import run_remote_snapshot_process as shared_run_remote_snapshot_process
@@ -125,7 +126,7 @@ def run_remote_compute_task_audit(
             "files": snapshot["files"],
             "execution": snapshot["execution"],
         }
-        if (section := result["sections"].get("vibration")) and (name := section.get("source_name")):
+        if (section := (result.get("sections") or {}).get("vibration")) and (name := section.get("source_name")):
             section["source"] = remote_join(source_workdir, "vib", name)
         return result
 
@@ -477,7 +478,29 @@ def fetch_remote_vasp_files(
     remote_root: str | None = None,
 ) -> JsonDict:
     # Prefer the caller's project root; fall back to the global configuration.
-    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
+    effective_root = (remote_root or "").strip() or configured_root
+    if not effective_root:
+        return project_remote_snapshot_transport(
+            {
+                "status": "BLOCK",
+                "failure_class": "remote_read_policy",
+                "blockers": [root_error or "remote_root_not_configured"],
+                "source_workdir": source_workdir,
+                "configuration_hint": "Set CHEM_REMOTE_PROJECT_ROOTS for this target or pass remote_root.",
+            },
+            source_workdir=source_workdir,
+            target=target,
+            destination=destination,
+            marker=RemotePathProbeMarker(
+                status=TransportPathStatus.FAILED,
+                resolved_path=None,
+                failure_class=root_error or "remote_root_not_configured",
+            ),
+            materialized=False,
+            logical_name="vasp_snapshot_workdir",
+            limitations=("target_root_not_configured",),
+        )
     blocker = remote_read_path_blocker(source_workdir, remote_root=effective_root)
     if blocker:
         return project_remote_snapshot_transport(

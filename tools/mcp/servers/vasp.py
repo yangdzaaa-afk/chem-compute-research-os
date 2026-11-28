@@ -141,6 +141,7 @@ from chem_mcp_shared import (
     quote_linux,
     quote_linux_args,
     read_audit_text,
+    remote_project_root_for_target,
     remote_python_functions,
     run_local_vaspkit,
     run_remote_process,
@@ -8229,7 +8230,19 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     remote_path = PurePosixPath(workdir)
-    remote_root_value = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
+    remote_root_value = optional_string(arguments.get("remote_root")) or configured_root
+    if not remote_root_value:
+        return {
+            "status": "blocked",
+            "backend": "remote",
+            "target": target,
+            "profile_target": target,
+            "workdir": workdir,
+            "blockers": [root_error or "remote_root_not_configured"],
+            "configuration_hint": "Set CHEM_REMOTE_PROJECT_ROOTS for this target or pass remote_root.",
+            "can_promote_to_success": False,
+        }
     remote_root = PurePosixPath(remote_root_value)
     if (
         not remote_path.is_absolute()

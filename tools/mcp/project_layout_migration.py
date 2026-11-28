@@ -46,15 +46,19 @@ def mapped_document(value, mappings):
     return mapped_path(value, mappings)
 
 
-def inventory(root):
+def inventory(root, *, retained_root_files=(), retained_directories=()):
     root = Path(root).resolve()
+    retained_files = {str(name) for name in retained_root_files}
+    retained_dirs = {str(name) for name in retained_directories}
+    if any(not name or name in {".", ".."} or "/" in name or "\\" in name for name in retained_files | retained_dirs):
+        raise ValueError("layout_retained_exception_name_invalid")
     files = size = 0
     deep, misplaced = [], []
     for parent, dirs, names in os.walk(root, followlinks=False):
         rel = Path(parent).relative_to(root)
         # The recycle bin is retained, never rediscovered as project input.
         dirs[:] = [d for d in dirs if d not in {"回收站", ".git", ".serena"} and not d.startswith("._")]
-        if len(rel.parts) > 3:
+        if len(rel.parts) > 3 and (not rel.parts or rel.parts[0] not in retained_dirs):
             deep.append(str(rel))
         for name in names:
             if name.startswith("._"):
@@ -64,11 +68,18 @@ def inventory(root):
                 files += 1
                 size += path.stat().st_size
     for path in root.iterdir():
-        if path.name not in {*LOCAL_DIRECTORIES, "00_项目概览.md", "AGENTS.md", ".git", ".serena"} and not path.name.startswith("._"):
+        if path.name not in {*LOCAL_DIRECTORIES, "00_项目概览.md", "AGENTS.md", ".git", ".serena"} \
+                and path.name not in retained_files and path.name not in retained_dirs \
+                and not path.name.startswith("._"):
             misplaced.append(path.name)
+    root_names = {item.name for item in root.iterdir()}
+    retained = sorted((retained_files | retained_dirs) & root_names)
     return {"files": files, "bytes": size, "deep_directories": deep,
             "unassigned": sorted(misplaced),
-            "missing_directories": [d for d in LOCAL_DIRECTORIES if not (root / d).is_dir()]}
+            "missing_directories": [d for d in LOCAL_DIRECTORIES if not (root / d).is_dir()],
+            "retained_exceptions": retained,
+            "data_access_status": "complete",
+            "layout_policy_status": "exception_recorded" if retained and not misplaced and not deep else "compliant" if not misplaced and not deep else "pending"}
 
 
 def tree_identity(path):
@@ -473,20 +484,27 @@ def organize_remote_project(arguments, executor, *, inventory_pass=False):
                 raise ValueError("migration_state_conflict")
     if not inventory_pass and any(item.get("state") == "inventoried" for item in state["moves"]):
         return organize_remote_project(arguments, executor, inventory_pass=True)
+    retained = json.dumps({
+        "root_files": list(arguments.get("retained_root_files") or []),
+        "directories": list(arguments.get("retained_directories") or []),
+    }, ensure_ascii=True, separators=(",", ":"))
     scan = "\n".join([
-        "python3 - " + quote_linux(root) + " <<'PY'",
+        "python3 - " + quote_linux(root) + " " + quote_linux(retained) + " <<'PY'",
         "import json,os,sys",
         "from pathlib import Path",
-        "root=Path(sys.argv[1]); deep=[]; files=0; size=0",
+        "root=Path(sys.argv[1]); policy=json.loads(sys.argv[2]); retained=set(policy['root_files'])|set(policy['directories']); keep=set(policy['directories']); deep=[]; files=0; size=0",
         "for parent,dirs,names in os.walk(root,followlinks=False):",
         " rel=Path(parent).relative_to(root)",
-        " if len(rel.parts)>3: deep.append(str(rel))",
+        " if len(rel.parts)>3 and (not rel.parts or rel.parts[0] not in keep): deep.append(str(rel))",
         " for name in names:",
         "  p=Path(parent)/name",
         "  if not p.is_symlink(): files+=1; size+=p.stat().st_size",
-        "allowed={'calculations','analyses','exports'}",
-        "print(json.dumps({'unassigned':sorted(p.name for p in root.iterdir() if p.name not in allowed),",
-        " 'deep_directories':deep,'files':files,'bytes':size,'missing_directories':sorted(n for n in allowed if not (root/n).is_dir())}))",
+        "required={'calculations','analyses','exports'}; allowed=required|retained",
+        "unassigned=sorted(p.name for p in root.iterdir() if p.name not in allowed)",
+        "print(json.dumps({'unassigned':unassigned,",
+        " 'deep_directories':deep,'files':files,'bytes':size,'missing_directories':sorted(n for n in required if not (root/n).is_dir()),",
+        " 'retained_exceptions':sorted(retained & {p.name for p in root.iterdir()}),'data_access_status':'complete',",
+        " 'layout_policy_status':'exception_recorded' if retained and not deep and not unassigned else 'compliant' if not deep and not unassigned else 'pending'}))",
         "PY",
     ])
     scanned = executor(target=arguments["target"], remote_command="bash -lc " + quote_linux(scan),
@@ -497,6 +515,8 @@ def organize_remote_project(arguments, executor, *, inventory_pass=False):
         observed.get(field) for field in ("unassigned", "deep_directories", "missing_directories"))
     return {"status": "organized" if complete else "migration_pending", "moves": state["moves"],
             "inventory": observed, "inventory_status": scanned.get("status"),
+            "data_access_status": observed.get("data_access_status") if observed else "unavailable",
+            "layout_policy_status": observed.get("layout_policy_status") if observed else "unavailable",
             "takeover_complete": complete, "migration_ref": "chem-layout://" + key.entity_id}
 
 
@@ -507,8 +527,10 @@ def organize_project(arguments, executor=None):
     root = Path(arguments["project_root"]).resolve()
     if arguments.get("remote_layout_moves"):
         return organize_remote_project(arguments, executor)
+    retained_files = arguments.get("retained_root_files") or []
+    retained_dirs = arguments.get("retained_directories") or []
     if arguments.get("execute") is not True:
-        return {"status": "planned", "inventory": inventory(root), "moves": _plan(arguments)}
+        return {"status": "planned", "inventory": inventory(root, retained_root_files=retained_files, retained_directories=retained_dirs), "moves": _plan(arguments)}
     context = configured_authorization_context(arguments)
     lock = Path(context["evidence_root"]) / "layout-migration"
     with project_file_lock(lock):
@@ -608,9 +630,10 @@ def organize_project(arguments, executor=None):
                 move["state"] = "done"
         checkpoint()
         update_overview(arguments)
-        after = inventory(root)
+        after = inventory(root, retained_root_files=retained_files, retained_directories=retained_dirs)
         complete = not (after["deep_directories"] or after["unassigned"] or any(m["state"] != "done" for m in state["moves"]))
         return {"status": "organized" if complete else "migration_pending", "moves": state["moves"],
                 "imported_records": state.get("imported_records", []),
                 "inventory": after, "migration_ref": "chem-layout://" + key.entity_id,
-                "takeover_complete": complete, "side_effects_executed": True}
+                "takeover_complete": complete, "data_access_status": after["data_access_status"],
+                "layout_policy_status": after["layout_policy_status"], "side_effects_executed": True}

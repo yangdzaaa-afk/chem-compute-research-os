@@ -252,7 +252,7 @@ def test_remote_cluster_profile_accepts_explicit_target_and_root_without_global_
 
 
 def test_remote_project_roots_are_resolved_per_target_for_profiles_and_reads(
-    monkeypatch: Any,
+    monkeypatch: Any, tmp_path: Path,
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     import chem_mcp_server
@@ -328,6 +328,31 @@ def test_remote_project_roots_are_resolved_per_target_for_profiles_and_reads(
     assert calls
     assert "'/home/gengzi/yzw'" in calls[0]["remote_command"]
 
+    local_directory = tmp_path / "download"
+    local_directory.mkdir()
+    transfer_destination = local_directory / "OUTCAR"
+    transfer_calls: list[dict[str, Any]] = []
+
+    def resolve_transfer(_target: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        transfer_calls.append({"path": path, **kwargs})
+        return {"status": "completed", "path": path}
+
+    def transfer(**kwargs: Any) -> dict[str, Any]:
+        Path(kwargs["expected_outputs"][0]).write_text("collected", encoding="utf-8")
+        return {"status": "completed"}
+
+    monkeypatch.setattr(chem_mcp_server, "resolve_remote_transfer_source", resolve_transfer)
+    monkeypatch.setattr(chem_mcp_server, "run_process", transfer)
+    downloaded = chem_mcp_server.remote_transfer_get({
+        "target": "yzw-cluster",
+        "remote_path": "/home/gengzi/yzw/vasp/run/OUTCAR",
+        "local_path": str(transfer_destination),
+        "allowed_local_root": str(local_directory),
+    })
+    assert downloaded["status"] == "completed", downloaded
+    assert transfer_calls[0]["remote_root"] == roots["yzw-cluster"]
+    assert transfer_destination.read_text(encoding="utf-8") == "collected"
+
 
 def test_remote_project_root_mapping_rejects_bad_configuration(monkeypatch: Any) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
@@ -345,6 +370,66 @@ def test_remote_project_root_mapping_rejects_bad_configuration(monkeypatch: Any)
 
     assert root is None
     assert error == "remote_project_roots_invalid"
+
+
+def test_remote_mutation_admission_uses_the_selected_targets_project_root(monkeypatch: Any) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setenv(
+        "CHEM_REMOTE_PROJECT_ROOTS",
+        json.dumps({"mapped-cluster": "/scratch/chem-project"}),
+    )
+    monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "validate_authorization_ticket_scope",
+        lambda **_kwargs: {"status": "authorized", "mode": "fixture"},
+    )
+
+    blocked, authorization = chem_mcp_server.admit_remote_mutation(
+        {"backend": "remote", "authorization_ticket_path": "/tmp/ticket.yaml"},
+        action="remote_run_shell",
+        command_candidate="remote_run_shell fixture",
+        target="mapped-cluster",
+        remote_paths=["/scratch/chem-project/relax-01"],
+        timeout_seconds=60,
+        side_effect_level="P3_remote_shell",
+    )
+
+    assert blocked is None
+    assert authorization["status"] == "authorized"
+
+
+def test_remote_read_probe_uses_the_selected_targets_project_root(
+    monkeypatch: Any,
+) -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server
+
+    monkeypatch.setenv(
+        "CHEM_REMOTE_PROJECT_ROOTS",
+        json.dumps({"mapped-cluster": "/scratch/chem-project"}),
+    )
+    monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "")
+    calls: list[dict[str, Any]] = []
+
+    def run_remote(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"status": "completed"}
+
+    monkeypatch.setattr(chem_mcp_server, "run_remote_process", run_remote)
+    result = chem_mcp_server.remote_run_command(
+        {
+            "target": "mapped-cluster",
+            "executable": "hostname",
+            "workdir": "/scratch/chem-project/relax-01",
+        }
+    )
+
+    assert result["status"] == "completed"
+    assert calls[0]["target"] == "mapped-cluster"
+    assert "'/scratch/chem-project'" in calls[0]["remote_command"]
 
 
 def test_local_command_path_falls_back_from_stale_windows_audit(

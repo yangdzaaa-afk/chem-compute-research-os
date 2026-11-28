@@ -6,6 +6,7 @@ project implementation. Host adapters supply engine ports at composition time.
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -31,6 +32,9 @@ from chem_compute_ops.project_task_store import (
     read_task_authority_scope,
     read_task_record,
     task_integrations_scope,
+)
+from chem_compute_ops.project_task_store import (
+    task_directory as task_directory_for_event,
 )
 from chem_compute_ops.task_record_storage import EVENT_SCHEMA, apply_record_changes
 
@@ -334,6 +338,40 @@ class ProjectApplication:
         continue through ``is_protected`` and therefore read fresh authority.
         """
         protected: set[tuple[Path, bool]] = set()
+        unresolved_events: list[dict[str, str]] = []
+
+        def recover_legacy_event(values, event_id):
+            """Import an archived event on first read, keeping browsing usable.
+
+            Older installations may have compact authority rows whose source
+            event was left in the external evidence tree.  Resolve that file
+            by its immutable event id/hash and use the existing idempotent
+            migration path; an unrelated missing event must not hide the
+            entire project directory.
+            """
+            from chem_compute_ops.task_record_migration import import_task_events
+
+            evidence_root = Path(self.authority_context["evidence_root"])
+            if not evidence_root.is_dir():
+                return None
+            try:
+                task_directory, _project = task_directory_for_event(values)
+            except (OSError, ValueError):
+                return None
+            if task_directory.is_symlink() or not task_directory.is_dir() or not task_directory.is_relative_to(evidence_root):
+                return None
+            candidates = sorted(task_directory.glob(f"*-{event_id}.json"))
+            for candidate in candidates:
+                try:
+                    result = import_task_events(values, [candidate])
+                    if result.get("events"):
+                        return read_task_record(
+                            f"chem-task://{_task_authority_key(values).entity_id.replace(':', '/')}/{event_id}",
+                            values,
+                        )
+                except (OSError, ValueError, KeyError, json.JSONDecodeError):
+                    continue
+            return None
 
         def remember(value):
             record = value.get("record", value)
@@ -374,16 +412,43 @@ class ProjectApplication:
                         previous_event_id = event.get("previous_event_id")
                         if not reconstructed and previous_event_id and previous_event_id != event.get("event_id"):
                             reference = "chem-task://" + key.entity_id.replace(":", "/") + "/" + previous_event_id
-                            reconstructed = read_task_record(reference, self.configuration)
+                            try:
+                                reconstructed = read_task_record(reference, self.configuration)
+                            except ValueError as exc:
+                                if str(exc) != "task_record_missing":
+                                    raise
+                                recovered = recover_legacy_event(values, previous_event_id)
+                                if recovered is not None:
+                                    reconstructed = recovered
+                                else:
+                                    protected.add((self.project_root, True))
+                                    unresolved_events.append({"task_id": str(task_id), "event_id": str(previous_event_id)})
                         reconstructed = apply_record_changes(reconstructed, event["changes"])
                     elif isinstance(event.get("record"), dict):
                         reconstructed = event["record"]
                     elif event.get("event_id"):
                         reference = "chem-task://" + key.entity_id.replace(":", "/") + "/" + event["event_id"]
-                        reconstructed = read_task_record(reference, self.configuration)
+                        try:
+                            reconstructed = read_task_record(reference, self.configuration)
+                        except ValueError as exc:
+                            if str(exc) != "task_record_missing":
+                                raise
+                            recovered = recover_legacy_event(values, event["event_id"])
+                            if recovered is not None:
+                                reconstructed = recovered
+                            else:
+                                protected.add((self.project_root, True))
+                                unresolved_events.append({"task_id": str(task_id), "event_id": str(event["event_id"])})
                     remember(reconstructed)
                 if not isinstance(payload.get("record"), dict):
-                    current = latest_task(values)
+                    try:
+                        current = latest_task(values)
+                    except ValueError as exc:
+                        if str(exc) != "task_record_missing":
+                            raise
+                        current = None
+                        protected.add((self.project_root, True))
+                        unresolved_events.append({"task_id": str(task_id), "event_id": str(payload.get("event_id") or "未记录")})
                     if current:
                         remember(current)
 
@@ -400,4 +465,14 @@ class ProjectApplication:
                 for source, subtree in protected
             )
 
+        check.protection_warnings = [
+            {
+                "code": "task_record_missing",
+                "task_id": task_id,
+                "event_id": event_id,
+            }
+            for task_id, event_id in sorted(
+                { (item["task_id"], item["event_id"]) for item in unresolved_events }
+            )
+        ]
         return check

@@ -11430,6 +11430,7 @@ def test_compute_router_daily_profile_exposes_only_daily_tools(monkeypatch) -> N
     monkeypatch.setenv("CHEM_COMPUTE_TOOL_PROFILE", "daily")
     daily = server.build_tools("compute")
     assert set(daily) == set(server.DAILY_COMPUTE_TOOL_NAMES)
+    assert "chem_compute_project_rebuild_projection" in daily
     monkeypatch.setenv("CHEM_COMPUTE_TOOL_PROFILE", "full")
     full = server.build_tools("compute")
     assert set(daily) < set(full)

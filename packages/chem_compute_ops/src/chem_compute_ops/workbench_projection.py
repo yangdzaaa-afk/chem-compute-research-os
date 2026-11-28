@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
 from chem_compute_core.stage_response import stage_response_from_payload
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -167,6 +167,7 @@ class WorkbenchFigure(BaseModel):
     analysis_input_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_identity: dict[str, dict[str, Any]] = Field(default_factory=dict)
     output_origin: str | None = None
+    parser_contract: str | None = None
     figure_id: str = Field(min_length=1)
     figure_type: str = Field(min_length=1)
     chart_type: str = Field(min_length=1)
@@ -787,11 +788,47 @@ def _operation_projection_update(
         )
     if result_note is not None:
         result_note.calculation_id = calculation_id
+        if safe_action == "analyze" and safe_engine == "vasp":
+            origin_labels = {"collected": "集群结果收集", "local_import": "本地导入"}
+            origin = origin_labels.get(result.get("output_origin"), "来源未声明")
+            identity = result.get("output_identity")
+            file_names = sorted(
+                name for name in identity
+                if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+            ) if isinstance(identity, Mapping) else []
+            result_note.findings.insert(0, f"来源：{origin}；已绑定输出文件：{len(file_names)} 个。")
+            parser_contract = result.get("parser_contract")
+            if result.get("output_parsed") is True and isinstance(parser_contract, str):
+                result_note.findings.insert(1, f"解析：成功（{parser_contract}）。")
+            elif result.get("output_parsed") is not True:
+                result_note.findings.insert(1, "解析：尚未确认。")
+            analysis = result.get("analysis_result")
+            analysis = analysis if isinstance(analysis, Mapping) else {}
+            outcar = analysis.get("outcar_summary")
+            outcar = outcar if isinstance(outcar, Mapping) else {}
+            if type(outcar.get("reached_required_accuracy")) is bool:
+                result_note.findings.append(
+                    "OUTCAR 几何精度标志：已出现。" if outcar["reached_required_accuracy"]
+                    else "OUTCAR 几何精度标志：未出现。"
+                )
+            if type(outcar.get("nelm_reached")) is bool:
+                result_note.findings.append(
+                    "电子自洽：达到 NELM 上限。" if outcar["nelm_reached"]
+                    else "电子自洽：未观察到达到 NELM 上限。"
+                )
+            forces = analysis.get("force_summary")
+            forces = forces if isinstance(forces, Mapping) else outcar
+            all_atom = forces.get("max_force_ev_per_ang", forces.get("selected_max_force_ev_per_ang"))
+            active = forces.get("active_max_force_ev_per_ang")
+            if isinstance(all_atom, (int, float)) and not isinstance(all_atom, bool) and math.isfinite(all_atom):
+                result_note.findings.append(f"全原子最大力（含固定原子）：{all_atom:.8g} eV/Å。")
+            if isinstance(active, (int, float)) and not isinstance(active, bool) and math.isfinite(active):
+                result_note.findings.append(f"活动自由度最大力（几何收敛核查用）：{active:.8g} eV/Å。")
     stage = WorkbenchStage(
         stage_id=stage_key,
         label=_action_label(safe_action),
         status=_stage_status(status),
-        completed=1 if status in {"ok", "completed", "collected", "submitted"} else 0,
+        completed=1 if status in {"ok", "completed", "collected", "submitted", "analyzed"} else 0,
         total=1,
         blockers=blockers,
         warnings=warnings,
@@ -1234,9 +1271,23 @@ def _numeric_figures(
         "last_scf_energy_hartree": ("SCF 总能量", "SCF 总能量", "Hartree", "custom_xy"),
         "diffusion_coefficient": ("扩散系数", "扩散系数", None, "custom_xy"),
     }
+    if engine.lower() == "vasp":
+        outcar_summary = analysis.get("outcar_summary")
+        energy_summary = analysis.get("energy_summary")
+        sigma0 = outcar_summary.get("energy_sigma0_ev") if isinstance(outcar_summary, Mapping) else None
+        if sigma0 is None and isinstance(energy_summary, Mapping):
+            sigma0 = energy_summary.get("energy_sigma0_ev")
+        if isinstance(sigma0, (int, float)) and not isinstance(sigma0, bool) and math.isfinite(sigma0):
+            candidates["energy_sigma0_ev"] = ("E(sigma→0)", "E(sigma→0)", "eV", "custom_xy")
     figures: list[WorkbenchFigure] = []
     for key, (title, y_label, unit, figure_type) in candidates.items():
         value = analysis.get(key)
+        if key == "energy_sigma0_ev":
+            outcar_summary = analysis.get("outcar_summary")
+            energy_summary = analysis.get("energy_summary")
+            value = outcar_summary.get(key) if isinstance(outcar_summary, Mapping) else None
+            if value is None and isinstance(energy_summary, Mapping):
+                value = energy_summary.get(key)
         if (
             not isinstance(value, (int, float))
             or isinstance(value, bool)
@@ -1264,7 +1315,15 @@ def _numeric_figures(
                 x_axis_label="任务操作",
                 y_axis_label=y_label,
                 y_axis_unit=unit,
-                data_note="计算结果观察值 暂不代表科学资格或论文结论",
+                data_note=(
+                    "VASP OUTCAR TOTEN（电子自由能 F）；E(sigma→0) 在单独图表列出，"
+                    "本值是结果观察，不代表科学资格或论文结论。"
+                    if engine.lower() == "vasp" and key == "energy_ev"
+                    else "VASP OUTCAR E(sigma→0)，与 TOTEN 分开显示；结果观察，不代表科学资格或论文结论。"
+                    if engine.lower() == "vasp" and key == "energy_sigma0_ev"
+                    else "计算结果观察值 暂不代表科学资格或论文结论"
+                ),
+                parser_contract=(result.get("parser_contract") if isinstance(result.get("parser_contract"), str) else None),
                 point_update="replace",
                 series=[
                     WorkbenchFigureSeries(
@@ -1357,7 +1416,7 @@ def _vasp_force_figures(
             return None
 
     note = (
-        "OUTCAR完整TOTAL-FORCE块的逐步力观察\uff08解析版本 chem.compute.vasp.outcar-force-history.v1\uff09\uff0c"
+        "OUTCAR完整TOTAL-FORCE块的逐步力观察（解析版本 chem.compute.vasp.outcar-force-history.v1）；"
         "不代表收敛合格、科学资格或论文结论\uff1b"
         "仅保留已完成力块的最大力\uff0c活动自由度最大力按解析器提供的约束摘要记录。"
         "缺失值留空\uff0c步号不递增或无效处断段\uff0c不排序、不补值、不自动判定失败。"
@@ -1547,7 +1606,7 @@ def _vasp_ionic_figures(result: Mapping[str, Any], *, task_id: str) -> list[Work
             return None
 
     note = (
-        "OSZICAR离子步观察\uff0c不代表收敛合格\uff1bF是电子自由能而非热化学自由能\uff0c"
+        "OSZICAR离子步观察；F是电子自由能，不是热化学自由能；"
         "汇总行d E保留原值、含义依计算模式\uff0c不能一概作为相邻离子能量差\uff0c"
         "也不是电子步dE或几何力阈值。缺失值留空\uff0c步号不递增或无效处断段\uff1b"
         "曲线非单调不自动判失败。"
@@ -2694,6 +2753,7 @@ def _project_status(value: Any) -> str:
         "inputs_recovered": "completed",
         "adopted": "completed",
         "observed": "completed",
+        "analyzed": "analyzed",
         "cancel_requested": "running",
         "completed": "completed",
         "collected": "collected",
@@ -3221,10 +3281,9 @@ def _versioned_id(item_id: str, calculation_id: str | None) -> str:
     return item_id + ".history." + hashlib.sha256(str(calculation_id).encode()).hexdigest()[:16]
 
 
-_V = TypeVar("_V", WorkbenchStructure, WorkbenchEnergyPoint, WorkbenchFigurePoint)
-
-
-def _merge_versioned(current: Sequence[_V], update: Sequence[_V], field_name: str) -> list[_V]:
+def _merge_versioned[T: (WorkbenchStructure, WorkbenchEnergyPoint, WorkbenchFigurePoint)](
+    current: Sequence[T], update: Sequence[T], field_name: str
+) -> list[T]:
     """Retain a displaced data version without assigning it the new identity."""
     by_id = {getattr(item, field_name): item for item in current}
     for item in update:

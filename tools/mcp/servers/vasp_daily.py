@@ -12,7 +12,12 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 from chem_compute_core.slurm_queue import validate_dependency
-from chem_mcp_shared import JsonDict, quote_linux, run_remote_process
+from chem_mcp_shared import (
+    JsonDict,
+    quote_linux,
+    remote_project_root_for_target,
+    run_remote_process,
+)
 from cluster_jobsub import (
     jobsub_generation_guard,
     plan_jobsub_submission,
@@ -359,7 +364,10 @@ def daily_vasp_submit(
         blockers.append(str(exc))
     target = str(arguments.get("target") or "").strip()
     workdir = str(arguments.get("workdir") or "")
-    root = str(arguments.get("remote_root") or os.environ.get("CHEM_REMOTE_PROJECT_ROOT") or "")
+    configured_root, root_error = remote_project_root_for_target(target or None, fallback_root=os.environ.get("CHEM_REMOTE_PROJECT_ROOT") or None)
+    root = str(arguments.get("remote_root") or configured_root or "")
+    if not root:
+        blockers.append(root_error or "remote_root_not_configured")
     resources = dict(arguments.get("resources") or {})
     whole_node = resources.get("whole_node") is True
     if "whole_node" in resources and type(resources["whole_node"]) is not bool:

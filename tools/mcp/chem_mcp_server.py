@@ -2827,6 +2827,7 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_project_cancel",
         "chem_compute_project_adjust_queue",
         "chem_compute_project_tasks",
+        "chem_compute_project_rebuild_projection",
         "chem_compute_real_run_record",
         "chem_compute_research_orchestrate",
         "chem_compute_research_continue",
@@ -6631,7 +6632,10 @@ def _project_facade_vasp_prepare(
                 **nested_preflight,
                 **arguments,
                 "workdir": remote_workdir,
-                "remote_root": arguments.get("remote_root") or REMOTE_PROJECT_ROOT,
+                "remote_root": arguments.get("remote_root") or remote_project_root_for_target(
+                    target,
+                    fallback_root=REMOTE_PROJECT_ROOT,
+                )[0],
                 "dry_run": True,
             },
             plan_only=True,
@@ -7072,7 +7076,7 @@ def _project_facade_vasp_prepare(
                     "target": target,
                     "workdir": remote_workdir,
                     "remote_root": optional_string(arguments.get("remote_root"))
-                    or REMOTE_PROJECT_ROOT,
+                    or remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)[0],
                     "profile": "vaspkit_default",
                     "write": True,
                     "project_lease_path": arguments.get("project_lease_path"),
@@ -7283,7 +7287,7 @@ def _project_facade_vasp_prepare(
                     "target": target,
                     "workdir": remote_workdir,
                     "remote_root": optional_string(arguments.get("remote_root"))
-                    or REMOTE_PROJECT_ROOT,
+                    or remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)[0],
                     "profile": "vaspkit_default",
                     "write": False,
                     "timeout_seconds": int(arguments.get("timeout_seconds") or 600),
@@ -14161,7 +14165,11 @@ def chem_compute_real_run_status(arguments: JsonDict) -> JsonDict:
             engine=engine,
             observation=observation,
             arguments=arguments,
-            remote_root=REMOTE_PROJECT_ROOT,
+            remote_root=optional_string(arguments.get("remote_root"))
+            or remote_project_root_for_target(
+                arguments.get("target"),
+                fallback_root=REMOTE_PROJECT_ROOT,
+            )[0],
             run_remote=run_remote_process,
         )
     return {
@@ -19620,7 +19628,7 @@ def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
     else:
         effective_target = requested_target or REMOTE_DEFAULT_TARGET
     explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(effective_target)
+    configured_root, root_error = remote_project_root_for_target(effective_target, fallback_root=REMOTE_PROJECT_ROOT)
     effective_root = explicit_root or configured_root or ""
     if explicit_root:
         root_error = None
@@ -19738,9 +19746,6 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
     workdir = optional_string(arguments.get("workdir"))
     if arguments.get("expected_outputs"):
         return remote_generic_probe_policy_denial("remote_probe_outputs_not_supported")
-    policy_block = remote_generic_probe_admission_block(workdir=workdir, argv=argv)
-    if policy_block:
-        return policy_block
     timeout_seconds = int(arguments.get("timeout_seconds") or 120)
     requested_target = optional_string(arguments.get("target"))
     if requested_target and (
@@ -19777,9 +19782,23 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
             "side_effects_executed": False,
             "can_promote_to_success": False,
         }
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    remote_root = optional_string(arguments.get("remote_root")) or configured_root
+    if workdir and not remote_root:
+        return remote_generic_probe_policy_denial(root_error or "remote_root_not_configured")
+    policy_block = remote_generic_probe_admission_block(
+        workdir=workdir,
+        argv=argv,
+        remote_root=remote_root,
+    )
+    if policy_block:
+        return policy_block
     side_effect_level = "P3_remote_probe"
     remote_command = (
-        build_guarded_remote_probe_command(workdir=workdir, argv=argv)
+        build_guarded_remote_probe_command(workdir=workdir, argv=argv, remote_root=remote_root or REMOTE_PROJECT_ROOT)
         if workdir
         else build_bounded_remote_probe_command(argv)
     )
@@ -20001,9 +20020,17 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
         )
     timeout_seconds = int(arguments.get("timeout_seconds") or 60)
     target = normalize_remote_target(optional_string(arguments.get("target")))
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    remote_root = optional_string(arguments.get("remote_root")) or configured_root
+    if not remote_root:
+        return remote_generic_probe_policy_denial(root_error or "remote_root_not_configured")
     policy_block = remote_generic_probe_admission_block(
         workdir=workdir,
         argv=list(probe_argv),
+        remote_root=remote_root,
     )
     if policy_block:
         return policy_block
@@ -20028,6 +20055,7 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
         remote_command=build_guarded_remote_probe_command(
             workdir=workdir,
             argv=list(probe_argv),
+            remote_root=remote_root,
         ),
         timeout_seconds=timeout_seconds,
         expected_outputs=[],
@@ -20061,10 +20089,15 @@ def admit_remote_mutation(
         namespace_blockers.append("authorization_remote_namespace_required")
     is_remote = str(arguments.get("backend") or "remote").strip().lower() != "local"
     if is_remote:
-        if not REMOTE_PROJECT_ROOT.strip():
-            namespace_blockers.append("remote_root_not_configured")
+        configured_root, root_error = remote_project_root_for_target(
+            target,
+            fallback_root=REMOTE_PROJECT_ROOT,
+        )
+        remote_root = optional_string(arguments.get("remote_root")) or configured_root
+        if not remote_root:
+            namespace_blockers.append(root_error or "remote_root_not_configured")
         for path in namespace_paths:
-            blocker = remote_read_path_blocker(path)
+            blocker = remote_read_path_blocker(path, remote_root=remote_root) if remote_root else None
             if blocker:
                 namespace_blockers.append(blocker)
     if namespace_blockers:
@@ -20185,12 +20218,15 @@ REMOTE_GENERIC_NO_ARGUMENT_PROBES = {
 
 
 def remote_generic_probe_admission_block(
-    *, workdir: str | None, argv: list[str]
+    *, workdir: str | None, argv: list[str], remote_root: str | None = None
 ) -> JsonDict | None:
     if not remote_generic_probe_argv_allowed(argv):
         return remote_generic_probe_policy_denial()
     if workdir:
-        path_blocker = remote_read_path_blocker(workdir)
+        path_blocker = remote_read_path_blocker(
+            workdir,
+            remote_root=remote_root or REMOTE_PROJECT_ROOT,
+        )
         if path_blocker:
             return remote_generic_probe_policy_denial(path_blocker)
     return None
@@ -20346,7 +20382,7 @@ def remote_task_layout_profile(arguments: JsonDict) -> JsonDict:
     engine = normalize_task_layout_engine(optional_string(arguments.get("engine")) or "all")
     target = optional_string(arguments.get("target"))
     explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(target)
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
     remote_root = explicit_root or configured_root or ""
     if root_error and not explicit_root:
         return {
@@ -20373,7 +20409,7 @@ def remote_task_path_plan(arguments: JsonDict) -> JsonDict:
     engine = normalize_task_layout_engine(str(arguments["engine"]))
     target = optional_string(arguments.get("target"))
     explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(target)
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
     remote_root = explicit_root or configured_root or ""
     if root_error and not explicit_root:
         return {
@@ -20480,11 +20516,17 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
             "side_effects_executed": False,
             "can_promote_to_success": False,
         }
-    if backend == "remote" and not optional_string(arguments.get("remote_root")):
+    target = normalize_remote_target(optional_string(arguments.get("target")))
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    ) if backend == "remote" else (None, None)
+    remote_root = optional_string(arguments.get("remote_root")) or configured_root
+    if backend == "remote" and not remote_root:
         return {
             "status": "BLOCK",
             "failure_class": "remote_namespace_required",
-            "blockers": ["remote_root_required_for_remote_materialization"],
+            "blockers": [root_error or "remote_root_required_for_remote_materialization"],
             "side_effects_executed": False,
             "can_promote_to_success": False,
         }
@@ -20493,10 +20535,9 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
         return layout
     plan = layout["plan"]
     directories = [*plan["directories"].values(), plan["workdir"]]
-    remote_root = str(arguments.get("remote_root") or REMOTE_PROJECT_ROOT)
+    remote_root = str(remote_root or "")
     timeout_seconds = int(arguments.get("timeout_seconds") or 120)
     resources = dict(arguments.get("resources") or {})
-    target = normalize_remote_target(optional_string(arguments.get("target")))
     expected_artifacts = []
     candidate = canonical_remote_mutation_command(
         "remote_task_materialize_dirs",
@@ -23448,9 +23489,20 @@ def gaussian_recovery_ledger_destination(arguments: JsonDict, *, backend: str) -
         raise ValueError("recovery_ledger_outside_project_or_evidence")
     if any(character in ledger_path for character in ("\\", "$", "~", "\n", "\r", "\x00")):
         raise ValueError("recovery_ledger_literal_posix_path_required")
-    if blocker := remote_read_path_blocker(ledger_path, remote_root=REMOTE_PROJECT_ROOT):
+    configured_root, root_error = remote_project_root_for_target(
+        arguments.get("target"),
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    if not configured_root:
+        raise ValueError(root_error or "remote_root_not_configured")
+    if blocker := remote_read_path_blocker(ledger_path, remote_root=configured_root):
         raise ValueError(blocker)
-    return {"status": "PASS", "backend": location, "ledger_path": ledger_path}
+    return {
+        "status": "PASS",
+        "backend": location,
+        "ledger_path": ledger_path,
+        "remote_root": configured_root,
+    }
 
 
 def gaussian_recovery_ledger_remote_operation(
@@ -23523,8 +23575,11 @@ def gaussian_recovery_ledger_preflight(
             if authorization.get("status") != "authorized" or not matching:
                 raise ValueError("recovery_ledger_outside_authorized_remote_scope")
             scope = max(matching, key=len)
+            configured_root = optional_string(destination.get("remote_root"))
+            if not configured_root:
+                raise ValueError("remote_root_not_configured")
             destination["scope_root"] = (
-                scope if remote_path_under(scope, REMOTE_PROJECT_ROOT) else REMOTE_PROJECT_ROOT
+                scope if remote_path_under(scope, configured_root) else configured_root
             )
             check = gaussian_recovery_ledger_remote_operation(
                 destination,
@@ -24331,7 +24386,7 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
     )
     target = normalize_remote_target(optional_string(arguments.get("target")))
     explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(target)
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
     remote_root = explicit_root or configured_root or ""
     if explicit_root:
         root_error = None
@@ -24619,7 +24674,12 @@ def _execute_remote_transfer_put(receipt: _RemoteTransferPutReceipt) -> JsonDict
     }
 
 
-def remote_transfer_reference_path(value: str, *, target: str) -> tuple[str | None, str | None]:
+def remote_transfer_reference_path(
+    value: str,
+    *,
+    target: str,
+    remote_root: str | None = None,
+) -> tuple[str | None, str | None]:
     text = value.strip()
     if re.match(r"^[A-Za-z]:[\\/]", text) or ":" not in text:
         return None, None
@@ -24628,15 +24688,22 @@ def remote_transfer_reference_path(value: str, *, target: str) -> tuple[str | No
         return None, "remote_transfer_target_mismatch"
     if not remote_path.startswith("/"):
         return None, "remote_path_outside_configured_root"
-    return remote_path, remote_read_path_blocker(remote_path)
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    effective_root = remote_root or configured_root
+    if not effective_root:
+        return None, root_error or "remote_root_not_configured"
+    return remote_path, remote_read_path_blocker(remote_path, remote_root=effective_root)
 
 
 def remote_transfer_reference_paths(
-    values: list[str], *, target: str
+    values: list[str], *, target: str, remote_root: str | None = None
 ) -> tuple[list[str], str | None]:
     paths: list[str] = []
     for value in values:
-        path, blocker = remote_transfer_reference_path(value, target=target)
+        path, blocker = remote_transfer_reference_path(value, target=target, remote_root=remote_root)
         if blocker:
             return [], blocker
         if path:
@@ -24644,7 +24711,9 @@ def remote_transfer_reference_paths(
     return paths, None
 
 
-def sftp_batch_remote_paths(batch_lines: list[str]) -> tuple[list[str], str | None]:
+def sftp_batch_remote_paths(
+    batch_lines: list[str], *, remote_root: str = REMOTE_PROJECT_ROOT
+) -> tuple[list[str], str | None]:
     remote_paths: list[str] = []
     no_path_commands = {"bye", "exit", "help", "lpwd", "progress", "pwd", "quit", "version", "?"}
     last_path_commands = {
@@ -24699,7 +24768,7 @@ def sftp_batch_remote_paths(batch_lines: list[str]) -> tuple[list[str], str | No
         else:
             return [], "sftp_batch_command_forbidden"
         for path in paths:
-            blocker = remote_read_path_blocker(path)
+            blocker = remote_read_path_blocker(path, remote_root=remote_root)
             if blocker:
                 return [], blocker
             remote_paths.append(path)
@@ -24737,7 +24806,21 @@ def resolve_remote_transfer_destination(
     timeout_seconds: int = 120,
     remote_root: str | None = None,
 ) -> JsonDict:
-    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    effective_root = (remote_root or "").strip() or configured_root
+    if not effective_root:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_read_policy",
+            "blockers": [root_error or "remote_root_not_configured"],
+            "target": target,
+            "requested_remote_path": path,
+            "configuration_hint": "Set CHEM_REMOTE_PROJECT_ROOTS for this target or pass remote_root.",
+            "can_promote_to_success": False,
+        }
     result = run_remote_process(
         target=target,
         remote_command=build_guarded_remote_transfer_destination_command(
@@ -24762,10 +24845,8 @@ def _prepare_authorized_stage_transfer(
     target = normalize_remote_target(optional_string(arguments.get("target")))
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
     requested_workdir = str(arguments["remote_workdir"])
-    transfer_root = (
-        optional_string(arguments.get("remote_root"))
-        or optional_string(authorization.get("remote_root"))
-        or REMOTE_PROJECT_ROOT
+    transfer_root = optional_string(arguments.get("remote_root")) or optional_string(
+        authorization.get("remote_root")
     )
     workdir_result = resolve_remote_transfer_destination(
         target,
@@ -24929,8 +25010,21 @@ def resolve_remote_transfer_source(
     max_file_bytes: int | None = None,
     remote_root: str | None = None,
 ) -> JsonDict:
-    # Prefer the caller's project root; fall back to the global configuration.
-    effective_root = (remote_root or "").strip() or REMOTE_PROJECT_ROOT
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    effective_root = (remote_root or "").strip() or configured_root
+    if not effective_root:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_read_policy",
+            "blockers": [root_error or "remote_root_not_configured"],
+            "target": target,
+            "requested_remote_path": path,
+            "configuration_hint": "Set CHEM_REMOTE_PROJECT_ROOTS for this target or pass remote_root.",
+            "can_promote_to_success": False,
+        }
     command_args = dict(
         target=target,
         remote_command=build_guarded_remote_transfer_source_command(
@@ -24969,8 +25063,20 @@ def remote_transfer_get(arguments: JsonDict) -> JsonDict:
     target = normalize_remote_target(optional_string(arguments.get("target")))
     requested_remote_path = str(arguments["remote_path"])
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
-    # Prefer the caller's project root; fall back to the global configuration.
-    transfer_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    # Resolve the namespace from the selected SSH target.  The legacy single
+    # root remains an explicit fallback, but a configured target mapping wins.
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
+    transfer_root = optional_string(arguments.get("remote_root")) or configured_root
+    if not transfer_root:
+        return {
+            "status": "BLOCK",
+            "failure_class": "remote_read_policy",
+            "blockers": [root_error or "remote_root_not_configured"],
+            "target": target,
+            "requested_remote_path": requested_remote_path,
+            "configuration_hint": "Set CHEM_REMOTE_PROJECT_ROOTS for this target or pass remote_root.",
+            "can_promote_to_success": False,
+        }
     blocker = remote_read_path_blocker(requested_remote_path, remote_root=transfer_root)
     if not blocker and is_remote_sensitive_content_name(requested_remote_path):
         blocker = "remote_sensitive_content_forbidden"
@@ -25197,7 +25303,14 @@ def remote_transfer_put(arguments: JsonDict) -> JsonDict:
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
     expected_artifacts = [str(path) for path in arguments.get("expected_outputs") or []]
     resources = dict(arguments.get("resources") or {})
-    transfer_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
+    transfer_root = optional_string(arguments.get("remote_root")) or configured_root
+    if not transfer_root:
+        return remote_policy_block(
+            failure_class="remote_path_policy",
+            blocker=root_error or "remote_root_not_configured",
+            requested_remote_path=requested_remote_path,
+        )
     path_blocker = remote_read_path_blocker(requested_remote_path, remote_root=transfer_root)
     if path_blocker:
         return remote_policy_block(
@@ -25368,7 +25481,17 @@ def remote_sftp_batch(arguments: JsonDict) -> JsonDict:
     if any("\n" in line or "\r" in line for line in batch_lines):
         raise ValueError("sftp batch lines must not contain embedded newlines")
     target = normalize_remote_target(optional_string(arguments.get("target")))
-    remote_paths, path_blocker = sftp_batch_remote_paths(batch_lines)
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    remote_root = optional_string(arguments.get("remote_root")) or configured_root
+    if not remote_root:
+        return remote_policy_block(
+            failure_class="remote_path_policy",
+            blocker=root_error or "remote_root_not_configured",
+        )
+    remote_paths, path_blocker = sftp_batch_remote_paths(batch_lines, remote_root=remote_root)
     if path_blocker:
         return remote_policy_block(
             failure_class="remote_path_policy",
@@ -25587,7 +25710,15 @@ def remote_checksum(arguments: JsonDict) -> JsonDict:
     if location == "local":
         return local_checksum(path=Path(requested_path), algorithm=algorithm)
     if location == "remote":
-        checksum_root = optional_string(arguments.get("remote_root")) or REMOTE_PROJECT_ROOT
+        target = normalize_remote_target(optional_string(arguments.get("target")))
+        configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
+        checksum_root = optional_string(arguments.get("remote_root")) or configured_root
+        if not checksum_root:
+            return remote_policy_block(
+                failure_class="remote_read_policy",
+                blocker=root_error or "remote_root_not_configured",
+                requested_remote_path=requested_path,
+            )
         blocker = remote_read_path_blocker(requested_path, remote_root=checksum_root)
         if not blocker and is_remote_sensitive_content_name(requested_path):
             blocker = "remote_sensitive_content_forbidden"
@@ -25597,7 +25728,6 @@ def remote_checksum(arguments: JsonDict) -> JsonDict:
                 blocker=blocker,
                 requested_remote_path=requested_path,
             )
-        target = normalize_remote_target(optional_string(arguments.get("target")))
         timeout_seconds = int(arguments.get("timeout_seconds") or 120)
         resolve_result = resolve_remote_transfer_source(
             target,
@@ -25646,6 +25776,16 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
     if not paths:
         raise ValueError("paths must not be empty")
     target = normalize_remote_target(optional_string(arguments.get("target")))
+    configured_root, root_error = remote_project_root_for_target(
+        target,
+        fallback_root=REMOTE_PROJECT_ROOT,
+    )
+    remote_root = optional_string(arguments.get("remote_root")) or configured_root
+    if not remote_root:
+        return remote_policy_block(
+            failure_class="remote_path_policy",
+            blocker=root_error or "remote_root_not_configured",
+        )
     archive_path = str(arguments["archive_path"])
     workdir = optional_string(arguments.get("workdir"))
     timeout_seconds = int(arguments.get("timeout_seconds") or 600)
@@ -25680,7 +25820,7 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
         if path
     ]
     for remote_path in requested_remote_paths:
-        if blocker := remote_read_path_blocker(remote_path):
+        if blocker := remote_read_path_blocker(remote_path, remote_root=remote_root):
             return remote_policy_block(
                 failure_class="remote_path_policy",
                 blocker=blocker,
@@ -25714,6 +25854,7 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
             target,
             requested_workdir,
             timeout_seconds=timeout_seconds,
+            remote_root=remote_root,
             scan_descendants=False,
         )
         if workdir_result.get("status") != "completed" or not workdir_result.get("path"):
@@ -25728,6 +25869,7 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
         target,
         requested_archive_path,
         timeout_seconds=timeout_seconds,
+        remote_root=remote_root,
     )
     if archive_result.get("status") != "completed" or not archive_result.get("path"):
         return remote_policy_block(
@@ -25743,6 +25885,7 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
             target,
             requested_source_path,
             timeout_seconds=timeout_seconds,
+            remote_root=remote_root,
         )
         if source_result.get("status") != "completed" or not source_result.get("path"):
             return remote_policy_block(
@@ -25756,7 +25899,7 @@ def remote_pack(arguments: JsonDict) -> JsonDict:
         path for path in [resolved_workdir, resolved_archive_path, *resolved_source_paths] if path
     ]
     for remote_path in resolved_remote_paths:
-        if blocker := remote_read_path_blocker(remote_path):
+        if blocker := remote_read_path_blocker(remote_path, remote_root=remote_root):
             return remote_policy_block(
                 failure_class="remote_path_policy",
                 blocker=blocker,
@@ -28480,7 +28623,7 @@ def _run_verified_remote_vaspkit_analysis(task_id: str, arguments: JsonDict) -> 
     from vaspkit_remote import analysis_script
 
     target = normalize_remote_target(optional_string(arguments.get("target")))
-    configured_root, root_error = remote_project_root_for_target(target)
+    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
     root = optional_string(arguments.get("remote_root")) or configured_root
     workdir = optional_string(arguments.get("workdir"))
     if not root or not workdir:
