@@ -99,7 +99,7 @@ def test_external_original_states_feed_labels_and_next_round_only_with_current_s
         bound = energy_call(
             tmp_path, "bind_state", {"request": reviewed.model_dump(mode="json"), **scope}, mode
         )
-        assert bound["result_status"] == "ok", bound
+        assert bound["result_status"] == "ok", json.dumps(bound)
         receipts.append(
             modeling.VaspCollectedEnergyReceipt.model_validate_json(
                 json.dumps(bound["result"]["receipt"])

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from chem_compute_core.contracts import ArtifactBundle, ArtifactReceipt, GateResult
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
-from test_collected_input_binding_mcp import HELPERS
+from test_collected_input_binding_mcp import HELPERS, synthetic_output_bytes
 from test_collected_input_binding_mcp import bound_feedback as bound_feedback
 from test_daily_vasp_publication_mcp import publication_case as publication_case
 from test_ml_candidate_predictions_mcp import _call
@@ -46,8 +46,10 @@ def _completed_collection(project, publication, mode="assist"):
     prepared = payload["prepared_input"]["render_receipt"]["request"]
     workdir = Path(publication["workdir"])
     original = HELPERS["HELPERS"]["_request"](project, state=payload["state_ref"])
-    for name in ("OUTCAR", "vasprun.xml"):
-        (workdir / name).write_bytes((Path(original.output_directory) / name).read_bytes())
+    for name, content in synthetic_output_bytes(
+        original, len(prepared["coordinate_set"]["atom_labels"])
+    ).items():
+        (workdir / name).write_bytes(content)
     (workdir / "CONTCAR").write_bytes((workdir / "POSCAR").read_bytes())
     run_id = original.run_id
     names = ["OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR", "INCAR", "KPOINTS", "POTCAR"]

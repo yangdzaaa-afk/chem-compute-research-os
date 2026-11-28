@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import runpy
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,21 @@ from chem_compute_vasp import modeling
 HELPERS = runpy.run_path(
     str(Path(__file__).parents[2] / "chem_compute_vasp/tests/test_collected_input_binding.py")
 )
+
+
+def synthetic_output_bytes(source, atom_count):
+    """Keep synthetic forces consistent with the prepared structure's atom count."""
+    root = Path(source.output_directory)
+    xml = ET.fromstring((root / "vasprun.xml").read_bytes())
+    forces = xml.find(".//varray[@name='forces']")
+    assert forces is not None and atom_count > 0
+    rows = [row.text for row in forces.findall("v")]
+    assert rows
+    forces.clear()
+    forces.set("name", "forces")
+    for index in range(atom_count):
+        ET.SubElement(forces, "v").text = rows[min(index, len(rows) - 1)]
+    return {"OUTCAR": (root / "OUTCAR").read_bytes(), "vasprun.xml": ET.tostring(xml)}
 
 
 @pytest.fixture

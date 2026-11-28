@@ -70,4 +70,15 @@ def test_all_output_names_and_combined_budget_are_checked_before_any_publication
     _prepare(case, outputs)
     with pytest.raises(ValueError, match="worker_output_invalid_or_over_budget"):
         HELPERS["_execute"](case)
-    assert {p.name for p in case[6].iterdir()} == {"started.json", "failed.json"}
+    assert {p.name for p in case[6].iterdir()} == {
+        "started.json",
+        "execution_started.json",
+        "failed.json",
+    }
+    failure = json.loads((case[6] / "failed.json").read_bytes())
+    status = failure["worker_execution_status"]
+    assert status["workload_started"] is True
+    assert status["task_exit_status"] == "returned"
+    assert status["output_capacity_check"] == "post_generation_rejected"
+    assert status["artifact_count"] == 0
+    assert status["artifact_bundle_written"] is False

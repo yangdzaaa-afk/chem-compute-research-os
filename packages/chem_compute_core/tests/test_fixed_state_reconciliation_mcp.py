@@ -500,7 +500,7 @@ def test_collection_receipt_is_durable_before_queue_completion(
 
 
 def test_recovered_manifest_preserves_actual_bytes_and_original_roles(reconciliation_case):
-    from test_collected_input_binding_mcp import HELPERS
+    from test_collected_input_binding_mcp import HELPERS, synthetic_output_bytes
 
     c = reconciliation_case
     base = c["base"]
@@ -508,9 +508,12 @@ def test_recovered_manifest_preserves_actual_bytes_and_original_roles(reconcilia
     project = Path(config.project_root)
     workdir = Path(config.publication_binding_path).parent
     payload = base["spec"].task_payload
+    prepared = payload["prepared_input"]["render_receipt"]["request"]
     synthetic = HELPERS["HELPERS"]["_request"](project, state=payload["state_ref"])
-    for name in ("OUTCAR", "vasprun.xml"):
-        (workdir / name).write_bytes((Path(synthetic.output_directory) / name).read_bytes())
+    for name, content in synthetic_output_bytes(
+        synthetic, len(prepared["coordinate_set"]["atom_labels"])
+    ).items():
+        (workdir / name).write_bytes(content)
     (workdir / "CONTCAR").write_bytes((workdir / "POSCAR").read_bytes())
     names = base["entry"].collection_package.expected_required_files
     c["responses"][-1] = RemoteCommandResult(
@@ -548,7 +551,7 @@ def test_recovered_manifest_preserves_actual_bytes_and_original_roles(reconcilia
 @pytest.mark.parametrize("preparation_case", ["assist", "reproducible"], indirect=True)
 def test_recovered_manifest_feeds_existing_local_energy_binding(reconciliation_case):
     from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
-    from test_collected_input_binding_mcp import HELPERS
+    from test_collected_input_binding_mcp import HELPERS, synthetic_output_bytes
     from test_ml_state_collection_mcp import _review
     from test_vasp_electrochemistry_mcp import _call as energy_call
 
@@ -562,8 +565,10 @@ def test_recovered_manifest_feeds_existing_local_energy_binding(reconciliation_c
     payload = base["spec"].task_payload
     prepared = payload["prepared_input"]["render_receipt"]["request"]
     synthetic = HELPERS["HELPERS"]["_request"](project, state=payload["state_ref"])
-    for name in ("OUTCAR", "vasprun.xml"):
-        (workdir / name).write_bytes((Path(synthetic.output_directory) / name).read_bytes())
+    for name, content in synthetic_output_bytes(
+        synthetic, len(prepared["coordinate_set"]["atom_labels"])
+    ).items():
+        (workdir / name).write_bytes(content)
     (workdir / "CONTCAR").write_bytes((workdir / "POSCAR").read_bytes())
     names = base["entry"].collection_package.expected_required_files
     c["responses"][-1] = RemoteCommandResult(

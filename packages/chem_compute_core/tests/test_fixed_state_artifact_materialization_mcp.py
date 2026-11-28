@@ -753,7 +753,7 @@ def _materialized_energy_case(reconciliation_case):
 
     from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
     from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult
-    from test_collected_input_binding_mcp import HELPERS
+    from test_collected_input_binding_mcp import HELPERS, synthetic_output_bytes
     from test_fixed_state_reconciliation_mcp import _invoke as reconcile
 
     c = reconciliation_case
@@ -762,9 +762,12 @@ def _materialized_energy_case(reconciliation_case):
     project = Path(config.project_root)
     workdir = Path(config.publication_binding_path).parent
     payload = base["spec"].task_payload
+    prepared = payload["prepared_input"]["render_receipt"]["request"]
     synthetic = HELPERS["HELPERS"]["_request"](project, state=payload["state_ref"])
-    for name in ("OUTCAR", "vasprun.xml"):
-        (workdir / name).write_bytes((Path(synthetic.output_directory) / name).read_bytes())
+    for name, content in synthetic_output_bytes(
+        synthetic, len(prepared["coordinate_set"]["atom_labels"])
+    ).items():
+        (workdir / name).write_bytes(content)
     (workdir / "CONTCAR").write_bytes((workdir / "POSCAR").read_bytes())
     names = base["entry"].collection_package.expected_required_files
     content = {name: (workdir / name).read_bytes() for name in names}
