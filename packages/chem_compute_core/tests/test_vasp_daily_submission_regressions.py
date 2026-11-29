@@ -61,7 +61,7 @@ def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch)
     from servers import vasp_daily
 
     monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
-    monkeypatch.setattr(__import__("mcp_vasp_prepare"), "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(__import__("mcp_vasp_staging"), "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", lambda a, **opts: {"status": "planned"})
     result = server.chem_compute_project_prepare(
         {**args, "local_bundle_dir": str(bundle), "execute": True}
