@@ -124,7 +124,7 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
         lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(
-        server,
+        __import__("mcp_transfer_paths"),
         "resolve_remote_transfer_destination",
         lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
@@ -214,7 +214,7 @@ def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
         lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(
-        server,
+        __import__("mcp_transfer_paths"),
         "resolve_remote_transfer_destination",
         lambda _target, _path, *, timeout_seconds, **_kwargs: {
             "status": "failed",
@@ -654,7 +654,7 @@ def test_transfer_put_requires_exact_file_ticket_before_transport(
         return {"status": "completed", "path": resolved_destination["value"]}
 
     monkeypatch.setattr(
-        server,
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_destination",
         fake_resolve_destination,
         raising=False,
@@ -740,7 +740,7 @@ def test_transfer_get_confines_remote_content_and_local_destination(
     assert 'resolved_source=$(readlink -f -- "$2")' in guard_command
     assert 'case "$resolved_source" in' in guard_command
     assert '"$resolved_root"|"$resolved_root"/*' in guard_command
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve)
 
     def fake_download(**kwargs):
         transport_calls.append(kwargs)
@@ -806,6 +806,11 @@ def test_vasp_source_collection_compresses_xml_and_preserves_partial_receipt(
     hashes = {name: hashlib.sha256(name.encode()).hexdigest() for name in ("OUTCAR", "vasprun.xml")}
     monkeypatch.setattr(
         server,
+        "resolve_remote_transfer_source",
+        lambda _target, path, **_kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_source",
         lambda _target, path, **_kwargs: {"status": "completed", "path": path},
     )
@@ -1328,12 +1333,12 @@ def test_remote_pack_requires_exact_ticket_and_canonical_remote_destination(
         return {"status": "completed", "path": path}
 
     monkeypatch.setattr(
-        server,
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_destination",
         fake_resolve_destination,
         raising=False,
     )
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve_source)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve_source)
     monkeypatch.setattr(
         server,
         "run_remote_process",
@@ -1477,7 +1482,9 @@ def test_remote_collect_gaussian_outputs_gates_and_forwards_file_ticket(
 
     monkeypatch.setattr(server, "resolve_remote_shell_path", fake_resolve)
     monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve)
     monkeypatch.setattr(server, "resolve_remote_transfer_destination", fake_resolve)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_destination", fake_resolve)
     monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
     monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
     base = {
@@ -1617,7 +1624,7 @@ def test_remote_checksum_confines_remote_hashes_to_safe_configured_paths(
         guard_calls.append(path)
         return {"status": "completed", "path": resolved["value"]}
 
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve)
     monkeypatch.setattr(
         server,
         "run_remote_process",
@@ -1862,6 +1869,14 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
             "path": path,
         },
     )
+    monkeypatch.setattr(
+        __import__("mcp_transfer"),
+        "resolve_remote_transfer_source",
+        lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
+            "status": "completed",
+            "path": path,
+        },
+    )
     monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
 
     payload = server.transfer_collect_task_artifacts_with_hash(
@@ -1994,6 +2009,14 @@ def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
             "path": path,
         },
     )
+    monkeypatch.setattr(
+        __import__("mcp_transfer"),
+        "resolve_remote_transfer_source",
+        lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
+            "status": "completed",
+            "path": path,
+        },
+    )
     monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
 
     sensitive_ticket = write_ticket(
@@ -2115,6 +2138,14 @@ def test_vasp_collection_rejects_archive_path_escape_before_transfer_or_cleanup(
     monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
     monkeypatch.setattr(
         server,
+        "resolve_remote_transfer_source",
+        lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
+            "status": "completed",
+            "path": path,
+        },
+    )
+    monkeypatch.setattr(
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_source",
         lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
             "status": "completed",

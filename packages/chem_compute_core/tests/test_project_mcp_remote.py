@@ -341,7 +341,7 @@ def test_remote_project_roots_are_resolved_per_target_for_profiles_and_reads(
         Path(kwargs["expected_outputs"][0]).write_text("collected", encoding="utf-8")
         return {"status": "completed"}
 
-    monkeypatch.setattr(chem_mcp_server, "resolve_remote_transfer_source", resolve_transfer)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", resolve_transfer)
     monkeypatch.setattr(chem_mcp_server, "run_process", transfer)
     downloaded = chem_mcp_server.remote_transfer_get({
         "target": "yzw-cluster",
@@ -4517,7 +4517,7 @@ def test_remote_stage_gaussian_bundle_skips_transfer_for_verified_existing_input
         ),
     )
     monkeypatch.setattr(
-        chem_mcp_server, "_execute_remote_transfer_put", lambda *_: pytest.fail("matching inputs must not upload"),
+        __import__("mcp_transfer"), "_execute_remote_transfer_put", lambda *_: pytest.fail("matching inputs must not upload"),
     )
     calls = []
 
@@ -4625,7 +4625,7 @@ def test_remote_collect_gaussian_outputs_expands_default_remote_globs(
         chem_mcp_server, "resolve_remote_shell_path", fake_resolve_remote_shell_path
     )
     monkeypatch.setattr(
-        chem_mcp_server, "resolve_remote_transfer_source", fake_resolve_remote_shell_path
+        __import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve_remote_shell_path
     )
     monkeypatch.setattr(
         chem_mcp_server,
@@ -4698,7 +4698,7 @@ def test_remote_transfer_get_can_create_local_parent_directory(
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
     safe_remote_path = "/home/gengzi/yzw/security/transfer/artifact.log"
     monkeypatch.setattr(
-        chem_mcp_server,
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_source",
         lambda _target, _path, *, timeout_seconds, **_kw: {
             "status": "completed",
@@ -4745,7 +4745,7 @@ def test_remote_transfer_get_saves_vasp_structures_with_vesta_extension(
 
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_transfer)
     monkeypatch.setattr(
-        chem_mcp_server,
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_source",
         lambda *_args, **_kwargs: {"status": "completed", "path": remote_path},
     )
@@ -4778,9 +4778,9 @@ def test_remote_transfer_put_strips_vesta_extension_for_vasp(
     source.write_bytes(b"structure bytes\n")
     resolved_paths = []
     receipts = []
-    monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "/remote/project")
+    monkeypatch.setattr(__import__("mcp_transfer"), "REMOTE_PROJECT_ROOT", "/remote/project")
     monkeypatch.setattr(
-        chem_mcp_server,
+        __import__("mcp_transfer"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (None, {"status": "authorized"}),
     )
@@ -4789,12 +4789,12 @@ def test_remote_transfer_put_strips_vesta_extension_for_vasp(
         resolved_paths.append(path)
         return {"status": "completed", "path": path}
 
-    def execute(receipt: Any) -> dict[str, Any]:
+    def execute(receipt: Any, **_ports: Any) -> dict[str, Any]:
         receipts.append(receipt)
         return {"status": "completed", "resolved_remote_path": receipt.resolved_remote_path}
 
-    monkeypatch.setattr(chem_mcp_server, "resolve_remote_transfer_destination", resolve)
-    monkeypatch.setattr(chem_mcp_server, "_execute_remote_transfer_put", execute)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_destination", resolve)
+    monkeypatch.setattr(__import__("mcp_transfer"), "_execute_remote_transfer_put", execute)
 
     result = chem_mcp_server.remote_transfer_put(
         {
@@ -4838,7 +4838,7 @@ def test_remote_transfer_get_handles_disappearing_staging_entry_only(
 
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_transfer)
     monkeypatch.setattr(
-        chem_mcp_server,
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_source",
         lambda *_args, **_kwargs: {"status": "completed", "path": remote_path},
     )
