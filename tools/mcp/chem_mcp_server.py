@@ -69,7 +69,6 @@ from chem_compute_core.text_hygiene import (
     write_text_lf,
 )
 from chem_compute_md.msd_profile import GromacsMsdParameters
-from chem_compute_md.rdf_profile import GromacsRdfParameters
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from chem_mcp_shared import (
     B_DRIVE_DEFECTS_PYTHON,
@@ -236,6 +235,10 @@ from mcp_project_gaussian import (
 )
 from mcp_project_gaussian import (
     _project_facade_prepare_and_submit_gaussian as implementation__project_facade_prepare_and_submit_gaussian,
+)
+from mcp_project_md import _project_facade_md_call as implementation__project_facade_md_call
+from mcp_project_md import (
+    _project_facade_md_gromacs_arguments as _project_facade_md_gromacs_arguments,
 )
 from mcp_protocol import run_sdk_mcp_server as serve_sdk_mcp
 from mcp_remote_admission import (
@@ -2943,132 +2946,7 @@ def _project_facade_engine_call(
         }
 
     if engine == "md":
-        if action == "prepare":
-            if (
-                optional_string(arguments.get("tpr_path"))
-                and normalize_execution_mode(
-                    arguments.get("execution_mode"),
-                    default=active_execution_mode() or configured_execution_mode(),
-                )
-                is not ExecutionMode.CONTROLLED
-            ):
-                # Reuse the actual submission checks without any remote access or
-                # mutation. A prepared TPR does not need the research object chain.
-                preflight = _project_facade_engine_call(
-                    engine="md", action="submit", arguments={**arguments, "execute": False}
-                )
-                if arguments.get("execute") is not True or _project_facade_delegated_blocked(preflight):
-                    return preflight
-                # Snapshot the existing TPR through the engine's metadata collector.
-                # Preparation does not generate a TPR or submit a simulation.
-                tpr_name = PurePosixPath(str(arguments["tpr_path"])).name
-                snapshot = lifecycle_delegate_tool(
-                    server="md-engine", tool="md_engine_gromacs_run",
-                    arguments={
-                        **_project_facade_md_gromacs_arguments(arguments, operation="collect"),
-                        "artifact_names": [tpr_name], "execute": True,
-                    },
-                )
-                payload = _project_facade_result_payload(snapshot)
-                present = (payload.get("artifact_manifest") or {}).get("present", [])
-                identity = {
-                    item["name"]: {"sha256": item["remote_sha256"]}
-                    for item in present if isinstance(item, dict)
-                    and item.get("name") == tpr_name and item.get("remote_sha256")
-                }
-                return {
-                    **snapshot,
-                    "result": {**payload, "input_identity": identity,
-                               "can_submit": not _project_facade_delegated_blocked(snapshot)
-                               and len(identity) == 1},
-                }
-            call_arguments = lifecycle_filtered_target_arguments(
-                server="md-engine",
-                tool="md_system_preflight",
-                arguments=arguments,
-                nested_key="preflight_arguments",
-            )
-            return lifecycle_delegate_tool(
-                server="md-engine", tool="md_system_preflight", arguments=call_arguments
-            )
-        if action == "status":
-            if optional_string(arguments.get("remote_workdir")) and (
-                arguments.get("job_id") or arguments.get("job_ids")
-            ):
-                return lifecycle_delegate_tool(
-                    server="md-engine",
-                    tool="md_engine_gromacs_run",
-                    arguments=_project_facade_md_gromacs_arguments(arguments, operation="status"),
-                )
-            return lifecycle_delegate_tool(
-                server="md-engine", tool="md_engine_profile", arguments={}
-            )
-        if action == "analyze":
-            backend = str(arguments.get("backend") or "remote").strip().lower()
-            if backend == "local":
-                return {
-                    "status": "blocked",
-                    "blockers": ["md_gromacs_remote_backend_required"],
-                    "warnings": ["GROMACS 分析只调用集群软件, 不在本机安装或执行 GROMACS。"],
-                }
-            if backend not in {"remote", "gromacs", "gromacs-slurm", "gromacs_slurm"}:
-                return {
-                    "status": "blocked",
-                    "blockers": ["md_gromacs_backend_required"],
-                    "warnings": ["当前已接入的 MD 分析后端是集群 GROMACS; 其他后端需单独适配。"],
-                }
-            call_arguments = _project_facade_md_gromacs_arguments(arguments, operation="analyze")
-            missing_blockers = []
-            for field, blocker in (
-                ("remote_workdir", "remote_workdir_required"),
-                ("analysis_kind", "gromacs_analysis_kind_required"),
-                ("analysis_source_path", "gromacs_analysis_source_required"),
-                ("analysis_output_name", "gromacs_analysis_output_name_invalid"),
-                ("analysis_selection", "gromacs_analysis_selection_invalid"),
-            ):
-                if not optional_string(call_arguments.get(field)):
-                    missing_blockers.append(blocker)
-            if missing_blockers:
-                return {
-                    "status": "blocked",
-                    "blockers": missing_blockers,
-                    "warnings": ["GROMACS 分析需要明确远端输入、输出和选择项。"],
-                }
-            return lifecycle_delegate_tool(
-                server="md-engine",
-                tool="md_engine_gromacs_run",
-                arguments=call_arguments,
-            )
-        backend = str(arguments.get("backend") or "remote").strip().lower()
-        if backend == "local":
-            return {
-                "status": "blocked",
-                "blockers": ["md_gromacs_remote_backend_required"],
-                "warnings": ["GROMACS 运行入口只调用集群软件, 不在本机安装或执行 GROMACS。"],
-            }
-        if backend not in {"remote", "gromacs", "gromacs-slurm", "gromacs_slurm"}:
-            return {
-                "status": "blocked",
-                "blockers": ["md_gromacs_backend_required"],
-                "warnings": ["当前已接入的 MD 远程后端是集群 GROMACS; 其他后端需单独适配。"],
-            }
-        call_arguments = _project_facade_md_gromacs_arguments(arguments, operation=action)
-        missing_blockers = []
-        if not optional_string(call_arguments.get("remote_workdir")):
-            missing_blockers.append("remote_workdir_required")
-        if action in {"submit", "collect"} and not optional_string(call_arguments.get("tpr_path")):
-            missing_blockers.append("gromacs_tpr_path_required")
-        if missing_blockers:
-            return {
-                "status": "blocked",
-                "blockers": missing_blockers,
-                "warnings": ["GROMACS 远端入口需要明确的集群工作目录和已生成的 .tpr 输入文件。"],
-            }
-        return lifecycle_delegate_tool(
-            server="md-engine",
-            tool="md_engine_gromacs_run",
-            arguments=call_arguments,
-        )
+        return _project_facade_md_call(action=action, arguments=arguments)
     if engine == "ml":
         if str(arguments.get("backend") or "").lower() == "local":
             parameters = dict(arguments.get("parameters") or {})
@@ -3155,66 +3033,6 @@ def _project_facade_engine_call(
     }
 
 
-def _project_facade_md_gromacs_arguments(arguments: JsonDict, *, operation: str) -> JsonDict:
-    nested_key = {
-        "submit": "submit_arguments",
-        "collect": "collect_arguments",
-        "analyze": "analyze_arguments",
-    }.get(operation)
-    nested = arguments.get(nested_key) if nested_key else None
-    nested_values = nested if isinstance(nested, dict) else {}
-
-    def value(name: str, default: object = None) -> object:
-        if name in nested_values and nested_values[name] is not None:
-            return nested_values[name]
-        return arguments.get(name, default)
-
-    job_ids = arguments.get("job_ids")
-    job_id = value("job_id")
-    if not job_id and isinstance(job_ids, list) and job_ids:
-        job_id = job_ids[0]
-    result: JsonDict = {
-        "operation": operation,
-        "target": value("target"),
-        "remote_workdir": value("remote_workdir"),
-        "remote_root": value("remote_root"),
-        "tpr_path": value("tpr_path"),
-        "expected_input_identity": value("expected_input_identity"),
-        "deffnm": value("deffnm"),
-        "job_name": value("job_name"),
-        "module": value("module"),
-        "executable": value("executable"),
-        "runtime_prefix": value("runtime_prefix"),
-        "job_id": job_id,
-        "resources": value("resources", {}),
-        "artifact_names": value("artifact_names", []),
-        "authorization_ticket_path": value("authorization_ticket_path"),
-        "project_lease_path": arguments.get("project_lease_path"),
-        "lease_id": arguments.get("lease_id"),
-        "project_operation": arguments.get("project_operation"),
-        "project_root": arguments.get("project_root"),
-        "execute": bool(arguments.get("execute", False)),
-        "run_id": value("run_id"),
-        "timeout_seconds": value("timeout_seconds"),
-        "analysis_kind": value("analysis_kind"),
-        "analysis_source_path": value("analysis_source_path"),
-        "analysis_output_name": value("analysis_output_name"),
-        "analysis_dir": value("analysis_dir"),
-        "analysis_selection": value("analysis_selection"),
-        "analysis_index_path": value("analysis_index_path"),
-        **{
-            key: value(key)
-            for key in (GromacsRdfParameters.model_fields | GromacsMsdParameters.model_fields)
-            if key != "analysis_selection"
-        },
-        "execution_mode": (
-            active_execution_mode()
-            or normalize_execution_mode(
-                arguments.get("execution_mode"), default=configured_execution_mode()
-            )
-        ).value,
-    }
-    return {key: item for key, item in result.items() if item is not None}
 
 
 def _project_facade_collect_gromacs_artifacts(
@@ -20752,6 +20570,12 @@ def infer_env_for_wrapper(tool_id: str) -> str:
 def _project_facade_gaussian_prepare(arguments, *, project_root, task_id, workdir, backend):
     # Compatibility port binding until the public host exports are assembled in R12.
     return implementation__project_facade_gaussian_prepare(arguments, project_root=project_root, task_id=task_id, workdir=workdir, backend=backend, remote_executor=run_remote_process)
+
+
+def _project_facade_md_call(*, action, arguments):
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation__project_facade_md_call(action=action, arguments=arguments, delegate=lifecycle_delegate_tool, filter_arguments=lifecycle_filtered_target_arguments)
+
 
 
 if __name__ == "__main__":
