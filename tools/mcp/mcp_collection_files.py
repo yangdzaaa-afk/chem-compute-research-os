@@ -134,12 +134,12 @@ def _copy_local_collection_entries(
         _copy_new_download_file(str(source), str(target))
 
 
-def _project_reuse_collected_file(arguments, path, remote_path, name, *, checksum):
+def _project_reuse_collected_file(arguments, path, remote_path, name, *, checksum_tool):
     """Reuse exact bytes; a conflicting observation never replaces a final file."""
     if path.is_symlink() or not path.is_file():
         raise ValueError("collection_existing_file_unsafe:" + name)
     size, digest = _project_facade_readback_file_facts(path)
-    checksum = checksum({
+    checksum = checksum_tool({
         "location": "remote", "remote_root": arguments.get("remote_root"),
         "target": arguments.get("target"), "path": remote_path, "algorithm": "sha256",
         "timeout_seconds": arguments.get("timeout_seconds") or 600,

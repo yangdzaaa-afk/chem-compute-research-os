@@ -85,7 +85,7 @@ def _project_facade_collect_gaussian_log(
     )
 
 
-def _project_facade_collect_gaussian_read_only_log(*, arguments: JsonDict, project_root: Path, local_dir: Path, remote_workdir: str, log_name: str, checksum, download, resolve_source) -> JsonDict:
+def _project_facade_collect_gaussian_read_only_log(*, arguments: JsonDict, project_root: Path, local_dir: Path, remote_workdir: str, log_name: str, checksum_tool, download, resolve_source) -> JsonDict:
     """Read one declared Gaussian log without creating a remote archive."""
 
     target = optional_string(arguments.get("target"))
@@ -136,7 +136,7 @@ def _project_facade_collect_gaussian_read_only_log(*, arguments: JsonDict, proje
     elif local_path.exists() or local_path.is_symlink():
         if not blockers:
             try:
-                artifacts.append(_project_reuse_collected_file(arguments, local_path, resolved_remote_path, log_name, checksum=checksum))
+                artifacts.append(_project_reuse_collected_file(arguments, local_path, resolved_remote_path, log_name, checksum_tool=checksum_tool))
             except (OSError, ValueError) as exc:
                 blockers.append(str(exc))
     elif not blockers:
@@ -163,7 +163,7 @@ def _project_facade_collect_gaussian_read_only_log(*, arguments: JsonDict, proje
         if transfer_status not in {"completed", "ok"} or not local_path.is_file():
             blockers.append(f"gaussian_artifact_transfer_failed:{log_name}")
         else:
-            checksum = checksum(
+            checksum = checksum_tool(
                 {
                     "location": "remote",
                     "remote_root": optional_string(arguments.get("remote_root")),

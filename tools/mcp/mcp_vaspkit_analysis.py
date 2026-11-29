@@ -292,7 +292,7 @@ def validate_local_vaspkit_artifacts(
     return None
 
 
-def _project_facade_vaspkit_analysis(arguments: JsonDict, *, project_root: Path, task_id: str, workdir: Path, backend: str, execute_requested: bool, delegate, checksum, download, resolve_source) -> JsonDict:
+def _project_facade_vaspkit_analysis(arguments: JsonDict, *, project_root: Path, task_id: str, workdir: Path, backend: str, execute_requested: bool, delegate, checksum_tool, download, resolve_source) -> JsonDict:
     kind = optional_string(arguments.get("analysis_kind")) or "output"
     remote = backend in {"remote", "vasp", "vasp-slurm", "vasp_slurm"}
     projection = arguments.get("dos_projection", "total")
@@ -370,7 +370,7 @@ def _project_facade_vaspkit_analysis(arguments: JsonDict, *, project_root: Path,
                 arguments=arguments, project_root=project_root, local_dir=destination,
                 remote_workdir=str(execution["output_dir"]),
                 expected_artifacts=[item["name"] for item in execution["artifacts"]],
-            checksum=checksum, download=download, resolve_source=resolve_source)
+            checksum_tool=checksum_tool, download=download, resolve_source=resolve_source)
             if _project_facade_delegated_blocked(collection):
                 blockers.extend(_project_facade_result_payload(collection).get("blockers") or ["analysis_collection_failed"])
             execution["local_analysis_dir"] = str(destination)

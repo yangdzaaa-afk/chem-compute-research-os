@@ -225,7 +225,7 @@ def _project_facade_collect_vasp_outputs(
     return collection, sorted(set(blockers))
 
 
-def _project_facade_collect_vasp_read_only_outputs(*, arguments: JsonDict, project_root: Path, local_dir: Path, remote_workdir: str, expected_artifacts: list[str], checksum, download, resolve_source) -> JsonDict:
+def _project_facade_collect_vasp_read_only_outputs(*, arguments: JsonDict, project_root: Path, local_dir: Path, remote_workdir: str, expected_artifacts: list[str], checksum_tool, download, resolve_source) -> JsonDict:
     """Read declared VASP outputs one file at a time without remote writes."""
 
     target = optional_string(arguments.get("target"))
@@ -289,7 +289,7 @@ def _project_facade_collect_vasp_read_only_outputs(*, arguments: JsonDict, proje
             continue
         if local_path.exists() or local_path.is_symlink():
             try:
-                artifacts.append(_project_reuse_collected_file(arguments, local_path, resolved_remote_path, name, checksum=checksum))
+                artifacts.append(_project_reuse_collected_file(arguments, local_path, resolved_remote_path, name, checksum_tool=checksum_tool))
             except (OSError, ValueError) as exc:
                 blockers.append(str(exc))
             continue
@@ -323,7 +323,7 @@ def _project_facade_collect_vasp_read_only_outputs(*, arguments: JsonDict, proje
             blockers.append(f"vasp_artifact_transfer_failed:{name}")
             continue
 
-        checksum = checksum(
+        checksum = checksum_tool(
             {
                 "location": "remote",
                 "remote_root": remote_root,

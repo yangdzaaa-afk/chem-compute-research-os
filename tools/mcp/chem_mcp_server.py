@@ -3037,7 +3037,7 @@ def _project_facade_collect_gromacs_artifacts(
     remote_workdir: str,
 ) -> tuple[JsonDict, JsonDict, JsonDict]:
     # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation__project_facade_collect_gromacs_artifacts(delegated, arguments=arguments, project_root=project_root, local_dir=local_dir, remote_workdir=remote_workdir, checksum=remote_checksum, download=remote_transfer_get)
+    return implementation__project_facade_collect_gromacs_artifacts(delegated, arguments=arguments, project_root=project_root, local_dir=local_dir, remote_workdir=remote_workdir, checksum_tool=remote_checksum, download=remote_transfer_get)
 
 
 
@@ -5579,7 +5579,7 @@ def _project_facade_vaspkit_analysis(
     execute_requested: bool,
 ) -> JsonDict:
     # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation__project_facade_vaspkit_analysis(arguments, project_root=project_root, task_id=task_id, workdir=workdir, backend=backend, execute_requested=execute_requested, delegate=lifecycle_delegate_tool, checksum=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)
+    return implementation__project_facade_vaspkit_analysis(arguments, project_root=project_root, task_id=task_id, workdir=workdir, backend=backend, execute_requested=execute_requested, delegate=lifecycle_delegate_tool, checksum_tool=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)
 
 
 
@@ -5646,7 +5646,7 @@ def _project_facade_collect_vasp_read_only_outputs(
     expected_artifacts: list[str],
 ) -> JsonDict:
     # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation__project_facade_collect_vasp_read_only_outputs(arguments=arguments, project_root=project_root, local_dir=local_dir, remote_workdir=remote_workdir, expected_artifacts=expected_artifacts, checksum=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)
+    return implementation__project_facade_collect_vasp_read_only_outputs(arguments=arguments, project_root=project_root, local_dir=local_dir, remote_workdir=remote_workdir, expected_artifacts=expected_artifacts, checksum_tool=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)
 
 
 
@@ -6186,7 +6186,7 @@ def _project_facade_collect_gaussian_read_only_log(
     log_name: str,
 ) -> JsonDict:
     # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation__project_facade_collect_gaussian_read_only_log(arguments=arguments, project_root=project_root, local_dir=local_dir, remote_workdir=remote_workdir, log_name=log_name, checksum=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)
+    return implementation__project_facade_collect_gaussian_read_only_log(arguments=arguments, project_root=project_root, local_dir=local_dir, remote_workdir=remote_workdir, log_name=log_name, checksum_tool=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)
 
 
 
@@ -18187,7 +18187,7 @@ def resolve_remote_shell_path(
 
 def _project_reuse_collected_file(arguments, path, remote_path, name):
     # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation__project_reuse_collected_file(arguments, path, remote_path, name, checksum=remote_checksum)
+    return implementation__project_reuse_collected_file(arguments, path, remote_path, name, checksum_tool=remote_checksum)
 
 
 

@@ -13,7 +13,7 @@ from mcp_operation_values import optional_string as optional_string
 from mcp_operation_values import remote_path_under as remote_path_under
 
 
-def _project_facade_collect_gromacs_artifacts(delegated: JsonDict, *, arguments: JsonDict, project_root: Path, local_dir: Path, remote_workdir: str, checksum, download) -> tuple[JsonDict, JsonDict, JsonDict]:
+def _project_facade_collect_gromacs_artifacts(delegated: JsonDict, *, arguments: JsonDict, project_root: Path, local_dir: Path, remote_workdir: str, checksum_tool, download) -> tuple[JsonDict, JsonDict, JsonDict]:
     """Transfer the engine-declared GROMACS outputs through the shared boundary."""
 
     result = delegated.get("result") if isinstance(delegated.get("result"), dict) else {}
@@ -72,7 +72,7 @@ def _project_facade_collect_gromacs_artifacts(delegated: JsonDict, *, arguments:
             continue
         if local_path.exists() or local_path.is_symlink():
             try:
-                collected.append(_project_reuse_collected_file(arguments, local_path, remote_path, name, checksum=checksum))
+                collected.append(_project_reuse_collected_file(arguments, local_path, remote_path, name, checksum_tool=checksum_tool))
             except (OSError, ValueError) as exc:
                 blockers.append(str(exc))
             continue
