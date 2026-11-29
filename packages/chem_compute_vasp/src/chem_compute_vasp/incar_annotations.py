@@ -282,8 +282,6 @@ def _render_teacher_incar(
             f"{rendered_left}={value_match['prefix']}{active[tag]}{value_match['suffix']}"
             f"{comment_marker}{inline_comment}"
         )
-        if reason := reasons.get(tag):
-            rendered_assignment += (" | " if comment_marker else "  # ") + reason
         lines.append(f"{match['indent']}{rendered_assignment}")
 
     extra_tags = [tag for tag in active if tag not in template_tags]
