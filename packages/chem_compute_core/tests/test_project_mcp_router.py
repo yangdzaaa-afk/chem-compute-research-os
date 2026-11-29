@@ -6237,7 +6237,7 @@ def test_compute_router_project_vasp_readback_drift_blocks_observation_and_parse
         return read_file_facts(path)
 
     monkeypatch.setattr(
-        mcp_server,
+        __import__("mcp_vasp_collection"),
         "_project_facade_readback_file_facts",
         mutate_before_final_collection_check,
     )
