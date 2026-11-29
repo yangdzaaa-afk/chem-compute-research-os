@@ -312,7 +312,7 @@ def run(directory):
     for source in repo.glob("packages/*/src"):
         sys.path.insert(0, str(source))
     import chem_mcp_server as server
-    from project_tasks import project_task_tools
+    from project_host import project_task_tools
 
     facade = {
         "prepare": server.chem_compute_project_prepare,

@@ -11,12 +11,13 @@ from types import SimpleNamespace
 import anyio
 import pytest
 from _mcp_router_helpers import load_chem_mcp_server
+from project_host import project_task_call
 
 pytest_plugins = ["test_daily_project_flow"]
 
 
 def task_tool(server, name, executor):
-    from project_tasks import project_task_tools
+    from project_host import project_task_tools
 
     return next(
         tool.handler
@@ -84,7 +85,7 @@ def test_projection_binds_exact_saved_event_even_if_a_later_call_finishes(projec
 
     monkeypatch.setattr(project_tasks, "save_task_event", interleaved)
 
-    @project_tasks.project_task_call
+    @project_task_call
     def fake_project_analyze(values):
         return {"status": "ok", "run_id": "analysis.1"}
 
@@ -104,7 +105,8 @@ def test_projection_binds_exact_saved_event_even_if_a_later_call_finishes(projec
 
 def test_inflight_analysis_cannot_inherit_a_concurrent_new_job(project):
     _, args, _ = project
-    from project_tasks import latest_task, project_task_call, save_task_event
+    from project_host import project_task_call
+    from project_tasks import latest_task, save_task_event
 
     args = seed(args)
 
@@ -561,7 +563,8 @@ def test_context_conflict_cannot_redirect_existing_task(project):
 
 def test_interrupted_submission_keeps_durable_intent_and_blocks_replay(project):
     _, args, _ = project
-    from project_tasks import latest_task, project_task_call
+    from project_host import project_task_call
+    from project_tasks import latest_task
 
     @project_task_call
     def fake_project_submit(arguments):
@@ -576,7 +579,7 @@ def test_interrupted_submission_keeps_durable_intent_and_blocks_replay(project):
 
 def test_project_task_operation_updates_workbench_projection(project):
     _, args, _ = project
-    from project_tasks import project_task_call
+    from project_host import project_task_call
 
     @project_task_call
     def fake_project_analyze(arguments):
@@ -1067,7 +1070,7 @@ def test_legacy_event_can_upgrade_to_hash_bound_authority(project, with_authorit
 
 def test_project_task_projection_failure_does_not_change_operation_outcome(project, monkeypatch):
     _, args, _ = project
-    from project_tasks import project_task_call
+    from project_host import project_task_call
 
     from chem_compute_ops import workbench_projection
 

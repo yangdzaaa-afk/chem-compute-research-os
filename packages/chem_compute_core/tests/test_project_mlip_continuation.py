@@ -8,7 +8,8 @@ pytest_plugins = ["test_daily_project_flow"]
 
 
 def test_completed_local_mlip_records_completion_and_releases_submission_reservation(project):
-    from project_tasks import latest_task, project_task_call, task_directory
+    from project_host import project_task_call
+    from project_tasks import latest_task, task_directory
 
     _, arguments, _ = project
     request = {**arguments, "engine": "ml", "backend": "local", "execute": True}
@@ -55,7 +56,8 @@ def completed_batch(project):
 
 @pytest.mark.parametrize("initial_status", ["ok", "completed"])
 def test_completed_mlip_batch_is_persisted_and_reused_without_dispatch(completed_batch, initial_status):
-    from project_tasks import latest_task, project_task_call
+    from project_host import project_task_call
+    from project_tasks import latest_task
 
     request, summary = completed_batch
     calls = []
@@ -96,7 +98,8 @@ def test_completed_mlip_batch_is_persisted_and_reused_without_dispatch(completed
 
 @pytest.mark.parametrize("changed", ["structures", "model", "weight_ref", "operation", "parameters"])
 def test_changed_mlip_request_does_not_reuse_completed_result(completed_batch, changed):
-    from project_tasks import latest_task, project_task_call
+    from project_host import project_task_call
+    from project_tasks import latest_task
 
     request, summary = completed_batch
     calls = []
@@ -124,7 +127,8 @@ def test_changed_mlip_request_does_not_reuse_completed_result(completed_batch, c
 
 
 def test_mlip_completion_survives_fresh_handler_and_later_status(completed_batch):
-    from project_tasks import latest_task, project_task_call, save_task_event
+    from project_host import project_task_call
+    from project_tasks import latest_task, save_task_event
 
     request, summary = completed_batch
 
@@ -158,7 +162,8 @@ def test_mlip_completion_survives_fresh_handler_and_later_status(completed_batch
 def test_unconfirmed_or_failed_mlip_execution_never_becomes_completed(
     completed_batch, status, confirmed,
 ):
-    from project_tasks import latest_task, project_task_call
+    from project_host import project_task_call
+    from project_tasks import latest_task
 
     request, summary = completed_batch
 

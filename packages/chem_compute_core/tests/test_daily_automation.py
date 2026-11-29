@@ -581,7 +581,8 @@ def test_array_uses_real_scoped_tickets_and_strict_transport_signature(
 
 
 def test_array_reconcile_and_cancel_bind_only_recorded_child(project):
-    from project_tasks import project_task_tools, save_task_event
+    from project_host import project_task_tools
+    from project_tasks import save_task_event
     from servers.authorization import authorization_create_project_lease
 
     _, args, _ = project
@@ -649,7 +650,8 @@ def test_array_uncertain_task_stops_before_preparation_or_remote_calls(project):
 
 @pytest.mark.parametrize("active", [False, True])
 def test_array_lost_reply_recovers_exact_child_from_control_lock(project, active):
-    from project_tasks import latest_task, project_task_tools, save_task_event
+    from project_host import project_task_tools
+    from project_tasks import latest_task, save_task_event
 
     _, args, _ = project
     args = {**args, "scheduler_workdir": args["remote_root"] + "/control", "array_task_index": 1}

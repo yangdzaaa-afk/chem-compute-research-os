@@ -11,7 +11,7 @@ pytest_plugins = ["test_daily_project_flow", "test_vasp_daily"]
 
 
 def tool(name, executor, facade=None):
-    from project_tasks import project_task_tools
+    from project_host import project_task_tools
 
     return next(
         t.handler

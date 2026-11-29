@@ -256,7 +256,8 @@ def test_status_contract_exposes_optional_intermediate_read():
 
 def test_interim_binding_changes_with_bytes_and_cannot_inherit_old_parser(project):
     _, args, _ = project
-    from project_tasks import latest_task, project_task_call, save_task_event
+    from project_host import project_task_call
+    from project_tasks import latest_task, save_task_event
 
     save_task_event(args, action="submit", result={"status": "submitted", "job_id": "123"})
     output = {

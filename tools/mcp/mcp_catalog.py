@@ -26,7 +26,7 @@ from mcp_schemas import (
     remote_collection_source_attestation_schema as remote_collection_source_attestation_schema,
 )
 from project_background import background_monitor_tools, submission_monitor_options_schema
-from project_tasks import TASK_INTENT_SCHEMA, project_task_tools
+from project_tasks import TASK_INTENT_SCHEMA
 from servers.authorization import execution_source_schema
 
 
@@ -320,7 +320,7 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
         ),
         *materials_project_router_tools(_handlers),
-        *project_task_tools(
+        *_handlers["project_task_tools"](
             _handlers['run_remote_process'],
             facade={
                 "prepare": _handlers['chem_compute_project_prepare'],

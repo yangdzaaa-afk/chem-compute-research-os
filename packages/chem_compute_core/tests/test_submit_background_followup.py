@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from project_host import project_task_call
 
 pytest_plugins = ["test_daily_project_flow"]
 
@@ -42,7 +43,7 @@ def test_confirmed_submit_registers_once_after_task_record_and_strips_monitor_op
 ):
     project_tasks, arguments, calls, _actual_register = submit_context
     seen = []
-    handler = project_tasks.project_task_call(
+    handler = project_task_call(
         _submit_handler(
             seen,
             {
@@ -98,9 +99,9 @@ def test_confirmed_submit_registers_once_after_task_record_and_strips_monitor_op
 
 
 def test_preview_does_not_register_background_monitor(submit_context):
-    project_tasks, arguments, calls, _actual_register = submit_context
+    _project_tasks, arguments, calls, _actual_register = submit_context
     seen = []
-    handler = project_tasks.project_task_call(
+    handler = project_task_call(
         _submit_handler(seen, {"status": "planned", "scheduler": "slurm"})
     )
 
@@ -123,7 +124,7 @@ def test_reused_monitor_is_saved_and_recoverable(submit_context, monkeypatch):
             "thread_id": "thread.test",
         },
     )
-    handler = project_tasks.project_task_call(
+    handler = project_task_call(
         _submit_handler(
             [],
             {
@@ -167,7 +168,7 @@ def test_monitor_registration_failure_is_durable_without_repeating_submission(
         },
     )
     submitted = []
-    handler = project_tasks.project_task_call(
+    handler = project_task_call(
         _submit_handler(
             submitted,
             {
@@ -214,7 +215,7 @@ def test_concurrent_task_event_is_not_overwritten_by_monitor_registration(
         return original_save(values, action=action, result=result, **kwargs)
 
     monkeypatch.setattr(project_tasks, "save_task_event", save_with_interleaved_status)
-    handler = project_tasks.project_task_call(
+    handler = project_task_call(
         _submit_handler(
             [],
             {
@@ -249,7 +250,7 @@ def test_task_record_failure_does_not_register_or_repeat_submission(
         return original_save(values, action=action, result=result, **kwargs)
 
     monkeypatch.setattr(project_tasks, "save_task_event", fail_submit_record)
-    handler = project_tasks.project_task_call(
+    handler = project_task_call(
         _submit_handler(
             submit_calls,
             {
@@ -270,12 +271,12 @@ def test_task_record_failure_does_not_register_or_repeat_submission(
 
 
 def test_failed_submit_is_not_retried_or_registered(submit_context, monkeypatch):
-    project_tasks, arguments, calls, actual_register = submit_context
+    _project_tasks, arguments, calls, actual_register = submit_context
     import project_background
 
     monkeypatch.setattr(project_background, "register_submission_monitor", actual_register)
     seen = []
-    handler = project_tasks.project_task_call(
+    handler = project_task_call(
         _submit_handler(
             seen,
             {

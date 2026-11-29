@@ -155,6 +155,15 @@ from mcp_discovery import normalize_compute_server_name as normalize_compute_ser
 from mcp_discovery import raw_compute_server_name as raw_compute_server_name
 from mcp_discovery import suggest_compute_server as suggest_compute_server
 from mcp_identity import runtime_server_version as runtime_server_version
+from mcp_loader import _REMOTE_CLUSTER_HANDLERS as _REMOTE_CLUSTER_HANDLERS
+from mcp_loader import VASP_REMOTE_CLUSTER_PROXY_TOOLS as VASP_REMOTE_CLUSTER_PROXY_TOOLS
+from mcp_loader import first_existing_path as first_existing_path
+from mcp_loader import get_remote_cluster_handlers as get_remote_cluster_handlers
+from mcp_loader import invalidate_domain_module_cache as invalidate_domain_module_cache
+from mcp_loader import load_server_module as load_server_module
+from mcp_loader import load_server_module_tools as load_server_module_tools
+from mcp_loader import remote_cluster_tool_handler as remote_cluster_tool_handler
+from mcp_loader import vasp_remote_cluster_proxy_tools as vasp_remote_cluster_proxy_tools
 from mcp_paths import PROJECT_ROOT as PROJECT_ROOT
 from mcp_paths import RUNTIME_ROOT as RUNTIME_ROOT
 from mcp_profiles import _DIRECT_SLURM_SUBMIT_TOOLS as _DIRECT_SLURM_SUBMIT_TOOLS
@@ -218,7 +227,8 @@ from mcp_support_catalog import wsl_runtime_tools as catalog_wsl_runtime_tools
 from project_background import (
     sdk_monitor_thread_binding,
 )
-from project_tasks import latest_task, project_task_call, project_task_tools
+from project_host import project_task_call, project_task_tools
+from project_tasks import latest_task
 from pydantic import ValidationError
 from quantum_failure_diagnosis import quantum_failure_diagnosis
 from quantum_job_status import scheduler_observation
@@ -280,20 +290,6 @@ SKIP_DIR_NAMES = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache",
 
 
 
-_REMOTE_CLUSTER_HANDLERS: Any | None = None
-VASP_REMOTE_CLUSTER_PROXY_TOOLS = {
-    "classify_vasp_campaign",
-    "classify_vasp_campaign_dag",
-    "monitor_vasp_campaign_readonly",
-    "preflight_vasp_submission_strategy",
-    "remote_submit_canonical_vasp_task",
-    "submit_canonical_vasp_task",
-    "vasp_compute_task_audit",
-    "vasp_task_family_check",
-    "vasp_task_readiness_audit",
-    "vasp_validate_input_set",
-    "vasp_materialize_input_bundle",
-}
 
 _PERSISTENT_AUTHORITY_STATUS: JsonDict = {
     "status": "not_configured",
@@ -2060,6 +2056,7 @@ def compute_router_tools() -> list[ToolSpec]:
         'chem_compute_research_replan': chem_compute_research_replan,
         'chem_compute_side_effect_policy': chem_compute_side_effect_policy,
         'chem_compute_text_input_hygiene': chem_compute_text_input_hygiene,
+        'project_task_tools': project_task_tools,
         'run_remote_process': run_remote_process,
     })
 
@@ -2719,33 +2716,9 @@ def lifecycle_qualification_missing_input_response(
 
 
 def _shared_project_application_result(action: str, arguments: JsonDict) -> JsonDict | None:
-    """Delegate native file workbench tasks to the ordinary project service.
+    from project_host import native_application_result
 
-    Advanced historical compiler/recovery paths keep their existing adapters.
-    A task prepared by the shared service always returns to that same service,
-    including when a later call originates from Codex instead of the browser.
-    """
-    plan = arguments.get("_project_preparation_plan") or {}
-    native = bool(arguments.get("source_directory") or arguments.get("input_path") or
-                  str(plan.get("engine_adapter_version") or "").startswith("chem.compute."))
-    if not native:
-        return None
-    mode = active_execution_mode() or normalize_execution_mode(arguments.get("execution_mode"))
-    if mode is ExecutionMode.CONTROLLED:
-        return {"contract_version": PROJECT_FACADE_CONTRACT_VERSION, "action": action,
-            "engine": arguments.get("engine", ""), "status": "blocked",
-            "blockers": ["native_project_workbench_requires_daily_mode"],
-            "execution_mode": mode.value, "run_id": str(arguments.get("run_id") or "project." + uuid.uuid4().hex),
-            "execution_allowed": False, "execute_requested": arguments.get("execute") is True,
-            "can_promote_to_success": False}
-    from chem_compute_campaign.project_workbench import build_project_engines
-    from chem_compute_ops.project_application import ProjectApplication
-    from chem_compute_ops.project_execution import ProjectExecutionRuntime
-
-    root = str(arguments.get("project_root") or os.environ.get("CHEM_COMPUTE_PROJECT_ROOT") or Path.cwd())
-    runtime = ProjectExecutionRuntime(executor=run_remote_process, transfer=run_process)
-    application = ProjectApplication(root, engines=build_project_engines(runtime))
-    return application.execute_action(action, {**arguments, "execution_mode": mode.value})
+    return native_application_result(action, arguments, executor=run_remote_process, transfer=run_process)
 _PROJECT_SCIENTIFIC_WARNING_CODES = frozenset(
     {
         "force_not_converged",
@@ -14880,93 +14853,16 @@ def chem_compute_side_effect_policy(_arguments: JsonDict) -> JsonDict:
     }
 
 
-def load_server_module_tools(server: str) -> list[ToolSpec]:
-    return list(load_server_module(server).tools())
 
 
-def load_server_module(server: str) -> Any:
-    module_name = SERVER_MODULES.get(server, server.replace("-", "_"))
-    module_path = first_existing_path(
-        [
-            RUNTIME_ROOT / "servers" / f"{module_name}.py",
-            PROJECT_ROOT / "tools" / "mcp" / "servers" / f"{module_name}.py",
-        ]
-    )
-    shared_path = first_existing_path(
-        [
-            RUNTIME_ROOT / "chem_mcp_shared.py",
-            PROJECT_ROOT / "tools" / "mcp" / "chem_mcp_shared.py",
-        ]
-    )
-    if "chem_mcp_shared" not in sys.modules:
-        shared_spec = importlib.util.spec_from_file_location("chem_mcp_shared", shared_path)
-        if shared_spec is None or shared_spec.loader is None:
-            raise RuntimeError(f"cannot load shared MCP module from {shared_path}")
-        shared_module = importlib.util.module_from_spec(shared_spec)
-        sys.modules[shared_spec.name] = shared_module
-        shared_spec.loader.exec_module(shared_module)
-    invalidate_domain_module_cache(server)
-    spec = importlib.util.spec_from_file_location(f"chem_compute_mcp_{module_name}", module_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load MCP server module from {module_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
-def invalidate_domain_module_cache(server: str) -> None:
-    # Only drop the MCP server wrapper modules. Evicting the domain packages
-    # (chem_compute_vasp / chem_compute_gaussian) would create a second copy of
-    # every class, so objects built before the reload fail identity/isinstance
-    # checks against the new classes.
-    prefixes = ["chem_compute_mcp_"]
-    if server == "remote-cluster":
-        prefixes.extend(["servers.remote_cluster", "chem_compute_mcp_remote_cluster"])
-    for name in list(sys.modules):
-        if any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes):
-            sys.modules.pop(name, None)
 
 
-def vasp_remote_cluster_proxy_tools() -> list[ToolSpec]:
-    specs = {
-        tool.name: tool
-        for tool in load_server_module_tools("vasp")
-        if tool.name in VASP_REMOTE_CLUSTER_PROXY_TOOLS
-    }
-    if "submit_canonical_vasp_task" in specs:
-        specs["remote_submit_canonical_vasp_task"] = specs["submit_canonical_vasp_task"]
-    missing = VASP_REMOTE_CLUSTER_PROXY_TOOLS - set(specs)
-    if missing:
-        raise RuntimeError(f"missing VASP proxy tool specs: {sorted(missing)}")
-    return [
-        ToolSpec(
-            name=name,
-            description=(
-                "Compatibility entry exposed by chem-remote-cluster for stable remote "
-                f"VASP orchestration discovery; delegates to chem-vasp. {specs[name].description}"
-            ),
-            input_schema=specs[name].input_schema,
-            handler=specs[name].handler,
-            output_schema=specs[name].output_schema,
-            annotations=specs[name].annotations,
-            examples=specs[name].examples,
-        )
-        for name in sorted(VASP_REMOTE_CLUSTER_PROXY_TOOLS)
-    ]
 
 
-def get_remote_cluster_handlers() -> Any:
-    global _REMOTE_CLUSTER_HANDLERS
-    _REMOTE_CLUSTER_HANDLERS = load_server_module("remote-cluster")
-    return _REMOTE_CLUSTER_HANDLERS
 
 
-def remote_cluster_tool_handler(name: str) -> ToolHandler:
-    def _handler(arguments: JsonDict) -> Any:
-        return getattr(get_remote_cluster_handlers(), name)(arguments)
-
-    return _handler
 
 
 REMOTE_BACKEND_SELECTOR_TOOLS = {
@@ -25806,12 +25702,6 @@ def iter_text_files(root: Path) -> Iterable[Path]:
             yield path
 
 
-def first_existing_path(paths: Iterable[Path]) -> Path:
-    for path in paths:
-        if path.exists():
-            return path
-    rendered = ", ".join(str(path) for path in paths)
-    raise FileNotFoundError(f"none of the expected runtime files exist: {rendered}")
 
 
 def flatten_yaml_items(value: Any) -> Iterable[JsonDict]:

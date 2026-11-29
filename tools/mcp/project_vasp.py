@@ -597,13 +597,8 @@ def verify_project_scheduler_job(
 
 
 def project_vasp_tools(executor, *, facade=None):
-    from project_tasks import (
-        hydrate_task,
-        latest_task,
-        project_task_call,
-        save_task_event,
-        task_directory,
-    )
+    from project_host import project_task_call
+    from project_tasks import hydrate_task, latest_task, save_task_event, task_directory
 
     def guarded(handler):
         @wraps(handler)

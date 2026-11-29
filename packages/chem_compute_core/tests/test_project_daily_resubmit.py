@@ -109,7 +109,8 @@ def test_corrected_inputs_keep_goal_and_become_submit_ready(project):
 @pytest.mark.parametrize("status", ["submitted", "uncertain"])
 def test_inline_preparation_identity_is_saved_with_submit(project, status):
     _, args, _ = project
-    from project_tasks import latest_task, project_task_call
+    from project_host import project_task_call
+    from project_tasks import latest_task
 
     plan = {
         "input_snapshot_hash": "a" * 64,
@@ -165,7 +166,8 @@ def test_repeated_input_reference_checks_source_bytes(project, monkeypatch, chan
 def test_reuse_compares_effective_nested_resources(project, monkeypatch):
     server, args, _ = project
     import project_background
-    from project_tasks import latest_task, project_task_call
+    from project_host import project_task_call
+    from project_tasks import latest_task
 
     args = {**seed(args), "resources": {"ntasks": 1}, "submit_arguments": {"resources": {"ntasks": 8}}}
     from project_tasks import save_task_event
