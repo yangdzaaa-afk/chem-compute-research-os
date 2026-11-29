@@ -49,7 +49,7 @@ def test_local_project_projection_reports_execution_and_completed_task_stage(tmp
     assert result["execution_performed"] is True
     assert result["execution_completed"] is True
     assert result["source_mode"] == "real.local"
-    assert _observed_task_stage({"engine": "ml", "action": "submit", "status": "ok"}, result) == "completed"
+    assert _observed_task_stage({"context": {"engine": "ml"}, "action": "submit", "status": "ok"}, result) == "completed"
     local.update(execution_performed=False, execution_completed=False, source_mode="preview")
     preview = server._project_facade_projection(
         action="submit", project_root=tmp_path, task_id="local", engine="ml", workdir=tmp_path,

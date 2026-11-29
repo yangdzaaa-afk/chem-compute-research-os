@@ -7,6 +7,29 @@ import pytest
 pytest_plugins = ["test_daily_project_flow"]
 
 
+def test_completed_local_mlip_records_completion_and_releases_submission_reservation(project):
+    from project_tasks import latest_task, project_task_call, task_directory
+
+    _, arguments, _ = project
+    request = {**arguments, "engine": "ml", "backend": "local", "execute": True}
+    calls = []
+
+    @project_task_call
+    def fake_project_submit(values):
+        calls.append(values)
+        return {"status": "ok", "source_mode": "real.local", "backend": "local",
+                "execution_performed": True, "execution_completed": True,
+                "result_summary": {"weight_ref": "aimnet2-0"}}
+
+    for _ in range(2):
+        result = fake_project_submit(request)
+        assert result["status"] == "completed"
+        assert result["task_card"]["stage"] == "completed"
+        assert not latest_task(request)["submission_uncertain"]
+        assert not (task_directory(request)[0] / "submit-reservation").exists()
+    assert len(calls) == 2
+
+
 @pytest.fixture
 def completed_batch(project):
     _, args, _ = project

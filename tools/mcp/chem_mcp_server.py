@@ -7611,6 +7611,14 @@ def _project_facade_projection(
                         ("input_sha256", "frame_count", "package_version", "model_identity", "output", "output_sha256")
                         if key in job_context
                     }
+                    extra_payload["result_summary"].update({
+                        "weight_ref": (job_context.get("selection") or {}).get("weight_ref"),
+                        "head": (job_context.get("selection") or {}).get("head"),
+                        "records": [{key: row[key] for key in (
+                            "candidate_id", "energy_ev", "relative_energy_ev", "force_max_ev_per_angstrom",
+                            "optimizer_steps", "optimizer_converged", "geometry_sha256",
+                        ) if key in row} for row in job_context.get("records", [])],
+                    })
                 else:
                     from chem_compute_ml.mlip_runtime import project_batch_receipt
 

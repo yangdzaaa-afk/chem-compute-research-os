@@ -284,7 +284,7 @@ def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
             return "running"
     if record.get("mlip_batch"):
         return "completed"
-    if (record.get("engine") == "ml" and result.get("source_mode") == "real.local"
+    if ((record.get("context") or {}).get("engine", record.get("engine")) == "ml" and result.get("source_mode") == "real.local"
             and result.get("execution_performed") is True
             and result.get("execution_completed") is True and not record.get("blockers")):
         return "completed"
@@ -1489,6 +1489,16 @@ def _completed_mlip_batch(result: JsonDict, context: JsonDict) -> bool:
     )
 
 
+def _completed_local_mlip(result: JsonDict, context: JsonDict) -> bool:
+    return bool(
+        context.get("engine") == "ml" and result.get("source_mode") == "real.local"
+        and result.get("execution_performed") is True
+        and result.get("execution_completed") is True
+        and result.get("status") in {"ok", "completed"}
+        and not (result.get("blockers") or result.get("submission_uncertain"))
+    )
+
+
 def _submission_prepare_request_identity(arguments: JsonDict, record: JsonDict) -> str | None:
     requested = _submission_request_arguments(arguments)
     source = {
@@ -1905,8 +1915,9 @@ def project_task_call(handler):
         result.pop("calculation_id", None)
         retained_pin = result.pop("_retained_vasp_collection_pin", None)
         if execute:
-            if action == "submit" and _completed_mlip_batch(
-                result, _submission_request_arguments(hydrated)
+            if action == "submit" and (
+                _completed_mlip_batch(result, _submission_request_arguments(hydrated))
+                or _completed_local_mlip(result, _submission_request_arguments(hydrated))
             ):
                 result["status"] = "completed"
             outcome = dict(result)
@@ -1963,7 +1974,9 @@ def project_task_call(handler):
                     result[key] = saved.get(key)
                 result["event_id"] = saved.get("event_id")
                 result["task_event_recorded_at_ns"] = saved["recorded_at_ns"]
-                if action == "submit" and saved.get("mlip_batch"):
+                if action == "submit" and (saved.get("mlip_batch") or _completed_local_mlip(
+                    result, _submission_request_arguments(hydrated)
+                )):
                     reservation.unlink(missing_ok=True)
             except (ValueError, OSError) as exc:
                 result["recording_error"] = str(exc)
