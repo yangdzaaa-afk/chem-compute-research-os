@@ -336,7 +336,7 @@ def test_existing_local_archive_is_rejected_by_the_real_download_guard(collector
         return transfer_get(arguments)
 
     monkeypatch.setattr(case["server"], "remote_transfer_get", guarded_download)
-    monkeypatch.setattr(case["server"], "remote_read_path_blocker", lambda *a, **kw: None)
+    monkeypatch.setattr("mcp_transfer.remote_read_path_blocker", lambda *a, **kw: None)
     monkeypatch.setattr(
         case["server"],
         "run_process",

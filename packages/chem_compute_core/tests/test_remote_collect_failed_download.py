@@ -49,6 +49,7 @@ def collector_case(request, tmp_path, monkeypatch):
     }
     monkeypatch.setattr(server, "validate_remote_authorization", lambda *a, **kw: authorization)
     monkeypatch.setattr(server, "admit_remote_mutation", lambda *a, **kw: (None, authorization))
+    monkeypatch.setattr("mcp_archive_collection.admit_remote_mutation", lambda *a, **kw: (None, authorization))
     monkeypatch.setattr(
         server,
         "resolve_remote_transfer_source",
