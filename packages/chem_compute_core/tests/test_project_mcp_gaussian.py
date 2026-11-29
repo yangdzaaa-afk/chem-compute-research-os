@@ -53,7 +53,10 @@ def gaussian_decision_refs(ref: str = "fixture") -> dict[str, str]:
     }
 
 
-def write_gaussian_submit_scope_ticket(workdir: Path, *, scope: str | None = None) -> Path:
+def write_gaussian_submit_scope_ticket(
+    workdir: Path, *, scope: str | None = None,
+    resource_budget: str = "max_nodes=1 max_ntasks=52 max_mem=120G max_walltime=00:10:00",
+) -> Path:
     ticket_path = workdir / "authorization.submit.yaml"
     authorized_scope = scope or workdir.as_posix()
     ticket_root = Path(os.environ["CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT"]).resolve()
@@ -65,11 +68,11 @@ def write_gaussian_submit_scope_ticket(workdir: Path, *, scope: str | None = Non
                 "purpose: fixture-only canonical Gaussian submit",
                 "operator: assistant",
                 "target: yzw-cluster",
-                "resource_budget: max_nodes=1 max_ntasks=52 max_mem=120G max_walltime=00:10:00",
+                f"resource_budget: {resource_budget}",
                 "walltime_budget: max_walltime=00:10:00",
                 "allowed_commands:",
                 "- submit_canonical_slurm",
-                f"stop_condition: stop if path outside {authorized_scope} or resources exceed max_nodes=1 max_ntasks=52",
+                f"stop_condition: stop if path outside {authorized_scope} or resources exceed {resource_budget}",
                 "created_at: '2026-07-19T00:00:00Z'",
                 "expires_at: '2099-01-01T00:00:00Z'",
                 f"ticket_root: {ticket_root}",
@@ -1882,6 +1885,10 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
 ) -> None:
     workdir = "/home/gengzi/yzw/gaussian/test/h2_sp"
     ledger = tmp_path / "recovery_lineage.json"
+    ticket = write_gaussian_submit_scope_ticket(
+        tmp_path, scope=workdir,
+        resource_budget="max_nodes=1 max_ntasks=104 max_mem=240GB max_walltime=00:10:00",
+    )
     process = start_mcp_server("remote-cluster")
     try:
         initialize_mcp(process)
@@ -1894,9 +1901,7 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
                 "workdir": workdir,
                 "input_file": "h2.gjf",
                 "logical_task_id": "h2_sp",
-                "authorization_ticket_path": str(
-                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
-                ),
+                "authorization_ticket_path": str(ticket),
                 "authorized_nodes": ["cn10"],
                 "partition_candidates": ["104cores"],
                 "queue_allowed": True,
@@ -1934,9 +1939,7 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
                 "recovery_parent_attempt_id": "parent-attempt",
                 "recovery_parent_state": "failed",
                 "recovery_isolated_scope": workdir,
-                "recovery_authorization_ref": str(
-                    write_gaussian_submit_scope_ticket(tmp_path, scope=workdir)
-                ),
+                "recovery_authorization_ref": str(ticket),
                 "recovery_snapshot_id": "snapshot.gaussian.fixture",
                 "recovery_snapshot_sha256": "0" * 64,
                 "recovery_snapshot_fresh": True,
@@ -1964,7 +1967,7 @@ def test_remote_canonical_gaussian_submit_allows_authorized_pending_queue_with_s
     finally:
         process.kill()
 
-    assert payload["status"] == "submitted"
+    assert payload["status"] == "submitted", payload.get("blockers")
     assert payload["node_strategy"]["queue_allowed"] is True
     assert payload["runtime"]["cpus_per_task"] == 104
     assert payload["runtime"]["nprocshared"] == 64
