@@ -604,6 +604,9 @@ def tools() -> list[ToolSpec]:
         )
         for name, cube_kind in CUBE_TOOLS.items()
     )
+    from chem_compute_gaussian.conformers import tools as conformer_tools
+
+    specs.extend(conformer_tools())
     return specs
 
 

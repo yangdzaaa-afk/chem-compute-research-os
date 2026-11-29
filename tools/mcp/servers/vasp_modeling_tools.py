@@ -16,7 +16,7 @@ import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from chem_compute_core.contracts import MethodProfile, ScientificDecisionContext
 from chem_compute_core.execution_mode import (
@@ -24,6 +24,7 @@ from chem_compute_core.execution_mode import (
     active_execution_mode,
     configured_execution_mode,
 )
+from chem_compute_core.local_process import local_science_environment
 from chem_compute_vasp.incar_annotations import missing_task_parameter_reasons
 from chem_compute_vasp.input_compile import (
     VaspDailyInputRenderingReceipt,
@@ -88,8 +89,6 @@ from execution_authority import active_decision_authority_receipt, active_decisi
 
 from servers.authorization import assert_no_reparse_path, resolve_project_root
 
-T = TypeVar("T")
-
 
 def _schema(model: type[Any]) -> JsonDict:
     """Publish the Pydantic request contract; the router adds authority fields."""
@@ -119,7 +118,7 @@ def _required_context(arguments: JsonDict) -> ScientificDecisionContext:
     return context
 
 
-def _request(model: type[T], arguments: JsonDict, **updates: Any) -> T:
+def _request[T](model: type[T], arguments: JsonDict, **updates: Any) -> T:
     payload = dict(arguments)
     payload.pop("calculator_backend", None)
     payload.pop("resume_session", None)
@@ -223,14 +222,28 @@ def _verified_local_mlip_path(spec: LocalMLIPScreeningSpec) -> tuple[Path, str]:
 def _local_mlip_runtime_registry() -> tuple[dict[str, dict[str, Any]], str | None]:
     raw = os.environ.get("CHEM_LOCAL_MLIP_PYTHONS", "").strip()
     if not raw:
-        return {}, None
+        from chem_compute_ml.local_catalog import read_catalog
+
+        try:
+            catalog = read_catalog()
+        except (ValueError, KeyError, OSError):
+            return {}, None
+        raw = json.dumps({
+            key: {"python": value["python"], "models": sorted({
+                item["model_id"] for item in catalog["models"].values()
+                if item["python_environment"] == key and item["model_id"] != "aimnet2"
+            })}
+            for key, value in catalog["environments"].items()
+            if any(item["python_environment"] == key and item["model_id"] != "aimnet2"
+                   for item in catalog["models"].values())
+        })
     try:
         configured = json.loads(raw)
     except json.JSONDecodeError:
         return {}, "local_mlip_python_registry_invalid_json"
     if not isinstance(configured, dict) or len(configured) > 12:
         return {}, "local_mlip_python_registry_invalid_shape"
-    supported_models = {"chgnet", "sevennet", "mattersim", "mace", "matgl"}
+    supported_models = {"chgnet", "sevennet", "mattersim", "mace", "matgl", "orb", "upet"}
     registry: dict[str, dict[str, Any]] = {}
     for runtime_id, value in configured.items():
         if not isinstance(runtime_id, str) or not re.fullmatch(
@@ -309,76 +322,14 @@ def _local_mlip_runtime_profile() -> JsonDict:
 
 def _local_mlip_calculator(spec: LocalMLIPScreeningSpec) -> tuple[Any, str, str]:
     """Load an explicitly selected local MLIP without downloading or writing model data."""
-    from importlib.metadata import version
+    from chem_compute_ml.local_worker import _calculator
 
-    import torch
-
-    path, weights_sha256 = _verified_local_mlip_path(spec)
-    if spec.device == "cuda" and not torch.cuda.is_available():
-        raise ValueError("local_mlip_cuda_device_unavailable")
-    if spec.device == "mps" and not torch.backends.mps.is_available():
-        raise ValueError("local_mlip_mps_device_unavailable")
-
-    if spec.model_id == "sevennet":
-        from sevenn.calculator import SevenNetCalculator
-
-        calculator = SevenNetCalculator(
-            model=str(path),
-            file_type="checkpoint",
-            device=spec.device,
-            modal=spec.model_modal,
-        )
-        distribution = "sevenn"
-    elif spec.model_id == "chgnet":
-        from chgnet.model import CHGNet
-        from chgnet.model.dynamics import CHGNetCalculator
-
-        model = CHGNet.from_file(str(path)).to(spec.device)
-        calculator = CHGNetCalculator(model=model, use_device=spec.device)
-        distribution = "chgnet"
-    elif spec.model_id == "mattersim":
-        from mattersim.forcefield import MatterSimCalculator
-        from mattersim.forcefield.potential import M3Gnet, Potential
-
-        checkpoint = torch.load(path, map_location=spec.device, weights_only=True)
-        if not isinstance(checkpoint, dict) or checkpoint.get("model_name") != "m3gnet":
-            raise ValueError("mattersim_checkpoint_model_name_must_be_m3gnet")
-        model = M3Gnet(device=spec.device, **checkpoint["model_args"]).to(spec.device)
-        model.load_state_dict(checkpoint["model"], strict=False)
-        model.eval()
-        potential = Potential(
-            model,
-            device=spec.device,
-            model_name="m3gnet",
-            last_epoch=-1,
-            validation_metrics={"loss": 0.0},
-            description="local prescreen inference",
-        )
-        calculator = MatterSimCalculator(
-            potential=potential,
-            compute_stress=False,
-            device=spec.device,
-        )
-        distribution = "mattersim"
-    elif spec.model_id == "mace":
-        from mace.calculators import MACECalculator
-
-        calculator = MACECalculator(
-            model_paths=[str(path)],
-            device=spec.device,
-            default_dtype="float32",
-        )
-        distribution = "mace-torch"
-    else:
-        import matgl
-        from matgl.ext.ase import PESCalculator
-
-        potential = matgl.load_model(str(path))
-        if hasattr(potential, "to"):
-            potential = potential.to(spec.device)
-        calculator = PESCalculator(potential=potential, stress=False)
-        distribution = "matgl"
-    return calculator, version(distribution), weights_sha256
+    path, digest = _verified_local_mlip_path(spec)
+    payload = {**spec.model_dump(mode="json"), "weights_path": str(path)}
+    if spec.model_id == "orb":
+        payload["variant"] = "orb_v3"
+    calculator, version = _calculator(payload)
+    return calculator, version, digest
 
 
 def _screen_with_registered_local_mlip_runtime(
@@ -396,6 +347,9 @@ def _screen_with_registered_local_mlip_runtime(
         "weights_path": str(weights_path),
         "device": spec.device,
         "model_modal": spec.model_modal,
+        "variant": "orb_v3" if spec.model_id == "orb" else spec.variant,
+        "head": spec.head,
+        "dtype": spec.dtype,
         "optimizer_id": spec.optimizer_id,
         "fmax_ev_per_angstrom": spec.fmax_ev_per_angstrom,
         "max_steps": spec.max_steps,
@@ -419,6 +373,7 @@ def _screen_with_registered_local_mlip_runtime(
             text=True,
             timeout=spec.runtime_timeout_seconds,
             check=False,
+            env=local_science_environment(),
         )
     except subprocess.TimeoutExpired as exc:
         raise ValueError("local_mlip_runtime_timeout") from exc

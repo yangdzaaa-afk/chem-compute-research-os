@@ -8,6 +8,16 @@
 
 本地网页工作台使用 `chem-compute workbench open` 打开，服务自动独立常驻，汇总同一任务库中多个 Agent 会话使用的项目和任务；网页内进入或添加项目，无需按项目重新启动。工作台直接读写真实项目文件并使用同一任务历史，无需 Codex、MCP 或模型在线。文件编辑、结构、参数、检查准备、提交监控及结果入口见 [本地工作台说明](docs/local-project-workbench.md)。
 
+本机已安装模型通过 `~/.config/chem-compute/local-models.json` 登记；可用 `CHEM_LOCAL_MODELS_CONFIG` 指定其他配置，安装目录的 `config/local-models.json` 优先于用户默认路径。配置的 `handoff_path` 指向安装事实 JSON，`models` 保存原有模型的本地路径、哈希和环境映射，`config_sha256` 保存 AIMNet2 配置哈希。`chem_compute_ml.local_catalog.configuration_from_handoff` 可从交接清单生成此配置；权重和环境保留在原位置，安装器不复制模型或改动 Codex 配置。
+
+通过 `chem_compute_call_tool(server="mlip", tool="mlip_runtime_profile", arguments={"execution_site":"local"})` 查看本机目录，不加载模型。`mlip_score_structure`、`mlip_relax_short` 和 `mlip_select_model_weight` 同样支持 `execution_site="local"`；省略时保留原有远端语义。评分和短优化接受项目内的绝对 `structure` 路径，分子显式给出 `charge`、`multiplicity`；`weight_ref` 绑定精确权重，MACE 的 `head` 仅允许本地 checkpoint 实际包含的头。`all_frames=true` 对同组成构象逐帧评分，复用一次模型加载，返回相对能量和从零开始的帧排序。调用默认预览，`dry_run=false` 执行，真实执行须设置仓库外的 `CHEM_COMPUTE_EVIDENCE_ROOT`。
+
+本机自动分流使用 `chem.local-model-routing.v1`：普通分子选择 AIMNet2，开壳层选择 NSE，超出元素覆盖转到 OrbMol；Pd 模型需要 `solvent_reference="cpcm_thf"`，RXN 仅接受中性 H/C/N/O。材料按 `reference_level="pbe"|"r2scan"` 选择 MATPES，相应表面/界面候选可用 `purpose="surface"|"interface"` 选择 PET-MAD。所有新本机路径使用已验收的 CPU 参数和独立环境，单个请求只加载所选权重。
+
+日常项目入口也可调用本机评分：`chem_compute_project_submit` 使用 `engine="ml"`、`backend="local"`，在 `parameters` 中传入 `structure`、可选 `weight_ref`、电荷和自旋；`operation="relax_short"` 另需新的 `output` 路径。`execute=true` 执行，短优化最多 50 步并返回是否收敛。现有 `chem_compute_project_structure_screen` 的 `local_mlip` 增加 Orb、UPET 及 MACE `variant="mp"`、`head`、`dtype`；原有未指定参数的默认值保留。
+
+`gaussian_prepare_conformers`（`server="gaussian"`）使用已安装 xTB/CREST，在项目下新的 `workdir` 中执行有界优化/构象搜索。必须给出 `structure`、`project_root`、`workdir`、`charge`、`multiplicity`；默认预览，`dry_run=false` 执行。输出 `candidates.extxyz` 可直接交给本机 `mlip_score_structure(all_frames=true)` 重排；可选 `gaussian_route` 导出候选 `.gjf`。保存各阶段命令、退出码、收敛/正常终止检查和日志哈希；这些结果用于构象准备和预筛。
+
 ## macOS 快速上手（本机已验证）
 
 用已有的科学环境运行安装器，不新建虚拟环境：

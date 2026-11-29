@@ -6090,6 +6090,25 @@ def _project_facade_engine_call(
             arguments=call_arguments,
         )
     if engine == "ml":
+        if str(arguments.get("backend") or "").lower() == "local":
+            parameters = dict(arguments.get("parameters") or {})
+            if action in {"prepare", "status"}:
+                return lifecycle_delegate_tool(
+                    server="mlip", tool="mlip_runtime_profile",
+                    arguments={"execution_site": "local"},
+                )
+            if action == "submit":
+                operation = parameters.pop("operation", "score")
+                if operation not in {"score", "relax_short"}:
+                    return {"status": "blocked", "blockers": ["local_mlip_operation_not_supported"]}
+                tool = "mlip_relax_short" if operation == "relax_short" else "mlip_score_structure"
+                call_arguments = lifecycle_filtered_target_arguments(
+                    server="mlip", tool=tool, arguments={"parameters": parameters},
+                    nested_key="parameters",
+                )
+                call_arguments.update({"execution_site": "local", "project_root": arguments.get("project_root"),
+                                       "dry_run": _project_facade_dry_run(arguments)})
+                return lifecycle_delegate_tool(server="mlip", tool=tool, arguments=call_arguments)
         if action == "prepare":
             call_arguments = lifecycle_filtered_target_arguments(
                 server="mlip",

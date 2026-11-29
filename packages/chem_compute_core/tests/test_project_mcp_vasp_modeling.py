@@ -278,6 +278,8 @@ def test_structure_screen_tool_publishes_schema_and_runs_fixture_preview() -> No
         "mattersim",
         "mace",
         "matgl",
+        "orb",
+        "upet",
     ]
     controlled_project_schema = chem_mcp_server.mcp_tool_input_schema(
         "compute", project_tool, mode="controlled"

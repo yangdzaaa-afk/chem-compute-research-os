@@ -14,6 +14,25 @@ from _mcp_test_helpers import (
 )
 
 
+def test_project_local_submit_uses_single_structure_tool_without_remote_manifest(monkeypatch):
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server as server
+
+    calls = []
+    monkeypatch.setattr(server, "lifecycle_delegate_tool", lambda **kwargs: calls.append(kwargs) or {"status": "ok"})
+    result = server._project_facade_engine_call(engine="ml", action="submit", arguments={
+        "engine": "ml", "backend": "local", "project_root": "/fixture/project", "execute": True,
+        "parameters": {"operation": "relax_short", "structure": "/fixture/project/input.xyz",
+                       "output": "/fixture/project/optimized.extxyz", "charge": 0,
+                       "multiplicity": 1, "weight_ref": "aimnet2-0", "steps": 3},
+    })
+    assert result["status"] == "ok"
+    assert calls[0]["tool"] == "mlip_relax_short"
+    assert calls[0]["arguments"]["execution_site"] == "local"
+    assert calls[0]["arguments"]["dry_run"] is False
+    assert calls[0]["arguments"]["charge"] == 0
+
+
 def test_mlip_selects_ready_default_weights_and_blocks_missing_public_refs() -> None:
     process = start_mcp_server("mlip")
     try:

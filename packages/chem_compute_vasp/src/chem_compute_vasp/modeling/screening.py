@@ -112,11 +112,14 @@ class CandidateStructureManifest(BaseModel):
 class LocalMLIPScreeningSpec(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    model_id: Literal["chgnet", "sevennet", "mattersim", "mace", "matgl"]
+    model_id: Literal["chgnet", "sevennet", "mattersim", "mace", "matgl", "orb", "upet"]
     weights_path: str = Field(min_length=1)
     weights_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     device: Literal["cpu", "mps", "cuda"]
     model_modal: str | None = None
+    variant: Literal["generic", "mp"] = "generic"
+    head: str | None = None
+    dtype: Literal["float32", "float64"] = "float32"
     python_environment: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     runtime_timeout_seconds: int = Field(default=600, ge=1, le=900)
     optimizer_id: Literal["none", "BFGS", "FIRE"] = "none"
@@ -125,6 +128,8 @@ class LocalMLIPScreeningSpec(BaseModel):
 
     @model_validator(mode="after")
     def validate_relaxation(self) -> LocalMLIPScreeningSpec:
+        if self.model_id != "mace" and (self.head is not None or self.variant != "generic"):
+            raise ValueError("head and variant are supported only for MACE checkpoints")
         if self.model_id == "sevennet" and not self.model_modal:
             raise ValueError("sevennet model_modal is required to select the checkpoint mode")
         if self.model_id != "sevennet" and self.model_modal is not None:

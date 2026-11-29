@@ -198,7 +198,7 @@ WEIGHTS: dict[str, dict[str, JsonDict]] = {
 
 
 def tools() -> list[ToolSpec]:
-    return [
+    specifications = [
         ToolSpec(
             name="mlip_runtime_profile",
             description="Report the configured MLIP runtime profile, model registry, and optional live probe.",
@@ -227,8 +227,9 @@ def tools() -> list[ToolSpec]:
         ToolSpec(
             name="mlip_select_model_weight",
             description=(
-                "Select a CHGNet, SevenNet, MatterSim, MACE, or MatGL/M3GNet model/weight for a generic MLIP task. "
-                "Explicit model and weight_ref override automatic task-hint selection."
+                "Select an MLIP model and exact weight. execution_site=local uses the installed catalog "
+                "and composition/state/reference routing; remote keeps the configured cluster registry. "
+                "Explicit model and weight_ref override automatic task selection."
             ),
             input_schema=object_schema(
                 {
@@ -245,7 +246,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_score_structure",
-            description="Run a CPU-only single-structure MLIP score on the configured target.",
+            description="Run CPU MLIP scoring on the configured target, or in an isolated installed environment with execution_site=local. Local all_frames scores and ranks conformers with one model load.",
             input_schema=object_schema(
                 {
                     "structure": {"type": "string"},
@@ -268,7 +269,7 @@ def tools() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="mlip_relax_short",
-            description="Run a bounded CPU-only short MLIP relaxation on the configured target.",
+            description="Run a bounded CPU MLIP relaxation on the configured target or execution_site=local; local output is an exclusively created extxyz file.",
             input_schema=object_schema(
                 {
                     "structure": {"type": "string"},
@@ -412,9 +413,19 @@ def tools() -> list[ToolSpec]:
             handler=mlip_compare_model_agreement,
         ),
     ]
+    from chem_compute_ml.local_runtime import LOCAL_FIELDS
+
+    for specification in specifications:
+        if specification.name in {"mlip_runtime_profile", "mlip_select_model_weight", "mlip_score_structure", "mlip_relax_short"}:
+            specification.input_schema["properties"].update(LOCAL_FIELDS)
+    return specifications
 
 
 def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
+    if arguments.get("execution_site") == "local":
+        from chem_compute_ml.local_runtime import local_profile
+
+        return local_profile()
     profile = {
         "status": "ok"
         if REMOTE_RUNTIME_ROOT
@@ -458,6 +469,10 @@ def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
 
 
 def mlip_select_model_weight(arguments: JsonDict) -> JsonDict:
+    if arguments.get("execution_site") == "local":
+        from chem_compute_ml.local_runtime import local_select
+
+        return local_select(arguments)
     model = optional_string(arguments.get("model"))
     weight_ref = optional_string(arguments.get("weight_ref"))
     task = (optional_string(arguments.get("task")) or "").lower()
@@ -469,6 +484,10 @@ def mlip_select_model_weight(arguments: JsonDict) -> JsonDict:
 
 
 def mlip_score_structure(arguments: JsonDict) -> JsonDict:
+    if arguments.get("execution_site") == "local":
+        from chem_compute_ml.local_runtime import local_inference
+
+        return local_inference(arguments)
     selection = mlip_select_model_weight(arguments)
     if selection["status"] != "ok":
         return selection
@@ -495,6 +514,10 @@ def mlip_score_structure(arguments: JsonDict) -> JsonDict:
 
 
 def mlip_relax_short(arguments: JsonDict) -> JsonDict:
+    if arguments.get("execution_site") == "local":
+        from chem_compute_ml.local_runtime import local_inference
+
+        return local_inference(arguments, relax=True)
     selection = mlip_select_model_weight(arguments)
     if selection["status"] != "ok":
         return selection
