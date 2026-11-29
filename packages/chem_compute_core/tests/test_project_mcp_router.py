@@ -5132,13 +5132,11 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
     call_order: list[str] = []
 
     monkeypatch.setattr(
-        mcp_server,
-        "_project_facade_remote_lease_block",
+        "mcp_gaussian_analysis._project_facade_remote_lease_block",
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        mcp_server,
-        "issue_project_operation_ticket",
+        "mcp_gaussian_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: {
             "status": "authorized",
             "ticket_path": str(tmp_path / "internal-ticket.yaml"),
@@ -5400,11 +5398,10 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
             }
         return router_stub_result(mcp_server, kwargs, payload)
 
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
-    monkeypatch.setattr(mcp_server, "validate_project_lease_scope", fake_validate)
+    monkeypatch.setattr("mcp_gaussian_analysis._project_facade_remote_lease_block", fake_lease)
+    monkeypatch.setattr("mcp_gaussian_analysis.validate_project_lease_scope", fake_validate)
     monkeypatch.setattr(
-        mcp_server,
-        "issue_project_operation_ticket",
+        "mcp_gaussian_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
     )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
