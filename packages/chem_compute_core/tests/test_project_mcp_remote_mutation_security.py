@@ -491,24 +491,22 @@ def test_materialize_ticket_covers_every_derived_remote_path(
         "resources": {"nodes": 1},
     }
     plan = server.remote_task_path_plan(base)["plan"]
-    directories = [str(path) for path in plan["directories"].values()]
-    manifest_path = f"{str(plan['directories']['provenance']).rstrip('/')}/layout_policy.json"
+    directories = [*map(str, plan["directories"].values()), str(plan["workdir"])]
     candidate = server.canonical_remote_mutation_command(
         "remote_task_materialize_dirs",
         backend="remote",
         target="yzw-cluster",
         engine="gaussian",
         directories=directories,
-        manifest_path=manifest_path,
         timeout_seconds=60,
         resources={"nodes": 1},
-        expected_artifacts=["layout_policy.json"],
+        expected_artifacts=[],
     )
     ticket = write_ticket(
         tmp_path / "materialize.yaml",
         command=candidate,
         scope=base["remote_root"],
-        expected_artifacts=["layout_policy.json"],
+        expected_artifacts=[],
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
@@ -544,7 +542,6 @@ def test_materialize_ticket_covers_every_derived_remote_path(
     assert len(calls) == 1
     assert set(payload["authorization"]["requested_paths"]) == {
         *directories,
-        manifest_path,
     }
     command = calls[0]["remote_command"]
     assert command.startswith("bash -lc ")
@@ -553,15 +550,18 @@ def test_materialize_ticket_covers_every_derived_remote_path(
     assert '[ "$resolved_workdir" = "$expected_workdir" ]' in command
     assert 'cd -- "$resolved_workdir"' in command
     assert '[ "$(pwd -P)" = "$expected_workdir" ]' in command
-    assert 'cat > "$manifest_path"' in command
-    assert '"schema_version": "chem_compute_remote_task_layout.v1"' not in command
-    assert calls[0]["stdin_text"] == json.dumps(payload["manifest"], indent=2)
+    assert 'mkdir -p -- "$canonical_dir"' in command
+    assert 'cat >' not in command
+    assert not calls[0].get("stdin_text")
 
 
 def test_remote_writes_without_explicit_root_or_namespace_stop_before_transport(
     monkeypatch: Any,
 ) -> None:
     server = import_mcp_server()
+    monkeypatch.delenv("CHEM_REMOTE_PROJECT_ROOTS", raising=False)
+    monkeypatch.setattr(server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(__import__("mcp_remote_admission"), "REMOTE_PROJECT_ROOT", "")
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         server,

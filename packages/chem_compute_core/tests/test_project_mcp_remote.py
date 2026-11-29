@@ -382,7 +382,7 @@ def test_remote_mutation_admission_uses_the_selected_targets_project_root(monkey
     )
     monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(
-        chem_mcp_server,
+        __import__("mcp_remote_admission"),
         "validate_authorization_ticket_scope",
         lambda **_kwargs: {"status": "authorized", "mode": "fixture"},
     )
