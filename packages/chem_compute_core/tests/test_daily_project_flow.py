@@ -572,7 +572,7 @@ def test_download_publishes_exclusively_after_transfer(project, monkeypatch, col
     destination = root / "downloaded.out"
     remote = server.REMOTE_PROJECT_ROOT + "/task/OUTCAR"
     monkeypatch.setattr(
-        server,
+        __import__("mcp_transfer"),
         "resolve_remote_transfer_source",
         lambda *a, **k: {"status": "completed", "path": remote},
     )
