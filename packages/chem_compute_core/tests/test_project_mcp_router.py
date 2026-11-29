@@ -7836,7 +7836,7 @@ def test_compute_router_project_facade_routes_non_vasp_status_and_ml_collect(
     assert [(item["server"], item["tool"]) for item in delegated] == [
         ("structure", "structure_profile"),
         ("md-engine", "md_engine_profile"),
-        ("mlip", "mlip_batch_status"),
+        ("mlip", "mlip_runtime_profile"),
         ("mlip", "mlip_collect_batch_results"),
     ]
     assert delegated[-1]["arguments"]["dry_run"] is True
@@ -10693,7 +10693,7 @@ def test_project_collect_uses_verified_original_vasp_source_and_current_project_
     task_id = "task-a"
     source = _fake_original_project_source(project_root, workdir, "materialized-bundle-task")
     monkeypatch.setattr(
-        mcp_server,
+        __import__("mcp_project_collection"),
         "latest_task",
         lambda arguments: _fake_project_task_record(project_root, workdir, task_id),
     )
@@ -10708,7 +10708,7 @@ def test_project_collect_uses_verified_original_vasp_source_and_current_project_
         lease_calls.append({"arguments": arguments, **kwargs})
         return None
 
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", check_lease)
+    monkeypatch.setattr(__import__("mcp_project_collection"), "_project_facade_remote_lease_block", check_lease)
     collect_calls: list[dict[str, object]] = []
 
     def collect(arguments):
@@ -10762,7 +10762,7 @@ def test_project_collect_rejects_verified_original_source_without_current_projec
     workdir.mkdir(parents=True)
     task_id = "task-a"
     monkeypatch.setattr(
-        mcp_server,
+        __import__("mcp_project_collection"),
         "latest_task",
         lambda arguments: _fake_project_task_record(project_root, workdir, task_id),
     )
@@ -10779,7 +10779,7 @@ def test_project_collect_rejects_verified_original_source_without_current_projec
         lease_calls.append({"arguments": arguments, **kwargs})
         return {"status": "blocked", "blockers": ["project_lease_required"]}
 
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", reject_lease)
+    monkeypatch.setattr(__import__("mcp_project_collection"), "_project_facade_remote_lease_block", reject_lease)
     monkeypatch.setattr(
         mcp_server,
         "chem_compute_real_run_collect",
@@ -10822,6 +10822,7 @@ def test_project_vasp_submission_event_binds_original_signed_collection_source(
     task_id = "task-a"
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
     monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(__import__("mcp_project_collection"), "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(
         mcp_server,
         "chem_compute_real_run_submit",
@@ -10939,7 +10940,7 @@ def test_project_collect_rejects_original_vasp_source_binding_drift_before_colle
     task_record_id = "other-task" if mismatch == "task" else task_id
     task_job_ids = ["job-other"] if mismatch == "job" else ["job-123"]
     monkeypatch.setattr(
-        mcp_server,
+        __import__("mcp_project_collection"),
         "latest_task",
         lambda arguments: (
             None
