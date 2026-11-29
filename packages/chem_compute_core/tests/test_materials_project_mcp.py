@@ -56,7 +56,9 @@ def test_materials_project_tools_lazily_call_official_sdk(
         def __getattr__(self, name: str):
             def invoke(**kwargs):
                 calls.append((name, kwargs))
-                return FigureResult() if name == "get_phase_diagram_from_elements" else ModelResult()
+                return (
+                    FigureResult() if name == "get_phase_diagram_from_elements" else ModelResult()
+                )
 
             return invoke
 
@@ -69,7 +71,9 @@ def test_materials_project_tools_lazily_call_official_sdk(
     monkeypatch.setitem(sys.modules, "mp_api", mp_api)
     monkeypatch.setitem(sys.modules, "mp_api.mcp", mp_mcp)
     monkeypatch.setitem(sys.modules, "mp_api.mcp.tools", mp_tools)
-    monkeypatch.setattr(structure, "_materials_project_sdk_installed", lambda: True)
+    monkeypatch.setattr(
+        "servers.structure_materials_project._materials_project_sdk_installed", lambda: True
+    )
     monkeypatch.setenv("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY", "test-key")
 
     result = getattr(structure, tool_name)(arguments)
@@ -95,15 +99,15 @@ def test_mp_status_reports_sdk_key_network_and_authentication_independently(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     structure = import_structure_server()
-    monkeypatch.setattr(structure, "_materials_project_sdk_installed", lambda: True)
     monkeypatch.setattr(
-        structure,
-        "_probe_materials_project_network",
+        "servers.structure_materials_project._materials_project_sdk_installed", lambda: True
+    )
+    monkeypatch.setattr(
+        "servers.structure_materials_project._probe_materials_project_network",
         lambda: {"available": True, "status_code": 401, "error_type": None},
     )
     monkeypatch.setattr(
-        structure,
-        "_probe_materials_project_authentication",
+        "servers.structure_materials_project._probe_materials_project_authentication",
         lambda _key: (False, "MPRestError"),
     )
     monkeypatch.setenv("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY", "invalid-placeholder")
@@ -123,16 +127,16 @@ def test_mp_status_does_not_import_sdk_when_it_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     structure = import_structure_server()
-    monkeypatch.setattr(structure, "_materials_project_sdk_installed", lambda: False)
     monkeypatch.setattr(
-        structure,
-        "_probe_materials_project_network",
+        "servers.structure_materials_project._materials_project_sdk_installed", lambda: False
+    )
+    monkeypatch.setattr(
+        "servers.structure_materials_project._probe_materials_project_network",
         lambda: {"available": False, "status_code": None, "error_type": "URLError"},
     )
     monkeypatch.setenv("CHEM_COMPUTE_MATERIALS_PROJECT_API_KEY", "placeholder")
     monkeypatch.setattr(
-        structure,
-        "_probe_materials_project_authentication",
+        "servers.structure_materials_project._probe_materials_project_authentication",
         lambda _key: pytest.fail("authentication must be skipped without the SDK"),
     )
 
@@ -164,7 +168,6 @@ def test_compute_router_exposes_mp_tools_and_delegates_through_its_tool_router(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server = load_chem_mcp_server()
-    tools = server.build_tools("compute")
     expected = {
         "chem_compute_mp_status",
         "chem_compute_mp_search",
@@ -173,7 +176,6 @@ def test_compute_router_exposes_mp_tools_and_delegates_through_its_tool_router(
         "chem_compute_mp_fetch_all",
         "chem_compute_mp_get_phase_diagram_from_elements",
     }
-    assert expected.issubset(tools)
     calls = []
 
     def delegate(arguments):
@@ -181,6 +183,8 @@ def test_compute_router_exposes_mp_tools_and_delegates_through_its_tool_router(
         return {"call_status": "ok", "result": {"status": "ok", "provider": "materials_project"}}
 
     monkeypatch.setattr(server, "chem_compute_call_tool", delegate)
+    tools = server.build_tools("compute")
+    assert expected.issubset(tools)
     result = tools["chem_compute_mp_search"].handler({"query": "Si"})
 
     assert result == {"status": "ok", "provider": "materials_project"}

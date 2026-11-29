@@ -163,7 +163,7 @@ def test_structure_review_vasp_delegates_to_formal_service_and_preserves_receipt
         requested_projects.append(project_root)
         return service
 
-    monkeypatch.setattr(structure, "_structure_review_service_factory", build_service)
+    monkeypatch.setattr("servers.structure_review._structure_review_service_factory", build_service)
     poscar = tmp_path / "POSCAR"
     poscar.write_text(
         "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
@@ -434,7 +434,9 @@ def test_structure_review_prepare_vasp_returns_codex_prompts_and_mcp_images(
             return prepared
 
     runtime = RecordingRuntime()
-    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda _root: runtime)
+    monkeypatch.setattr(
+        "servers.structure_review._structure_review_service_factory", lambda _root: runtime
+    )
     poscar = tmp_path / "POSCAR"
     poscar.write_text(
         "Si\n1\n5 0 0\n0 5 0\n0 0 5\nSi\n1\nDirect\n0 0 0\n",
@@ -530,7 +532,9 @@ def test_structure_review_finalize_vasp_validates_outputs_and_returns_receipt(
             return expected
 
     runtime = RecordingRuntime()
-    monkeypatch.setattr(structure, "_structure_review_service_factory", lambda _root: runtime)
+    monkeypatch.setattr(
+        "servers.structure_review._structure_review_service_factory", lambda _root: runtime
+    )
 
     payload = structure.structure_review_finalize_vasp(
         {
@@ -1087,7 +1091,7 @@ def test_structure_source_record_live_mode_uses_registered_adapter_without_secre
             "content_length": 31,
         }
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     payload = structure.structure_resolve_source_record(
         {
             "provider_id": "provider.cod",
@@ -1124,7 +1128,7 @@ def test_failed_live_source_without_body_has_no_content_hash(monkeypatch: Any) -
             "error_message": "connection timed out",
         }
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     payload = structure.structure_resolve_source_record(
         {
             "provider_id": "provider.cod",
@@ -1230,7 +1234,7 @@ def test_nomad_live_record_uses_record_specific_system_endpoint(
             "bytes_hashed": 34,
         }
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     monkeypatch.delenv("CHEM_COMPUTE_NOMAD_ACCESS_TOKEN", raising=False)
     payload = structure.structure_resolve_source_record(
         {
@@ -1273,7 +1277,7 @@ def test_nomad_streamed_octet_structure_uses_requested_cif_format(
             "bytes_hashed": 34,
         }
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     payload = structure.structure_resolve_source_record(
         {
             "provider_id": "provider.nomad",
@@ -1308,7 +1312,7 @@ def test_nomad_optional_token_is_sent_only_as_bearer_header(
             "bytes_hashed": 34,
         }
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     monkeypatch.setenv("CHEM_COMPUTE_NOMAD_ACCESS_TOKEN", "configured-token-placeholder")
     payload = structure.structure_resolve_source_record(
         {
@@ -1486,7 +1490,7 @@ def test_pubchem_record_is_saved_as_adsorbate_xyz_and_used_for_model_building(
             "bytes_hashed": len(raw),
         }
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     resolved = structure.structure_resolve_source_record(
         {
             "provider_id": "provider.pubchem",
@@ -1571,7 +1575,7 @@ def test_jarvis_live_record_uses_public_cif_adapter(tmp_path: Path, monkeypatch:
             "bytes_hashed": 31,
         }
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     payload = structure.structure_resolve_source_record(
         {
             "provider_id": "provider.jarvis",
@@ -1604,7 +1608,7 @@ def test_jarvis_invalid_record_id_is_blocked_without_network(monkeypatch: Any) -
         calls.append(url)
         raise AssertionError("invalid JARVIS IDs must not trigger a request")
 
-    monkeypatch.setattr(structure, "_fetch_live_source", fake_fetch)
+    monkeypatch.setattr("servers.structure_sources._fetch_live_source", fake_fetch)
     payload = structure.structure_resolve_source_record(
         {"provider_id": "provider.jarvis", "record_id": "../JVASP-1002", "mode": "live"}
     )
@@ -2012,7 +2016,10 @@ def test_structure_remote_adsorption_batch_preflight_parent_model_does_not_apply
         assert result["status"] == "review"
         assert result["model_type"] == "parent"
         assert result["adsorption_rules_applied"] is False
-        assert result["source_poscar_sha256"] == hashlib.sha256((parent / "CONTCAR").read_bytes()).hexdigest()
+        assert (
+            result["source_poscar_sha256"]
+            == hashlib.sha256((parent / "CONTCAR").read_bytes()).hexdigest()
+        )
         assert result["problems"] == []
         assert "slab_vacuum_too_thin" not in result["problems"]
     finally:
@@ -2725,10 +2732,13 @@ def test_adsorption_preflight_reviews_periodic_split_and_previews_whole_system_t
     )
 
 
-@pytest.mark.parametrize(("coordinates", "span", "crosses"), [
-    ([[0.98, 0.5, 0.6]], 0.0, False),
-    ([[1.98, 0.5, 0.6], [2.02, 0.6, 0.6]], 0.04, True),
-])
+@pytest.mark.parametrize(
+    ("coordinates", "span", "crosses"),
+    [
+        ([[0.98, 0.5, 0.6]], 0.0, False),
+        ([[1.98, 0.5, 0.6], [2.02, 0.6, 0.6]], 0.04, True),
+    ],
+)
 def test_adsorption_periodic_representation_checks_wrapped_span(coordinates, span, crosses):
     structure = import_structure_server()
     snapshot = {
