@@ -22,16 +22,13 @@ import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from threading import Lock
 from typing import Any
 
 import anyio
 import jsonschema
 import yaml
 from canonical_parsing import (
-    canonical_parser_schema,
     collect_canonical_sources,
     parse_canonical_result,
 )
@@ -55,7 +52,6 @@ from chem_compute_core.execution_mode import (
     normalize_execution_mode,
 )
 from chem_compute_core.file_output import publish_new_bytes
-from chem_compute_core.monitor_snapshot import MonitorSnapshotReceipt
 from chem_compute_core.recovery_receipts import (
     RecoveryActionDecision,
     RecoveryAttemptReceipt,
@@ -63,7 +59,6 @@ from chem_compute_core.recovery_receipts import (
     completion_receipt_blockers,
     evaluate_recovery_action,
 )
-from chem_compute_core.stage_response import stage_response_from_payload
 from chem_compute_core.text_hygiene import (
     RESULT_OR_BINARY_NAMES,
     RESULT_OR_BINARY_SUFFIXES,
@@ -129,10 +124,8 @@ from chem_mcp_shared import (
 )
 from chem_mcp_shared import local_command_path as resolve_local_command
 from chem_mcp_shared import normalize_remote_target as resolve_remote_target
-from cluster_jobsub import JOBSUB_SCHEMA, JOBSUB_TOOL_PROPERTIES, remote_jobsub
 from daily_execution import call_with_output_guard, local_output_block
 from execution_authority import (
-    DECISION_CONTEXT_FIELDS,
     active_decision_authority_receipt,
     active_decision_context,
     active_execution_attempt,
@@ -149,15 +142,83 @@ from execution_authority import (
     readback_decision_authority,
 )
 from gaussian_recovery_ledger import recovery_ledger_operation, remote_ledger_script
-from mcp.server import InitializationOptions, NotificationOptions, Server
-from mcp.server.stdio import stdio_server
-from project_background import (
-    background_monitor_tools,
-    recover_background_monitors,
-    sdk_monitor_thread_binding,
-    submission_monitor_options_schema,
+from mcp.server import Server
+from mcp_catalog import compute_router_tools as catalog_compute_router_tools
+from mcp_catalog import materials_project_router_tools as catalog_materials_project_router_tools
+from mcp_discovery import _MCP_DISCOVERY_CACHE_LOCK as _MCP_DISCOVERY_CACHE_LOCK
+from mcp_discovery import _mcp_discovery_view as _mcp_discovery_view
+from mcp_discovery import _MCPDiscoveryView as _MCPDiscoveryView
+from mcp_discovery import chem_compute_list_servers as chem_compute_list_servers
+from mcp_discovery import chem_compute_list_tools as discover_mcp_tools
+from mcp_discovery import compute_domain_servers as compute_domain_servers
+from mcp_discovery import normalize_compute_server_name as normalize_compute_server_name
+from mcp_discovery import raw_compute_server_name as raw_compute_server_name
+from mcp_discovery import suggest_compute_server as suggest_compute_server
+from mcp_identity import runtime_server_version as runtime_server_version
+from mcp_paths import PROJECT_ROOT as PROJECT_ROOT
+from mcp_paths import RUNTIME_ROOT as RUNTIME_ROOT
+from mcp_profiles import _DIRECT_SLURM_SUBMIT_TOOLS as _DIRECT_SLURM_SUBMIT_TOOLS
+from mcp_profiles import _REQUEST_CONTEXT_BINDING_TOOLS as _REQUEST_CONTEXT_BINDING_TOOLS
+from mcp_profiles import DAILY_COMPUTE_TOOL_NAMES as DAILY_COMPUTE_TOOL_NAMES
+from mcp_profiles import MCP_DISCOVERY_DETAILS as MCP_DISCOVERY_DETAILS
+from mcp_profiles import MCP_DISCOVERY_STAGE_TOOLS as MCP_DISCOVERY_STAGE_TOOLS
+from mcp_profiles import (
+    MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES as MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES,
 )
-from project_tasks import TASK_INTENT_SCHEMA, latest_task, project_task_call, project_task_tools
+from mcp_profiles import (
+    MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES as MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES,
+)
+from mcp_profiles import MCP_PROTOCOL_VERSION as MCP_PROTOCOL_VERSION
+from mcp_profiles import PROJECT_FACADE_CONTRACT_VERSION as PROJECT_FACADE_CONTRACT_VERSION
+from mcp_profiles import REGISTERED_RECIPE_IDS as REGISTERED_RECIPE_IDS
+from mcp_profiles import SERVER_CHOICES as SERVER_CHOICES
+from mcp_profiles import SERVER_MODULES as SERVER_MODULES
+from mcp_profiles import compute_tool_profile as compute_tool_profile
+from mcp_protocol import run_sdk_mcp_server as serve_sdk_mcp
+from mcp_remote_catalog import remote_cluster_tools as catalog_remote_cluster_tools
+from mcp_remote_catalog import remote_transfer_tools as catalog_remote_transfer_tools
+from mcp_results import _daily_project_receipt as _daily_project_receipt
+from mcp_results import _daily_vasp_status_receipt as _daily_vasp_status_receipt
+from mcp_results import _daily_vasp_submission_receipt as _daily_vasp_submission_receipt
+from mcp_results import _project_collect_parse_receipt as _project_collect_parse_receipt
+from mcp_results import canonical_mcp_error as canonical_mcp_error
+from mcp_results import mcp_business_result_status as mcp_business_result_status
+from mcp_results import mcp_error_call_result as mcp_error_call_result
+from mcp_results import mcp_invocation_envelope as mcp_invocation_envelope
+from mcp_results import mcp_success_call_result as mcp_success_call_result
+from mcp_results import stage_response_projection as stage_response_projection
+from mcp_schemas import _mcp_discovery_detail as _mcp_discovery_detail
+from mcp_schemas import _mcp_discovery_schema_summary as _mcp_discovery_schema_summary
+from mcp_schemas import gaussian_submit_resources_schema as gaussian_submit_resources_schema
+from mcp_schemas import json_schema_defaults as json_schema_defaults
+from mcp_schemas import mcp_discovery_output_schema as mcp_discovery_output_schema
+from mcp_schemas import mcp_dispatch_schema as mcp_dispatch_schema
+from mcp_schemas import mcp_expected_fields as mcp_expected_fields
+from mcp_schemas import mcp_invocation_output_schema as mcp_invocation_output_schema
+from mcp_schemas import mcp_sdk_tool as mcp_sdk_tool
+from mcp_schemas import mcp_tool_compatibility_aliases as mcp_tool_compatibility_aliases
+from mcp_schemas import mcp_tool_compatibility_prefixes as mcp_tool_compatibility_prefixes
+from mcp_schemas import mcp_tool_discovery_row as mcp_tool_discovery_row
+from mcp_schemas import mcp_tool_examples as mcp_tool_examples
+from mcp_schemas import mcp_tool_input_schema as mcp_tool_input_schema
+from mcp_schemas import minimal_json_schema_value as minimal_json_schema_value
+from mcp_schemas import normalize_tool_call_name as normalize_tool_call_name
+from mcp_schemas import object_schema as object_schema
+from mcp_schemas import passthrough_object_schema as passthrough_object_schema
+from mcp_schemas import project_facade_output_schema as project_facade_output_schema
+from mcp_schemas import (
+    remote_collection_source_attestation_schema as remote_collection_source_attestation_schema,
+)
+from mcp_schemas import validate_mcp_arguments as validate_mcp_arguments
+from mcp_support_catalog import design_kb_tools as catalog_design_kb_tools
+from mcp_support_catalog import legacy_reuse_tools as catalog_legacy_reuse_tools
+from mcp_support_catalog import local_runtime_tools as catalog_local_runtime_tools
+from mcp_support_catalog import vaspkit_vtst_tools as catalog_vaspkit_vtst_tools
+from mcp_support_catalog import wsl_runtime_tools as catalog_wsl_runtime_tools
+from project_background import (
+    sdk_monitor_thread_binding,
+)
+from project_tasks import latest_task, project_task_call, project_task_tools
 from pydantic import ValidationError
 from quantum_failure_diagnosis import quantum_failure_diagnosis
 from quantum_job_status import scheduler_observation
@@ -167,7 +228,6 @@ from servers.authorization import (
     authorization_record_execution,
     authorization_root_error_payload,
     configured_authorization_context,
-    execution_source_schema,
     path_in_scope,
     project_authorization_call,
     project_authorization_scope,
@@ -179,15 +239,8 @@ from servers.authorization import (
 from servers.authorization import (
     issue_project_operation_ticket as issue_project_operation_ticket,
 )
-from servers.remote_monitor_snapshot import MONITOR_MAX_JOB_IDS, MONITOR_MAX_WORKDIRS
 
 from mcp import types as mcp_types
-
-RUNTIME_ROOT = Path(__file__).resolve().parent
-PROJECT_ROOT = Path(
-    os.environ.get("CHEM_COMPUTE_REPO_ROOT") or Path(__file__).resolve().parents[2]
-).resolve()
-
 
 DEFAULT_DESIGN_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_DESIGN_ROOT") or PROJECT_ROOT / "design"
@@ -223,87 +276,8 @@ GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS = [
 ]
 TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json", ".toml", ".ps1", ".bat", ".cmd"}
 SKIP_DIR_NAMES = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache", ".ruff_cache"}
-SERVER_CHOICES = [
-    "compute",
-    "design-kb",
-    "legacy-reuse",
-    "local-runtime",
-    "wsl-runtime",
-    "remote-cluster",
-    "remote-transfer",
-    "vaspkit-vtst",
-    "authorization",
-    "repair-verify",
-    "vasp",
-    "structure",
-    "defect",
-    "electronic-post",
-    "visualization",
-    "gaussian",
-    "md-engine",
-    "md-analysis",
-    "ml-data",
-    "mlip",
-    "literature-source",
-    "codex-ops",
-    "services",
-    "ml-train",
-    "knowledge-claim",
-    "report-render",
-    "notebook-experiment",
-    "qc-workflow",
-    "reaction-profile",
-    "spectroscopy",
-    "method-advisor",
-]
-SERVER_MODULES = {
-    "authorization": "authorization",
-    "repair-verify": "repair_verify",
-    "vasp": "vasp",
-    "structure": "structure",
-    "defect": "defect",
-    "electronic-post": "electronic_post",
-    "visualization": "visualization",
-    "gaussian": "gaussian",
-    "md-engine": "md_engine",
-    "md-analysis": "md_analysis",
-    "ml-data": "ml_data",
-    "mlip": "mlip",
-    "literature-source": "literature_source",
-    "codex-ops": "codex_ops",
-    "services": "services",
-    "ml-train": "ml_train",
-    "knowledge-claim": "knowledge_claim",
-    "report-render": "report_render",
-    "notebook-experiment": "notebook_experiment",
-    "qc-workflow": "qc_workflow",
-    "reaction-profile": "reaction_profile",
-    "spectroscopy": "spectroscopy",
-    "method-advisor": "method_advisor",
-}
-MCP_PROTOCOL_VERSION = "0.1.0"
-REGISTERED_RECIPE_IDS = (
-    "vasp.collect-analyze.v1",
-    "vasp.structure-screening.v1",
-    "vasp.adsorbate-structure-screening.v1",
-    "vasp.candidate-lifecycle.v1",
-    "vasp.neb-lifecycle.v1",
-    "gaussian.lifecycle.v1",
-    "md.gromacs-lifecycle.v1",
-    "ml.random-forest-compute.v1",
-    "vasp.phonon-lifecycle.v1",
-    "vasp.elastic-lifecycle.v1",
-    "vasp.defect-lifecycle.v1",
-)
 
 
-def runtime_server_version() -> str:
-    """Return a traceable protocol version for source and installed copies."""
-    commit = os.environ.get("CHEM_COMPUTE_SOURCE_COMMIT", "").strip()
-    if commit:
-        return f"{MCP_PROTOCOL_VERSION}+{commit[:12]}"
-    digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
-    return f"{MCP_PROTOCOL_VERSION}+sha256.{digest}"
 
 
 _REMOTE_CLUSTER_HANDLERS: Any | None = None
@@ -545,35 +519,10 @@ def _ensure_controlled_authority(mode: ExecutionMode, context: object) -> None:
         _configure_persistent_authority_from_environment(execution_mode=mode)
 
 
-_REQUEST_CONTEXT_BINDING_TOOLS = frozenset(
-    {
-        "chem_compute_project_submit",
-        "chem_compute_background_monitor",
-        "chem_compute_real_run_submit",
-        "chem_compute_project_batch",
-        "chem_compute_project_advance",
-    }
-)
 # Domain submit tools are also callable directly and through
 # chem_compute_call_tool. Bind their post-submit follow-up to the SDK request,
 # while keeping wrapper tools (real_run/project) responsible for their own
 # single registration.
-_DIRECT_SLURM_SUBMIT_TOOLS = frozenset(
-    {
-        "remote_submit_gaussian_slurm",
-        "remote_submit_canonical_gaussian_task",
-        "gaussian_remote_slurm_smoke",
-        "remote_submit_gaussian_batch_from_manifest",
-        "gaussian_submit_ready_task",
-        "gaussian_submit_ready_batch",
-        "gaussian_prepare_and_submit_missing_tasks",
-        "submit_canonical_vasp_task",
-        "remote_submit_canonical_vasp_task",
-        "md_engine_gromacs_run",
-        "daily_vasp_submit",
-        "daily_gaussian_submit",
-    }
-)
 _THREAD_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 _REQUEST_THREAD_ID_KEYS = ("threadId", "codex_thread_id", "thread_id")
 
@@ -861,539 +810,42 @@ async def _handle_sdk_call_tool(
 
 
 async def run_sdk_mcp_server(server: str) -> None:
-    server_name = f"chem-{server}-mcp"
-    tools = build_tools(server)
-    app = Server(server_name)
-    # Reattach active monitor registrations after an MCP process restart. The
-    # registry is evidence-root scoped and workers remain read-only/bounded.
-    recover_background_monitors()
-
-    @app.list_tools()
-    async def list_tools() -> list[mcp_types.Tool]:
-        return [mcp_sdk_tool(server, tools[name]) for name in sorted(tools)]
-
-    @app.call_tool(validate_input=False)
-    async def call_tool(
-        name: str, arguments: dict[str, Any] | None
-    ) -> mcp_types.CallToolResult | JsonDict:
-        return await _handle_sdk_call_tool(app, server, tools, name, arguments)
-
-    async with stdio_server() as (read_stream, write_stream):
-        await app.run(
-            read_stream,
-            write_stream,
-            InitializationOptions(
-                server_name=server_name,
-                server_version=runtime_server_version(),
-                capabilities=app.get_capabilities(
-                    notification_options=NotificationOptions(),
-                    experimental_capabilities={},
-                ),
-            ),
-        )
+    await serve_sdk_mcp(server, build_tools(server), _handle_sdk_call_tool, runtime_server_version())
 
 
-def mcp_tool_compatibility_prefixes(server: str) -> tuple[str, ...]:
-    server_underscore = server.replace("-", "_")
-    server_dash = server.replace("_", "-")
-    return (
-        f"mcp__chem_{server_underscore}.",
-        f"mcp__chem_{server_underscore}__",
-        f"mcp__chem_{server_underscore}_",
-        f"mcp__chem_{server_underscore}",
-        f"mcp__chem-{server_dash}.",
-        f"mcp__chem-{server_dash}__",
-        f"mcp__chem-{server_dash}-",
-        f"mcp__chem-{server_dash}",
-    )
 
 
-def normalize_tool_call_name(server: str, name: str, tools: dict[str, ToolSpec]) -> str:
-    if name in tools:
-        return name
-    for prefix in mcp_tool_compatibility_prefixes(server):
-        if name.startswith(prefix):
-            candidate = name[len(prefix) :].lstrip("._-")
-            if candidate in tools:
-                return candidate
-    return name
 
 
-def mcp_dispatch_schema(schema: JsonDict) -> JsonDict:
-    return json.loads(json.dumps(schema))
 
 
-def mcp_tool_input_schema(
-    server: str,
-    tool: ToolSpec,
-    *,
-    mode: ExecutionMode | str | None = None,
-    arguments: JsonDict | None = None,
-) -> JsonDict:
-    schema = mcp_dispatch_schema(tool.input_schema)
-    if tool.name in _DIRECT_SLURM_SUBMIT_TOOLS:
-        properties = schema.setdefault("properties", {})
-        properties.update(
-            {
-                "project_root": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "Local project identity used to scope monitor evidence for this exact submission.",
-                },
-                "background_monitor": {
-                    "type": "boolean",
-                    "default": True,
-                    "description": "Register a read-only terminal-state monitor for the exact Slurm job IDs returned by this submission.",
-                },
-                "monitor_max_seconds": {
-                    "type": "integer",
-                    "minimum": 60,
-                    "maximum": 604800,
-                    "default": 86400,
-                },
-                "monitor_poll_seconds": {
-                    "type": "integer",
-                    "minimum": 15,
-                    "maximum": 3600,
-                    "default": 180,
-                },
-                "monitor_options": submission_monitor_options_schema(),
-            }
-        )
-    schema_mode = configured_execution_mode() if mode is None else normalize_execution_mode(mode)
-    controlled_required = execution_authority_required(
-        server=server, tool=tool.name, arguments=arguments, mode=schema_mode
-    )
-    strict_path = execution_authority_required(
-        server=server, tool=tool.name, arguments=arguments, mode=ExecutionMode.CONTROLLED
-    )
-    if not strict_path:
-        return schema
-    properties = schema.setdefault("properties", {})
-    if tool.name == "vasp_input_bundle_compile" or tool.name.startswith("gaussian_render_"):
-        properties.setdefault("project_root", {"type": "string", "minLength": 1})
-    properties["execution_mode"] = {
-        "type": "string",
-        "enum": [item.value for item in ExecutionMode],
-        "default": schema_mode.value,
-    }
-    if schema_mode is not ExecutionMode.CONTROLLED:
-        return schema
-    decision_context_schema = {
-        "type": "object",
-        "properties": {
-            "research_decision_package_ref": {"type": "string", "minLength": 1},
-            "research_decision_package_version": {"type": "integer", "minimum": 1},
-            "research_decision_package_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
-            "method_decision_ref": {"type": "string", "minLength": 1},
-            "method_decision_version": {"type": "integer", "minimum": 1},
-            "method_decision_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
-            "modeling_decision_ref": {"type": "string", "minLength": 1},
-            "modeling_decision_version": {"type": "integer", "minimum": 1},
-            "modeling_decision_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
-            "parameter_decision_set_refs": {
-                "type": "array",
-                "minItems": 1,
-                "items": {"type": "string", "minLength": 1},
-            },
-            "parameter_decision_set_versions": {
-                "type": "array",
-                "minItems": 1,
-                "items": {"type": "integer", "minimum": 1},
-            },
-            "parameter_decision_set_sha256": {
-                "type": "array",
-                "minItems": 1,
-                "items": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
-            },
-            "task_graph_ref": {"type": "string", "minLength": 1},
-            "task_node_ref": {"type": "string", "minLength": 1},
-            "task_center_admission_ref": {"type": "string", "minLength": 1},
-            "state_center_snapshot_ref": {"type": "string", "minLength": 1},
-            "state_center_snapshot_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
-        },
-        "required": list(DECISION_CONTEXT_FIELDS),
-        "additionalProperties": False,
-    }
-    properties["decision_context"] = decision_context_schema
-    properties["execution_binding"] = {
-        "type": "object",
-        "properties": {
-            "attempt_ref": {"type": "string", "minLength": 1},
-            "action_id": {"type": "string", "minLength": 1},
-            "action_kind": {
-                "type": "string",
-                "enum": [item.value for item in ExecutionActionKind],
-            },
-            "attempt_number": {"type": "integer", "minimum": 1},
-            "authorization_ref": {
-                "type": "object",
-                "properties": {
-                    "ref_id": {"type": "string", "minLength": 1},
-                    "ref_type": {"type": "string", "minLength": 1},
-                },
-                "required": ["ref_id", "ref_type"],
-                "additionalProperties": False,
-            },
-            "input_refs": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "ref_id": {"type": "string", "minLength": 1},
-                        "ref_type": {"type": "string", "minLength": 1},
-                    },
-                    "required": ["ref_id", "ref_type"],
-                    "additionalProperties": False,
-                },
-            },
-            "input_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
-            "idempotency_key": {"type": "string", "minLength": 1},
-        },
-        "required": [
-            "attempt_ref",
-            "action_kind",
-            "authorization_ref",
-            "input_refs",
-            "input_sha256",
-        ],
-        "additionalProperties": False,
-    }
-    required = list(schema.get("required") or [])
-    if controlled_required and "decision_context" not in required:
-        required.append("decision_context")
-    schema["required"] = required
-    return schema
 
 
-def mcp_tool_compatibility_aliases(server: str, canonical_name: str) -> list[str]:
-    return [f"{prefix}{canonical_name}" for prefix in mcp_tool_compatibility_prefixes(server)]
 
 
-def json_schema_defaults(schema: JsonDict) -> JsonDict:
-    defaults: JsonDict = {}
-    properties = schema.get("properties")
-    if not isinstance(properties, dict):
-        return defaults
-    for name, child in properties.items():
-        if not isinstance(child, dict):
-            continue
-        if "default" in child:
-            defaults[name] = child["default"]
-            continue
-        nested = json_schema_defaults(child)
-        if nested:
-            defaults[name] = nested
-    return defaults
 
 
-def minimal_json_schema_value(schema: JsonDict) -> Any:
-    if "default" in schema:
-        return schema["default"]
-    examples = schema.get("examples")
-    if isinstance(examples, list) and examples:
-        return examples[0]
-    enum = schema.get("enum")
-    if isinstance(enum, list) and enum:
-        return enum[0]
-    if "const" in schema:
-        return schema["const"]
-    expected_type = schema.get("type")
-    if isinstance(expected_type, list):
-        expected_type = next((item for item in expected_type if item != "null"), "null")
-    if expected_type == "object":
-        properties = schema.get("properties") or {}
-        return {
-            name: minimal_json_schema_value(properties[name])
-            for name in schema.get("required") or []
-            if isinstance(properties.get(name), dict)
-        }
-    if expected_type == "array":
-        item_schema = schema.get("items")
-        minimum = int(schema.get("minItems") or 0)
-        if minimum > 0 and isinstance(item_schema, dict):
-            return [minimal_json_schema_value(item_schema) for _ in range(minimum)]
-        return []
-    if expected_type == "string":
-        return "example"
-    if expected_type == "integer":
-        return int(schema.get("minimum") or 0)
-    if expected_type == "number":
-        return float(schema.get("minimum") or 0.0)
-    if expected_type == "boolean":
-        return False
-    return None
 
 
-def mcp_tool_examples(tool: ToolSpec) -> list[JsonDict]:
-    if tool.examples:
-        return [dict(example) for example in tool.examples]
-    example = minimal_json_schema_value(tool.input_schema)
-    return [example if isinstance(example, dict) else {}]
 
 
-MCP_DISCOVERY_DETAILS = ("summary", "full", "index")
-MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES = 12
-MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES = 64
+
 # Daily workflow entry points. The unfiltered catalog and by-name lookup
 # continue to cover every registered tool, including diagnostic tools.
-MCP_DISCOVERY_STAGE_TOOLS = {
-    "modeling": frozenset({
-        "chem_compute_project_structure_screen",
-        "structure_build_bulk_with_ase", "structure_build_slab", "structure_build_interface",
-        "structure_build_adsorption_sites", "structure_build_surface_adsorbate",
-        "vasp_modeling_slab_candidates", "vasp_modeling_adsorption_sites",
-        "vasp_modeling_adsorbate_candidates", "vasp_modeling_preoptimize_candidates",
-        "vasp_modeling_structure_screen_preview", "vasp_modeling_supercell",
-    }),
-    "prepare": frozenset({
-        "chem_compute_project_prepare", "chem_compute_project_advance",
-        "chem_compute_project_recover",
-        "chem_compute_text_input_hygiene", "structure_review_vasp",
-        "structure_scientific_preflight_by_task_family", "vasp_input_bundle_compile",
-        "vasp_validate_input_set", "vasp_task_family_check", "vasp_compute_task_audit",
-        "vasp_task_readiness_audit", "preflight_vasp_submission_strategy", "prepare_vasp_restart",
-        "remote_cluster_profile", "remote_node_status", "remote_stage_vasp_input_bundle",
-        "remote_jobsub",
-        "remote_stage_gaussian_bundle", "gaussian_render_input", "gaussian_audit_input",
-        "gaussian_audit_modredundant", "md_system_preflight", "md_engine_gromacs_run",
-        "ml_train_prepare_training_manifest",
-        "ml_train_prepare_vasp_candidate", "ml_train_prepare_inputs",
-    }),
-    "submit": frozenset({
-        "chem_compute_project_submit", "chem_compute_project_reconcile",
-        "remote_jobsub",
-        "remote_submit_canonical_vasp_task", "submit_canonical_vasp_task",
-        "issue_vasp_neb_continuation_submission", "remote_submit_gaussian_slurm",
-        "remote_submit_canonical_gaussian_task", "gaussian_submit_ready_task",
-        "md_engine_gromacs_run", "ml_train_submit_vasp_state",
-    }),
-    "monitor": frozenset({
-        "chem_compute_project_status", "chem_compute_project_tasks", "chem_compute_background_monitor",
-        "chem_compute_project_adopt", "chem_compute_project_recover", "chem_compute_project_reconcile",
-        "chem_compute_project_cancel",
-        "chem_compute_project_adjust_queue", "remote_slurm_queue", "remote_job_detail",
-        "remote_vasp_progress", "remote_vasp_monitor_snapshot", "monitor_vasp_campaign_readonly",
-        "remote_gaussian_status", "remote_gaussian_progress", "md_engine_gromacs_run",
-        "ml_train_inspect_metrics",
-    }),
-    "collect": frozenset({
-        "chem_compute_project_collect", "remote_collect_vasp_artifacts",
-        "remote_collect_gaussian_outputs", "transfer_collect_task_artifacts_with_hash",
-        "md_engine_gromacs_run",
-        "ml_train_prepare_published_state_collection", "ml_train_prepare_materialized_state_collection",
-    }),
-    "analyze": frozenset({
-        "chem_compute_project_analyze", "chem_compute_project_vasp_assess",
-        "vasp_parse_oszicar", "vasp_parse_outcar_summary", "vasp_parse_vasprun",
-        "vasp_acceptance_by_family", "vasp_diagnose_convergence", "vasp_postprocess_route",
-        "gaussian_parse_with_cclib", "gaussian_parse_log_summary", "gaussian_gate_minimum",
-        "md_engine_gromacs_run", "md_analysis_energy_table", "md_analysis_rdf_from_distances",
-        "md_analysis_diffusion_from_msd",
-        "ml_train_evaluate_predictions", "ml_train_validate_ranking",
-    }),
-}
 
 
-def _mcp_discovery_schema_summary(schema: object, *, depth: int = 0) -> JsonDict:
-    """Return the small, guidance-only part of a JSON schema.
-
-    ``chem_compute_list_tools`` is a router tool, so its result is placed in the
-    model context as ordinary tool output.  Full Pydantic schemas for VASP and
-    ML tools can be hundreds of kilobytes; the daily discovery path only needs
-    names and required fields to choose a next tool.  A caller can request the
-    authoritative schema with ``detail=full``.
-    """
-
-    if not isinstance(schema, dict):
-        return {}
-    summary: JsonDict = {}
-    for key in (
-        "type",
-        "const",
-        "default",
-        "minimum",
-        "maximum",
-        "exclusiveMinimum",
-        "exclusiveMaximum",
-        "minLength",
-        "maxLength",
-        "minItems",
-        "maxItems",
-        "format",
-        "$ref",
-    ):
-        if key in schema:
-            summary[key] = schema[key]
-    for key in ("enum", "anyOf", "oneOf"):
-        value = schema.get(key)
-        if not isinstance(value, list):
-            continue
-        if key == "enum":
-            summary[key] = value[:MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES]
-            if len(value) > MCP_DISCOVERY_SUMMARY_MAX_ENUM_VALUES:
-                summary[f"{key}_truncated"] = True
-        elif depth == 0:
-            summary[key] = [
-                _mcp_discovery_schema_summary(item, depth=depth + 1) for item in value[:8]
-            ]
-            if len(value) > 8:
-                summary[f"{key}_truncated"] = True
-    required = schema.get("required")
-    if isinstance(required, list) and required:
-        summary["required"] = [str(item) for item in required]
-    properties = schema.get("properties")
-    if isinstance(properties, dict):
-        names = [str(name) for name in properties]
-        if depth >= 1:
-            summary["property_names"] = names[:MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES]
-            summary["property_count"] = len(names)
-        else:
-            # The all-tools response only needs a field inventory.  Returning
-            # per-field bounds and nested models here recreates the large
-            # schema payload this summary mode is intended to avoid.
-            summary["field_names"] = names[:MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES]
-            summary["field_count"] = len(names)
-            if len(names) > MCP_DISCOVERY_SUMMARY_MAX_PROPERTIES:
-                summary["field_names_truncated"] = True
-    items = schema.get("items")
-    if isinstance(items, dict):
-        summary["items"] = _mcp_discovery_schema_summary(items, depth=depth + 1)
-    additional = schema.get("additionalProperties")
-    if isinstance(additional, bool):
-        summary["additionalProperties"] = additional
-    return summary
 
 
-def _mcp_discovery_detail(arguments: JsonDict) -> str:
-    raw_detail = arguments.get("detail")
-    if raw_detail is None or str(raw_detail).strip() == "":
-        if arguments.get("stage"):
-            return "index"
-        # The daily profile is the normal Codex installation profile.  Keep
-        # full output as the backwards-compatible default for direct callers
-        # and non-daily installations.
-        return "summary" if compute_tool_profile() == "daily" else "full"
-    detail = str(raw_detail).strip().lower()
-    if detail not in MCP_DISCOVERY_DETAILS:
-        allowed = ", ".join(MCP_DISCOVERY_DETAILS)
-        raise ValueError(f"detail must be one of: {allowed}")
-    return detail
 
 
-def mcp_sdk_tool(server: str, tool: ToolSpec) -> mcp_types.Tool:
-    aliases = mcp_tool_compatibility_aliases(server, tool.name)
-    input_schema = mcp_tool_input_schema(server, tool, mode=configured_execution_mode())
-    annotations = (
-        mcp_types.ToolAnnotations.model_validate(tool.annotations)
-        if tool.annotations is not None
-        else None
-    )
-    return mcp_types.Tool(
-        name=tool.name,
-        description=tool.description,
-        inputSchema=input_schema,
-        outputSchema=tool.output_schema,
-        annotations=annotations,
-        _meta={
-            "chem.compute/contractVersion": "chem.mcp.discovery.v1",
-            "chem.compute/canonicalName": tool.name,
-            "chem.compute/compatibilityAliases": aliases,
-            "chem.compute/aliasStatus": "deprecated",
-        },
-        examples=mcp_tool_examples(tool),
-        defaults=json_schema_defaults(input_schema),
-    )
 
 
-def mcp_tool_discovery_row(
-    server: str,
-    tool: ToolSpec,
-    *,
-    mode: ExecutionMode | str | None = None,
-    detail: str = "full",
-) -> JsonDict:
-    if detail in {"index", "summary"}:
-        description = tool.description
-        if len(description) > 160:
-            description = description[:157].rsplit(" ", 1)[0] + "..."
-        if detail == "index":
-            return {"name": tool.name, "description": description}
-    input_schema = mcp_tool_input_schema(
-        server, tool, mode=configured_execution_mode() if mode is None else mode
-    )
-    if detail == "summary":
-        return {
-            "name": tool.name,
-            "description": description,
-            "schema_detail": "summary",
-            "input_schema_summary": _mcp_discovery_schema_summary(input_schema),
-            "output_schema_available": tool.output_schema is not None,
-        }
-    return {
-        "name": tool.name,
-        "canonical_name": tool.name,
-        "description": tool.description,
-        "schema_detail": "full",
-        "inputSchema": input_schema,
-        "outputSchema": tool.output_schema,
-        "annotations": dict(tool.annotations or {}),
-        "examples": mcp_tool_examples(tool),
-        "defaults": json_schema_defaults(input_schema),
-        "compatibility_aliases": mcp_tool_compatibility_aliases(server, tool.name),
-        "alias_status": "deprecated",
-    }
 
 
-def mcp_expected_fields(schema: JsonDict) -> list[str]:
-    return sorted(str(item) for item in schema.get("required") or [])
 
 
-def canonical_mcp_error(
-    *,
-    code: str,
-    message: str,
-    details: JsonDict | None = None,
-    expected_fields: list[str] | None = None,
-    retryable: bool = False,
-) -> JsonDict:
-    return {
-        "contract_version": "chem.mcp.error.v1",
-        "code": code,
-        "message": message,
-        "retryable": retryable,
-        "details": dict(details or {}),
-        "expected_fields": list(expected_fields or []),
-    }
 
 
-def mcp_business_result_status(payload: JsonDict) -> str:
-    gate = payload.get("gate")
-    gate_status = gate.get("status") if isinstance(gate, dict) else None
-    raw_status = (
-        str(payload.get("status") or payload.get("call_status") or gate_status or "")
-        .strip()
-        .lower()
-    )
-    if raw_status in {"block", "blocked"}:
-        return "blocked"
-    if raw_status in {
-        "error",
-        "failed",
-        "failure",
-        "invalid",
-        "parse_empty",
-        "remote_unreachable",
-        "permission_denied",
-        "scheduler_mismatch",
-    }:
-        return "failed"
-    if raw_status in {"partial", "partial_ok", "partial_failed", "warning", "warn"}:
-        return "partial"
-    if raw_status:
-        return "ok"
-    return "unknown"
 
 
 def _execution_lifecycle_authority() -> tuple[object, object] | None:
@@ -2507,340 +1959,27 @@ def invoke_mcp_tool(
     }
 
 
-def mcp_invocation_envelope(
-    outcome: JsonDict,
-    *,
-    server: str | None = None,
-    requested_server: str | None = None,
-    server_alias_used: str | None = None,
-    execution_mode: str | None = None,
-    run_id: str | None = None,
-) -> JsonDict:
-    call_status = str(outcome["call_status"])
-    result_status = str(outcome["result_status"])
-    if call_status == "error":
-        status = "error"
-    elif result_status in {"partial", "blocked", "failed"}:
-        status = result_status
-    else:
-        status = "ok"
-    envelope: JsonDict = {
-        "contract_version": "chem.mcp.invocation.v1",
-        "status": status,
-        "requested_tool": outcome["requested_tool"],
-        "canonical_tool": outcome["canonical_tool"],
-        "compatibility_alias_used": outcome["compatibility_alias_used"],
-        "handler_executed": outcome["handler_executed"],
-        "call_status": call_status,
-        "result_status": result_status,
-        "result": outcome["payload"] if call_status == "ok" else None,
-        "error": outcome["error"],
-        "can_promote_to_success": False,
-    }
-    payload = outcome.get("payload") if call_status == "ok" else None
-    envelope["stage_response"] = stage_response_projection(payload)
-    envelope["execution_mode"] = execution_mode or outcome.get("execution_mode")
-    envelope["run_id"] = run_id or outcome.get("run_id") or f"run.{uuid.uuid4().hex[:16]}"
-    if server is not None:
-        envelope.update(
-            {
-                "requested_server": requested_server,
-                "server": server,
-                "server_alias_used": server_alias_used,
-            }
-        )
-    return envelope
 
 
-def mcp_error_call_result(outcome: JsonDict) -> mcp_types.CallToolResult:
-    payload = mcp_invocation_envelope(outcome)
-    return mcp_types.CallToolResult(
-        content=[
-            mcp_types.TextContent(
-                type="text",
-                text=json.dumps(payload, ensure_ascii=False, sort_keys=True),
-            )
-        ],
-        structuredContent=payload,
-        isError=True,
-    )
 
 
-def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
-    inputs = submission.get("input_set") or {}
-    structure = inputs.get("structure") or {}
-    authorization = submission.get("authorization") or {}
-    receipt = {
-        key: submission[key]
-        for key in (
-            "status", "blockers", "warnings", "can_submit", "target", "workdir",
-            "task_family", "job_id", "job_name", "selected_nodes", "eligible_nodes",
-            "authorized_nodes",
-            "selected_partition", "resources", "partition_limits", "input_identity",
-            "submission_attempted", "submission_performed", "retry_permitted",
-            "recording_error", "reviewed_slurm_script_sha256",
-            "script_sha256", "resource_plan_sha256", "input_sha256", "launcher",
-            "module", "executable", "lease_scope_sha256",
-        )
-        if key in submission
-    }
-    if structure:
-        receipt["structure"] = {
-            key: structure[key]
-            for key in (
-                "symbols", "elements", "counts", "atom_count", "num_atoms", "selective_dynamics",
-                "selective_dynamics_policy", "problems",
-            )
-            if key in structure
-        }
-        flags = structure.get("selective_flags")
-        if isinstance(flags, list) and flags and structure.get("selective_flags_ok"):
-            receipt["structure"]["fixed_atom_count"] = sum(not any(row) for row in flags)
-    if authorization:
-        receipt["authorization"] = {
-            key: authorization[key] for key in ("status", "lease_id", "blockers")
-            if key in authorization
-        }
-    if submission.get("jobsub"):
-        receipt["jobsub"] = {
-            key: submission["jobsub"][key]
-            for key in ("profile", "generation_argv", "script_filename", "sbatch_options", "generated_files")
-            if key in submission["jobsub"]
-        }
-    return receipt
 
 
-def _daily_project_receipt(payload: JsonDict) -> JsonDict:
-    if payload.get("contract_version") != PROJECT_FACADE_CONTRACT_VERSION or payload.get(
-        "execution_mode"
-    ) not in {"assist", "reproducible"}:
-        return dict(payload)
-    status = payload.get("status")
-    if payload.get("action") == "submit":
-        reused = payload.get("submission_reused") is True
-        if payload.get("job_id") and (status in {"submitted", "already_running"} or reused):
-            receipt = {key: payload[key] for key in ("status", "task_id", "job_id")}
-            if reused and status != "already_running":
-                receipt["submission_reused"] = True
-            monitor = payload.get("background_monitor")
-            if isinstance(monitor, dict) and (monitor.get("status") or monitor.get("monitor_id")):
-                receipt["background_monitor"] = {
-                    key: monitor[key] for key in ("status", "monitor_id") if key in monitor
-                }
-                reason = monitor.get("reason")
-                if monitor.get("status") in {"failed", "skipped"} and isinstance(reason, str):
-                    receipt["background_monitor"]["reason"] = reason.split("\n", 1)[0][:160]
-            return receipt
-        if payload.get("engine") == "ml" and (
-            (payload.get("execution_performed") and status in {"ok", "completed"})
-            or (reused and status == "completed" and isinstance(payload.get("result_summary"), dict))
-        ):
-            receipt = {
-                key: payload[key]
-                for key in ("status", "task_id", "result_summary")
-                if key in payload
-            }
-            if reused:
-                receipt["submission_reused"] = True
-            return receipt
-    if payload.get("parse_requested") is True and status == "ok":
-        return _project_collect_parse_receipt(payload)
-    return dict(payload)
 
 
-def mcp_success_call_result(
-    payload: JsonDict, *, full_receipt: bool = False
-) -> mcp_types.CallToolResult:
-    structured_content = dict(payload) if full_receipt else _daily_project_receipt(payload)
-    if not full_receipt and payload.get("contract_version") == "chem.mcp.invocation.v1":
-        result = payload.get("result")
-        if isinstance(result, dict):
-            structured_content["result"] = _daily_project_receipt(result)
-    if (
-        not full_receipt
-        and structured_content.get("contract_version") == PROJECT_FACADE_CONTRACT_VERSION
-        and payload.get("engine") == "vasp"
-        and payload.get("execution_mode") == "assist"
-    ):
-        details = payload.get("details") or {}
-        if payload.get("action") == "submit" and isinstance(details.get("submission"), dict):
-            structured_content["details"] = {
-                **details, "submission": _daily_vasp_submission_receipt(details["submission"]),
-            }
-        if payload.get("action") == "status" and details:
-            structured_content["details"] = _daily_vasp_status_receipt(details)
-        stages = payload.get("prepare_stages")
-        if payload.get("action") == "prepare" and isinstance(stages, dict):
-            summary = {
-                key: stages[key]
-                for key in (
-                    "local_bundle_dir", "remote_workdir", "readback_verified", "candidate_source",
-                    "local_potcar_source", "remote_potcar_source", "local_potcar_identity",
-                    "resource_plan",
-                )
-                if key in stages
-            }
-            for key in ("remote_staging", "remote_potcar_generation", "local_generation", "local_check"):
-                stage = stages.get(key)
-                if isinstance(stage, dict):
-                    summary[key] = {
-                        field: stage[field]
-                        for field in (
-                            "status", "blockers", "problems", "readback_verified",
-                            "files_written", "reused_existing_inputs", "selective_dynamics_policy",
-                            "incar_template_version",
-                            "potcar_sha256", "potential_family", "potential_mapping",
-                        )
-                        if field in stage
-                    }
-            if isinstance(stages.get("submission_preflight"), dict):
-                summary["submission_preflight"] = _daily_vasp_submission_receipt(
-                    stages["submission_preflight"]
-                )
-            structured_content["prepare_stages"] = summary
-    stage_fields = {
-        "stage_response",
-        "source_mode",
-        "execution_requested",
-        "execution_performed",
-        "files_written",
-        "process_started",
-        "scheduler_accepted",
-        "execution_completed",
-        "output_collected",
-        "output_parsed",
-        "integrity_passed",
-        "scientific_qualification_passed",
-        "evidence_recorded",
-        "claim_release_allowed",
-    }
-    if stage_fields.intersection(structured_content):
-        structured_content["stage_response"] = stage_response_projection(structured_content)
-    rich_content = structured_content.pop("__mcp_content__", ())
-    nested_result = structured_content.get("result")
-    if isinstance(nested_result, dict) and "__mcp_content__" in nested_result:
-        nested_result = dict(nested_result)
-        nested_rich_content = nested_result.pop("__mcp_content__")
-        structured_content["result"] = nested_result
-        rich_content = (*rich_content, *nested_rich_content)
-    content: list[mcp_types.TextContent | mcp_types.ImageContent] = [
-        mcp_types.TextContent(
-            type="text",
-            text=json.dumps(structured_content, ensure_ascii=False, sort_keys=True),
-        )
-    ]
-    for item in rich_content:
-        if not isinstance(item, dict):
-            raise TypeError("MCP rich content items must be objects")
-        content_type = item.get("type")
-        if content_type == "text":
-            content.append(mcp_types.TextContent.model_validate(item))
-        elif content_type == "image":
-            content.append(mcp_types.ImageContent.model_validate(item))
-        else:
-            raise ValueError(f"unsupported MCP rich content type: {content_type!r}")
-    return mcp_types.CallToolResult(
-        content=content,
-        structuredContent=structured_content,
-        isError=False,
-    )
 
 
-def _daily_vasp_status_receipt(details: JsonDict) -> JsonDict:
-    summary = {
-        key: value for key, value in details.items()
-        if key not in {"scheduler", "monitor_snapshot", "progress"}
-    }
-    progress = details.get("progress")
-    if isinstance(progress, dict):
-        observed = progress.get("result")
-        observed = observed if isinstance(observed, dict) else progress
-        summary["progress"] = {
-            key: observed[key] for key in (
-                "status", "snapshot_id", "ionic_steps", "electronic_steps", "blockers",
-            ) if key in observed
-        }
-        tasks = observed.get("tasks")
-        if isinstance(tasks, list):
-            summary["progress"]["tasks"] = [
-                {
-                    key: task[key] for key in (
-                        "workdir", "status", "path_status", "progress", "fatal_markers",
-                        "warning_classes", "error",
-                    ) if key in task
-                }
-                for task in tasks if isinstance(task, dict)
-            ]
-    return summary
 
 
-def stage_response_projection(payload: object) -> JsonDict:
-    """Attach the shared conservative stage fields to an MCP payload."""
-    return stage_response_from_payload(payload)
 
 
-def validate_mcp_arguments(schema: JsonDict, value: Any, *, path: str = "arguments") -> list[str]:
-    validator = jsonschema.Draft202012Validator(schema)
-    formatted: list[str] = []
-    for error in sorted(
-        validator.iter_errors(value),
-        key=lambda item: tuple(str(part) for part in item.absolute_path),
-    ):
-        location = path
-        for part in error.absolute_path:
-            location += f"[{part}]" if isinstance(part, int) else f".{part}"
-        if error.validator == "required" and isinstance(error.instance, dict):
-            for field in error.validator_value:
-                if field not in error.instance:
-                    formatted.append(f"{location}.{field} is required")
-            continue
-        if error.validator == "additionalProperties" and isinstance(error.instance, dict):
-            properties = error.schema.get("properties") or {}
-            for field in sorted(set(error.instance) - set(properties)):
-                formatted.append(f"{location}.{field} is not allowed")
-            continue
-        formatted.append(f"{location}: {error.message}")
-    return formatted
 
 
 # Daily profile: the small set Codex needs to prepare, submit, observe, collect and
 # analyze one calculation. Everything else stays reachable via chem_compute_call_tool
 # (e.g. authorization_create_project_lease on the "authorization" server).
-DAILY_COMPUTE_TOOL_NAMES = frozenset(
-    {
-        "chem_compute_list_servers",
-        "chem_compute_list_tools",
-        "chem_compute_call_tool",
-        "chem_compute_mp_status",
-        "chem_compute_mp_search",
-        "chem_compute_mp_fetch",
-        "chem_compute_mp_fetch_many",
-        "chem_compute_mp_fetch_all",
-        "chem_compute_mp_get_phase_diagram_from_elements",
-        "chem_compute_project_prepare",
-        "chem_compute_project_structure_screen",
-        "chem_compute_project_submit",
-        "chem_compute_project_status",
-        "chem_compute_project_collect",
-        "chem_compute_project_analyze",
-        "chem_compute_project_adopt",
-        "chem_compute_project_recover",
-        "chem_compute_project_reconcile",
-        "chem_compute_project_cancel",
-        "chem_compute_project_adjust_queue",
-        "chem_compute_project_tasks",
-        "chem_compute_project_rebuild_projection",
-        "chem_compute_real_run_record",
-        "chem_compute_research_orchestrate",
-        "chem_compute_research_continue",
-        "chem_compute_background_monitor",
-    }
-)
 
 
-def compute_tool_profile() -> str:
-    profile = (os.environ.get("CHEM_COMPUTE_TOOL_PROFILE") or "full").strip().lower()
-    return profile if profile in {"full", "daily"} else "full"
 
 
 def build_tools(server: str) -> dict[str, ToolSpec]:
@@ -2868,1734 +2007,72 @@ def build_tools(server: str) -> dict[str, ToolSpec]:
     raise ValueError(f"unknown server: {server}")
 
 
-def mcp_invocation_output_schema() -> JsonDict:
-    stage_properties = {
-        "stage_response_version": {"type": "string"},
-        "stage": {"type": "string"},
-        "source_mode": {"type": "string"},
-        "backend": {"type": ["string", "null"]},
-        **{
-            key: {"type": "boolean"}
-            for key in (
-                "execution_requested",
-                "execution_performed",
-                "files_written",
-                "process_started",
-                "scheduler_accepted",
-                "execution_completed",
-                "output_collected",
-                "output_parsed",
-                "integrity_passed",
-                "scientific_qualification_passed",
-                "evidence_recorded",
-                "claim_release_allowed",
-            )
-        },
-        "qualification_ceiling": {"type": "string"},
-        "blockers": {"type": "array", "items": {"type": "string"}},
-        **{
-            key: {"type": ["string", "null"]}
-            for key in ("run_id", "attempt_id", "input_hash", "output_hash")
-        },
-    }
-    stage_required = list(stage_properties)
-    return object_schema(
-        {
-            "stage_response": {
-                "type": "object",
-                "properties": stage_properties,
-                "required": stage_required,
-            },
-            "contract_version": {"type": "string", "const": "chem.mcp.invocation.v1"},
-            "status": {
-                "type": "string",
-                "enum": ["ok", "partial", "blocked", "failed", "error"],
-            },
-            "requested_server": {"type": ["string", "null"]},
-            "server": {"type": "string"},
-            "server_alias_used": {"type": ["string", "null"]},
-            "requested_tool": {"type": "string"},
-            "canonical_tool": {"type": ["string", "null"]},
-            "compatibility_alias_used": {"type": "boolean"},
-            "handler_executed": {"type": "boolean"},
-            "call_status": {"type": "string", "enum": ["ok", "error"]},
-            "result_status": {
-                "type": "string",
-                "enum": ["ok", "partial", "blocked", "failed", "unknown"],
-            },
-            "result": {"type": ["object", "null"]},
-            "error": {"type": ["object", "null"]},
-            "execution_mode": {"type": ["string", "null"]},
-            "run_id": {"type": "string"},
-            "can_promote_to_success": {"type": "boolean", "const": False},
-        },
-        required=[
-            "contract_version",
-            "status",
-            "requested_server",
-            "server",
-            "server_alias_used",
-            "requested_tool",
-            "canonical_tool",
-            "compatibility_alias_used",
-            "handler_executed",
-            "call_status",
-            "result_status",
-            "result",
-            "error",
-            "execution_mode",
-            "run_id",
-            "can_promote_to_success",
-            "stage_response",
-        ],
-    )
 
 
-def mcp_discovery_output_schema() -> JsonDict:
-    return object_schema(
-        {
-            "contract_version": {"type": "string", "const": "chem.mcp.discovery.v1"},
-            "status": {"type": "string", "enum": ["ok", "error"]},
-            "requested_server": {"type": ["string", "null"]},
-            "server": {"type": "string"},
-            "server_alias_used": {"type": ["string", "null"]},
-            "requested_tool": {"type": ["string", "null"]},
-            "tool_count": {"type": "integer", "minimum": 0},
-            "available_tool_count": {"type": "integer", "minimum": 0},
-            "tools": {"type": "array", "items": {"type": "object"}},
-            "execution_mode": {"type": ["string", "null"]},
-            "detail": {"type": ["string", "null"], "enum": [*MCP_DISCOVERY_DETAILS, None]},
-            "stage": {"type": ["string", "null"], "enum": [*MCP_DISCOVERY_STAGE_TOOLS, None]},
-            "schema_version": {"type": "string"},
-            "not_modified": {"type": "boolean"},
-            "call_with": {"type": "string", "enum": ["direct", "chem_compute_call_tool"]},
-            "error": {"type": ["object", "null"]},
-            "can_promote_to_success": {"type": "boolean", "const": False},
-        },
-        required=[
-            "contract_version",
-            "status",
-            "requested_server",
-            "server",
-            "server_alias_used",
-            "tool_count",
-            "tools",
-            "execution_mode",
-            "error",
-            "can_promote_to_success",
-        ],
-    )
 
 
-def project_facade_output_schema(*, compact_submit: bool = False) -> JsonDict:
-    """Describe the stable user-facing fields shared by project facades."""
-
-    schema = passthrough_object_schema(
-        {
-            "contract_version": {
-                "type": "string",
-                "const": PROJECT_FACADE_CONTRACT_VERSION,
-            },
-            "status": {"type": "string"},
-            "action": {
-                "type": "string",
-                "enum": ["prepare", "status", "submit", "collect", "analyze"],
-            },
-            "project_root": {"type": ["string", "null"]},
-            "task_id": {"type": ["string", "null"]},
-            "engine": {"type": "string"},
-            "backend": {"type": ["string", "null"]},
-            "workdir": {"type": ["string", "null"]},
-            "execution_mode": {
-                "type": "string",
-                "enum": [item.value for item in ExecutionMode],
-            },
-            "run_id": {"type": "string"},
-            "execution_allowed": {"type": "boolean"},
-            "execute_requested": {"type": "boolean"},
-            "execution_performed": {"type": "boolean"},
-            "files_written": {"type": "boolean"},
-            "source_mode": {"type": "string"},
-            "input_hash": {"type": "string"},
-            "quality_status": {"type": "string"},
-            "input_identity": {"type": "object"},
-            "scientific_warnings": {"type": "array", "items": {"type": "string"}},
-            "evidence_level": {"type": "string"},
-            "observed_at": {"type": "string", "format": "date-time"},
-            "blockers": {"type": "array", "items": {"type": "string"}},
-            "next_step": {"type": "string"},
-            "details": {"type": "object"},
-            "side_effects_executed": {"type": "boolean"},
-            "mutating_side_effects_executed": {"type": "boolean"},
-            "can_promote_to_success": {"type": "boolean", "const": False},
-        },
-        required=[
-            "contract_version",
-            "status",
-            "action",
-            "execution_mode",
-            "run_id",
-            "execution_allowed",
-            "execute_requested",
-            "can_promote_to_success",
-        ],
-    )
-    if compact_submit:
-        schema["properties"].update(
-            job_id={"type": "string", "minLength": 1},
-            background_monitor={"type": ["object", "null"]},
-            result_summary={"type": "object"},
-        )
-        schema["anyOf"] = [
-            {"required": schema["required"]},
-            {"required": ["task_id", "job_id"]},
-            {
-                "required": ["task_id", "result_summary"],
-                "properties": {"status": {"enum": ["ok", "completed"]}},
-            },
-        ]
-        schema["required"] = ["status"]
-    return schema
 
 
 def materials_project_router_tools() -> list[ToolSpec]:
-    def delegate(structure_tool: str):
-        def call(arguments: JsonDict) -> JsonDict:
-            mode = active_execution_mode() or configured_execution_mode()
-            result = chem_compute_call_tool(
-                {
-                    "server": "structure",
-                    "tool": structure_tool,
-                    "arguments": dict(arguments),
-                    "execution_mode": mode.value,
-                }
-            )
-            if result.get("call_status") != "ok":
-                error = result.get("error")
-                error = error if isinstance(error, dict) else {}
-                return {
-                    "status": result.get("result_status") or "failed",
-                    "blockers": [error.get("code") or "materials_project_tool_call_failed"],
-                    "details": error.get("details") or {},
-                }
-            payload = result.get("result")
-            return payload if isinstance(payload, dict) else {"status": "unknown"}
+    return catalog_materials_project_router_tools({
+        'chem_compute_call_tool': chem_compute_call_tool,
+    })
 
-        return call
-
-    common_annotations = {
-        "readOnlyHint": True,
-        "destructiveHint": False,
-        "idempotentHint": True,
-        "openWorldHint": True,
-    }
-    return [
-        ToolSpec(
-            name="chem_compute_mp_status",
-            description=(
-                "Check MP SDK, API key, network, and live authentication independently "
-                "through the internal structure tools."
-            ),
-            input_schema=object_schema({}),
-            handler=delegate("mp_status"),
-            annotations={"title": "Check Materials Project access", **common_annotations},
-        ),
-        ToolSpec(
-            name="chem_compute_mp_search",
-            description=(
-                "Search Materials Project by formula, chemical system, or comma-delimited "
-                "Robocrystallographer keywords."
-            ),
-            input_schema=object_schema(
-                {"query": {"type": "string", "minLength": 1}}, required=["query"]
-            ),
-            handler=delegate("mp_search"),
-            annotations={"title": "Search Materials Project", **common_annotations},
-        ),
-        ToolSpec(
-            name="chem_compute_mp_fetch",
-            description="Fetch one Materials Project entry by ID, formula, or chemical system.",
-            input_schema=object_schema(
-                {"idx": {"type": "string", "minLength": 1}}, required=["idx"]
-            ),
-            handler=delegate("mp_fetch"),
-            annotations={"title": "Fetch a Materials Project entry", **common_annotations},
-        ),
-        ToolSpec(
-            name="chem_compute_mp_fetch_many",
-            description=(
-                "Fetch up to 100 Materials Project entries by comma-separated IDs, formulas, "
-                "or chemical systems."
-            ),
-            input_schema=object_schema(
-                {
-                    "str_idxs": {"type": "string", "minLength": 1},
-                    "limit_one_per_chemsys": {"type": "boolean", "default": False},
-                },
-                required=["str_idxs"],
-            ),
-            handler=delegate("mp_fetch_many"),
-            annotations={"title": "Fetch Materials Project entries", **common_annotations},
-        ),
-        ToolSpec(
-            name="chem_compute_mp_fetch_all",
-            description=(
-                "Fetch all Materials Project summary entries with the official MCP metadata "
-                "fields. The result may be very large."
-            ),
-            input_schema=object_schema({}),
-            handler=delegate("mp_fetch_all"),
-            annotations={"title": "Fetch all Materials Project summaries", **common_annotations},
-        ),
-        ToolSpec(
-            name="chem_compute_mp_get_phase_diagram_from_elements",
-            description="Get an MP phase diagram for a chemical system.",
-            input_schema=object_schema(
-                {
-                    "elements": {"type": "string", "minLength": 1},
-                    "thermo_type": {
-                        "type": "string",
-                        "enum": ["GGA_GGA+U", "GGA_GGA+U_R2SCAN", "R2SCAN"],
-                        "default": "GGA_GGA+U_R2SCAN",
-                    },
-                },
-                required=["elements"],
-            ),
-            handler=delegate("mp_get_phase_diagram_from_elements"),
-            annotations={"title": "Get Materials Project phase diagram", **common_annotations},
-        ),
-    ]
 
 
 def compute_router_tools() -> list[ToolSpec]:
-    from chem_compute_vasp.modeling import StructureScreeningWorkflowRequest
-    from servers.vasp_submission_outputs import SubmissionOutputsRequest
-
-    native_output_schema = SubmissionOutputsRequest.model_json_schema()
-    native_output_definitions = native_output_schema.pop("$defs", {})
-    project_source_attestation_schema = remote_collection_source_attestation_schema()
-    project_source_attestation_definitions = project_source_attestation_schema.pop("$defs", {})
-    source_attestation_schema = remote_collection_source_attestation_schema()
-    source_attestation_definitions = source_attestation_schema.pop("$defs", {})
-    return [
-        ToolSpec(
-            name="chem_compute_list_servers",
-            description=(
-                "List all Chem Compute MCP domain servers available through the lightweight "
-                "compute router."
-            ),
-            input_schema=object_schema({}),
-            handler=chem_compute_list_servers,
-        ),
-        ToolSpec(
-            name="chem_compute_authority_status",
-            description=(
-                "Read the current project authorization setup. This is read-only and reports "
-                "the safe project/evidence/database paths and a next-step diagnosis when "
-                "persistent authority is unavailable."
-            ),
-            input_schema=object_schema({}),
-            handler=chem_compute_authority_status,
-            annotations={
-                "title": "Check project authorization setup",
-                "readOnlyHint": True,
-                "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": False,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_list_tools",
-            description=(
-                "Discover a workflow stage or one named tool on a Chem Compute server. "
-                "Use server=chem-compute for directly exposed project tools. For engine tools, "
-                "use the engine server name and the stage to get a compact index, then request "
-                "detail=full for a chosen tool. Reuse its schema during the workflow."
-            ),
-            input_schema=object_schema(
-                {
-                    "server": {"type": "string"},
-                    "tool": {
-                        "type": "string",
-                        "description": (
-                            "Optional canonical tool name. Supplying it limits discovery to "
-                            "one tool and is recommended before requesting detail=full."
-                        ),
-                    },
-                    "detail": {
-                        "type": "string",
-                        "enum": list(MCP_DISCOVERY_DETAILS),
-                        "description": (
-                            "Use index for tool names and short descriptions (the stage default), "
-                            "summary for field names (the daily profile default), or full for schemas."
-                        ),
-                    },
-                    "stage": {"type": "string", "enum": list(MCP_DISCOVERY_STAGE_TOOLS)},
-                    "if_schema_version": {
-                        "type": "string",
-                        "description": "Reuse the cached response for this exact query if its version matches.",
-                    },
-                    "refresh": {
-                        "type": "boolean",
-                        "default": False,
-                        "description": "Refresh discovery after a tool list or schema change.",
-                    },
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                        "default": ExecutionMode.ASSIST.value,
-                    },
-                },
-                required=["server"],
-            ),
-            handler=chem_compute_list_tools,
-            output_schema=mcp_discovery_output_schema(),
-            annotations={
-                "title": "List Chem Compute MCP tools",
-                "readOnlyHint": True,
-                "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": False,
-            },
-            examples=({"server": "remote-cluster"},),
-        ),
-        ToolSpec(
-            name="chem_compute_call_tool",
-            description=(
-                "Call one tool on any Chem Compute MCP domain server through a stable router. "
-                "The target tool keeps its original side-effect and authorization behavior. "
-                "Use for remote_slurm_queue, remote_node_status, remote_vasp_progress, "
-                "classify_vasp_campaign, vasp_validate_input_set, "
-                "preflight_vasp_submission_strategy, remote_submit_canonical_vasp_task, "
-                "remote_submit_gaussian_slurm, remote_job_detail, "
-                "gaussian_audit_modredundant, gaussian_parse_log_summary, mp_status, "
-                "mp_search, mp_fetch, mp_fetch_many, mp_fetch_all, "
-                "mp_get_phase_diagram_from_elements, and related Chem Compute tools."
-            ),
-            input_schema=object_schema(
-                {
-                    "server": {"type": "string"},
-                    "tool": {"type": "string"},
-                    "arguments": {"type": "object"},
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                        "default": ExecutionMode.ASSIST.value,
-                    },
-                    "decision_context": {"type": "object"},
-                    "execution_binding": {
-                        "type": "object",
-                        "properties": {
-                            "attempt_ref": {"type": "string"},
-                            "action_id": {"type": "string"},
-                            "action_kind": {
-                                "type": "string",
-                                "enum": [item.value for item in ExecutionActionKind],
-                            },
-                            "attempt_number": {"type": "integer", "minimum": 1},
-                            "authorization_ref": {
-                                "type": "object",
-                                "properties": {
-                                    "ref_id": {"type": "string"},
-                                    "ref_type": {"type": "string"},
-                                },
-                                "required": ["ref_id", "ref_type"],
-                                "additionalProperties": False,
-                            },
-                            "input_refs": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "ref_id": {"type": "string"},
-                                        "ref_type": {"type": "string"},
-                                    },
-                                    "required": ["ref_id", "ref_type"],
-                                    "additionalProperties": False,
-                                },
-                                "minItems": 1,
-                            },
-                            "input_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
-                            "idempotency_key": {"type": "string"},
-                            "run_ref": {"type": "object"},
-                            "scheduler_job_ref": {"type": "object"},
-                            "artifact_refs": {"type": "array"},
-                            "parser_receipt_ref": {"type": "object"},
-                            "qualification_result_ref": {"type": "object"},
-                            "failure_ref": {"type": "object"},
-                            "failure_reason": {"type": "string"},
-                        },
-                        "required": [
-                            "attempt_ref",
-                            "action_kind",
-                            "authorization_ref",
-                            "input_refs",
-                            "input_sha256",
-                        ],
-                        "additionalProperties": False,
-                    },
-                },
-                required=["server", "tool"],
-            ),
-            handler=chem_compute_call_tool,
-            output_schema=mcp_invocation_output_schema(),
-            examples=(
-                {
-                    "server": "remote-cluster",
-                    "tool": "remote_targets",
-                    "arguments": {},
-                },
-            ),
-        ),
-        *materials_project_router_tools(),
-        *project_task_tools(
-            run_remote_process,
-            facade={
-                "prepare": chem_compute_project_prepare,
-                "submit": chem_compute_project_submit,
-                "collect": chem_compute_project_collect,
-            },
-        ),
-        *background_monitor_tools(),
-        ToolSpec(
-            name="chem_compute_project_prepare",
-            description=(
-                "Prepare one task inside an explicitly named project. This is a compact "
-                "user-facing facade over the existing engine preflight handlers; it does not "
-                "submit jobs and does not accept internal execution-binding fields. Local VASP "
-                "preparation prefers installed VASPKIT for compatible meshes and the configured PBE library. For daily "
-                "remote VASP preparation without a local POTCAR, it can stage the other inputs "
-                "and generate and verify POTCAR remotely with the configured VASPKIT profile; "
-                "only redacted integrity metadata is returned. Controlled execution remains "
-                "blocked until its bundle gate can bind that remote POTCAR."
-            ),
-            input_schema=object_schema(
-                {
-                    "run_id": {"type": "string"},
-                    "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "project_root": {"type": "string", "minLength": 1},
-                    "task_id": {"type": "string", "minLength": 1},
-                    "engine": {"type": "string", "minLength": 1},
-                    "task_intent": TASK_INTENT_SCHEMA,
-                    "display_name": {"type": "string", "description": "Stable human-readable system and calculation purpose; sequence is allocated automatically."},
-                    "remote_name": {"type": "string", "description": "English counterpart bound once to display_name."},
-                    "input_revision_reason": {"type": "string", "maxLength": 160},
-                    "input_path": {"type": "string", "description": "Project-relative native source file for the shared local workbench application."},
-                    "source_directory": {"type": "string", "description": "Project-relative directory of complete native input files; preparation snapshots these into a new run."},
-                    "input_paths": {"type": "array", "items": {"type": "string"}},
-                    "jobsub": JOBSUB_SCHEMA,
-                    "task_family": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "manifest_path": {"type": "string"},
-                    "structure_path": {"type": "string"},
-                    "local_bundle_dir": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "input_file": {"type": "string"},
-                    "mpi_library": {"type": "string"},
-                    "mpi_type": {"type": "string"},
-                    "launcher": {"type": "string", "enum": ["srun", "mpirun"]},
-                    "authorized_nodes": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "Optional VASP node allowlist to carry from prepare into submit.",
-                    },
-                    "remote_input_sources": {"type": "object"},
-                    "scientific_spec": {
-                        "type": "object",
-                        "description": "Gaussian molecular preparation requires explicit route or method+basis, integer charge/multiplicity; freq/opt_freq also explicit temperature (K) and pressure (atm), or declared in route. Optional extra_route/title/checkpoint. No scientific settings are inferred.",
-                    },
-                    "tpr_path": {"type": "string"},
-                    "deffnm": {"type": "string"},
-                    "job_name": {"type": "string"},
-                    "module": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "logical_task_id": {"type": "string"},
-                    "campaign_root": {"type": "string"},
-                    "parameters": {"type": "object"},
-                    "resources": {"type": "object"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "input_bundle_arguments": {
-                        "type": "object",
-                        "description": "For daily remote Gaussian: exactly one molecular source, smiles or a readable structure_path (plain XYZ in Angstrom, single 3D MOL/SDF); the source may be outside project_root and is read-only, while generated inputs stay in the project. Renders and stages a new input before preflight; existing remote gjf/com remains supported when absent. For VASP: input bundle compiler options. Set parameter_reasons to record why chosen INCAR values apply and vasp_version when the target executable version is known. For native KPOINTS set vaspkit_kspacing (2*pi/Angstrom) and kpoints_strategy, omitting a fixed kpoints mesh. A named vaspkit_incar_template selects native INCAR. selective_dynamics_policy assigns every zero-based POSCAR atom index to one role group and selects fixed, mobile, bottom_layers, or z_range constraints; bottom_layers uses only the selected group, so fixed catalyst particles and mobile adsorbates are handled independently. Resulting POSCAR T/F markers are audited against the exact policy. Local preparation can use PBE_PATH in ~/.vaspkit to generate missing POTCAR with VASPKIT. Remote preparation can defer POTCAR to cluster VASPKIT. POTCAR receipts contain redacted metadata.",
-                    },
-                    "candidate_source": {
-                        "type": "object",
-                        "description": "Hash-bound source identity for an explicitly selected VASP candidate; retained locally with the task and verified against POSCAR, never uploaded as a runtime file.",
-                    },
-                    "neb_path": {
-                        "type": "object",
-                        "description": "Complete hash-bound NEB path returned by the modeling interpolation/optimization entry. Preserves endpoints and every ordered image; prepare checks the existing NEB review before writing inputs and never submits.",
-                    },
-                    "materialize_arguments": {"type": "object"},
-                    "system_asset_ref": {"type": "string"},
-                    "topology_ref": {"type": "string"},
-                    "coordinate_ref": {"type": "string"},
-                    "force_field_ref": {"type": "string"},
-                    "box_ref": {"type": "string"},
-                    "backend_profile_ref": {"type": "string"},
-                    "trajectory_ref": {"type": "string"},
-                    "structure": {"type": "string"},
-                    "model": {"type": "string"},
-                    "weight_ref": {"type": "string"},
-                    "live_probe": {"type": "boolean"},
-                    "preflight_arguments": {"type": "object"},
-                    "execute": {"type": "boolean"},
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                        "default": ExecutionMode.ASSIST.value,
-                    },
-                },
-                required=["task_id", "engine"],
-            ),
-            handler=chem_compute_project_prepare,
-            output_schema=project_facade_output_schema(),
-            annotations={
-                "title": "Prepare a project task",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_project_structure_screen",
-            description=(
-                "Run the local ASE EMT or explicitly selected local MLIP candidate prescreen from "
-                "either a checked structure manifest or an explicit adsorbate modeling request "
-                "that generates its manifest through the existing VASP candidate tool. MLIP "
-                "requests bind a local weight path and SHA-256, device, and optional bounded "
-                "optimizer settings. Return stable Top-K, force/model provenance, and an in-memory "
-                "VASP prepare preview. Manifest issuer authenticity is not verified. "
-                "This operation never writes files, uploads inputs, submits jobs, materializes "
-                "POTCAR, or establishes scientific qualification."
-            ),
-            input_schema=StructureScreeningWorkflowRequest.model_json_schema(),
-            handler=chem_compute_project_structure_screen,
-            annotations={
-                "title": "Screen structure candidates",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": False,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_project_status",
-            description=(
-                "Observe one task's live scheduler state with a lightweight read-only query. "
-                "Use execute=false for a preview. Set include_progress=true for bounded "
-                "VASP/Gaussian engine progress and failure diagnostics, or "
-                "include_intermediate=true for a provisional result from one running job."
-            ),
-            input_schema=object_schema(
-                {
-                    "run_id": {"type": "string"},
-                    "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "project_root": {"type": "string", "minLength": 1},
-                    "task_id": {"type": "string", "minLength": 1},
-                    "engine": {"type": "string", "minLength": 1},
-                    "workdir": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "tpr_path": {"type": "string"},
-                    "deffnm": {"type": "string"},
-                    "job_name": {"type": "string"},
-                    "module": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "job_ids": {"type": "array", "items": {"type": "string"}},
-                    "include_scheduler": {"type": "boolean"},
-                    "include_progress": {"type": "boolean", "default": False},
-                    "include_intermediate": {"type": "boolean", "default": False},
-                    "require_authenticated_source": {"type": "boolean"},
-                    "manifest_path": {"type": "string"},
-                    "execute": {"type": "boolean", "default": True},
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                        "default": ExecutionMode.ASSIST.value,
-                    },
-                },
-                required=["task_id"],
-            ),
-            handler=chem_compute_project_status,
-            output_schema=project_facade_output_schema(),
-            annotations={
-                "title": "Read project task status",
-                "readOnlyHint": True,
-                "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_project_submit",
-            description=(
-                "Submit one project task through the engine-specific runner. The user supplies "
-                "project/task/engine inputs; internal authorization and lifecycle fields are generated "
-                "by the router, while remote submission remains explicitly opt-in. Daily remote "
-                "VASP can prepare, stage and submit complete local inputs in one call. Daily remote "
-                "Gaussian can generate, stage and submit a molecular input when its source and "
-                "scientific settings are complete."
-            ),
-            input_schema=object_schema(
-                {
-                    "run_id": {"type": "string"},
-                    "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "project_root": {"type": "string", "minLength": 1},
-                    "task_id": {"type": "string", "minLength": 1},
-                    "engine": {"type": "string", "minLength": 1},
-                    "workdir": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "task_family": {"type": "string"},
-                    "request_id": {"type": "string"},
-                    "submission_locator": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "local_bundle_dir": {
-                        "type": "string",
-                        "description": "Daily remote VASP input bundle directory inside the project.",
-                    },
-                    "input_bundle_arguments": {
-                        "type": "object",
-                        "description": "Daily remote VASP bundle compiler options, including poscar_content or poscar_path and explicit INCAR, k-point and potential choices. For daily remote Gaussian, supply exactly one smiles or structure_path molecular source with explicit scientific_spec settings.",
-                    },
-                    "expected_input_identity": {
-                        "type": "object",
-                        "description": "Prepared VASP/Gaussian/GROMACS input hashes used to stop submission if remote files changed after preparation.",
-                    },
-                    "task_intent": TASK_INTENT_SCHEMA,
-                    "display_name": {"type": "string"},
-                    "remote_name": {"type": "string"},
-                    "reviewed_slurm_script": {
-                        "type": "string",
-                        "description": "Exact reviewed UTF-8 Slurm script for an individual daily VASP submit. Supply its SHA-256 and matching explicit scheduler resources. The script owns its startup checks.",
-                    },
-                    "jobsub": JOBSUB_SCHEMA,
-                    "reviewed_slurm_script_sha256": {
-                        "type": "string",
-                        "pattern": "^[a-fA-F0-9]{64}$",
-                    },
-                    "input_file": {"type": "string"},
-                    "mpi_library": {"type": "string"},
-                    "mpi_type": {"type": "string"},
-                    "launcher": {"type": "string", "enum": ["srun", "mpirun"]},
-                    "scheduler_dependency": {"type": "string"},
-                    "authorized_nodes": {"type": "array", "items": {"type": "string"}},
-                    "scientific_spec": {"type": "object"},
-                    "tpr_path": {"type": "string"},
-                    "deffnm": {"type": "string"},
-                    "job_name": {
-                        "type": "string",
-                        "description": "Slurm job name. For daily VASP, defaults to the logical task ID.",
-                    },
-                    "module": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "manifest_path": {"type": "string"},
-                    "structures": {
-                        "type": "array",
-                        "minItems": 1,
-                        "items": {"type": "string"},
-                        "description": "New MLIP batch structure references. manifest_path selects the new manifest output; no separate prepare call is needed.",
-                    },
-                    "logical_task_id": {"type": "string"},
-                    "parameters": {"type": "object"},
-                    "resources": {"type": "object", "description": "Explicit Slurm resources. For one heterogeneous whole node use nodes=1, whole_node=true, max_ntasks=<CPU ceiling>, partition=<comma-separated allowed partitions>, and optional exclude_nodes=[...], omitting ntasks. MPI ranks come from SLURM_CPUS_ON_NODE at runtime."},
-                    "submit_arguments": {"type": "object"},
-                    "execute": {"type": "boolean"},
-                    "background_monitor": {
-                        "type": "boolean",
-                        "description": "Enable or disable background Slurm terminal follow-up. When omitted, it starts automatically when this calling Codex session can be bound.",
-                    },
-                    "codex_thread_id": {
-                        "type": "string",
-                        "description": "Target Codex thread for background follow-up. SDK calls bind this to host-provided request metadata. Slurm monitoring never infers a chat from shared process environment; only legacy direct VASP calls may use the validated CODEX_THREAD_ID compatibility source. If no binding is available, submission is preserved and monitor registration reports failure.",
-                    },
-                    "monitor_max_seconds": {
-                        "type": "integer",
-                        "minimum": 60,
-                        "maximum": 604800,
-                        "default": 86400,
-                        "description": "Maximum lifetime of the detached background monitor.",
-                    },
-                    "monitor_poll_seconds": {
-                        "type": "integer",
-                        "minimum": 15,
-                        "maximum": 3600,
-                        "default": 180,
-                        "description": "Seconds between read-only Slurm observations.",
-                    },
-                    "monitor_options": submission_monitor_options_schema(),
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                        "default": ExecutionMode.ASSIST.value,
-                    },
-                },
-                required=["task_id", "engine"],
-            ),
-            handler=chem_compute_project_submit,
-            output_schema=project_facade_output_schema(compact_submit=True),
-            annotations={
-                "title": "Submit a project task",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_project_collect",
-            description=(
-                "Collect outputs for one project task through the engine-specific transfer boundary. "
-                "Use execute=true to collect, or omit it to preview. Add parse=true to collect "
-                "remote VASP outputs or one Gaussian log and parse them in the same call."
-            ),
-            input_schema={
-                **object_schema(
-                    {
-                        "run_id": {"type": "string"},
-                        "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                        "project_root": {"type": "string", "minLength": 1},
-                        "task_id": {"type": "string", "minLength": 1},
-                        "engine": {"type": "string", "minLength": 1},
-                        "task_family": {"type": "string"},
-                        "workdir": {"type": "string"},
-                        "remote_workdir": {"type": "string"},
-                        "remote_root": {
-                            "type": "string",
-                            "description": "Remote project root for read-only artifact collection.",
-                        },
-                        "tpr_path": {"type": "string"},
-                        "deffnm": {"type": "string"},
-                        "job_name": {"type": "string"},
-                        "module": {"type": "string"},
-                        "executable": {"type": "string"},
-                        "local_dir": {"type": "string"},
-                        "backend": {"type": "string"},
-                        "target": {"type": "string"},
-                        "artifact_names": {"type": "array", "items": {"type": "string"}},
-                        "parse": {"type": "boolean", "default": False},
-                        "analysis_kind": {
-                            "type": "string",
-                            "enum": ["output", "convergence", "dos", "neb", "log"],
-                            "description": "Parser choice with parse=true. Defaults to VASP output or Gaussian log.",
-                        },
-                        "gaussian_log_name": {
-                            "type": "string",
-                            "description": "Gaussian log to collect and parse. A single artifact_names entry also selects the log.",
-                        },
-                        "receipt_detail": {"type": "string", "enum": ["summary", "full"]},
-                        "project_lease_path": {"type": "string"},
-                        "lease_id": {"type": "string"},
-                        "manifest_path": {"type": "string"},
-                        "logical_task_id": {"type": "string"},
-                        "parameters": {"type": "object"},
-                        "resources": {"type": "object"},
-                        "collect_arguments": {"type": "object"},
-                        "require_authenticated_source": {"type": "boolean"},
-                        "collector": {"type": "string", "enum": ["vasp_submission"]},
-                        "submission_output": native_output_schema,
-                        "source_attestation": project_source_attestation_schema,
-                        "dry_run": {"type": "boolean"},
-                        "execute": {"type": "boolean"},
-                        "execution_mode": {
-                            "type": "string",
-                            "enum": [item.value for item in ExecutionMode],
-                            "default": ExecutionMode.ASSIST.value,
-                        },
-                    },
-                    required=["task_id"],
-                ),
-                "$defs": {**native_output_definitions, **project_source_attestation_definitions},
-            },
-            handler=chem_compute_project_collect,
-            output_schema=project_facade_output_schema(),
-            annotations={
-                "title": "Collect project task outputs",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_project_analyze",
-            description=(
-                "Run one bounded MD energy/MSD/RDF analysis with cluster GROMACS, parse a Gaussian "
-                "log, or inspect collected VASP outputs/DOS from the project/cluster, then return "
-                "non-promoting observations plus scientific warnings."
-            ),
-            input_schema=object_schema(
-                {
-                    "run_id": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "project_root": {"type": "string", "minLength": 1},
-                    "task_id": {"type": "string", "minLength": 1},
-                    "engine": {"type": "string", "enum": ["md", "gaussian", "vasp"]},
-                    "workdir": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "remote_root": {
-                        "type": "string",
-                        "description": "Remote project root for read-only artifact collection.",
-                    },
-                    "tpr_path": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "module": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "runtime_prefix": {"type": "string", "minLength": 1},
-                    "analysis_kind": {
-                        "type": "string",
-                        "enum": ["energy", "msd", "rdf", "log", "output", "convergence", "dos", "neb", "band", "band_gap"],
-                    },
-                    "analysis_name": {"type": "string", "description": "Analysis object and purpose; versions are siblings."},
-                    **GromacsRdfParameters.model_json_schema()["properties"],
-                    **GromacsMsdParameters.model_json_schema()["properties"],
-                    "dos_projection": {"type": "string", "enum": ["total", "spd", "element_spd"]},
-                    "dos_elements": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
-                    "analysis_source_path": {"type": "string"},
-                    "analysis_output_name": {"type": "string"},
-                    "analysis_selection": {"type": "string"},
-                    "analysis_index_path": {"type": "string"},
-                    "log_path": {"type": "string"},
-                    "gaussian_log_name": {"type": "string"},
-                    "vasp_output_dir": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "task_family": {"type": "string"},
-                    "parser": {
-                        "type": "string",
-                        "description": "VASPKIT supports total DOS, element-resolved DOS, bands (task_family=hybrid for task 252), and band_gap. Remote execution uses the job directory and returns derived artifact metadata and summaries.",
-                    },
-                    "local_dir": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "logical_task_id": {"type": "string"},
-                    "resources": {"type": "object"},
-                    "analyze_arguments": {"type": "object"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "require_authenticated_source": {"type": "boolean"},
-                    "execute": {"type": "boolean"},
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                        "default": ExecutionMode.ASSIST.value,
-                    },
-                },
-                required=["task_id"],
-            ),
-            handler=chem_compute_project_analyze,
-            output_schema=project_facade_output_schema(),
-            annotations={
-                "title": "Analyze a project computation result",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_plan",
-            description=(
-                "Plan mode-appropriate Chem Compute MCP steps for a real run "
-                "without executing side effects or promoting scientific success."
-            ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "task_family": {"type": "string"},
-                    "execution_mode": {
-                        "type": "string",
-                        "enum": [item.value for item in ExecutionMode],
-                    },
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_plan,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_preflight",
-            description=(
-                "Plan or delegate submit-readiness checks for a VASP or Gaussian real run "
-                "through existing MCP tools without approving final inputs."
-            ),
-            input_schema=passthrough_object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "manifest_path": {"type": "string"},
-                    "task_family": {"type": "string"},
-                    "target": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target_arguments": {"type": "object"},
-                    "preflight_arguments": {"type": "object"},
-                    "execute": {"type": "boolean"},
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_preflight,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_submit",
-            description=(
-                "Plan or delegate authorized VASP/Gaussian submission through existing MCP "
-                "submit tools while preserving authorization and non-promotion boundaries."
-            ),
-            input_schema=passthrough_object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "request_id": {"type": "string"},
-                    "submission_locator": {"type": "string"},
-                    "submission_ref": {
-                        "type": "object",
-                        "properties": {
-                            "ref_id": {"type": "string"},
-                            "ref_type": {"type": "string"},
-                        },
-                        "required": ["ref_id", "ref_type"],
-                        "additionalProperties": False,
-                    },
-                    "workdir": {"type": "string"},
-                    "task_family": {"type": "string"},
-                    "target": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "target_arguments": {"type": "object"},
-                    "submit_arguments": {"type": "object"},
-                    "execute": {"type": "boolean"},
-                    "background_monitor": {"type": "boolean"},
-                    "codex_thread_id": {"type": "string"},
-                    "monitor_max_seconds": {"type": "integer", "minimum": 60, "maximum": 604800},
-                    "monitor_poll_seconds": {"type": "integer", "minimum": 15, "maximum": 3600},
-                    "monitor_options": submission_monitor_options_schema(),
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_submit,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_status",
-            description=(
-                "Read scheduler and engine progress for a VASP or Gaussian run through existing "
-                "MCP tools without treating scheduler completion as scientific success."
-            ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "target": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "queue_workdir_prefix": {"type": "string"},
-                    "job_ids": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "workdirs": {"type": "array", "items": {"type": "string"}},
-                    "include_scheduler": {"type": "boolean"},
-                    "include_progress": {"type": "boolean"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "execute": {"type": "boolean"},
-                    "scheduler_arguments": {"type": "object"},
-                    "progress_arguments": {"type": "object"},
-                    "snapshot_arguments": {"type": "object"},
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_status,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_preview",
-            description=(
-                "Plan or execute a bounded read-only remote file preview through existing MCP "
-                "tail/log tools without promoting preview text to evidence."
-            ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "target": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "path": {"type": "string"},
-                    "log_path": {"type": "string"},
-                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
-                    "execute": {"type": "boolean"},
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_preview,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_collect",
-            description=(
-                "By default, return a dry-run preview for VASP or Gaussian artifact collection. "
-                "Set execute=true to opt into authorized transfer; an explicit dry_run=true "
-                "always remains a preview and skips authorization and transfer. "
-                "Choose collector=canonical_local with canonical_input to verify and import "
-                "local source bytes for four-engine parsing, without remote transfer or "
-                "authenticating the original source issuer. Choose collector=vasp_submission "
-                "with submission_output for original signed service/native collection and "
-                "bounded byte reads; remote identity comes from original history. Set "
-                "require_authenticated_source=true to fail closed unless the signed source "
-                "path is selected. A generic source_attestation is accepted only as a "
-                "strict envelope; collection remains blocked until a trusted verifier is configured."
-            ),
-            input_schema={
-                **object_schema(
-                    {
-                        "engine": {"type": "string"},
-                        "collector": {
-                            "type": "string",
-                            "enum": ["canonical_local", "vasp_submission"],
-                        },
-                        "canonical_input": canonical_parser_schema(),
-                        "submission_output": native_output_schema,
-                        "source_attestation": source_attestation_schema,
-                        "target": {"type": "string"},
-                        "backend": {"type": "string"},
-                        "remote_workdir": {"type": "string"},
-                        "local_dir": {"type": "string"},
-                        "artifact_names": {"type": "array", "items": {"type": "string"}},
-                        "dry_run": {"type": "boolean"},
-                        "authorization_ticket": {"type": "string"},
-                        "authorization_ticket_path": {"type": "string"},
-                        "execute": {"type": "boolean"},
-                        "require_authenticated_source": {"type": "boolean"},
-                    },
-                    required=["engine"],
-                ),
-                "$defs": {**native_output_definitions, **source_attestation_definitions},
-                "allOf": [
-                    {
-                        "if": {
-                            "properties": {"collector": {"const": "canonical_local"}},
-                            "required": ["collector"],
-                        },
-                        "then": {"required": ["canonical_input"]},
-                        "else": {
-                            "if": {
-                                "properties": {"collector": {"const": "vasp_submission"}},
-                                "required": ["collector"],
-                            },
-                            "then": {
-                                "required": ["submission_output"],
-                                "properties": {"engine": {"const": "vasp"}},
-                            },
-                            "else": {"required": ["remote_workdir", "local_dir"]},
-                        },
-                    }
-                ],
-            },
-            handler=chem_compute_real_run_collect,
-            annotations={
-                "title": "Collect real-run artifacts",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_parse",
-            description=(
-                "Parse outputs with existing parser tools or explicitly select canonical "
-                "four-engine engineering parsing with verified local source receipts. "
-                "Select parser=vasp_submission with submission_output for actual directory "
-                "parsing of pinned original service outputs; select remote bytes (default) or "
-                "four pinned completed local materializations. Both preview by default and "
-                "require explicit execute=true and bounded byte budgets. Local source recovery "
-                "uses read-only history/files without transport or current write-ticket issuance; "
-                "parsing uses a private temporary external snapshot."
-            ),
-            input_schema={
-                **object_schema(
-                    {
-                        "engine": {"type": "string"},
-                        "parser": {"type": "string"},
-                        "canonical_input": canonical_parser_schema(),
-                        "submission_output": native_output_schema,
-                        "path": {"type": "string"},
-                        "log_text": {"type": "string"},
-                        "max_bytes": {"type": "integer"},
-                        "execute": {"type": "boolean"},
-                        "dry_run": {"type": "boolean"},
-                    },
-                    required=["engine"],
-                ),
-                "$defs": native_output_definitions,
-                "allOf": [
-                    {
-                        "if": {
-                            "properties": {"parser": {"const": "vasp_submission"}},
-                            "required": ["parser"],
-                        },
-                        "then": {
-                            "required": ["submission_output"],
-                            "properties": {
-                                "engine": {"const": "vasp"},
-                                "submission_output": {
-                                    "properties": {"operation": {"const": "parse"}},
-                                    "required": ["operation"],
-                                },
-                            },
-                        },
-                    }
-                ],
-            },
-            handler=chem_compute_real_run_parse,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_qualify",
-            description=(
-                "Assess results through existing gates or canonical four-engine engineering "
-                "assessment bound to the persisted parser receipt; claims remain prohibited."
-            ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "parser": {"type": "string"},
-                    "canonical_input": canonical_parser_schema(),
-                    "task_family": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "gate_tool": {"type": "string"},
-                    "gate_arguments": {"type": "object"},
-                    "execute": {"type": "boolean"},
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_qualify,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_record",
-            description=(
-                "Plan or append a real-run execution record through the authorization MCP "
-                "without promoting the record to scientific evidence. An explicitly identified "
-                "SSH fallback requires its lease-bounded command digest, target, workdir, resources, "
-                "dry-run flag, and scheduler receipt. Supply project_root and task_id to bind "
-                "a verified SSH submission to the existing task and its retained inputs."
-            ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "task_id": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "ticket_path": {"type": "string"},
-                    "run_id": {"type": "string"},
-                    "command": {"type": "string"},
-                    "status": {"type": "string"},
-                    "job_id": {"type": "string"},
-                    "job_ids": {"type": "array", "items": {"type": "string"}},
-                    "return_code": {"type": "integer"},
-                    "stdout_summary": {"type": "string"},
-                    "stderr_summary": {"type": "string"},
-                    "artifact_ids": {"type": "array", "items": {"type": "string"}},
-                    "scp_artifacts": {
-                        "type": "array",
-                        "minItems": 1,
-                        "maxItems": 32,
-                        "description": "Already retrieved SCP files to hash and record for this task and job.",
-                        "items": object_schema(
-                            {
-                                "name": {"type": "string", "minLength": 1},
-                                "local_path": {"type": "string", "minLength": 1},
-                                "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
-                            },
-                            required=["name", "local_path", "sha256"],
-                        ),
-                    },
-                    "outcome_summary": {"type": "string"},
-                    "resource_usage_summary": {"type": "string"},
-                    "qualification_status": {"type": "string"},
-                    "append_registry": {"type": "boolean"},
-                    "execute": {"type": "boolean"},
-                    "target": {"type": "string"},
-                    **execution_source_schema(),
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_record,
-        ),
-        ToolSpec(
-            name="chem_compute_real_run_cancel",
-            description=(
-                "Plan or delegate an authorization-gated real-run cancellation through existing "
-                "remote MCP tools without bypassing scheduler authorization."
-            ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "task_id": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "target": {"type": "string"},
-                    "scheduler": {"type": "string"},
-                    "job_id": {"type": "string"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "execute": {"type": "boolean"},
-                },
-                required=["engine"],
-            ),
-            handler=chem_compute_real_run_cancel,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_validate_ledger",
-            description="Validate an engine-neutral campaign task ledger and classify ready/blocked tasks.",
-            input_schema=object_schema({"ledger": {"type": "object"}}, required=["ledger"]),
-            handler=chem_compute_campaign_validate_ledger,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_evaluate_resource_policy",
-            description="Evaluate generic node/resource policy constraints against normalized node and job snapshots.",
-            input_schema=object_schema(
-                {
-                    "nodes": {"type": "array", "items": {"type": "object"}},
-                    "active_jobs": {"type": "array", "items": {"type": "object"}},
-                    "policy": {"type": "object"},
-                },
-                required=["nodes", "policy"],
-            ),
-            handler=chem_compute_campaign_evaluate_resource_policy,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_idempotency_check",
-            description="Check whether a campaign task already has an active equivalent job before submit/rehome.",
-            input_schema=object_schema(
-                {
-                    "task": {"type": "object"},
-                    "active_jobs": {"type": "array", "items": {"type": "object"}},
-                    "ledger_tasks": {"type": "array", "items": {"type": "object"}},
-                },
-                required=["task"],
-            ),
-            handler=chem_compute_campaign_idempotency_check,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_discover_artifacts",
-            description="Discover common local campaign artifacts from a task workdir with confidence labels.",
-            input_schema=object_schema(
-                {"workdir": {"type": "string"}, "engine": {"type": "string"}},
-                required=["workdir"],
-            ),
-            handler=chem_compute_campaign_discover_artifacts,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_plan_followups",
-            description="Normalize gate status and produce task-family-aware required follow-up actions.",
-            input_schema=object_schema({"task": {"type": "object"}}, required=["task"]),
-            handler=chem_compute_campaign_plan_followups,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_record_recovery_lineage",
-            description="Record a generic recovery lineage entry and whether the scientific system changed.",
-            input_schema=object_schema(
-                {
-                    "parent_task": {"type": "object"},
-                    "recovery_task": {"type": "object"},
-                    "failure_class": {"type": "string"},
-                    "changed_parameters": {"type": "object"},
-                },
-                required=["parent_task", "recovery_task"],
-            ),
-            handler=chem_compute_campaign_record_recovery_lineage,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_plan_dag",
-            description="Classify ready, blocked, active, and closed tasks from an engine-neutral DAG.",
-            input_schema=object_schema({"tasks": {"type": "array", "items": {"type": "object"}}}),
-            handler=chem_compute_campaign_plan_dag,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_evaluate_triggers",
-            description="Evaluate generic metric triggers for conditional campaign expansion or closure.",
-            input_schema=object_schema(
-                {
-                    "metrics": {"type": "object"},
-                    "triggers": {"type": "array", "items": {"type": "object"}},
-                }
-            ),
-            handler=chem_compute_campaign_evaluate_triggers,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_evidence_matrix",
-            description="Build a conclusion/evidence matrix from task gates and evidence records.",
-            input_schema=object_schema({"tasks": {"type": "array", "items": {"type": "object"}}}),
-            handler=chem_compute_campaign_evidence_matrix,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_hash_manifest",
-            description="Write-free SHA-256 transfer/hash manifest for local campaign artifact paths.",
-            input_schema=object_schema(
-                {
-                    "paths": {"type": "array", "items": {"type": "string"}},
-                    "source_root": {"type": "string"},
-                },
-                required=["paths"],
-            ),
-            handler=chem_compute_campaign_hash_manifest,
-        ),
-        ToolSpec(
-            name="chem_compute_campaign_plan_candidate_structures",
-            description=(
-                "Build an engine-neutral candidate-structure manifest from slab/site, "
-                "adsorption, fragment, or scan seeds without writing files or running compute."
-            ),
-            input_schema=object_schema(
-                {
-                    "campaign_id": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "seeds": {"type": "array", "items": {"type": "object"}},
-                },
-                required=["seeds"],
-            ),
-            handler=chem_compute_campaign_plan_candidate_structures,
-        ),
-        ToolSpec(
-            name="chem_compute_research_list_plans",
-            description=(
-                "Read-only discovery of project-local research plans. Returns safe plan summaries, "
-                "the existing resume token only for waiting plans, and fixed skip diagnostics for "
-                "corrupt records; never executes, resumes, polls, or changes a plan."
-            ),
-            input_schema=object_schema(
-                {
-                    "project_root": {"type": "string", "minLength": 1},
-                    "status": {
-                        "type": "string",
-                        "enum": [
-                            "blocked",
-                            "cancelled",
-                            "completed",
-                            "executing",
-                            "failed",
-                            "needs_information",
-                            "partial_failed",
-                            "planned",
-                            "review",
-                            "waiting",
-                            "unknown",
-                        ],
-                    },
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-                }
-            ),
-            handler=chem_compute_research_list_plans,
-            annotations={
-                "title": "Discover saved research plans",
-                "readOnlyHint": True,
-                "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": False,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_research_orchestrate",
-            description=(
-                "Single internal orchestration entry for Codex: turn the user's research question, "
-                "characterization, materials, and allowed resources into an inspectable plan, then "
-                "optionally run prepare/submit/monitor/collect/analyze through existing project tools. "
-                "The registered recipes are vasp.collect-analyze.v1, "
-                "vasp.structure-screening.v1, vasp.adsorbate-structure-screening.v1, "
-                "vasp.candidate-lifecycle.v1, vasp.neb-lifecycle.v1, vasp.phonon-lifecycle.v1, "
-                "vasp.elastic-lifecycle.v1, vasp.defect-lifecycle.v1, gaussian.lifecycle.v1, "
-                "md.gromacs-lifecycle.v1, and ml.random-forest-compute.v1. "
-                "Each recipe declares its own recipe_inputs, stage dependencies, and side-effect "
-                "levels; values bind through declarations and validated predecessor receipts. "
-                "The collect-analyze recipe only collects explicitly named existing VASP outputs "
-                "and analyzes the verified local copy; it does not submit a calculation. "
-                "Users do not prepare task graphs or tool calls. Preview is the default; execute=true "
-                "may submit within existing project authorization, never invents scientific parameters, "
-                "and requires durable plan/receipt saves. Unsupported routes remain previews."
-                " execution_backend=queue explicitly binds registered VASP recipe stages to the "
-                "existing durable queue and runner; dispatch_limit bounds ready-stage dispatches "
-                "per call (default 1, maximum 20). Preview never enqueues or dispatches."
-            ),
-            input_schema=object_schema(
-                {
-                    "research_question": {"type": "string", "minLength": 1},
-                    "characterization": {
-                        "oneOf": [
-                            {"type": "string"},
-                            {"type": "array", "items": {"type": "string"}},
-                            {"type": "object"},
-                        ]
-                    },
-                    "materials": {"type": "array", "items": {"type": "string"}},
-                    "available_resources": {"type": "object"},
-                    "project_root": {"type": "string", "minLength": 1},
-                    "recipe_id": {
-                        "type": "string",
-                        "enum": list(REGISTERED_RECIPE_IDS),
-                        "description": "One of the finite recipes exposed by the current registry.",
-                    },
-                    "recipe_inputs": {"type": "object"},
-                    "execution_backend": {"type": "string", "enum": ["direct", "queue"]},
-                    "dispatch_limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                    "steps": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "step_id": {"type": "string", "minLength": 1},
-                                "tool_name": {"type": "string", "minLength": 1},
-                                "arguments": {"type": "object"},
-                                "depends_on": {"type": "array", "items": {"type": "string"}},
-                                "after_terminal": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                    "description": "Wait for a submit-parent monitor's confirmed terminal job identity; no successful-data dependency.",
-                                },
-                                "stage_kind": {"type": "string"},
-                                "resume_policy": {"type": "string"},
-                                "terminal_statuses": {"type": "array", "items": {"type": "string"}},
-                                "poll_after_seconds": {"type": ["integer", "null"], "minimum": 0},
-                                "result_requirements": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                },
-                            },
-                            "required": ["step_id", "tool_name"],
-                            "additionalProperties": False,
-                        },
-                    },
-                    "execute": {"type": "boolean"},
-                },
-                required=["research_question", "available_resources"],
-            ),
-            handler=chem_compute_research_orchestrate,
-            annotations={
-                "title": "Coordinate a research calculation",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_research_continue",
-            description=(
-                "Continue a previously waiting research plan from its project-local plan record. "
-                "The current monitor stage is invoked again; completed prerequisite stages are not "
-                "repeated, and collection/analysis remain blocked until a terminal observation exists."
-                " Queued plans require execute=true to advance and rotate resume_token after "
-                "each bounded call; repeating the same token returns the saved outcome."
-            ),
-            input_schema=object_schema(
-                {
-                    "project_root": {"type": "string", "minLength": 1},
-                    "plan_id": {"type": "string", "minLength": 1},
-                    "resume_token": {"type": "string", "minLength": 1},
-                    "execute": {"type": "boolean"},
-                    "dispatch_limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                },
-                required=["project_root", "plan_id", "resume_token"],
-            ),
-            handler=chem_compute_research_continue,
-            annotations={
-                "title": "Continue a research calculation",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": False,
-                "openWorldHint": True,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_research_replan",
-            description=(
-                "Validate answers to a saved clarification plan and persist a new read-only "
-                "plan with parent lineage. Answers are bound to request_id and answer_type; "
-                "the parent is never overwritten, project tools are never called, and execute "
-                "is not supported by this entry. Scientific decisions, authorization and "
-                "dispatch remain separate gates."
-            ),
-            input_schema=object_schema(
-                {
-                    "project_root": {"type": "string", "minLength": 1},
-                    "parent_plan_id": {"type": "string", "minLength": 1},
-                    "answers": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "request_id": {"type": "string", "minLength": 1},
-                                "value": {},
-                            },
-                            "required": ["request_id", "value"],
-                            "additionalProperties": False,
-                        },
-                    },
-                    "execute": {"type": "boolean"},
-                },
-                required=["project_root", "parent_plan_id", "answers"],
-            ),
-            handler=chem_compute_research_replan,
-            annotations={
-                "title": "Replan from clarification answers",
-                "readOnlyHint": False,
-                "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": False,
-            },
-        ),
-        ToolSpec(
-            name="chem_compute_text_input_hygiene",
-            description=(
-                "Scan or normalize current-workdir computational text inputs for LF, UTF-8 BOM, "
-                "and binary-safe role handling across schedulers, VASP, Gaussian, ORCA, CP2K, "
-                "QE, LAMMPS, GROMACS, xTB/CREST, and manifests."
-            ),
-            input_schema=object_schema(
-                {
-                    "workdir": {"type": "string"},
-                    "mode": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "dry_run": {"type": "boolean"},
-                    "preflight_issue_status": {"type": "string"},
-                    "treat_potcar_as_text_input": {"type": "boolean"},
-                    "max_file_bytes": {"type": "integer"},
-                    "timeout_seconds": {"type": "integer"},
-                },
-                required=["workdir"],
-            ),
-            handler=chem_compute_text_input_hygiene,
-        ),
-        ToolSpec(
-            name="chem_compute_recommend_engine_settings",
-            description=(
-                "Build a read-only, research-backed engine settings recommendation package. "
-                "The router emits a Codex/web/literature evidence search plan, gates caller-supplied "
-                "external evidence, and delegates implemented engine recommendations such as VASP."
-            ),
-            input_schema=object_schema(
-                {
-                    "engine": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "task_family": {"type": "string"},
-                    "system_type": {"type": "string"},
-                    "structure_path": {"type": "string"},
-                    "method_profile": {"type": "string"},
-                    "surface_axis": {"type": "string"},
-                    "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
-                    "slab_indices": {"type": "array", "items": {"type": "integer"}},
-                    "fixed_layer_count": {"type": "integer", "minimum": 1},
-                    "evidence_mode": {"type": "string"},
-                    "external_evidence_results": {"type": "array", "items": {"type": "object"}},
-                    "include_element_magmom": {"type": "boolean"},
-                    "magnetic_order": {"type": "object"},
-                    "bare_slab_workdir": {"type": "string"},
-                    "slab_match_distance_angstrom": {"type": "number", "exclusiveMinimum": 0},
-                    "aimd_temperature_schedule": {"type": "object"},
-                    "remote_fixture_mode": {"type": "string"},
-                    "remote_max_file_bytes": {"type": "integer"},
-                },
-                required=["engine", "workdir"],
-            ),
-            handler=chem_compute_recommend_engine_settings,
-        ),
-        ToolSpec(
-            name="chem_compute_side_effect_policy",
-            description="Return the shared side-effect level contract used by Chem Compute MCP tools.",
-            input_schema=object_schema({}),
-            handler=chem_compute_side_effect_policy,
-        ),
-    ]
+    return catalog_compute_router_tools({
+        'chem_compute_authority_status': chem_compute_authority_status,
+        'chem_compute_call_tool': chem_compute_call_tool,
+        'chem_compute_campaign_discover_artifacts': chem_compute_campaign_discover_artifacts,
+        'chem_compute_campaign_evaluate_resource_policy': chem_compute_campaign_evaluate_resource_policy,
+        'chem_compute_campaign_evaluate_triggers': chem_compute_campaign_evaluate_triggers,
+        'chem_compute_campaign_evidence_matrix': chem_compute_campaign_evidence_matrix,
+        'chem_compute_campaign_hash_manifest': chem_compute_campaign_hash_manifest,
+        'chem_compute_campaign_idempotency_check': chem_compute_campaign_idempotency_check,
+        'chem_compute_campaign_plan_candidate_structures': chem_compute_campaign_plan_candidate_structures,
+        'chem_compute_campaign_plan_dag': chem_compute_campaign_plan_dag,
+        'chem_compute_campaign_plan_followups': chem_compute_campaign_plan_followups,
+        'chem_compute_campaign_record_recovery_lineage': chem_compute_campaign_record_recovery_lineage,
+        'chem_compute_campaign_validate_ledger': chem_compute_campaign_validate_ledger,
+        'chem_compute_list_servers': chem_compute_list_servers,
+        'chem_compute_list_tools': chem_compute_list_tools,
+        'chem_compute_project_analyze': chem_compute_project_analyze,
+        'chem_compute_project_collect': chem_compute_project_collect,
+        'chem_compute_project_prepare': chem_compute_project_prepare,
+        'chem_compute_project_status': chem_compute_project_status,
+        'chem_compute_project_structure_screen': chem_compute_project_structure_screen,
+        'chem_compute_project_submit': chem_compute_project_submit,
+        'chem_compute_real_run_cancel': chem_compute_real_run_cancel,
+        'chem_compute_real_run_collect': chem_compute_real_run_collect,
+        'chem_compute_real_run_parse': chem_compute_real_run_parse,
+        'chem_compute_real_run_plan': chem_compute_real_run_plan,
+        'chem_compute_real_run_preflight': chem_compute_real_run_preflight,
+        'chem_compute_real_run_preview': chem_compute_real_run_preview,
+        'chem_compute_real_run_qualify': chem_compute_real_run_qualify,
+        'chem_compute_real_run_record': chem_compute_real_run_record,
+        'chem_compute_real_run_status': chem_compute_real_run_status,
+        'chem_compute_real_run_submit': chem_compute_real_run_submit,
+        'chem_compute_recommend_engine_settings': chem_compute_recommend_engine_settings,
+        'chem_compute_research_continue': chem_compute_research_continue,
+        'chem_compute_research_list_plans': chem_compute_research_list_plans,
+        'chem_compute_research_orchestrate': chem_compute_research_orchestrate,
+        'chem_compute_research_replan': chem_compute_research_replan,
+        'chem_compute_side_effect_policy': chem_compute_side_effect_policy,
+        'chem_compute_text_input_hygiene': chem_compute_text_input_hygiene,
+        'run_remote_process': run_remote_process,
+    })
 
 
-def compute_domain_servers() -> list[str]:
-    return [server for server in SERVER_CHOICES if server != "compute"]
 
 
-def normalize_compute_server_name(value: Any) -> str:
-    # Accept the underscore spelling used by MCP tool names before removing
-    # the optional router prefix and suffix.
-    text = str(value or "").strip().replace("_", "-")
-    if text.startswith("chem-"):
-        text = text[len("chem-") :]
-    if text.endswith("-mcp"):
-        text = text[: -len("-mcp")]
-    aliases = {
-        "remote": "remote-cluster",
-        "remote-cluster": "remote-cluster",
-        "cluster": "remote-cluster",
-        "slurm": "remote-cluster",
-        "transfer": "remote-transfer",
-        "remote-transfer": "remote-transfer",
-        "compute": "compute",
-    }
-    return aliases.get(text, text)
 
 
-def raw_compute_server_name(value: Any) -> str:
-    text = str(value or "").strip()
-    if text.startswith("chem-"):
-        text = text[len("chem-") :]
-    if text.endswith("-mcp"):
-        text = text[: -len("-mcp")]
-    return text.replace("_", "-")
 
 
-def suggest_compute_server(server: str) -> str | None:
-    if server in {"remote", "cluster", "slurm"}:
-        return "remote-cluster"
-    if server in {"gauss", "g16"}:
-        return "gaussian"
-    if server in {"xfer", "transfer"}:
-        return "remote-transfer"
-    for available in compute_domain_servers():
-        if server and (server in available or available in server):
-            return available
-    return None
 
 
-def chem_compute_list_servers(arguments: JsonDict) -> JsonDict:
-    _ = arguments
-    servers = compute_domain_servers()
-    server_metadata = {
-        server: {
-            "access": "diagnostic_direct_server",
-            "recommended_entrypoint": "chem-compute",
-            "production_registration": False,
-        }
-        for server in servers
-    }
-    return {
-        "contract_version": "chem.mcp.router.v1",
-        "server_version": runtime_server_version(),
-        "status": "ok",
-        "servers": servers,
-        "server_count": len(servers),
-        "router_server": "chem-compute",
-        "router_only": True,
-        "server_metadata": server_metadata,
-        "boundary": (
-            "router is the normal entrypoint; direct domain servers are diagnostic-only "
-            "and retain their original side-effect, authorization, and scientific-evidence boundaries"
-        ),
-        "can_promote_to_success": False,
-    }
+
 
 
 def chem_compute_authority_status(arguments: JsonDict) -> JsonDict:
@@ -4607,137 +2084,15 @@ def chem_compute_authority_status(arguments: JsonDict) -> JsonDict:
     }
 
 
-@dataclass(frozen=True)
-class _MCPDiscoveryView:
-    available_names: tuple[str, ...]
-    tool_count: int = 0
-    rows_json: str = "[]"
-    schema_version: str | None = None
 
 
-_MCP_DISCOVERY_CACHE_LOCK = Lock()
 
 
-@lru_cache(maxsize=64)
-def _mcp_discovery_view(
-    server: str,
-    mode: ExecutionMode,
-    profile: str,
-    stage: str | None,
-    requested_tool: str | None,
-    detail: str,
-) -> _MCPDiscoveryView:
-    available_tools = build_tools(server)
-    available_names = tuple(sorted(available_tools))
-    selected_names = available_names
-    canonical_tool = None
-    if requested_tool is not None:
-        canonical_tool = normalize_tool_call_name(server, requested_tool, available_tools)
-        if canonical_tool not in available_tools:
-            return _MCPDiscoveryView(available_names)
-        selected_names = (canonical_tool,)
-    if stage is not None:
-        selected_names = tuple(
-            name for name in selected_names if name in MCP_DISCOVERY_STAGE_TOOLS[stage]
-        )
-    rows = [
-        mcp_tool_discovery_row(server, available_tools[name], mode=mode, detail=detail)
-        for name in selected_names
-    ]
-    rows_json = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
-    # The discovery schema varies with execution mode and the exposed tool
-    # profile. Project leases constrain invocation, not schema visibility.
-    selection = json.dumps(
-        [
-            runtime_server_version(), server, profile, mode.value, canonical_tool, stage, detail,
-            available_names,
-        ]
-    )
-    schema_version = hashlib.sha256((selection + rows_json).encode()).hexdigest()
-    return _MCPDiscoveryView(available_names, len(selected_names), rows_json, schema_version)
 
 
 def chem_compute_list_tools(arguments: JsonDict) -> JsonDict:
-    raw_server = raw_compute_server_name(arguments.get("server"))
-    server = normalize_compute_server_name(arguments.get("server"))
-    requested_tool = str(arguments.get("tool") or "").strip() or None
-    stage = str(arguments.get("stage") or "").strip().lower() or None
-    result: JsonDict = {
-        "contract_version": "chem.mcp.discovery.v1",
-        "status": "error",
-        "requested_server": raw_server,
-        "server": server,
-        "server_alias_used": raw_server if raw_server and raw_server != server else None,
-        "requested_tool": requested_tool,
-        "tool_count": 0,
-        "available_tool_count": 0,
-        "tools": [],
-        "execution_mode": None,
-        "detail": None,
-        "error": None,
-        "can_promote_to_success": False,
-    }
-    try:
-        execution_mode = normalize_execution_mode(
-            arguments.get("execution_mode"),
-            default=active_execution_mode() or configured_execution_mode(),
-        )
-        detail = _mcp_discovery_detail(arguments)
-    except ValueError as exc:
-        invalid_mode = "execution mode" in str(exc)
-        result["error"] = canonical_mcp_error(
-            code="invalid_execution_mode" if invalid_mode else "invalid_discovery_detail",
-            message=str(exc),
-            details=(
-                {"allowed_modes": [item.value for item in ExecutionMode]}
-                if invalid_mode else {"allowed_details": list(MCP_DISCOVERY_DETAILS)}
-            ),
-        )
-        return result
-    result.update(execution_mode=execution_mode.value, detail=detail)
-    if stage is not None and stage not in MCP_DISCOVERY_STAGE_TOOLS:
-        result["error"] = canonical_mcp_error(
-            code="invalid_discovery_stage",
-            message="The requested Chem Compute workflow stage is not available.",
-            details={"allowed_stages": list(MCP_DISCOVERY_STAGE_TOOLS)},
-        )
-        return result
-    if server not in SERVER_CHOICES:
-        result["error"] = canonical_mcp_error(
-            code="unknown_server",
-            message="The requested Chem Compute MCP server is not available.",
-            details={
-                "suggested_server": suggest_compute_server(raw_server),
-                "available_servers": ["chem-compute", *compute_domain_servers()],
-            },
-        )
-        return result
-    refresh = arguments.get("refresh") is True
-    with _MCP_DISCOVERY_CACHE_LOCK:
-        if refresh:
-            _mcp_discovery_view.cache_clear()
-        view = _mcp_discovery_view(
-            server, execution_mode, compute_tool_profile(), stage, requested_tool, detail
-        )
-    result["available_tool_count"] = len(view.available_names)
-    if view.schema_version is None:
-        result["error"] = canonical_mcp_error(
-            code="unknown_tool",
-            message="The requested Chem Compute MCP tool is not available.",
-            details={"canonical_tool": requested_tool, "available_tools": list(view.available_names)},
-        )
-        return result
-    not_modified = not refresh and arguments.get("if_schema_version") == view.schema_version
-    result.update(
-        status="ok",
-        tool_count=0 if not_modified else view.tool_count,
-        tools=[] if not_modified else json.loads(view.rows_json),
-        stage=stage,
-        schema_version=view.schema_version,
-        not_modified=not_modified,
-        call_with="direct" if server == "compute" else "chem_compute_call_tool",
-    )
-    return result
+    return discover_mcp_tools(arguments, catalog=build_tools)
+
 
 
 def chem_compute_call_tool(arguments: JsonDict) -> JsonDict:
@@ -5361,7 +2716,6 @@ def lifecycle_qualification_missing_input_response(
     )
 
 
-PROJECT_FACADE_CONTRACT_VERSION = "chem.mcp.project-facade.v1"
 
 
 def _shared_project_application_result(action: str, arguments: JsonDict) -> JsonDict | None:
@@ -9109,42 +6463,6 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
     return {**result, "action": "collect", "parse_requested": True}
 
 
-def _project_collect_parse_receipt(payload: JsonDict) -> JsonDict:
-    receipt = {
-        key: payload[key]
-        for key in (
-            "contract_version", "action", "status", "engine", "task_id", "execution_mode",
-            "run_id", "execute_requested", "execution_allowed", "execution_performed",
-            "parse_requested", "scientific_warnings", "can_promote_to_success",
-            "output_collected", "output_parsed",
-        )
-        if key in payload
-    }
-    collection = payload.get("vasp_collection") or payload.get("gaussian_collection")
-    if isinstance(collection, dict):
-        receipt["collection"] = {
-            "status": collection.get("collection_status"),
-            "artifact_count": len(collection.get("artifacts") or []),
-            "local_dir": collection.get("local_dir"),
-        }
-    analysis = payload.get("analysis_result")
-    if isinstance(analysis, dict):
-        receipt["analysis_result"] = {
-            key: analysis[key]
-            for key in (
-                "status", "parser_status", "energy_ev", "max_force_ev_per_ang",
-                "normal_termination", "error_termination", "last_scf_energy_hartree",
-                "imaginary_frequency_count", "failure_class",
-            )
-            if key in analysis
-        }
-        convergence = analysis.get("convergence")
-        if isinstance(convergence, dict) and "status" in convergence:
-            receipt["analysis_result"]["convergence"] = convergence["status"]
-        images = analysis.get("images")
-        if isinstance(images, list):
-            receipt["analysis_result"]["image_count"] = len(images)
-    return receipt
 
 
 @project_authorization_call
@@ -17722,13 +15040,6 @@ def remote_cluster_backend_contract(specs: list[ToolSpec]) -> list[ToolSpec]:
     return contracted
 
 
-def object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": required or [],
-        "additionalProperties": False,
-    }
 
 
 def _validate_remote_collection_source_attestation_argument(
@@ -17775,160 +15086,22 @@ def _nested_collection_source_attestations(value: object) -> list[object]:
     return []
 
 
-def remote_collection_source_attestation_schema() -> JsonDict:
-    """Return the attestation schema with every nested object closed."""
-
-    schema = RemoteCollectionSourceAttestationV1.model_json_schema()
-    schema["description"] = (
-        "Strict externally issued source proof. The current collection router has no trusted "
-        "issuer verifier configured and will fail closed when this value is supplied."
-    )
-    schema["$defs"]["DomainRef"]["additionalProperties"] = False
-    return schema
 
 
-def passthrough_object_schema(properties: JsonDict, required: list[str] | None = None) -> JsonDict:
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": required or [],
-        "additionalProperties": True,
-    }
 
 
-def gaussian_submit_resources_schema() -> JsonDict:
-    return {
-        "type": "object",
-        "properties": {
-            "nodes": {"type": "integer", "minimum": 1},
-            "ntasks": {"type": "integer", "minimum": 1},
-            "cpus_per_task": {"type": "integer", "minimum": 1},
-            "cpus": {"type": "integer", "minimum": 1},
-            "nprocshared": {"type": "integer", "minimum": 1},
-            "slurm_allocated_cpus": {"type": "integer", "minimum": 1},
-            "gaussian_nprocshared": {"type": "integer", "minimum": 1},
-            "mem": {"type": "string"},
-            "memory": {"type": "string"},
-            "mem_per_cpu": {"type": "string"},
-            "walltime": {"type": "string"},
-            "time": {"type": "string"},
-            "partition": {"type": "string"},
-            "nodelist": {"type": "string"},
-            "node": {"type": "string"},
-            "req_node_list": {"type": "string"},
-            "exclusive": {"type": "boolean"},
-            "account": {"type": "string"},
-            "qos": {"type": "string"},
-            "constraint": {"type": "string"},
-            "reservation": {"type": "string"},
-            "dependency": {"type": "string"},
-            "gres": {"type": "string"},
-            "licenses": {"type": "string"},
-            "mail_user": {"type": "string"},
-            "mail_type": {"type": "string"},
-            "export": {"type": "string"},
-            "nice": {"type": "integer"},
-            "comment": {"type": "string"},
-            "output": {"type": "string"},
-            "error": {"type": "string"},
-        },
-        "additionalProperties": True,
-    }
 
 
 def design_kb_tools() -> list[ToolSpec]:
-    return [
-        ToolSpec(
-            name="design_kb_refresh_doc_index",
-            description="Regenerate DOC_INDEX.yaml from the current desktop design document tree.",
-            input_schema=object_schema(
-                {
-                    "docs_root": {"type": "string"},
-                }
-            ),
-            handler=design_kb_refresh_doc_index,
-        ),
-        ToolSpec(
-            name="design_kb_refresh",
-            description="Regenerate DOC_INDEX.yaml and optionally rebuild the SQLite vector index.",
-            input_schema=object_schema(
-                {
-                    "docs_root": {"type": "string"},
-                    "db": {"type": "string"},
-                    "provider": {"type": "string"},
-                    "model": {"type": "string"},
-                    "include_large_raw": {"type": "boolean"},
-                    "max_chunks": {"type": "integer", "minimum": 1},
-                    "rebuild_vector_index": {"type": "boolean"},
-                    "full_rebuild": {"type": "boolean"},
-                }
-            ),
-            handler=design_kb_refresh,
-        ),
-        ToolSpec(
-            name="design_kb_verify",
-            description="Verify the ChemCompute desktop design KB index health and metadata.",
-            input_schema=object_schema(
-                {
-                    "docs_root": {"type": "string"},
-                    "db": {"type": "string"},
-                    "provider": {"type": "string"},
-                    "model": {"type": "string"},
-                }
-            ),
-            handler=design_kb_verify,
-        ),
-        ToolSpec(
-            name="design_kb_query",
-            description="Query the design KB and return ranked original-document pointers.",
-            input_schema=object_schema(
-                {
-                    "query": {"type": "string"},
-                    "top_k": {"type": "integer", "minimum": 1, "maximum": 30},
-                    "db": {"type": "string"},
-                    "provider": {"type": "string"},
-                    "model": {"type": "string"},
-                    "owner": {"type": "string"},
-                    "slice_id": {"type": "string"},
-                    "capability_id": {"type": "string"},
-                    "query_mode": {"type": "string", "enum": ["lexical", "semantic"]},
-                },
-                required=["query"],
-            ),
-            handler=design_kb_query,
-        ),
-        ToolSpec(
-            name="design_kb_slice_gate",
-            description="Run the pre-development retrieval gate for one implementation slice.",
-            input_schema=object_schema(
-                {
-                    "slice_id": {"type": "string"},
-                    "top_k": {"type": "integer", "minimum": 1, "maximum": 20},
-                    "db": {"type": "string"},
-                    "provider": {"type": "string"},
-                    "model": {"type": "string"},
-                    "query_mode": {"type": "string", "enum": ["lexical", "semantic"]},
-                },
-                required=["slice_id"],
-            ),
-            handler=design_kb_slice_gate,
-        ),
-        ToolSpec(
-            name="design_kb_read_doc",
-            description="Read a bounded slice of an original design document by returned path.",
-            input_schema=object_schema(
-                {
-                    "path": {"type": "string"},
-                    "docs_root": {"type": "string"},
-                    "start_line": {"type": "integer", "minimum": 1},
-                    "max_lines": {"type": "integer", "minimum": 1, "maximum": 500},
-                    "max_chars": {"type": "integer", "minimum": 100, "maximum": 50000},
-                },
-                required=["path"],
-            ),
-            handler=design_kb_read_doc,
-        ),
-    ]
+    return catalog_design_kb_tools({
+        'design_kb_query': design_kb_query,
+        'design_kb_read_doc': design_kb_read_doc,
+        'design_kb_refresh': design_kb_refresh,
+        'design_kb_refresh_doc_index': design_kb_refresh_doc_index,
+        'design_kb_slice_gate': design_kb_slice_gate,
+        'design_kb_verify': design_kb_verify,
+    })
+
 
 
 def load_design_kb_module() -> Any:
@@ -18085,54 +15258,13 @@ def design_kb_read_doc(arguments: JsonDict) -> JsonDict:
 
 
 def legacy_reuse_tools() -> list[ToolSpec]:
-    return [
-        ToolSpec(
-            name="legacy_search",
-            description="Search old project files for behavior reuse candidates.",
-            input_schema=object_schema(
-                {
-                    "query": {"type": "string"},
-                    "roots": {"type": "array", "items": {"type": "string"}},
-                    "max_results": {"type": "integer", "minimum": 1, "maximum": 100},
-                    "max_file_bytes": {"type": "integer", "minimum": 1000, "maximum": 5000000},
-                },
-                required=["query"],
-            ),
-            handler=legacy_search,
-        ),
-        ToolSpec(
-            name="legacy_read_file",
-            description="Read a bounded window from an old project file.",
-            input_schema=object_schema(
-                {
-                    "path": {"type": "string"},
-                    "start_line": {"type": "integer", "minimum": 1},
-                    "max_lines": {"type": "integer", "minimum": 1, "maximum": 500},
-                    "max_chars": {"type": "integer", "minimum": 100, "maximum": 50000},
-                },
-                required=["path"],
-            ),
-            handler=legacy_read_file,
-        ),
-        ToolSpec(
-            name="legacy_anchor_lookup",
-            description="Look up stable legacy anchor IDs from the design tree anchor map.",
-            input_schema=object_schema(
-                {
-                    "anchor_id": {"type": "string"},
-                    "query": {"type": "string"},
-                    "max_results": {"type": "integer", "minimum": 1, "maximum": 50},
-                },
-            ),
-            handler=legacy_anchor_lookup,
-        ),
-        ToolSpec(
-            name="legacy_list_roots",
-            description="List configured old project roots and authority docs.",
-            input_schema=object_schema({}),
-            handler=lambda _arguments: legacy_list_roots(),
-        ),
-    ]
+    return catalog_legacy_reuse_tools({
+        'legacy_anchor_lookup': legacy_anchor_lookup,
+        'legacy_list_roots': legacy_list_roots,
+        'legacy_read_file': legacy_read_file,
+        'legacy_search': legacy_search,
+    })
+
 
 
 def legacy_roots(arguments: JsonDict | None = None) -> list[Path]:
@@ -18269,1207 +15401,94 @@ def legacy_list_roots() -> JsonDict:
 
 
 def local_runtime_tools() -> list[ToolSpec]:
-    return [
-        ToolSpec(
-            name="local_list_tools",
-            description="List tools resolved on the current computer that can be called directly.",
-            input_schema=object_schema({"filter": {"type": "string"}}),
-            handler=local_list_tools,
-        ),
-        ToolSpec(
-            name="local_get_tool",
-            description="Return one local tool's resolved command path and call boundary.",
-            input_schema=object_schema({"tool_id": {"type": "string"}}, required=["tool_id"]),
-            handler=local_get_tool,
-        ),
-        ToolSpec(
-            name="local_run_tool",
-            description="Directly run a registered local tool or wrapper with structured stdout/stderr/artifact output.",
-            input_schema=object_schema(
-                {
-                    "tool_id": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-                required=["tool_id"],
-            ),
-            handler=local_run_tool,
-        ),
-        ToolSpec(
-            name="local_list_python_envs",
-            description="List configured local Python environments.",
-            input_schema=object_schema({}),
-            handler=lambda _arguments: {"status": "ok", "python_envs": python_env_registry()},
-        ),
-        ToolSpec(
-            name="local_run_python_env",
-            description="Run code, a script, or a module in a registered local Python environment.",
-            input_schema=object_schema(
-                {
-                    "env_id": {"type": "string"},
-                    "code": {"type": "string"},
-                    "script": {"type": "string"},
-                    "module": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-                required=["env_id"],
-            ),
-            handler=local_run_python_env,
-        ),
-    ]
+    return catalog_local_runtime_tools({
+        'local_get_tool': local_get_tool,
+        'local_list_tools': local_list_tools,
+        'local_run_python_env': local_run_python_env,
+        'local_run_tool': local_run_tool,
+        'python_env_registry': python_env_registry,
+    })
+
 
 
 def wsl_runtime_tools() -> list[ToolSpec]:
-    return [
-        ToolSpec(
-            name="wsl_list_commands",
-            description="List audited WSL commands and WSL-backed local wrappers.",
-            input_schema=object_schema({"filter": {"type": "string"}}),
-            handler=wsl_list_commands,
-        ),
-        ToolSpec(
-            name="wsl_run_command",
-            description="Run a WSL executable directly with an argument array.",
-            input_schema=object_schema(
-                {
-                    "executable": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-                required=["executable"],
-            ),
-            handler=wsl_run_command,
-        ),
-        ToolSpec(
-            name="wsl_run_shell",
-            description="Run a WSL bash command for module/source/pipeline/redirection workflows.",
-            input_schema=object_schema(
-                {
-                    "command": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-                required=["command"],
-            ),
-            handler=wsl_run_shell,
-        ),
-        ToolSpec(
-            name="wsl_run_python",
-            description="Run code, a script, or a module through a WSL Python executable.",
-            input_schema=object_schema(
-                {
-                    "python": {"type": "string"},
-                    "code": {"type": "string"},
-                    "script": {"type": "string"},
-                    "module": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-            ),
-            handler=wsl_run_python,
-        ),
-        ToolSpec(
-            name="wsl_run_registered_tool",
-            description="Run an audited WSL command or WSL-backed wrapper by tool ID.",
-            input_schema=object_schema(
-                {
-                    "tool_id": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-                required=["tool_id"],
-            ),
-            handler=wsl_run_registered_tool,
-        ),
-    ]
+    return catalog_wsl_runtime_tools({
+        'wsl_list_commands': wsl_list_commands,
+        'wsl_run_command': wsl_run_command,
+        'wsl_run_python': wsl_run_python,
+        'wsl_run_registered_tool': wsl_run_registered_tool,
+        'wsl_run_shell': wsl_run_shell,
+    })
+
 
 
 def remote_cluster_tools() -> list[ToolSpec]:
-    specs = [
-        ToolSpec(
-            name="remote_jobsub",
-            description="Use the cluster's live jobsub command for its full software/version catalog, help, native menu batch answers, script preview, generation, and Slurm submission. Software and variant IDs are discovered at runtime. generate and submit reuse project authorization and preserve the generated .slurm, do.pbs and jobsub.log. submit requires input_hashes and returns the Slurm job ID.",
-            input_schema=object_schema(JOBSUB_TOOL_PROPERTIES, required=["target", "action"]),
-            handler=remote_jobsub,
-        ),
-        ToolSpec(
-            name="remote_cluster_profile",
-            description="Return the audited remote cluster profile, scheduler, modules, and science command hints.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                }
-            ),
-            handler=remote_cluster_profile,
-        ),
-        ToolSpec(
-            name="remote_targets",
-            description="Return the configured remote target and concrete SSH config aliases. Pass a listed alias as target when no default is configured.",
-            input_schema=object_schema({}),
-            handler=remote_cluster_tool_handler("remote_targets"),
-        ),
-        ToolSpec(
-            name="remote_run_command",
-            description="Run a bounded read-only probe through SSH. The built-in command allowlist does not need a ticket or project root; workdir is optional and is root-checked when supplied.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["executable"],
-            ),
-            handler=remote_run_command,
-        ),
-        ToolSpec(
-            name="remote_run_shell",
-            description="Run a remote shell command through SSH for module, queue, and log operations.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "command": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["command", "workdir"],
-            ),
-            handler=remote_run_shell,
-        ),
-        ToolSpec(
-            name="remote_run_with_modules",
-            description="Load remote environment modules and run a command in one SSH shell.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "modules": {"type": "array", "items": {"type": "string"}},
-                    "executable": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["executable", "workdir"],
-            ),
-            handler=remote_run_with_modules,
-        ),
-        ToolSpec(
-            name="remote_scheduler",
-            description="Run audited scheduler observation or cancellation commands. Read-only Slurm sstat accepts one job or step ID and returns structured resource metrics. Generic sbatch/qsub submission is blocked and must use an engine submission service.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "scheduler_command": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["scheduler_command"],
-            ),
-            handler=remote_scheduler,
-        ),
-        ToolSpec(
-            name="remote_slurm_queue",
-            description="Return a stable parsed Slurm queue view for project/user filtering.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "project_filter": {"type": "string"},
-                    "engine": {"type": "string"},
-                    "job_name_prefix": {"type": "string"},
-                    "workdir_prefix": {"type": "string"},
-                    "user": {"type": "string"},
-                    "states": {"type": "array", "items": {"type": "string"}},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "fixture_stdout": {"type": "string"},
-                    "scheduler_stdout": {"type": "string"},
-                    "scheduler_match_count": {"type": "integer", "minimum": 0},
-                },
-            ),
-            handler=remote_cluster_tool_handler("remote_slurm_queue"),
-        ),
-        ToolSpec(
-            name="remote_node_status",
-            description="Return a stable parsed Slurm node status view.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "nodes": {"type": "array", "items": {"type": "string"}},
-                    "dedupe": {"type": "boolean"},
-                    "full_node_only": {"type": "boolean"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "fixture_stdout": {"type": "string"},
-                    "fixture_partition_stdout": {"type": "string"},
-                },
-            ),
-            handler=remote_cluster_tool_handler("remote_node_status"),
-        ),
-        ToolSpec(
-            name="remote_job_detail",
-            description="Return parsed scheduler job details for one or more Slurm job IDs.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "job_ids": {"type": "array", "items": {"type": "string"}},
-                    "include_sacct": {"type": "boolean"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "fixture_stdout": {"type": "string"},
-                },
-                required=["job_ids"],
-            ),
-            handler=remote_cluster_tool_handler("remote_job_detail"),
-        ),
-        ToolSpec(
-            name="remote_project_tree",
-            description="List a bounded local or remote project directory tree for task discovery.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "max_depth": {"type": "integer", "minimum": 0, "maximum": 8},
-                    "max_entries": {"type": "integer", "minimum": 1, "maximum": 2000},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                },
-                required=["project_root"],
-            ),
-            handler=remote_cluster_tool_handler("remote_project_tree"),
-        ),
-        ToolSpec(
-            name="remote_vasp_progress",
-            description="Summarize bounded OUTCAR/OSZICAR/vasp.err progress for local or remote VASP workdirs.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "workdirs": {"type": "array", "items": {"type": "string"}},
-                    "lines": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 500,
-                        "default": 32,
-                    },
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "fixture_stdout": {"type": "string"},
-                },
-                required=["workdirs"],
-            ),
-            handler=remote_cluster_tool_handler("remote_vasp_progress"),
-        ),
-        ToolSpec(
-            name="remote_vasp_monitor_snapshot",
-            description=(
-                "Return one coherent bounded Slurm/VASP monitor observation with a single "
-                "client timestamp and transport receipt."
-            ),
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "job_ids": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "maxItems": MONITOR_MAX_JOB_IDS,
-                        "uniqueItems": True,
-                    },
-                    "workdirs": {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "maxItems": MONITOR_MAX_WORKDIRS,
-                        "uniqueItems": True,
-                    },
-                    "lines": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 500,
-                        "default": 32,
-                    },
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "fixture_stdout": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "queue_workdir_prefix": {"type": "string"},
-                    "include_parser_files": {"type": "boolean", "default": False},
-                    "include_structure_files": {"type": "boolean", "default": False},
-                    "include_convergence_evidence": {
-                        "type": "boolean", "default": False,
-                        "description": "Read compact full-cycle VASP convergence evidence only after a native convergence/end marker. Requires remote stdlib python3; missing evidence remains unknown.",
-                    },
-                    "walltime_minimum_loops": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 100,
-                        "default": 10,
-                    },
-                }
-            ),
-            handler=remote_cluster_tool_handler("remote_vasp_monitor_snapshot"),
-            output_schema={
-                **MonitorSnapshotReceipt.model_json_schema(),
-                "properties": {
-                    **MonitorSnapshotReceipt.model_json_schema()["properties"],
-                    "convergence_evidence": {"type": "object", "additionalProperties": {"type": "object"}},
-                },
-            },
-            annotations={
-                "readOnlyHint": True,
-                "destructiveHint": False,
-                "idempotentHint": True,
-                "openWorldHint": True,
-            },
-            examples=(
-                {
-                    "target": "yzw-cluster",
-                    "job_ids": ["41544"],
-                    "workdirs": ["/home/gengzi/yzw/vasp/projects/example/run"],
-                    "lines": 32,
-                },
-            ),
-        ),
-        ToolSpec(
-            name="remote_task_layout_profile",
-            description="Return the shared remote task layout policy plus engine-specific file roles for VASP, Gaussian, MD, and ML.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "engine": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                }
-            ),
-            handler=remote_task_layout_profile,
-        ),
-        ToolSpec(
-            name="remote_task_path_plan",
-            description="Plan canonical remote project/task/run directories from the shared yzw layout and an engine-specific profile.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "engine": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "project_id": {"type": "string"},
-                    "campaign_id": {"type": "string"},
-                    "logical_task_id": {"type": "string"},
-                    "stage_id": {"type": "string"},
-                    "run_id": {"type": "string"},
-                    "naming_policy": {"type": "string"},
-                },
-                required=["engine", "logical_task_id"],
-            ),
-            handler=remote_task_path_plan,
-        ),
-        ToolSpec(
-            name="remote_task_path_audit",
-            description="Audit whether a local or remote task directory follows the shared layout and engine-specific file-role policy.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "engine": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "project_id": {"type": "string"},
-                    "campaign_id": {"type": "string"},
-                    "logical_task_id": {"type": "string"},
-                    "stage_id": {"type": "string"},
-                    "run_id": {"type": "string"},
-                    "naming_policy": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "fixture_stdout": {"type": "string"},
-                },
-                required=["engine", "workdir"],
-            ),
-            handler=remote_task_path_audit,
-        ),
-        ToolSpec(
-            name="remote_task_materialize_dirs",
-            description="Create shallow calculations, analyses and exports directories and one named run, without a layout manifest file.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "engine": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "project_id": {"type": "string"},
-                    "campaign_id": {"type": "string"},
-                    "logical_task_id": {"type": "string"},
-                    "stage_id": {"type": "string"},
-                    "run_id": {"type": "string"},
-                    "naming_policy": {"type": "string"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "resources": {"type": "object"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                },
-                required=["engine", "logical_task_id"],
-            ),
-            handler=remote_task_materialize_dirs,
-        ),
-        ToolSpec(
-            name="remote_tail_file",
-            description="Tail a remote text log or output file through SSH.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "remote_root": {"type": "string"},
-                    "path": {"type": "string"},
-                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "missing_policy": {
-                        "type": "string",
-                        "enum": ["required", "report", "not_applicable"],
-                        "default": "required",
-                    },
-                },
-                required=["path"],
-            ),
-            handler=remote_tail_file,
-        ),
-        ToolSpec(
-            name="remote_stage_vasp_input_bundle",
-            description="Retired overwrite-capable VASP staging entrypoint. Always blocks and directs callers to the immutable VASP staging service.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "local_bundle_dir": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "manifest_path": {"type": "string"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["local_bundle_dir", "remote_workdir"],
-            ),
-            handler=remote_stage_vasp_input_bundle,
-        ),
-        ToolSpec(
-            name="remote_submit_short_smoke_job",
-            description="Run one fixed bounded hostname or whoami probe locally or remotely without scheduler submission.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "command": {
-                        "type": "string",
-                        "enum": ["hostname", "whoami"],
-                        "default": "hostname",
-                    },
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["workdir"],
-            ),
-            handler=remote_submit_short_smoke_job,
-        ),
-        ToolSpec(
-            name="remote_tail_scheduler_logs",
-            description="Tail scheduler stdout/stderr logs from remote/local workdirs.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "log_path": {"type": "string"},
-                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                },
-                required=["log_path"],
-            ),
-            handler=remote_tail_scheduler_logs,
-        ),
-        ToolSpec(
-            name="remote_submit_gaussian_slurm",
-            description="Submit a Gaussian job through Slurm after authorization ticket validation.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "input_file": {"type": "string"},
-                    "job_name": {"type": "string"},
-                    "module": {"type": "string"},
-                    "script_path": {"type": "string"},
-                    "resources": gaussian_submit_resources_schema(),
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "dry_run": {"type": "boolean"},
-                    "render_only": {"type": "boolean"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["workdir", "input_file"],
-            ),
-            handler=remote_submit_gaussian_slurm,
-        ),
-        ToolSpec(
-            name="remote_submit_gaussian_pbs",
-            description="Submit a Gaussian job through PBS after authorization ticket validation.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "input_file": {"type": "string"},
-                    "job_name": {"type": "string"},
-                    "module": {"type": "string"},
-                    "script_path": {"type": "string"},
-                    "resources": gaussian_submit_resources_schema(),
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["workdir", "input_file"],
-            ),
-            handler=remote_submit_gaussian_pbs,
-        ),
-        ToolSpec(
-            name="remote_submit_canonical_gaussian_task",
-            description="Preflight one canonical Gaussian task, select an authorized Slurm node, write provenance, and submit it.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "workdir": {"type": "string"},
-                    "input_file": {"type": "string"},
-                    "logical_task_id": {"type": "string"},
-                    "stage_id": {"type": "string"},
-                    "run_id": {"type": "string"},
-                    "task_family": {"type": "string"},
-                    "naming_policy": {"type": "string"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "project_operation": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "authorized_nodes": {"type": "array", "items": {"type": "string"}},
-                    "partition_candidates": {"type": "array", "items": {"type": "string"}},
-                    "resources": gaussian_submit_resources_schema(),
-                    "module": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "script_name": {"type": "string"},
-                    "provenance_name": {"type": "string"},
-                    "scratch_root": {"type": "string"},
-                    "queue_allowed": {"type": "boolean"},
-                    "allow_pending": {"type": "boolean"},
-                    "dry_run": {"type": "boolean"},
-                    "render_only": {"type": "boolean"},
-                    "supersedes_job_ids": {"type": "array", "items": {"type": "string"}},
-                    "recovery_reason": {"type": "string"},
-                    "recovery_proposal": {"type": "object"},
-                    "recovery_parent_task_id": {"type": "string"},
-                    "recovery_parent_run_id": {"type": "string"},
-                    "recovery_parent_attempt_id": {"type": "string"},
-                    "recovery_parent_state": {"type": "string"},
-                    "recovery_dependency_states": {"type": "array", "items": {"type": "string"}},
-                    "recovery_isolated_scope": {"type": "string"},
-                    "recovery_authorization_ref": {"type": "string"},
-                    "recovery_snapshot_id": {"type": "string"},
-                    "recovery_snapshot_sha256": {
-                        "type": "string",
-                        "pattern": "^[0-9a-f]{64}$",
-                    },
-                    "recovery_snapshot_fresh": {"type": "boolean"},
-                    "recovery_new_attempt_id": {"type": "string"},
-                    "recovery_prior_attempt_ids": {"type": "array", "items": {"type": "string"}},
-                    "recovery_attempts_used": {"type": "integer", "minimum": 0},
-                    "recovery_corrections_used": {"type": "integer", "minimum": 0},
-                    "fixture_recovery_input_sha256": {
-                        "type": "string",
-                        "pattern": "^[0-9a-f]{64}$",
-                    },
-                    "local_or_remote_ledger_path": {"type": "string"},
-                    "ledger_backend": {
-                        "type": "string",
-                        "enum": ["local", "remote"],
-                        "description": "Ledger location, independent of compute backend. Defaults to compute backend; legacy Windows paths remain local. Use local explicitly for a Mac/Linux client path.",
-                    },
-                    "verbose": {"type": "boolean"},
-                    "include_script_preview": {"type": "boolean"},
-                    "include_provenance": {"type": "boolean"},
-                    "include_execution": {"type": "boolean"},
-                    "fixture_sinfo_stdout": {"type": "string"},
-                    "fixture_squeue_stdout": {"type": "string"},
-                    "fixture_preflight_stdout": {"type": "string"},
-                    "fixture_link0_text": {"type": "string"},
-                    "fixture_module_probe_stdout": {"type": "string"},
-                    "fixture_module_probe_stderr": {"type": "string"},
-                    "fixture_module_probe_exit_code": {"type": "integer"},
-                    "fixture_sbatch_stdout": {"type": "string"},
-                    "fixture_scontrol_stdout": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["workdir"],
-            ),
-            handler=remote_submit_canonical_gaussian_task,
-        ),
-        ToolSpec(
-            name="remote_gaussian_adapt_node_resume_package",
-            description="Rewrite Gaussian node-resume submission packages for 48/52/64/104 node classes while preserving provenance.",
-            input_schema=object_schema(
-                {
-                    "package_path": {"type": "string"},
-                    "output_dir": {"type": "string"},
-                    "node_classes": {"type": "array", "items": {"type": "string"}},
-                    "resources_by_class": {"type": "object"},
-                    "manifest_glob": {"type": "string"},
-                    "overwrite": {"type": "boolean"},
-                },
-                required=["package_path"],
-            ),
-            handler=remote_gaussian_adapt_node_resume_package,
-        ),
-        ToolSpec(
-            name="remote_gaussian_status",
-            description="Return scheduler status for Gaussian job IDs or job names.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "job_ids": {"type": "array", "items": {"type": "string"}},
-                    "include_sacct": {"type": "boolean"},
-                    "job_name": {"type": "string"},
-                    "fixture_stdout": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                }
-            ),
-            handler=remote_gaussian_status,
-        ),
-        ToolSpec(
-            name="remote_gaussian_tail_log",
-            description="Tail a Gaussian log file locally or remotely.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "log_path": {"type": "string"},
-                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["log_path"],
-            ),
-            handler=remote_gaussian_tail_log,
-        ),
-        ToolSpec(
-            name="remote_cancel_own_gaussian_job",
-            description="Cancel an owned Gaussian scheduler job after authorization ticket validation.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "scheduler": {"type": "string"},
-                    "job_id": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "resources": {"type": "object"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                },
-                required=["job_id"],
-            ),
-            handler=remote_cancel_own_gaussian_job,
-        ),
-        ToolSpec(
-            name="remote_gaussian_cleanup_scratch",
-            description="Clean authorized Gaussian scratch paths after authorization ticket validation.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "scratch_path": {"type": "string"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                },
-                required=["scratch_path"],
-            ),
-            handler=remote_gaussian_cleanup_scratch,
-        ),
-        ToolSpec(
-            name="remote_gaussian_module_probe",
-            description="Probe remote Gaussian module and utility availability without submitting a job.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "module": {"type": "string"},
-                    "utilities": {"type": "array", "items": {"type": "string"}},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                }
-            ),
-            handler=remote_gaussian_module_probe,
-        ),
-        ToolSpec(
-            name="remote_gaussian_scratch_check",
-            description="Check remote Gaussian scratch directory availability and free-space summary.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "scratch_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                }
-            ),
-            handler=remote_gaussian_scratch_check,
-        ),
-        ToolSpec(
-            name="remote_rehome_own_pending_gaussian_job",
-            description="Dry-run plan for safely replacing an own pending Gaussian job on another node/partition.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "job_id": {"type": "string"},
-                    "target_node": {"type": "string"},
-                    "target_partition": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "dry_run": {"type": "boolean"},
-                    "fixture_job_detail_stdout": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 600},
-                },
-                required=["job_id", "target_node", "target_partition"],
-            ),
-            handler=remote_rehome_own_pending_gaussian_job,
-        ),
-        ToolSpec(
-            name="remote_collect_vasp_artifacts",
-            description=(
-                "Compatibility entry exposed by chem-remote-cluster for VASP artifact "
-                "collection; delegates to the shared remote-transfer collector."
-            ),
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "local_dir": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "dry_run": {"type": "boolean"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "project_operation": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["remote_workdir", "local_dir"],
-            ),
-            handler=remote_collect_vasp_artifacts,
-        ),
-        *vasp_remote_cluster_proxy_tools(),
-    ]
-    return remote_cluster_backend_contract(specs)
+    return catalog_remote_cluster_tools({
+        'remote_cancel_own_gaussian_job': remote_cancel_own_gaussian_job,
+        'remote_cluster_backend_contract': remote_cluster_backend_contract,
+        'remote_cluster_profile': remote_cluster_profile,
+        'remote_cluster_tool_handler': remote_cluster_tool_handler,
+        'remote_collect_vasp_artifacts': remote_collect_vasp_artifacts,
+        'remote_gaussian_adapt_node_resume_package': remote_gaussian_adapt_node_resume_package,
+        'remote_gaussian_cleanup_scratch': remote_gaussian_cleanup_scratch,
+        'remote_gaussian_module_probe': remote_gaussian_module_probe,
+        'remote_gaussian_scratch_check': remote_gaussian_scratch_check,
+        'remote_gaussian_status': remote_gaussian_status,
+        'remote_gaussian_tail_log': remote_gaussian_tail_log,
+        'remote_rehome_own_pending_gaussian_job': remote_rehome_own_pending_gaussian_job,
+        'remote_run_command': remote_run_command,
+        'remote_run_shell': remote_run_shell,
+        'remote_run_with_modules': remote_run_with_modules,
+        'remote_scheduler': remote_scheduler,
+        'remote_stage_vasp_input_bundle': remote_stage_vasp_input_bundle,
+        'remote_submit_canonical_gaussian_task': remote_submit_canonical_gaussian_task,
+        'remote_submit_gaussian_pbs': remote_submit_gaussian_pbs,
+        'remote_submit_gaussian_slurm': remote_submit_gaussian_slurm,
+        'remote_submit_short_smoke_job': remote_submit_short_smoke_job,
+        'remote_tail_file': remote_tail_file,
+        'remote_tail_scheduler_logs': remote_tail_scheduler_logs,
+        'remote_task_layout_profile': remote_task_layout_profile,
+        'remote_task_materialize_dirs': remote_task_materialize_dirs,
+        'remote_task_path_audit': remote_task_path_audit,
+        'remote_task_path_plan': remote_task_path_plan,
+        'vasp_remote_cluster_proxy_tools': vasp_remote_cluster_proxy_tools,
+    })
+
 
 
 def remote_transfer_tools() -> list[ToolSpec]:
-    return [
-        ToolSpec(
-            name="remote_transfer_profile",
-            description="Return available local transfer commands and the default remote target.",
-            input_schema=object_schema({}),
-            handler=lambda _arguments: remote_transfer_profile(),
-        ),
-        ToolSpec(
-            name="remote_transfer_get",
-            description="Fetch a remote file or directory to the local machine using scp, sftp, rsync, or rclone.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "remote_path": {"type": "string"},
-                    "local_path": {"type": "string"},
-                    "method": {"type": "string"},
-                    "create_parents": {"type": "boolean"},
-                    "allowed_local_root": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-                required=["remote_path", "local_path", "allowed_local_root"],
-            ),
-            handler=remote_transfer_get,
-        ),
-        ToolSpec(
-            name="remote_transfer_put",
-            description="Send a local file or directory to the remote machine using scp, sftp, rsync, or rclone.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "local_path": {"type": "string"},
-                    "remote_path": {"type": "string"},
-                    "method": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["local_path", "remote_path"],
-            ),
-            handler=remote_transfer_put,
-        ),
-        ToolSpec(
-            name="remote_rsync",
-            description="Run a direct rsync transfer with explicit source, destination, and options.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "source": {"type": "string"},
-                    "destination": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["source", "destination"],
-            ),
-            handler=remote_rsync,
-        ),
-        ToolSpec(
-            name="remote_sftp_batch",
-            description="Run explicit SFTP batch lines against the remote target.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "batch_lines": {"type": "array", "items": {"type": "string"}},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["batch_lines"],
-            ),
-            handler=remote_sftp_batch,
-        ),
-        ToolSpec(
-            name="remote_rclone",
-            description="Run a direct rclone copy/sync/move/check/list operation with explicit paths and options.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "subcommand": {"type": "string"},
-                    "source": {"type": "string"},
-                    "destination": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["subcommand"],
-            ),
-            handler=remote_rclone,
-        ),
-        ToolSpec(
-            name="remote_checksum",
-            description="Compute a local or remote checksum for transfer verification.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "location": {"type": "string"},
-                    "path": {"type": "string"},
-                    "algorithm": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["location", "path"],
-            ),
-            handler=remote_checksum,
-        ),
-        ToolSpec(
-            name="remote_pack",
-            description="Create a tar archive on the remote machine for artifact collection.",
-            input_schema=object_schema(
-                {
-                    "target": {"type": "string"},
-                    "archive_path": {"type": "string"},
-                    "paths": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["archive_path", "paths"],
-            ),
-            handler=remote_pack,
-        ),
-        ToolSpec(
-            name="remote_collect_vasp_artifacts",
-            description="Collect selected VASP artifacts from remote/local workdir to local directory.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "local_dir": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "dry_run": {"type": "boolean"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "project_operation": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "resources": {"type": "object"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["remote_workdir", "local_dir"],
-            ),
-            handler=remote_collect_vasp_artifacts,
-        ),
-        ToolSpec(
-            name="transfer_collect_task_artifacts_with_hash",
-            description="Collect task artifacts and write a SHA-256 manifest.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "source_dir": {"type": "string"},
-                    "local_dir": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "manifest_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                },
-                required=["source_dir", "local_dir"],
-            ),
-            handler=transfer_collect_task_artifacts_with_hash,
-        ),
-        ToolSpec(
-            name="remote_stage_gaussian_bundle",
-            description="Stage a Gaussian input bundle to a local or remote workdir and write a manifest.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "local_bundle_dir": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "manifest_path": {"type": "string"},
-                    "recursive": {"type": "boolean"},
-                    "runtime_files": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "Additional required runtime dependencies, relative to local_bundle_dir. Defaults to Gaussian inputs and their referenced local checkpoints.",
-                    },
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["local_bundle_dir", "remote_workdir"],
-            ),
-            handler=remote_stage_gaussian_bundle,
-        ),
-        ToolSpec(
-            name="remote_collect_gaussian_outputs",
-            description="Collect Gaussian log/checkpoint/fchk/cube outputs to a local directory.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "local_dir": {"type": "string"},
-                    "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "recursive": {"type": "boolean"},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "project_lease_path": {"type": "string"},
-                    "lease_id": {"type": "string"},
-                    "project_operation": {"type": "string"},
-                    "project_root": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["remote_workdir", "local_dir"],
-            ),
-            handler=remote_collect_gaussian_outputs,
-        ),
-        ToolSpec(
-            name="remote_gaussian_hash_check",
-            description="Compute local or remote Gaussian artifact hashes for transfer verification.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "target": {"type": "string"},
-                    "path": {"type": "string"},
-                    "algorithm": {"type": "string"},
-                    "resources": {"type": "object"},
-                    "authorization_ticket": {"type": "string"},
-                    "authorization_ticket_path": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                },
-                required=["path"],
-            ),
-            handler=remote_gaussian_hash_check,
-        ),
-    ]
+    return catalog_remote_transfer_tools({
+        'remote_checksum': remote_checksum,
+        'remote_collect_gaussian_outputs': remote_collect_gaussian_outputs,
+        'remote_collect_vasp_artifacts': remote_collect_vasp_artifacts,
+        'remote_gaussian_hash_check': remote_gaussian_hash_check,
+        'remote_pack': remote_pack,
+        'remote_rclone': remote_rclone,
+        'remote_rsync': remote_rsync,
+        'remote_sftp_batch': remote_sftp_batch,
+        'remote_stage_gaussian_bundle': remote_stage_gaussian_bundle,
+        'remote_transfer_get': remote_transfer_get,
+        'remote_transfer_profile': remote_transfer_profile,
+        'remote_transfer_put': remote_transfer_put,
+        'transfer_collect_task_artifacts_with_hash': transfer_collect_task_artifacts_with_hash,
+    })
+
 
 
 def vaspkit_vtst_tools() -> list[ToolSpec]:
-    return [
-        ToolSpec(
-            name="vaspkit_vtst_profile",
-            description="Discover the installed local VASPKIT version, configured PBE library and actual menu catalog. The catalog separates output-verified local tasks, terminal-only tasks, tasks with observed invalid output and tasks routed to remote processing.",
-            input_schema=object_schema(
-                {
-                    "probe_local": {"type": "boolean"},
-                    "include_local_menu_catalog": {
-                        "type": "boolean",
-                        "description": "Walk the actual installed top-level menus and return every discovered task with its current local/remote route status.",
-                    },
-                    "probe_remote": {"type": "boolean"},
-                    "target": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
-                }
-            ),
-            handler=vaspkit_vtst_profile,
-        ),
-        ToolSpec(
-            name="vaspkit_run_task",
-            description="Run VASPKIT menu tasks. Local-wrapper supports bounded preparations and output-verified DOS, band and band-gap analyses listed by vaspkit_vtst_profile, plus task 402 through a local PTY with POSCAR readback verification. For local 402, workdir must be the absolute directory containing POSCAR. Use remote TTY for remote 402 and remote VASPKIT beside large files such as CHGCAR/WAVECAR.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "task_lines": {"type": "array", "items": {"type": "string"}},
-                    "remote_root": {"type": "string"},
-                    "verify_analysis": {
-                        "type": "boolean",
-                        "description": "For remote 111, 116, 211, 252, or 911, parse fresh results in the job directory and return derived summaries.",
-                    },
-                    "analysis_dir": {"type": "string", "description": "Stable directory directly below the project's analyses directory."},
-                    "expected_kpoints": {"type": "object", "description": "Validate generated KPOINTS against mesh, centering (Gamma or Monkhorst-Pack) and shift. Nonmatching output is failed even with exit_code=0."},
-                    "workdir": {
-                        "type": "string",
-                        "description": "For local task 402, the absolute directory containing the input POSCAR. VASPKIT runs in this directory and POSCAR_FIX.vasp is read back for verification.",
-                    },
-                    "target": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "tty": {
-                        "type": "boolean",
-                        "description": "Use a remote terminal for VASPKIT prompts that read from the terminal device. Terminal output combines stdout and stderr.",
-                        "default": False,
-                    },
-                },
-                required=["backend", "task_lines"],
-            ),
-            handler=vaspkit_run_task,
-        ),
-        ToolSpec(
-            name="vaspkit_run_command",
-            description="Run VASPKIT CLI with optional stdin. local-wrapper supports the lightweight tasks in vaspkit_vtst_profile and reads only their named local inputs. Local task 402 requires workdir to be the absolute directory containing POSCAR. Use remote for large calculation files and report the derived outputs.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "executable": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "stdin_lines": {"type": "array", "items": {"type": "string"}},
-                    "expected_kpoints": {"type": "object", "description": "Validate generated KPOINTS against mesh, centering and shift, independently of process exit code."},
-                    "workdir": {
-                        "type": "string",
-                        "description": "For local task 402, the absolute directory containing the input POSCAR. VASPKIT runs in this directory and POSCAR_FIX.vasp is read back for verification.",
-                    },
-                    "target": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                    "tty": {
-                        "type": "boolean",
-                        "description": "Use a remote terminal for interactive prompts. Terminal output combines stdout and stderr.",
-                        "default": False,
-                    },
-                },
-                required=["backend"],
-            ),
-            handler=vaspkit_run_command,
-        ),
-        ToolSpec(
-            name="vtst_run_script",
-            description="Run a VTST script such as nebmake.pl, nebresults.pl, or vfin.pl on WSL or remote.",
-            input_schema=object_schema(
-                {
-                    "backend": {"type": "string"},
-                    "script_name": {"type": "string"},
-                    "args": {"type": "array", "items": {"type": "string"}},
-                    "workdir": {"type": "string"},
-                    "target": {"type": "string"},
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
-                    "expected_outputs": {"type": "array", "items": {"type": "string"}},
-                },
-                required=["backend", "script_name"],
-            ),
-            handler=vtst_run_script,
-        ),
-        ToolSpec(
-            name="vaspkit_generate_kpoints",
-            description="Render a KPOINTS file with the built-in templates. For a mesh computed by the installed VASPKIT, use vaspkit_run_task with task 102 or project prepare with vaspkit_kspacing.",
-            input_schema=object_schema(
-                {
-                    "workdir": {"type": "string"},
-                    "mode": {"type": "string"},
-                    "mesh": {"type": "array", "items": {"type": "integer"}},
-                    "line_path": {"type": "array", "items": {"type": "string"}},
-                    "write": {"type": "boolean"},
-                },
-                required=["workdir", "mode"],
-            ),
-            handler=vaspkit_generate_kpoints,
-        ),
-        ToolSpec(
-            name="vaspkit_dos_postprocess",
-            description="Parse or plan VASPKIT DOS post-processing from DOSCAR.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=vaspkit_dos_postprocess,
-        ),
-        ToolSpec(
-            name="vaspkit_band_postprocess",
-            description="Parse or plan VASPKIT band post-processing from EIGENVAL/PROCAR.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=vaspkit_band_postprocess,
-        ),
-        ToolSpec(
-            name="vaspkit_neb_postprocess",
-            description="Parse NEB energies and summarize VASPKIT/VTST post-processing readiness.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=vaspkit_neb_postprocess,
-        ),
-        ToolSpec(
-            name="vtst_neb_check",
-            description="Check VTST NEB directory/output readiness.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=vtst_neb_check,
-        ),
-        ToolSpec(
-            name="vtst_neb_summarize",
-            description="Summarize VTST NEB barrier, images, and force readiness.",
-            input_schema=object_schema({"workdir": {"type": "string"}}, required=["workdir"]),
-            handler=vtst_neb_summarize,
-        ),
-    ]
+    return catalog_vaspkit_vtst_tools({
+        'vaspkit_band_postprocess': vaspkit_band_postprocess,
+        'vaspkit_dos_postprocess': vaspkit_dos_postprocess,
+        'vaspkit_generate_kpoints': vaspkit_generate_kpoints,
+        'vaspkit_neb_postprocess': vaspkit_neb_postprocess,
+        'vaspkit_run_command': vaspkit_run_command,
+        'vaspkit_run_task': vaspkit_run_task,
+        'vaspkit_vtst_profile': vaspkit_vtst_profile,
+        'vtst_neb_check': vtst_neb_check,
+        'vtst_neb_summarize': vtst_neb_summarize,
+        'vtst_run_script': vtst_run_script,
+    })
+
 
 
 def local_list_tools(arguments: JsonDict) -> JsonDict:

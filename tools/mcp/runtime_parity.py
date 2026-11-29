@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,23 @@ def file_hashes(root: Path) -> dict[str, str]:
         and "__pycache__" not in path.parts
         and path.suffix not in {".pyc", ".pyo"}
     }
+
+
+@lru_cache(maxsize=8)
+def runtime_content_sha256(runtime_root: Path, packages_root: Path) -> str:
+    """Identify all deployed Python implementations once per process.
+
+    A fresh process reads its own bytes. Moving a handler away from the stdio
+    entrypoint must not hide a changed implementation from the fallback version.
+    The existing parity manifest hashing rules also exclude filesystem metadata.
+    """
+    hashes = {"tools/mcp/" + name: digest for name, digest in file_hashes(runtime_root).items()
+              if name.endswith(".py")}
+    for source in sorted(packages_root.glob("*/src")):
+        prefix = source.relative_to(packages_root).as_posix() + "/"
+        hashes.update({prefix + name: digest for name, digest in file_hashes(source).items()
+                       if name.endswith(".py")})
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def compare_runtime_files(source_root: Path, installed_root: Path) -> dict[str, Any]:

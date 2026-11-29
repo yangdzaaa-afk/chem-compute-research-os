@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tools.mcp.runtime_parity import compare_runtime_files, file_hashes
+from tools.mcp.runtime_parity import compare_runtime_files, file_hashes, runtime_content_sha256
 
 
 def test_source_wrapper_catalog_matches_all_server_choices(monkeypatch) -> None:
@@ -59,3 +59,21 @@ def test_runtime_parity_matches_identical_file_trees(tmp_path: Path) -> None:
     (installed / "runtime_probe.py").write_bytes(b"probe\n")
     assert file_hashes(source) == file_hashes(installed)
     assert compare_runtime_files(source, installed)["status"] == "match"
+
+
+def test_runtime_identity_includes_extracted_handlers_and_engine_sources(tmp_path: Path) -> None:
+    runtime = tmp_path / "tools" / "mcp"
+    source = tmp_path / "packages" / "engine" / "src"
+    runtime.mkdir(parents=True)
+    source.mkdir(parents=True)
+    (runtime / "chem_mcp_server.py").write_text("# stable entry\n")
+    handler = runtime / "mcp_catalog.py"
+    handler.write_text("# first implementation\n")
+    before = runtime_content_sha256(runtime, tmp_path / "packages")
+    handler.write_text("# changed implementation\n")
+    runtime_content_sha256.cache_clear()
+    moved = runtime_content_sha256(runtime, tmp_path / "packages")
+    assert moved != before
+    (source / "parser.py").write_text("# changed parser\n")
+    runtime_content_sha256.cache_clear()
+    assert runtime_content_sha256(runtime, tmp_path / "packages") != moved
