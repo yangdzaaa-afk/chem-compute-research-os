@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from chem_compute_core.slurm_queue import validate_dependency
@@ -328,24 +329,42 @@ def _json_digest(value) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def daily_vasp_submit(
-    arguments: JsonDict, *, render_only: bool = False, plan_only: bool = False,
-    expected_plan: JsonDict | None = None,
-) -> JsonDict:
-    """Preview or submit an already staged input set within a project lease."""
-    dry_run = arguments.get("dry_run", True)
-    result: JsonDict = {
-        "status": "BLOCK",
-        "blockers": [],
-        "submission_performed": False,
-        "submission_attempted": False,
-        "can_submit": False,
-        "can_release_claim": False,
-        "publication_ready": False,
-        "evidence_ceiling": "engineering_execution_only",
-        "side_effect_level": "P0_readonly",
-    }
+@dataclass(frozen=True)
+class VaspDailyRequest:
+    """Validated submission parameters shared by the daily VASP steps."""
+
+    dry_run: bool
+    launcher_name: str
+    dependency: str
+    target: str
+    workdir: str
+    root: str
+    resources: JsonDict
+    whole_node: bool
+    excluded_nodes: list[str]
+    family: str
+    module: str
+    executable: str
+    mpi_library: str
+    mpi_type: str
+    logical_id: str
+    job_name: str
+    jobsub_profile: JsonDict | None
+    partition: str
+    unlimited_walltime: bool
+    authorized_nodes: list[str]
+    reviewed: str | None
+    reviewed_sha256: str | None
+    reviewed_nodes: list[str] | None
+    checked: JsonDict
+    has_lease: bool
+    authorization: JsonDict
+
+
+
+def _normalize_daily_request(arguments, result, *, render_only, plan_only):
     blockers = result["blockers"]
+    dry_run = arguments.get("dry_run", True)
     launcher_name = arguments.get("launcher", "srun")
     if launcher_name not in {"srun", "mpirun"}:
         blockers.append("launcher_must_be_srun_or_mpirun")
@@ -403,7 +422,7 @@ def daily_vasp_submit(
         jobsub_profile = resolve_jobsub_profile(arguments, target)
     except (ValueError, TypeError):
         blockers.append("jobsub_profile_invalid")
-        return result
+        return None
     if jobsub_profile:
         if whole_node:
             blockers.append("jobsub_requires_explicit_ntasks")
@@ -498,7 +517,7 @@ def daily_vasp_submit(
         blockers.append("authorized_nodes_invalid")
         authorized_nodes = []
     if blockers:
-        return result
+        return None
     result["authorized_nodes"] = sorted(authorized_nodes)
 
     reviewed = arguments.get("reviewed_slurm_script")
@@ -507,14 +526,14 @@ def daily_vasp_submit(
     if reviewed is not None or reviewed_sha256 is not None:
         if render_only:
             blockers.append("reviewed_slurm_script_requires_individual_submission")
-            return result
+            return None
         try:
             reviewed_nodes = validate_reviewed_slurm_script(
                 reviewed, reviewed_sha256, resources, job_name
             )
         except ValueError as exc:
             blockers.append(str(exc))
-            return result
+            return None
         reviewed_sha256 = reviewed_sha256.lower()
         result["reviewed_slurm_script_sha256"] = reviewed_sha256
     if reviewed_nodes:
@@ -552,7 +571,7 @@ def daily_vasp_submit(
     result["authorization"] = authorization
     if (not dry_run or (plan_only and has_lease)) and authorization.get("status") != "authorized":
         blockers.extend(authorization.get("blockers") or ["authorization_ticket_required"])
-        return result
+        return None
     if authorization.get("lease_id"):
         result["lease_scope_sha256"] = _json_digest({
             key: authorization.get(key)
@@ -564,205 +583,256 @@ def daily_vasp_submit(
     maximum_nodes = (authorization.get("resource_limits") or {}).get("max_concurrent_nodes")
     if maximum_nodes is not None and resources["nodes"] > maximum_nodes:
         blockers.append("project_concurrency_budget_exceeded")
-        return result
+        return None
+    return VaspDailyRequest(
+        dry_run=dry_run,
+        launcher_name=launcher_name,
+        dependency=dependency,
+        target=target,
+        workdir=workdir,
+        root=root,
+        resources=resources,
+        whole_node=whole_node,
+        excluded_nodes=excluded_nodes,
+        family=family,
+        module=module,
+        executable=executable,
+        mpi_library=mpi_library,
+        mpi_type=mpi_type,
+        logical_id=logical_id,
+        job_name=job_name,
+        jobsub_profile=jobsub_profile,
+        partition=partition,
+        unlimited_walltime=unlimited_walltime,
+        authorized_nodes=authorized_nodes,
+        reviewed=reviewed,
+        reviewed_sha256=reviewed_sha256,
+        reviewed_nodes=reviewed_nodes,
+        checked=checked,
+        has_lease=has_lease,
+        authorization=authorization,
+    )
 
-    def render_resource_plan(nodes):
-        whitelist = set(authorized_nodes)
-        candidates = [
-            node
+
+
+def _render_resource_plan(nodes, request, result, arguments, *, plan_only):
+    blockers = result["blockers"]
+    launcher_name = request.launcher_name
+    dependency = request.dependency
+    target = request.target
+    workdir = request.workdir
+    resources = request.resources
+    whole_node = request.whole_node
+    excluded_nodes = request.excluded_nodes
+    family = request.family
+    module = request.module
+    executable = request.executable
+    mpi_library = request.mpi_library
+    mpi_type = request.mpi_type
+    logical_id = request.logical_id
+    job_name = request.job_name
+    jobsub_profile = request.jobsub_profile
+    partition = request.partition
+    unlimited_walltime = request.unlimited_walltime
+    authorized_nodes = request.authorized_nodes
+    reviewed = request.reviewed
+    reviewed_nodes = request.reviewed_nodes
+    checked = request.checked
+    has_lease = request.has_lease
+    whitelist = set(authorized_nodes)
+    candidates = [
+        node
+        for node in nodes
+        if (
+            re.fullmatch(r"[A-Za-z0-9_.-]+", str(node.get("node") or ""))
+            and str(node.get("node")) not in excluded_nodes
+            and (not whitelist or str(node["node"]) in whitelist)
+            and not any(
+                state in str(node.get("state") or "").lower()
+                for state in ("down", "drain", "fail", "unknown", "maint")
+            )
+            and (
+                0 < int(node.get("cpus") or 0) <= resources["ntasks"] if whole_node
+                else int(node.get("cpus") or 0) * resources["nodes"] >= resources["ntasks"]
+            )
+            and set(partition.split(",")) & set(node.get("eligible_partitions") or node.get("partitions") or [])
+        )
+    ]
+    candidate_names = {str(node["node"]) for node in candidates}
+    if reviewed_nodes is not None and not set(reviewed_nodes).issubset(candidate_names):
+        blockers.append("reviewed_slurm_script_nodes_outside_eligible_scope")
+    selected = reviewed_nodes or ([] if whole_node else sorted(candidate_names)[: resources["nodes"]])
+    if len(candidate_names) < resources["nodes"] or (not whole_node and len(selected) < resources["nodes"]):
+        blockers.append("no_nodes_satisfy_explicit_resources")
+    excluded = sorted(
+        {
+            str(node["node"])
             for node in nodes
-            if (
-                re.fullmatch(r"[A-Za-z0-9_.-]+", str(node.get("node") or ""))
-                and str(node.get("node")) not in excluded_nodes
-                and (not whitelist or str(node["node"]) in whitelist)
-                and not any(
-                    state in str(node.get("state") or "").lower()
-                    for state in ("down", "drain", "fail", "unknown", "maint")
-                )
-                and (
-                    0 < int(node.get("cpus") or 0) <= resources["ntasks"] if whole_node
-                    else int(node.get("cpus") or 0) * resources["nodes"] >= resources["ntasks"]
-                )
-                and set(partition.split(",")) & set(node.get("eligible_partitions") or node.get("partitions") or [])
-            )
-        ]
-        candidate_names = {str(node["node"]) for node in candidates}
-        if reviewed_nodes is not None and not set(reviewed_nodes).issubset(candidate_names):
-            blockers.append("reviewed_slurm_script_nodes_outside_eligible_scope")
-        selected = reviewed_nodes or ([] if whole_node else sorted(candidate_names)[: resources["nodes"]])
-        if len(candidate_names) < resources["nodes"] or (not whole_node and len(selected) < resources["nodes"]):
-            blockers.append("no_nodes_satisfy_explicit_resources")
-        excluded = sorted(
-            {
-                str(node["node"])
-                for node in nodes
-                if (whitelist and str(node.get("node")) not in whitelist)
-                or (whole_node and int(node.get("cpus") or 0) > resources["ntasks"])
-            }
-            | set(excluded_nodes)
-        )
-        if whitelist and not whitelist.issubset({str(node.get("node")) for node in nodes}):
-            blockers.append("authorized_nodes_missing_from_scheduler_snapshot")
-        if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", node) for node in excluded):
-            blockers.append("scheduler_node_name_invalid")
-        script = reviewed
-        jobsub_plan = None
-        if jobsub_profile:
-            jobsub_plan = plan_jobsub_submission(
-                jobsub_profile, target=target, family=family, job_name=job_name,
-                resources=resources, excluded_nodes=excluded,
-                timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-                executor=run_remote_process,
-            )
-            result["jobsub"] = jobsub_plan
-            if jobsub_plan.get("blockers"):
-                blockers.extend(jobsub_plan["blockers"])
-                return ""
-            resources.update(jobsub_plan["resources"])
-            checked["resources"] = resources
-            if has_lease:
-                effective_authorization = validate_project_lease_scope(
-                    checked, target=target, engine="vasp",
-                    operation="prepare" if plan_only else "submit", remote_paths=[workdir],
-                    resources={**resources, "ntasks": resources["ntasks"] * resources["cpus_per_task"]},
-                )
-                if effective_authorization.get("status") != "authorized":
-                    blockers.extend(effective_authorization.get("blockers") or ["project_lease_required"])
-                    return ""
-            script = jobsub_plan["slurm_script"]
-        if script is None:
-            node_list = ",".join(selected)
-            runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
-            script = vasp.render_vasp_slurm_script(
-                workdir=workdir,
-                job_name=job_name,
-                partition=partition,
-                node=node_list,
-                runtime=runtime,
-                module=module or "__none__",
-                executable=executable,
-            )
-            if unlimited_walltime:
-                script = "\n".join(
-                    line for line in script.splitlines() if not line.startswith("#SBATCH --time=")
-                ) + "\n"
-            # Keep arbitrary workdir characters out of SBATCH directives; pass cwd as an argument.
-            script = (
-                "\n".join(
-                    line
-                    for line in script.splitlines()
-                    if not line.startswith(("#SBATCH --chdir=", "#SBATCH --nodelist="))
-                )
-                + "\n"
-            )
-            if whole_node:
-                script = script.replace(f"#SBATCH --ntasks={resources['ntasks']}\n", "#SBATCH --ntasks-per-node=1\n")
-            if excluded:
-                script = script.replace(
-                    "set -euo pipefail\n", f"#SBATCH --exclude={','.join(excluded)}\nset -euo pipefail\n", 1
-                )
-            script = script.replace("set -euo pipefail\n", "#SBATCH --exclusive\nset -euo pipefail\n", 1)
-            if dependency:
-                script = script.replace(
-                    "set -euo pipefail\n",
-                    f"#SBATCH --dependency={dependency}\n#SBATCH --kill-on-invalid-dep=yes\nset -euo pipefail\n",
-                    1,
-                )
-            if not module:
-                script = script.replace("module load __none__\n", "")
-            if resources.get("mem"):
-                script = script.replace(
-                    "set -euo pipefail\n", f"#SBATCH --mem={resources['mem']}\nset -euo pipefail\n", 1
-                )
-            mpi_setup = ""
-            if mpi_library:
-                mpi_setup = (
-                    f"test -f {quote_linux(mpi_library)} || "
-                    "{ printf '%s\\n' 'vasp_mpi_library_missing' >&2; exit 97; }\n"
-                    f"export I_MPI_PMI_LIBRARY={quote_linux(mpi_library)}\n"
-                )
-            launcher = (
-                "mpirun -np " + str(resources["ntasks"])
-                if launcher_name == "mpirun"
-                else "srun" + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
-            )
-            if launcher_name == "mpirun" and mpi_type:
-                blockers.append("mpi_type_only_supported_with_srun")
-            if whole_node:
-                ranks = (
-                    'ranks="${SLURM_CPUS_ON_NODE:?SLURM_CPUS_ON_NODE required}"\n'
-                    '[[ "$ranks" =~ ^[1-9][0-9]*$ ]]\n'
-                    f'test "$ranks" -le {resources["ntasks"]}\n'
-                    'export SLURM_NTASKS="$ranks"\n'
-                    'export SLURM_NTASKS_PER_NODE="$ranks"\n'
-                    'export OMP_NUM_THREADS=1\n'
-                )
-                mpi_setup = ranks + mpi_setup
-                launcher = (
-                    'mpirun -np "$ranks"' if launcher_name == "mpirun"
-                    else 'srun --ntasks="$ranks"' + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
-                )
-            checks = (
-                f"command -v {quote_linux(launcher_name)} >/dev/null || "
-                "{ printf '%s\\n' 'vasp_launcher_missing' >&2; exit 97; }\n"
-                f"command -v {quote_linux(executable)} >/dev/null || "
-                "{ printf '%s\\n' 'vasp_executable_missing' >&2; exit 97; }\n"
-            )
-            script = script.replace(
-                f"srun {executable}\n", f"{checks}{mpi_setup}{launcher} {executable}\n"
-            )
-        result.update(
-            {
-                "task_family": family,
-                "logical_task_id": logical_id,
-                "job_name": job_name,
-                "workdir": workdir,
-                "target": target,
-                "selected_nodes": selected,
-                "eligible_nodes": sorted(candidate_names),
-                "mpi_ranks_source": "SLURM_CPUS_ON_NODE" if whole_node else "explicit_ntasks",
-                "selected_partition": partition,
-                "resources": {key: value for key, value in resources.items() if not (whole_node and key == "ntasks")},
-                "slurm_script": script,
-            }
-        )
-        result["script_sha256"] = hashlib.sha256(script.encode("utf-8")).hexdigest()
-        resource_identity = {
-            "resources": result["resources"],
-            "selected_nodes": selected,
-            "launcher": launcher_name,
-            "module": module,
-            "executable": executable,
-            "target": target,
-            "workdir": workdir,
+            if (whitelist and str(node.get("node")) not in whitelist)
+            or (whole_node and int(node.get("cpus") or 0) > resources["ntasks"])
         }
-        if jobsub_plan:
-            resource_identity["jobsub"] = {
-                key: jobsub_plan[key] for key in ("profile", "generation_argv", "sbatch_options")
-            }
-        result["resource_plan_sha256"] = _json_digest(resource_identity)
-        result["launcher"] = launcher_name
-        result["module"] = module or None
-        result["executable"] = executable
-        return script
+        | set(excluded_nodes)
+    )
+    if whitelist and not whitelist.issubset({str(node.get("node")) for node in nodes}):
+        blockers.append("authorized_nodes_missing_from_scheduler_snapshot")
+    if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", node) for node in excluded):
+        blockers.append("scheduler_node_name_invalid")
+    script = reviewed
+    jobsub_plan = None
+    if jobsub_profile:
+        jobsub_plan = plan_jobsub_submission(
+            jobsub_profile, target=target, family=family, job_name=job_name,
+            resources=resources, excluded_nodes=excluded,
+            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+            executor=run_remote_process,
+        )
+        result["jobsub"] = jobsub_plan
+        if jobsub_plan.get("blockers"):
+            blockers.extend(jobsub_plan["blockers"])
+            return ""
+        resources.update(jobsub_plan["resources"])
+        checked["resources"] = resources
+        if has_lease:
+            effective_authorization = validate_project_lease_scope(
+                checked, target=target, engine="vasp",
+                operation="prepare" if plan_only else "submit", remote_paths=[workdir],
+                resources={**resources, "ntasks": resources["ntasks"] * resources["cpus_per_task"]},
+            )
+            if effective_authorization.get("status") != "authorized":
+                blockers.extend(effective_authorization.get("blockers") or ["project_lease_required"])
+                return ""
+        script = jobsub_plan["slurm_script"]
+    if script is None:
+        node_list = ",".join(selected)
+        runtime = vasp.build_vasp_submit_runtime(checked, {"cpus": resources["ntasks"]}, family=family)
+        script = vasp.render_vasp_slurm_script(
+            workdir=workdir,
+            job_name=job_name,
+            partition=partition,
+            node=node_list,
+            runtime=runtime,
+            module=module or "__none__",
+            executable=executable,
+        )
+        if unlimited_walltime:
+            script = "\n".join(
+                line for line in script.splitlines() if not line.startswith("#SBATCH --time=")
+            ) + "\n"
+        # Keep arbitrary workdir characters out of SBATCH directives; pass cwd as an argument.
+        script = (
+            "\n".join(
+                line
+                for line in script.splitlines()
+                if not line.startswith(("#SBATCH --chdir=", "#SBATCH --nodelist="))
+            )
+            + "\n"
+        )
+        if whole_node:
+            script = script.replace(f"#SBATCH --ntasks={resources['ntasks']}\n", "#SBATCH --ntasks-per-node=1\n")
+        if excluded:
+            script = script.replace(
+                "set -euo pipefail\n", f"#SBATCH --exclude={','.join(excluded)}\nset -euo pipefail\n", 1
+            )
+        script = script.replace("set -euo pipefail\n", "#SBATCH --exclusive\nset -euo pipefail\n", 1)
+        if dependency:
+            script = script.replace(
+                "set -euo pipefail\n",
+                f"#SBATCH --dependency={dependency}\n#SBATCH --kill-on-invalid-dep=yes\nset -euo pipefail\n",
+                1,
+            )
+        if not module:
+            script = script.replace("module load __none__\n", "")
+        if resources.get("mem"):
+            script = script.replace(
+                "set -euo pipefail\n", f"#SBATCH --mem={resources['mem']}\nset -euo pipefail\n", 1
+            )
+        mpi_setup = ""
+        if mpi_library:
+            mpi_setup = (
+                f"test -f {quote_linux(mpi_library)} || "
+                "{ printf '%s\\n' 'vasp_mpi_library_missing' >&2; exit 97; }\n"
+                f"export I_MPI_PMI_LIBRARY={quote_linux(mpi_library)}\n"
+            )
+        launcher = (
+            "mpirun -np " + str(resources["ntasks"])
+            if launcher_name == "mpirun"
+            else "srun" + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
+        )
+        if launcher_name == "mpirun" and mpi_type:
+            blockers.append("mpi_type_only_supported_with_srun")
+        if whole_node:
+            ranks = (
+                'ranks="${SLURM_CPUS_ON_NODE:?SLURM_CPUS_ON_NODE required}"\n'
+                '[[ "$ranks" =~ ^[1-9][0-9]*$ ]]\n'
+                f'test "$ranks" -le {resources["ntasks"]}\n'
+                'export SLURM_NTASKS="$ranks"\n'
+                'export SLURM_NTASKS_PER_NODE="$ranks"\n'
+                'export OMP_NUM_THREADS=1\n'
+            )
+            mpi_setup = ranks + mpi_setup
+            launcher = (
+                'mpirun -np "$ranks"' if launcher_name == "mpirun"
+                else 'srun --ntasks="$ranks"' + (f" --mpi={quote_linux(mpi_type)}" if mpi_type else "")
+            )
+        checks = (
+            f"command -v {quote_linux(launcher_name)} >/dev/null || "
+            "{ printf '%s\\n' 'vasp_launcher_missing' >&2; exit 97; }\n"
+            f"command -v {quote_linux(executable)} >/dev/null || "
+            "{ printf '%s\\n' 'vasp_executable_missing' >&2; exit 97; }\n"
+        )
+        script = script.replace(
+            f"srun {executable}\n", f"{checks}{mpi_setup}{launcher} {executable}\n"
+        )
+    result.update(
+        {
+            "task_family": family,
+            "logical_task_id": logical_id,
+            "job_name": job_name,
+            "workdir": workdir,
+            "target": target,
+            "selected_nodes": selected,
+            "eligible_nodes": sorted(candidate_names),
+            "mpi_ranks_source": "SLURM_CPUS_ON_NODE" if whole_node else "explicit_ntasks",
+            "selected_partition": partition,
+            "resources": {key: value for key, value in resources.items() if not (whole_node and key == "ntasks")},
+            "slurm_script": script,
+        }
+    )
+    result["script_sha256"] = hashlib.sha256(script.encode("utf-8")).hexdigest()
+    resource_identity = {
+        "resources": result["resources"],
+        "selected_nodes": selected,
+        "launcher": launcher_name,
+        "module": module,
+        "executable": executable,
+        "target": target,
+        "workdir": workdir,
+    }
+    if jobsub_plan:
+        resource_identity["jobsub"] = {
+            key: jobsub_plan[key] for key in ("profile", "generation_argv", "sbatch_options")
+        }
+    result["resource_plan_sha256"] = _json_digest(resource_identity)
+    result["launcher"] = launcher_name
+    result["module"] = module or None
+    result["executable"] = executable
+    return script
 
-    if plan_only:
-        nodes, _, scheduler = vasp.collect_vasp_scheduler_snapshot(checked, "remote", target)
-        result["scheduler"] = scheduler
-        render_resource_plan(nodes)
-        if not blockers:
-            result["status"] = "planned"
-        return result
 
+
+def _validate_staged_inputs(request, result, arguments, expected_plan):
+    blockers = result["blockers"]
+    family = request.family
+    checked = request.checked
     inputs = vasp.vasp_validate_input_set(checked)
     result["input_set"] = inputs
     if inputs.get("status") != "ok" or (inputs.get("remote") or {}).get("status") != "ok":
         blockers.append("input_set_invalid")
-        return result
+        return None
     snapshot = Path(str(inputs.get("snapshot_workdir") or ""))
     if not inputs.get("snapshot_workdir") or not snapshot.is_dir():
         blockers.append("input_snapshot_missing")
-        return result
+        return None
     if arguments.get("scientific_spec"):
         from chem_compute_vasp.daily_science import compare_geometry_text
 
@@ -784,7 +854,7 @@ def daily_vasp_submit(
         result["neb_input_tree"] = neb
         if neb["status"] != "ok":
             blockers.extend(neb["blockers"])
-            return result
+            return None
         metadata.update(
             {name: {**identity, "size": identity["bytes"]} for name, identity in neb["input_identity"].items()}
         )
@@ -912,7 +982,7 @@ def daily_vasp_submit(
                 blockers.append("prepared_input_identity_changed:" + name)
         if blockers:
             result["blockers"] = list(dict.fromkeys(blockers))
-            return result
+            return None
     family_check = neb["family_check"] if neb is not None else vasp.vasp_task_family_check(
         {
             "backend": "local",
@@ -939,6 +1009,17 @@ def daily_vasp_submit(
         result["dependency_dag"] = dependencies
         if dependencies.get("status") in {"BLOCK", "FAIL"}:
             blockers.append("dependency_dag_failed")
+    return hashes, protected, neb
+
+
+
+def _observe_daily_submission(request, result):
+    blockers = result["blockers"]
+    dry_run = request.dry_run
+    target = request.target
+    workdir = request.workdir
+    logical_id = request.logical_id
+    checked = request.checked
     scheduler_snapshot = vasp.collect_vasp_scheduler_snapshot(checked, "remote", target)
     nodes, _jobs, scheduler = scheduler_snapshot
     conflict = vasp.vasp_active_submit_conflict(
@@ -959,30 +1040,21 @@ def daily_vasp_submit(
         for key in ("node_status", "queue")
     ):
         blockers.append("scheduler_observation_failed")
-    script = render_resource_plan(nodes)
-    if expected_plan:
-        verified = {
-            "target": target,
-            "workdir": workdir,
-            "script_sha256": result["script_sha256"],
-            "resource_plan_sha256": result["resource_plan_sha256"],
-            "input_sha256": result["input_sha256"],
-            "authorized_nodes": result["authorized_nodes"],
-            "lease_id": authorization.get("lease_id"),
-            "lease_scope_sha256": result.get("lease_scope_sha256"),
-        }
-        blockers.extend(
-            "prepared_" + field + "_changed"
-            for field, value in verified.items()
-            if expected_plan.get(field) is not None
-            and expected_plan[field] != value
-            and (field not in {"lease_id", "lease_scope_sha256"} or not dry_run or has_lease)
-        )
-    if blockers:
-        return result
-    result.update({"status": "planned", "can_submit": True})
-    if dry_run or render_only:
-        return result
+    return nodes
+
+
+
+def _execute_daily_submission(request, result, arguments, script, hashes, protected, neb):
+    blockers = result["blockers"]
+    dependency = request.dependency
+    target = request.target
+    workdir = request.workdir
+    root = request.root
+    resources = request.resources
+    logical_id = request.logical_id
+    reviewed_sha256 = request.reviewed_sha256
+    checked = request.checked
+    authorization = request.authorization
     if checked.get("project_lease_path"):
         authorization = validate_project_lease_scope(
             checked,
@@ -1084,6 +1156,66 @@ def daily_vasp_submit(
             }
         )
     return result
+
+
+
+def daily_vasp_submit(
+    arguments: JsonDict, *, render_only: bool = False, plan_only: bool = False,
+    expected_plan: JsonDict | None = None,
+) -> JsonDict:
+    """Preview or submit an already staged input set within a project lease."""
+    result: JsonDict = {
+        "status": "BLOCK",
+        "blockers": [],
+        "submission_performed": False,
+        "submission_attempted": False,
+        "can_submit": False,
+        "can_release_claim": False,
+        "publication_ready": False,
+        "evidence_ceiling": "engineering_execution_only",
+        "side_effect_level": "P0_readonly",
+    }
+    blockers = result["blockers"]
+    request = _normalize_daily_request(arguments, result, render_only=render_only, plan_only=plan_only)
+    if request is None:
+        return result
+    if plan_only:
+        nodes, _, scheduler = vasp.collect_vasp_scheduler_snapshot(request.checked, "remote", request.target)
+        result["scheduler"] = scheduler
+        _render_resource_plan(nodes, request, result, arguments, plan_only=plan_only)
+        if not blockers:
+            result["status"] = "planned"
+        return result
+    inputs = _validate_staged_inputs(request, result, arguments, expected_plan)
+    if inputs is None:
+        return result
+    hashes, protected, neb = inputs
+    nodes = _observe_daily_submission(request, result)
+    script = _render_resource_plan(nodes, request, result, arguments, plan_only=plan_only)
+    if expected_plan:
+        verified = {
+            "target": request.target,
+            "workdir": request.workdir,
+            "script_sha256": result["script_sha256"],
+            "resource_plan_sha256": result["resource_plan_sha256"],
+            "input_sha256": result["input_sha256"],
+            "authorized_nodes": result["authorized_nodes"],
+            "lease_id": request.authorization.get("lease_id"),
+            "lease_scope_sha256": result.get("lease_scope_sha256"),
+        }
+        blockers.extend(
+            "prepared_" + field + "_changed"
+            for field, value in verified.items()
+            if expected_plan.get(field) is not None
+            and expected_plan[field] != value
+            and (field not in {"lease_id", "lease_scope_sha256"} or not request.dry_run or request.has_lease)
+        )
+    if blockers:
+        return result
+    result.update({"status": "planned", "can_submit": True})
+    if request.dry_run or render_only:
+        return result
+    return _execute_daily_submission(request, result, arguments, script, hashes, protected, neb)
 
 
 def resources_array(arguments: JsonDict) -> bool:
