@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 from pathlib import Path
 
 from chem_mcp_shared import (
@@ -11,6 +13,7 @@ from chem_mcp_shared import (
     remote_project_root_for_target,
 )
 from mcp_operation_values import optional_string as optional_string
+from mcp_project_context import _project_facade_delegated_blocked, _project_facade_projection
 from mcp_project_context import _project_facade_result_payload as _project_facade_result_payload
 from mcp_results import _daily_vasp_submission_receipt as _daily_vasp_submission_receipt
 from mcp_vasp_input_compile import (
@@ -305,4 +308,161 @@ def _project_facade_vasp_prepare(
     return _preflight_prepared_inputs(
         intent, potentials, resource_plan, stage_info, handoff, project_root=project_root,
         task_id=task_id, backend=backend, target=target, preflight=preflight,
+    )
+
+
+def prepare_vasp_project(arguments, *, project_root, task_id, workdir, backend, prepare_inputs):
+    """Bind measured preparation stages and model identity to the project result."""
+    engine = "vasp"
+    from chem_compute_vasp.model_identity import (
+        bind_model_identity,
+        normalize_model_identity_spec,
+    )
+
+    scientific_spec = arguments.get("scientific_spec")
+    try:
+        declared_model = normalize_model_identity_spec(scientific_spec)
+    except ValueError as exc:
+        return _project_facade_projection(
+            action="prepare", project_root=project_root, task_id=task_id,
+            engine=engine, workdir=workdir, backend=backend,
+            delegated={"status": "blocked", "blockers": [str(exc)]},
+            execute_requested=arguments.get("execute") is True, execution_allowed=False,
+        )
+    delegated, prepare_stages, prepare_error = prepare_inputs(
+        arguments,
+        project_root=project_root,
+        task_id=task_id,
+        workdir=workdir,
+        backend=backend,
+        target=optional_string(arguments.get("target")),
+    )
+    if prepare_error is not None:
+        delegated = prepare_error
+    local_generation = prepare_stages.get("local_generation")
+    local_generation = local_generation if isinstance(local_generation, dict) else {}
+    local_publication = local_generation.get("publication")
+    local_publication = local_publication if isinstance(local_publication, dict) else {}
+    local_files_written = bool(local_publication.get("written_files"))
+    remote_staging = prepare_stages.get("remote_staging")
+    remote_staging = remote_staging if isinstance(remote_staging, dict) else {}
+    staging_execution = remote_staging.get("execution")
+    staging_execution = staging_execution if isinstance(staging_execution, dict) else {}
+    remote_staging_attempted = (
+        staging_execution.get("status") in {"completed", "failed"}
+        and staging_execution.get("failure_class") != "launch_error"
+    )
+    remote_potcar_generation = prepare_stages.get("remote_potcar_generation")
+    remote_potcar_generation = (
+        remote_potcar_generation if isinstance(remote_potcar_generation, dict) else {}
+    )
+    remote_execution_performed = (
+        remote_staging_attempted or remote_potcar_generation.get("execution_performed") is True
+    )
+    operation_performed = local_files_written or remote_execution_performed
+    files_written = bool(
+        local_files_written
+        or remote_staging.get("materialization_performed") is True
+        or remote_staging.get("files_written") is True
+        or remote_potcar_generation.get("files_written") is True
+    )
+    input_identity = prepare_stages.get("input_identity")
+    input_identity = input_identity if isinstance(input_identity, dict) else {}
+    preflight = prepare_stages.get("submission_preflight") or {}
+    preparation_plan: JsonDict = {}
+    if preflight.get("can_submit") and all(
+        preflight.get(field) for field in ("script_sha256", "resource_plan_sha256", "input_sha256")
+    ):
+        preparation_plan = {
+            field: preflight[field]
+            for field in (
+                "target", "workdir", "script_sha256", "resource_plan_sha256", "input_sha256",
+                "resources", "launcher", "module", "executable",
+            )
+        }
+        preparation_plan["lease_id"] = (preflight.get("authorization") or {}).get("lease_id")
+        preparation_plan["lease_scope_sha256"] = preflight.get("lease_scope_sha256")
+        if preflight.get("jobsub"):
+            preparation_plan["jobsub"] = preflight["jobsub"]["profile"]
+        if "authorized_nodes" in preflight:
+            preparation_plan["authorized_nodes"] = preflight["authorized_nodes"]
+        input_identity = {
+            name: {field: identity[field] for field in ("sha256", "bytes") if field in identity}
+            for name, identity in (preflight.get("input_identity") or {}).items()
+        }
+        preparation_plan["local_bundle_dir"] = prepare_stages.get("local_bundle_dir")
+        preparation_plan["local_hashes"] = {
+            name: input_identity[name]["sha256"]
+            for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
+            if name in input_identity
+        }
+    model_identity = None
+    if (
+        declared_model and arguments.get("execute") is True
+        and not _project_facade_delegated_blocked(delegated)
+    ):
+        if backend == "local":
+            bundle = Path(prepare_stages["local_bundle_dir"])
+            for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR"):
+                path = bundle / name
+                if path.is_file() and not path.is_symlink():
+                    with path.open("rb") as source:
+                        digest = hashlib.file_digest(source, "sha256").hexdigest()
+                    input_identity[name] = {"sha256": digest, "bytes": path.stat().st_size}
+        try:
+            model_identity = bind_model_identity(scientific_spec, input_identity)
+            if preparation_plan and model_identity:
+                preparation_plan["model_sha256"] = model_identity["model_sha256"]
+        except ValueError as exc:
+            delegated = {"status": "blocked", "blockers": [str(exc)]}
+    canonical_input_identity = {
+        name: details["sha256"].lower()
+        for name, details in sorted(input_identity.items())
+        if isinstance(name, str)
+        and isinstance(details, dict)
+        and re.fullmatch(r"[a-fA-F0-9]{64}", str(details.get("sha256") or ""))
+    }
+    source_mode = (
+        "preview"
+        if arguments.get("execute") is not True
+        else "real.remote"
+        if remote_execution_performed
+        else "real.local"
+        if local_files_written
+        else "mcp.handler"
+    )
+    return _project_facade_projection(
+        action="prepare",
+        project_root=project_root,
+        task_id=task_id,
+        engine=engine,
+        workdir=workdir,
+        backend=backend,
+        delegated=delegated,
+        execution_allowed=True,
+        execute_requested=arguments.get("execute") is True,
+        extra={
+            "prepare_stages": prepare_stages,
+            "source_mode": source_mode,
+            "execution_performed": operation_performed,
+            "files_written": files_written,
+            "side_effects_executed": operation_performed,
+            "mutating_side_effects_executed": operation_performed,
+            **({"input_identity": input_identity} if input_identity else {}),
+            **({"preparation_plan": preparation_plan} if preparation_plan else {}),
+            **({"model_identity": model_identity} if model_identity else {}),
+            **(
+                {
+                    "input_hash": hashlib.sha256(
+                        json.dumps(
+                            canonical_input_identity,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode("utf-8")
+                    ).hexdigest()
+                }
+                if prepare_stages.get("readback_verified") is True and canonical_input_identity
+                else {}
+            ),
+        },
     )

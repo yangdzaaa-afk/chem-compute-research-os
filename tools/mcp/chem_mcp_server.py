@@ -227,6 +227,10 @@ from mcp_project_context import (
 from mcp_project_context import _project_facade_result_payload as _project_facade_result_payload
 from mcp_project_context import _project_submission_job_id as _project_submission_job_id
 from mcp_project_context import normalize_engine_name as normalize_engine_name
+from mcp_project_daily_submit import _project_facade_daily_submit as _project_facade_daily_submit
+from mcp_project_daily_submit import (
+    _project_facade_prepare_and_submit_vasp as implementation__project_facade_prepare_and_submit_vasp,
+)
 from mcp_protocol import run_sdk_mcp_server as serve_sdk_mcp
 from mcp_remote_admission import (
     ENGINE_SPECIFIC_SCHEDULER_SUBMIT_COMMANDS as ENGINE_SPECIFIC_SCHEDULER_SUBMIT_COMMANDS,
@@ -377,6 +381,7 @@ from mcp_vasp_prepare import (
 from mcp_vasp_prepare import (
     _project_facade_vasp_prepare as implementation__project_facade_vasp_prepare,
 )
+from mcp_vasp_prepare import prepare_vasp_project
 from project_background import (
     sdk_monitor_thread_binding,
 )
@@ -388,7 +393,6 @@ from quantum_job_status import scheduler_observation
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
     assert_no_reparse_path,
-    authorization_record_execution,
     authorization_root_error_payload,
     configured_authorization_context,
     path_in_scope,
@@ -3686,157 +3690,9 @@ def _project_facade_prepare(arguments: JsonDict) -> JsonDict:
         or arguments.get("remote_workdir")
         or arguments.get("materialize_arguments")
     ):
-        from chem_compute_vasp.model_identity import (
-            bind_model_identity,
-            normalize_model_identity_spec,
-        )
-
-        scientific_spec = arguments.get("scientific_spec")
-        try:
-            declared_model = normalize_model_identity_spec(scientific_spec)
-        except ValueError as exc:
-            return _project_facade_projection(
-                action="prepare", project_root=project_root, task_id=task_id,
-                engine=engine, workdir=workdir, backend=backend,
-                delegated={"status": "blocked", "blockers": [str(exc)]},
-                execute_requested=arguments.get("execute") is True, execution_allowed=False,
-            )
-        delegated, prepare_stages, prepare_error = _project_facade_vasp_prepare(
-            arguments,
-            project_root=project_root,
-            task_id=task_id,
-            workdir=workdir,
-            backend=backend,
-            target=optional_string(arguments.get("target")),
-        )
-        if prepare_error is not None:
-            delegated = prepare_error
-        local_generation = prepare_stages.get("local_generation")
-        local_generation = local_generation if isinstance(local_generation, dict) else {}
-        local_publication = local_generation.get("publication")
-        local_publication = local_publication if isinstance(local_publication, dict) else {}
-        local_files_written = bool(local_publication.get("written_files"))
-        remote_staging = prepare_stages.get("remote_staging")
-        remote_staging = remote_staging if isinstance(remote_staging, dict) else {}
-        staging_execution = remote_staging.get("execution")
-        staging_execution = staging_execution if isinstance(staging_execution, dict) else {}
-        remote_staging_attempted = (
-            staging_execution.get("status") in {"completed", "failed"}
-            and staging_execution.get("failure_class") != "launch_error"
-        )
-        remote_potcar_generation = prepare_stages.get("remote_potcar_generation")
-        remote_potcar_generation = (
-            remote_potcar_generation if isinstance(remote_potcar_generation, dict) else {}
-        )
-        remote_execution_performed = (
-            remote_staging_attempted or remote_potcar_generation.get("execution_performed") is True
-        )
-        operation_performed = local_files_written or remote_execution_performed
-        files_written = bool(
-            local_files_written
-            or remote_staging.get("materialization_performed") is True
-            or remote_staging.get("files_written") is True
-            or remote_potcar_generation.get("files_written") is True
-        )
-        input_identity = prepare_stages.get("input_identity")
-        input_identity = input_identity if isinstance(input_identity, dict) else {}
-        preflight = prepare_stages.get("submission_preflight") or {}
-        preparation_plan: JsonDict = {}
-        if preflight.get("can_submit") and all(
-            preflight.get(field) for field in ("script_sha256", "resource_plan_sha256", "input_sha256")
-        ):
-            preparation_plan = {
-                field: preflight[field]
-                for field in (
-                    "target", "workdir", "script_sha256", "resource_plan_sha256", "input_sha256",
-                    "resources", "launcher", "module", "executable",
-                )
-            }
-            preparation_plan["lease_id"] = (preflight.get("authorization") or {}).get("lease_id")
-            preparation_plan["lease_scope_sha256"] = preflight.get("lease_scope_sha256")
-            if preflight.get("jobsub"):
-                preparation_plan["jobsub"] = preflight["jobsub"]["profile"]
-            if "authorized_nodes" in preflight:
-                preparation_plan["authorized_nodes"] = preflight["authorized_nodes"]
-            input_identity = {
-                name: {field: identity[field] for field in ("sha256", "bytes") if field in identity}
-                for name, identity in (preflight.get("input_identity") or {}).items()
-            }
-            preparation_plan["local_bundle_dir"] = prepare_stages.get("local_bundle_dir")
-            preparation_plan["local_hashes"] = {
-                name: input_identity[name]["sha256"]
-                for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
-                if name in input_identity
-            }
-        model_identity = None
-        if (
-            declared_model and arguments.get("execute") is True
-            and not _project_facade_delegated_blocked(delegated)
-        ):
-            if backend == "local":
-                bundle = Path(prepare_stages["local_bundle_dir"])
-                for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR"):
-                    path = bundle / name
-                    if path.is_file() and not path.is_symlink():
-                        with path.open("rb") as source:
-                            digest = hashlib.file_digest(source, "sha256").hexdigest()
-                        input_identity[name] = {"sha256": digest, "bytes": path.stat().st_size}
-            try:
-                model_identity = bind_model_identity(scientific_spec, input_identity)
-                if preparation_plan and model_identity:
-                    preparation_plan["model_sha256"] = model_identity["model_sha256"]
-            except ValueError as exc:
-                delegated = {"status": "blocked", "blockers": [str(exc)]}
-        canonical_input_identity = {
-            name: details["sha256"].lower()
-            for name, details in sorted(input_identity.items())
-            if isinstance(name, str)
-            and isinstance(details, dict)
-            and re.fullmatch(r"[a-fA-F0-9]{64}", str(details.get("sha256") or ""))
-        }
-        source_mode = (
-            "preview"
-            if arguments.get("execute") is not True
-            else "real.remote"
-            if remote_execution_performed
-            else "real.local"
-            if local_files_written
-            else "mcp.handler"
-        )
-        return _project_facade_projection(
-            action="prepare",
-            project_root=project_root,
-            task_id=task_id,
-            engine=engine,
-            workdir=workdir,
-            backend=backend,
-            delegated=delegated,
-            execution_allowed=True,
-            execute_requested=arguments.get("execute") is True,
-            extra={
-                "prepare_stages": prepare_stages,
-                "source_mode": source_mode,
-                "execution_performed": operation_performed,
-                "files_written": files_written,
-                "side_effects_executed": operation_performed,
-                "mutating_side_effects_executed": operation_performed,
-                **({"input_identity": input_identity} if input_identity else {}),
-                **({"preparation_plan": preparation_plan} if preparation_plan else {}),
-                **({"model_identity": model_identity} if model_identity else {}),
-                **(
-                    {
-                        "input_hash": hashlib.sha256(
-                            json.dumps(
-                                canonical_input_identity,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            ).encode("utf-8")
-                        ).hexdigest()
-                    }
-                    if prepare_stages.get("readback_verified") is True and canonical_input_identity
-                    else {}
-                ),
-            },
+        return prepare_vasp_project(
+            arguments, project_root=project_root, task_id=task_id, workdir=workdir,
+            backend=backend, prepare_inputs=_project_facade_vasp_prepare,
         )
     delegated_arguments: JsonDict = {
         "engine": engine,
@@ -4181,186 +4037,6 @@ def _project_facade_observe_running(
     return output
 
 
-def _project_facade_daily_submit(
-    arguments: JsonDict,
-    *,
-    project_root: Path,
-    task_id: str,
-    engine: str,
-    workdir: Path,
-    backend: str,
-) -> JsonDict:
-    from servers.gaussian_daily import daily_gaussian_submit
-    from servers.vasp_daily import daily_vasp_submit
-
-    submit = daily_vasp_submit if engine == "vasp" else daily_gaussian_submit
-    action = "submit_canonical_vasp_task" if engine == "vasp" else "submit_canonical_slurm"
-    remote_workdir = optional_string(arguments.get("remote_workdir"))
-    if not remote_workdir:
-        return _project_facade_projection(
-            action="submit",
-            project_root=project_root,
-            task_id=task_id,
-            engine=engine,
-            workdir=workdir,
-            backend=backend,
-            delegated={"status": "BLOCK", "blockers": ["remote_workdir_required"]},
-            execution_allowed=False,
-        )
-    prepared_plan = (
-        arguments.get("_project_preparation_plan")
-        if engine == "vasp" and arguments.get("execute") is True
-        else None
-    )
-    if prepared_plan:
-        arguments = {
-            **arguments,
-            "resources": {**prepared_plan["resources"], **(arguments.get("resources") or {})},
-        }
-        for field in ("launcher", "module", "executable", "authorized_nodes", "jobsub"):
-            if field not in arguments and prepared_plan.get(field) is not None:
-                arguments[field] = prepared_plan[field]
-    daily_arguments = {
-        **arguments,
-        "workdir": remote_workdir,
-        "dry_run": arguments.get("execute") is not True,
-    }
-    ticket: JsonDict | None = None
-    project_authorization: JsonDict | None = None
-    run_id = "daily." + uuid.uuid4().hex
-    record_args: JsonDict = {}
-    if arguments.get("execute") is True:
-        legacy_ticket = optional_string(arguments.get("authorization_ticket_path"))
-        if not legacy_ticket:
-            project_authorization = validate_project_lease_scope(
-                {**arguments, "project_root": str(project_root)},
-                target=optional_string(arguments.get("target")),
-                engine=engine,
-                operation="submit",
-                remote_paths=[remote_workdir],
-                resources=dict(arguments.get("resources") or {}),
-            )
-            if project_authorization.get("status") != "authorized":
-                return _project_facade_projection(
-                    action="submit",
-                    project_root=project_root,
-                    task_id=task_id,
-                    engine=engine,
-                    workdir=workdir,
-                    backend=backend,
-                    delegated=project_authorization,
-                    execution_allowed=False,
-                )
-            daily_arguments["project_lease_path"] = project_authorization["lease_path"]
-            daily_arguments["lease_id"] = project_authorization["lease_id"]
-            daily_arguments["project_operation"] = "submit"
-            daily_arguments.setdefault("remote_root", project_authorization.get("remote_root"))
-            record_args = {
-                "project_lease_path": project_authorization["lease_path"],
-                "lease_id": project_authorization["lease_id"],
-                "project_root": str(project_root),
-                "target": arguments.get("target"),
-                "run_id": run_id,
-                "action": action,
-                "operation": "submit",
-                "engine": engine,
-                "task_path": remote_workdir,
-                "remote_paths": [remote_workdir],
-                "resources": dict(arguments.get("resources") or {}),
-                "result_summary": f"{runtime_server_version()} task={task_id} workdir={remote_workdir}",
-            }
-            started = record_project_execution({**record_args, "event": "started", "status": "started"})
-        else:
-            ticket = {
-                "status": "authorized",
-                "ticket_path": legacy_ticket,
-            }
-            daily_arguments["authorization_ticket_path"] = legacy_ticket
-            record_args = {
-                "ticket_path": legacy_ticket,
-                "target": arguments.get("target"),
-                "run_id": run_id,
-                "command": action,
-                "outcome_summary": f"{runtime_server_version()} task={task_id} workdir={remote_workdir}",
-            }
-            started = authorization_record_execution({**record_args, "status": "started"})
-        if started.get("status") != "ok":
-            return _project_facade_projection(
-                action="submit",
-                project_root=project_root,
-                task_id=task_id,
-                engine=engine,
-                workdir=workdir,
-                backend=backend,
-                delegated=started,
-                execution_allowed=False,
-            )
-    try:
-        result = (
-            daily_vasp_submit(daily_arguments, expected_plan=prepared_plan)
-            if prepared_plan
-            else submit(daily_arguments)
-        )
-    except Exception as exc:
-        submission_attempted = ticket is not None or project_authorization is not None
-        result = {
-            "status": "uncertain" if submission_attempted else "BLOCK",
-            "blockers": ["daily_execution_error_check_remote_before_retry"],
-            "submission_attempted": submission_attempted,
-            "submission_performed": False,
-            "exception_type": type(exc).__name__,
-            "retry_permitted": False,
-        }
-    if project_authorization is not None:
-        try:
-            result["execution_record"] = record_project_execution(
-                {
-                    **record_args,
-                    "event": "completed" if result.get("submission_performed") else "failed",
-                    "status": result["status"],
-                    "job_id": result.get("job_id"),
-                    "job_ids": [result["job_id"]] if result.get("job_id") else [],
-                }
-            )
-            if result["execution_record"].get("status") != "ok":
-                result["recording_error"] = "project_execution_record_not_saved"
-                result["retry_permitted"] = False
-        except Exception as exc:
-            result["recording_error"] = type(exc).__name__
-            result["retry_permitted"] = False
-    elif ticket is not None:
-        try:
-            result["execution_record"] = authorization_record_execution(
-                {**record_args, "status": result["status"], "job_id": result.get("job_id")}
-            )
-            if result["execution_record"].get("status") != "ok":
-                result["recording_error"] = "execution_record_not_saved"
-                result["retry_permitted"] = False
-        except Exception as exc:
-            result["recording_error"] = type(exc).__name__
-            result["retry_permitted"] = False
-    return _project_facade_projection(
-        action="submit",
-        project_root=project_root,
-        task_id=task_id,
-        engine=engine,
-        workdir=workdir,
-        backend=backend,
-        delegated={"result": result, "status": result["status"]},
-        execution_allowed=result.get("can_submit") is True,
-        execute_requested=arguments.get("execute") is True,
-        extra={
-            "submit_executed": result.get("submission_performed") is True,
-            "source_mode": (
-                "real.remote" if result.get("submission_attempted") or result.get("submission_performed")
-                else "preview" if arguments.get("execute") is not True else "unknown"
-            ),
-            "scheduler_accepted": result.get("submission_performed") is True and bool(result.get("job_id")),
-            "scheduler": "slurm",
-            "run_id": run_id,
-            "details": {"submission": result},
-        },
-    )
 
 
 def _project_facade_prepare_and_submit_vasp(
@@ -4373,62 +4049,9 @@ def _project_facade_prepare_and_submit_vasp(
 ) -> JsonDict:
     # The caller already holds the submit reservation. Reuse the prepare handler
     # without recording a second project operation under that reservation.
-    prepare_arguments = {key: value for key, value in arguments.items() if key != "preflight_arguments"}
-    prepared = _project_facade_prepare(prepare_arguments)
-    execute = arguments.get("execute") is True
-    stages = prepared.get("prepare_stages") or {}
-    plan = prepared.get("preparation_plan") or {}
-    matched_identity = prepared.get("input_identity") or {}
-    staged_identity = stages.get("input_identity") or {}
-    evidence = {
-        key: prepared[key]
-        for key in ("prepare_stages", "files_written", "input_identity", "model_identity")
-        if key in prepared
-    }
-    if execute and prepared["status"] == "planned" and (
-        stages.get("readback_verified") is not True
-        or not set(VASP_INPUT_BUNDLE_FILES) <= set(staged_identity)
-        or not plan
-        or any(
-            identity.get("sha256") != matched_identity.get(name, {}).get("sha256")
-            or (
-                identity.get("bytes") is not None
-                and identity["bytes"] != matched_identity.get(name, {}).get("bytes")
-            )
-            for name, identity in staged_identity.items()
-        )
-    ):
-        prepared = {
-            **prepared,
-            "status": "blocked",
-            "blockers": ["prepared_vasp_input_readback_changed"],
-        }
-    if not execute or prepared["status"] != "planned":
-        return _project_facade_projection(
-            action="submit",
-            project_root=project_root,
-            task_id=task_id,
-            engine="vasp",
-            workdir=workdir,
-            backend=backend,
-            delegated=prepared,
-            execution_allowed=not execute and prepared["status"] == "planned",
-            execute_requested=execute,
-            extra=evidence,
-        )
-    submitted = _project_facade_daily_submit(
-        {
-            **arguments,
-            "_project_preparation_plan": plan,
-            "expected_input_identity": matched_identity,
-        },
-        project_root=project_root,
-        task_id=task_id,
-        engine="vasp",
-        workdir=workdir,
-        backend=backend,
-    )
-    return {**submitted, **evidence, "preparation_plan": plan}
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation__project_facade_prepare_and_submit_vasp(arguments, project_root=project_root, task_id=task_id, workdir=workdir, backend=backend, submit=_project_facade_daily_submit, prepare=_project_facade_prepare)
+
 
 
 def _project_facade_prepare_and_submit_gaussian(

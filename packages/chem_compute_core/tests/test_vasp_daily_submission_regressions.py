@@ -80,11 +80,12 @@ def test_submit_reuses_authorized_nodes_from_preparation_plan(case, monkeypatch)
         captured["expected_plan"] = expected_plan
         return {"status": "planned", "can_submit": True, "submission_performed": False}
 
+    import mcp_project_daily_submit
     from servers import vasp_daily
 
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", planned)
     monkeypatch.setattr(
-        server,
+        mcp_project_daily_submit,
         "validate_project_lease_scope",
         lambda *args, **kwargs: {
             "status": "authorized",
@@ -93,7 +94,7 @@ def test_submit_reuses_authorized_nodes_from_preparation_plan(case, monkeypatch)
             "remote_root": "/scratch/test",
         },
     )
-    monkeypatch.setattr(server, "record_project_execution", lambda *args, **kwargs: {"status": "ok"})
+    monkeypatch.setattr(mcp_project_daily_submit, "record_project_execution", lambda *args, **kwargs: {"status": "ok"})
     prepared_plan = {
         "resources": args["resources"],
         "authorized_nodes": ["n2"],
