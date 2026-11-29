@@ -228,12 +228,15 @@ def _assert_remote_path_available(
             raise ValueError("layout_legacy_remote_name_collision_requires_review")
 
 
-def allocate_run(arguments, *, persist=True, revise_remote=False):
+def allocate_run(arguments, *, persist=True, read_authority=True, revise_remote=False):
     root = Path(arguments["project_root"]).resolve()
     identity = str(arguments["task_id"])
     local_base, remote_base = run_names(arguments)
     for _ in range(20):
-        backend, key, current = layout_state(arguments, read_only=not persist)
+        if not persist and not read_authority:
+            backend, key, current = None, None, None
+        else:
+            backend, key, current = layout_state(arguments, read_only=not persist)
         bindings = deepcopy(current.payload if current else {"runs": {}, "analyses": {}})
         if identity in bindings["runs"]:
             item = bindings["runs"][identity]
@@ -318,7 +321,7 @@ def ensure_project(root):
             write_new_bytes(overview, (f"# {root.name}\n\n文献 PDF 由 Zotero 管理, 项目保存引用与链接。\n").encode())
 
 
-def bind_project_paths(arguments, *, action, record=None, persist=True):
+def bind_project_paths(arguments, *, action, record=None, persist=True, read_authority=True):
     """New writes follow the layout; old jobs remain observable during migration."""
     args = dict(arguments)
     root = Path(args["project_root"]).resolve()
@@ -338,7 +341,7 @@ def bind_project_paths(arguments, *, action, record=None, persist=True):
         and not existing.get("job_ids") and not existing.get("submission_uncertain")
     )
     binding = allocate_run(
-        args, persist=persist, revise_remote=revise_remote,
+        args, persist=persist, read_authority=read_authority, revise_remote=revise_remote,
     )
     for key in ("workdir", "local_bundle_dir"):
         if args.get(key):

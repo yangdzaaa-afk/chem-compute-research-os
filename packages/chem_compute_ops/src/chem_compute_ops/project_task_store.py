@@ -1771,12 +1771,13 @@ def project_task_call(handler):
                 arguments.get("execution_mode"), default=configured_execution_mode()
             )
             # Daily previews can reuse local pins without connecting to a configured remote store.
-            if (
+            offline_preview = (
                 action in {"prepare", "submit"}
                 and not execute
                 and mode is not ExecutionMode.CONTROLLED
                 and _task_authority_dsn()
-            ):
+            )
+            if offline_preview:
                 hydrated, record = dict(arguments), None
             elif action == "prepare" and _safe_authority_text(arguments.get("input_revision_reason")):
                 hydrated, record = hydrate_task(arguments, revise_unsubmitted=True)
@@ -1865,7 +1866,10 @@ def project_task_call(handler):
                 from chem_compute_ops.project_layout import bind_project_paths
 
                 if not (record and record.get("job_ids") and not execute):
-                    hydrated = bind_project_paths(hydrated, action=action, record=record, persist=execute)
+                    hydrated = bind_project_paths(
+                        hydrated, action=action, record=record, persist=execute,
+                        read_authority=not offline_preview,
+                    )
             except (ValueError, OSError) as exc:
                 return finish(hydrated, early_failure(exc))
         if action == "submit" and execute:
