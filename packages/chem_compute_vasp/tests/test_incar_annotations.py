@@ -118,3 +118,16 @@ def test_teacher_template_preserves_source_layout_and_appends_unlisted_tags():
         "LDAUU": "4",
         "IMAGES": "4",
     }
+
+
+def test_teacher_template_keeps_explicit_reasons_on_existing_active_tags():
+    text = render_annotated_incar(
+        {"ENCUT": 520, "ISPIN": 1},
+        task_family="relax",
+        parameter_reasons={"encut": "沿用截断能收敛测试的结果。", "ISPIN": "本体系按非磁性模型计算。"},
+        use_teacher_template=True,
+    )
+    lines = text.splitlines()
+    assert "ENCUT = 520 # cutoff energy for the planewave basis set in eV | 沿用截断能收敛测试的结果。" in lines
+    assert "ISPIN = 1  # 本体系按非磁性模型计算。" in lines
+    assert incar_values(text) == {"ENCUT": "520", "ISPIN": "1"}
