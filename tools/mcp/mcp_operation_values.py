@@ -110,6 +110,12 @@ def optional_string(value: Any) -> str | None:
     return text or None
 
 
+def parse_float_values(text: str) -> list[float]:
+    return [
+        float(match) for match in re.findall(r"[+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[Ee][+-]?\d+)?", text)
+    ]
+
+
 def normalize_remote_target(target: str | None) -> str:
     return resolve_remote_target(target)
 
