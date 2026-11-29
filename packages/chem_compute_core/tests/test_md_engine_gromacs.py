@@ -25,7 +25,7 @@ def load_md_engine() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
-    return module
+    return sys.modules[module_name]
 
 
 def gromacs_request(**overrides: Any) -> dict[str, Any]:

@@ -35,7 +35,8 @@ def test_rdf_plan_and_command_use_official_normalization_and_explicit_parameters
     assert "-bin 0.01" in command and "-rmax 0.5" in command
     assert "-b 0.0" in command and "-e 1.0" in command and "-tu ps" in command
     assert "-pbc" in command and "-rmpbc" in command and "-excl" in command
-    assert "resolved_tpr=" in command and "test ! -e" in command
+    assert "resolved_tpr=" in command
+    assert 'cmp -s -- "$analysis_output"' in command and 'mv -n -- "$analysis_output"' in command
     assert plan["rdf_parameters"]["profile_id"] == "gromacs.rdf.atom-pair.v1"
 
 
@@ -222,7 +223,7 @@ def test_nested_rdf_facade_collects_bound_curve_and_explains_model(
             "remote_workdir": "/home/gengzi/yzw/md/task-1",
             "tpr_path": "md.tpr",
             "analyze_arguments": nested,
-            "local_dir": "analysis/rdf",
+            "local_dir": "04_分析/rdf",
             "execute": True,
         }
     )
