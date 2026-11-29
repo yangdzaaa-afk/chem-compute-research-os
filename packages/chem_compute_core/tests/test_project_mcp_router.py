@@ -4702,11 +4702,10 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
             },
         )
 
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
-    monkeypatch.setattr(mcp_server, "validate_project_lease_scope", fake_validate)
+    monkeypatch.setattr("mcp_project_analysis._project_facade_remote_lease_block", fake_lease)
+    monkeypatch.setattr("mcp_project_analysis.validate_project_lease_scope", fake_validate)
     monkeypatch.setattr(
-        mcp_server,
-        "issue_project_operation_ticket",
+        "mcp_project_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
     )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
