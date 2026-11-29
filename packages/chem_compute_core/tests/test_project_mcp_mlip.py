@@ -33,6 +33,32 @@ def test_project_local_submit_uses_single_structure_tool_without_remote_manifest
     assert calls[0]["arguments"]["charge"] == 0
 
 
+def test_local_project_projection_reports_execution_and_completed_task_stage(tmp_path):
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_mcp_server as server
+    from chem_compute_ops.project_task_store import _observed_task_stage
+
+    local = {"status": "ok", "execution_site": "local", "source_mode": "real.local",
+             "execution_performed": True, "process_started": True, "execution_completed": True,
+             "output_parsed": True, "integrity_passed": True, "input_sha256": "a" * 64}
+    result = server._project_facade_projection(
+        action="submit", project_root=tmp_path, task_id="local", engine="ml", workdir=tmp_path,
+        backend="local", delegated={"status": "ok", "result": local},
+        execution_allowed=True, execute_requested=True,
+    )
+    assert result["execution_performed"] is True
+    assert result["execution_completed"] is True
+    assert result["source_mode"] == "real.local"
+    assert _observed_task_stage({"engine": "ml", "action": "submit", "status": "ok"}, result) == "completed"
+    local.update(execution_performed=False, execution_completed=False, source_mode="preview")
+    preview = server._project_facade_projection(
+        action="submit", project_root=tmp_path, task_id="local", engine="ml", workdir=tmp_path,
+        backend="local", delegated={"status": "preview", "result": local},
+        execution_allowed=True, execute_requested=False,
+    )
+    assert preview["execution_performed"] is False
+
+
 def test_mlip_selects_ready_default_weights_and_blocks_missing_public_refs() -> None:
     process = start_mcp_server("mlip")
     try:

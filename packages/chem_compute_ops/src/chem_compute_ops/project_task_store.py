@@ -284,6 +284,10 @@ def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
             return "running"
     if record.get("mlip_batch"):
         return "completed"
+    if (record.get("engine") == "ml" and result.get("source_mode") == "real.local"
+            and result.get("execution_performed") is True
+            and result.get("execution_completed") is True and not record.get("blockers")):
+        return "completed"
     if record.get("job_ids"):
         return "submitted"
     if action in {"prepare", "recover_inputs"} and status in {

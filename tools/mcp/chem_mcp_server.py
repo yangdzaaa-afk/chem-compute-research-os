@@ -7601,10 +7601,21 @@ def _project_facade_projection(
                     scheduler_accepted=False, submit_executed=False,
                 )
             elif status == "ok" and engine == "ml":
-                from chem_compute_ml.mlip_runtime import project_batch_receipt
+                if job_context.get("execution_site") == "local":
+                    for key in ("source_mode", "execution_completed", "process_started",
+                                "output_parsed", "integrity_passed", "files_written"):
+                        if key in job_context:
+                            extra_payload[key] = job_context[key]
+                    extra_payload["result_summary"] = {
+                        key: job_context[key] for key in
+                        ("input_sha256", "frame_count", "package_version", "model_identity", "output", "output_sha256")
+                        if key in job_context
+                    }
+                else:
+                    from chem_compute_ml.mlip_runtime import project_batch_receipt
 
-                extra_payload.update(project_batch_receipt(job_context,
-                    execution_performed=execution_performed, blockers=blockers))
+                    extra_payload.update(project_batch_receipt(job_context,
+                        execution_performed=execution_performed, blockers=blockers))
     else:
         job_id = job_context.get("job_id") or None
         raw_job_ids = job_context.get("job_ids")

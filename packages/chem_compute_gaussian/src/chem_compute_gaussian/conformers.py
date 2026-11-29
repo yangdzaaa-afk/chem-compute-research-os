@@ -135,12 +135,16 @@ def _prepare_conformers(arguments):
         "resource_limits": {"cpu_threads": 2, "timeout_per_stage_seconds": timeout},
         "publication_ready": False,
         "stages": [],
+        "source_mode": "preview", "backend": "local",
+        "execution_requested": not arguments.get("dry_run", True),
+        "execution_performed": False, "process_started": False,
     }
     if arguments.get("dry_run", True):
         return result
     if not os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT"):
         raise ValueError("CHEM_COMPUTE_EVIDENCE_ROOT_required")
     workdir.mkdir()
+    result.update(source_mode="real.local", files_written=True)
     xtb_dir = workdir / "xtb"
     xtb_dir.mkdir()
     write(xtb_dir / "input.xyz", molecule, format="xyz")
@@ -149,6 +153,7 @@ def _prepare_conformers(arguments):
         completed = run_local_process(
             command, timeout=timeout, cwd=directory, env=local_science_environment()
         )
+        result.update(execution_performed=True, process_started=True)
         log = directory / f"{name}.log"
         log.write_text(completed.stdout + "\n" + completed.stderr, encoding="utf-8")
         result["stages"].append(
@@ -223,6 +228,7 @@ def _prepare_conformers(arguments):
             "ranking_source": "native_search_order",
             "gaussian_inputs": gaussian_inputs,
             "next_step": "mlip_score_structure with execution_site=local, all_frames=true, structure=output",
+            "execution_completed": True, "output_parsed": True, "integrity_passed": True,
         }
     )
     return result

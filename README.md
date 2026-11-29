@@ -14,7 +14,7 @@
 
 本机自动分流使用 `chem.local-model-routing.v1`：普通分子选择 AIMNet2，开壳层选择 NSE，超出元素覆盖转到 OrbMol；Pd 模型需要 `solvent_reference="cpcm_thf"`，RXN 仅接受中性 H/C/N/O。材料按 `reference_level="pbe"|"r2scan"` 选择 MATPES，相应表面/界面候选可用 `purpose="surface"|"interface"` 选择 PET-MAD。所有新本机路径使用已验收的 CPU 参数和独立环境，单个请求只加载所选权重。
 
-日常项目入口也可调用本机评分：`chem_compute_project_submit` 使用 `engine="ml"`、`backend="local"`，在 `parameters` 中传入 `structure`、可选 `weight_ref`、电荷和自旋；`operation="relax_short"` 另需新的 `output` 路径。`execute=true` 执行，短优化最多 50 步并返回是否收敛。现有 `chem_compute_project_structure_screen` 的 `local_mlip` 增加 Orb、UPET 及 MACE `variant="mp"`、`head`、`dtype`；原有未指定参数的默认值保留。
+日常项目入口也可调用本机评分：`chem_compute_project_submit` 保留必填的 `task_id` 和项目路径，使用 `engine="ml"`、`backend="local"`，在 `parameters` 中传入 `structure`、可选 `weight_ref`、电荷和自旋；`operation="relax_short"` 另需新的 `output` 路径。`execute=true` 执行，短优化最多 50 步并返回是否收敛。现有 `chem_compute_project_structure_screen` 的 `local_mlip` 增加 Orb、UPET 及 MACE `variant="mp"`、`head`、`dtype`；原有未指定参数的默认值保留。
 
 `gaussian_prepare_conformers`（`server="gaussian"`）使用已安装 xTB/CREST，在项目下新的 `workdir` 中执行有界优化/构象搜索。必须给出 `structure`、`project_root`、`workdir`、`charge`、`multiplicity`；默认预览，`dry_run=false` 执行。输出 `candidates.extxyz` 可直接交给本机 `mlip_score_structure(all_frames=true)` 重排；可选 `gaussian_route` 导出候选 `.gjf`。保存各阶段命令、退出码、收敛/正常终止检查和日志哈希；这些结果用于构象准备和预筛。
 

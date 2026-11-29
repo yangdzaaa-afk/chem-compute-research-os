@@ -134,6 +134,10 @@ def _local_inference(arguments: dict[str, Any], *, relax: bool) -> dict[str, Any
         },
         "publication_ready": False,
         "can_promote_to_success": False,
+        "source_mode": "preview", "backend": "local",
+        "execution_requested": not arguments.get("dry_run", True),
+        "execution_performed": False, "process_started": False,
+        "execution_completed": False, "output_parsed": False, "integrity_passed": False,
     }
     if arguments.get("dry_run", True):
         return result
@@ -163,7 +167,8 @@ def _local_inference(arguments: dict[str, Any], *, relax: bool) -> dict[str, Any
         env=local_science_environment(),
         cwd=root,
     )
-    result.update({"exit_code": completed.returncode, "stderr_tail": completed.stderr[-4000:]})
+    result.update({"exit_code": completed.returncode, "stderr_tail": completed.stderr[-4000:],
+                   "source_mode": "real.local", "execution_performed": True, "process_started": True})
     try:
         computed = json.loads(completed.stdout)
     except ValueError as exc:
@@ -212,6 +217,8 @@ def _local_inference(arguments: dict[str, Any], *, relax: bool) -> dict[str, Any
             "package_version": computed["package_version"],
             "model_identity": identity,
             "ranking": sorted(range(len(rows)), key=lambda i: energies[i]),
+            "execution_completed": True, "output_parsed": True, "integrity_passed": True,
+            "files_written": output is not None,
         }
     )
     return result
