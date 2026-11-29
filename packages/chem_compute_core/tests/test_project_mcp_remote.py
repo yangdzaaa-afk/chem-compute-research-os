@@ -494,6 +494,8 @@ def test_remote_run_command_allows_bounded_readonly_probe_without_ticket_or_root
     )
     monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(chem_mcp_shared, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(__import__("mcp_remote_commands"), "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(__import__("mcp_remote_admission"), "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(
         chem_mcp_server,
         "remote_read_path_blocker",
@@ -855,7 +857,7 @@ def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
     monkeypatch.setattr(
-        chem_mcp_server,
+        __import__("mcp_remote_commands"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (None, {"status": "authorized"}),
     )

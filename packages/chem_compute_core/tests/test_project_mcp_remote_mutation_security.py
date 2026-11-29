@@ -562,6 +562,7 @@ def test_remote_writes_without_explicit_root_or_namespace_stop_before_transport(
     monkeypatch.delenv("CHEM_REMOTE_PROJECT_ROOTS", raising=False)
     monkeypatch.setattr(server, "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(__import__("mcp_remote_admission"), "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(__import__("mcp_remote_layout"), "REMOTE_PROJECT_ROOT", "")
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
         server,

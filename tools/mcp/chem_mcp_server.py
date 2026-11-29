@@ -69,16 +69,6 @@ from chem_compute_core.text_hygiene import (
     scan_text_inputs_in_workdir,
     write_text_lf,
 )
-from chem_compute_core.transport_observation import (
-    TransportExecutionLocation,
-    TransportKind,
-    TransportMissingPolicy,
-    TransportObservationError,
-    TransportOperation,
-    TransportPathDomain,
-    TransportPathObservation,
-    TransportPathStatus,
-)
 from chem_compute_md.msd_profile import GromacsMsdParameters
 from chem_compute_md.rdf_profile import GromacsRdfParameters
 from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
@@ -106,15 +96,12 @@ from chem_mcp_shared import (
     JsonDict,
     ToolHandler,
     ToolSpec,
-    build_guarded_remote_tail_command,
-    extract_remote_path_probe_marker,
     gaussian_module_probe_command,
     is_remote_sensitive_content_name,
     local_vaspkit_402_filenames,
     local_vaspkit_pbe_library,
     local_vaspkit_task_id,
     parse_gaussian_module_probe,
-    project_transport_receipt,
     remote_project_root_for_target,
     remote_read_path_blocker,
     run_local_vaspkit,
@@ -245,6 +232,25 @@ from mcp_remote_admission import shell_requests_scheduler_submit as shell_reques
 from mcp_remote_admission import validate_remote_authorization as validate_remote_authorization
 from mcp_remote_catalog import remote_cluster_tools as catalog_remote_cluster_tools
 from mcp_remote_catalog import remote_transfer_tools as catalog_remote_transfer_tools
+from mcp_remote_commands import remote_run_command as implementation_remote_run_command
+from mcp_remote_commands import remote_run_shell as implementation_remote_run_shell
+from mcp_remote_commands import remote_run_with_modules as implementation_remote_run_with_modules
+from mcp_remote_commands import (
+    remote_submit_short_smoke_job as implementation_remote_submit_short_smoke_job,
+)
+from mcp_remote_layout import build_remote_task_layout_plan as build_remote_task_layout_plan
+from mcp_remote_layout import local_layout_inventory as local_layout_inventory
+from mcp_remote_layout import normalize_layout_slug as normalize_layout_slug
+from mcp_remote_layout import normalize_task_layout_engine as normalize_task_layout_engine
+from mcp_remote_layout import remote_layout_inventory as implementation_remote_layout_inventory
+from mcp_remote_layout import remote_task_engine_profiles as remote_task_engine_profiles
+from mcp_remote_layout import remote_task_layout_profile as remote_task_layout_profile
+from mcp_remote_layout import (
+    remote_task_materialize_dirs as implementation_remote_task_materialize_dirs,
+)
+from mcp_remote_layout import remote_task_path_audit as implementation_remote_task_path_audit
+from mcp_remote_layout import remote_task_path_plan as remote_task_path_plan
+from mcp_remote_layout import shared_remote_task_layout as shared_remote_task_layout
 from mcp_results import _daily_project_receipt as _daily_project_receipt
 from mcp_results import _daily_vasp_status_receipt as _daily_vasp_status_receipt
 from mcp_results import _daily_vasp_submission_receipt as _daily_vasp_submission_receipt
@@ -255,6 +261,11 @@ from mcp_results import mcp_error_call_result as mcp_error_call_result
 from mcp_results import mcp_invocation_envelope as mcp_invocation_envelope
 from mcp_results import mcp_success_call_result as mcp_success_call_result
 from mcp_results import stage_response_projection as stage_response_projection
+from mcp_scheduler import _remote_scheduler_sstat_job_id as _remote_scheduler_sstat_job_id
+from mcp_scheduler import _structure_sstat_result as _structure_sstat_result
+from mcp_scheduler import remote_scheduler as implementation_remote_scheduler
+from mcp_scheduler import remote_tail_file as implementation_remote_tail_file
+from mcp_scheduler import remote_tail_scheduler_logs as implementation_remote_tail_scheduler_logs
 from mcp_schemas import _mcp_discovery_detail as _mcp_discovery_detail
 from mcp_schemas import _mcp_discovery_schema_summary as _mcp_discovery_schema_summary
 from mcp_schemas import gaussian_submit_resources_schema as gaussian_submit_resources_schema
@@ -15789,76 +15800,9 @@ def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
 
 
 def remote_run_command(arguments: JsonDict) -> JsonDict:
-    executable = str(arguments["executable"])
-    args = [str(arg) for arg in arguments.get("args") or []]
-    argv = [executable, *args]
-    workdir = optional_string(arguments.get("workdir"))
-    if arguments.get("expected_outputs"):
-        return remote_generic_probe_policy_denial("remote_probe_outputs_not_supported")
-    timeout_seconds = int(arguments.get("timeout_seconds") or 120)
-    requested_target = optional_string(arguments.get("target"))
-    if requested_target and (
-        requested_target.startswith("-")
-        or any(character.isspace() or ord(character) < 32 for character in requested_target)
-    ):
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_target_invalid",
-            "blockers": ["remote_target_must_be_a_single_ssh_destination"],
-            "side_effects_executed": False,
-            "can_promote_to_success": False,
-        }
-    try:
-        target = normalize_remote_target(requested_target)
-    except ValueError:
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_target_not_configured",
-            "blockers": ["remote_target_not_configured"],
-            "required_configuration": [
-                "Set CHEM_REMOTE_SSH_TARGET or pass a target listed by remote_targets"
-            ],
-            "side_effects_executed": False,
-            "can_promote_to_success": False,
-        }
-    if target.startswith("-") or any(
-        character.isspace() or ord(character) < 32 for character in target
-    ):
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_target_invalid",
-            "blockers": ["remote_target_must_be_a_single_ssh_destination"],
-            "side_effects_executed": False,
-            "can_promote_to_success": False,
-        }
-    configured_root, root_error = remote_project_root_for_target(
-        target,
-        fallback_root=REMOTE_PROJECT_ROOT,
-    )
-    remote_root = optional_string(arguments.get("remote_root")) or configured_root
-    if workdir and not remote_root:
-        return remote_generic_probe_policy_denial(root_error or "remote_root_not_configured")
-    policy_block = remote_generic_probe_admission_block(
-        workdir=workdir,
-        argv=argv,
-        remote_root=remote_root,
-    )
-    if policy_block:
-        return policy_block
-    side_effect_level = "P3_remote_probe"
-    remote_command = (
-        build_guarded_remote_probe_command(workdir=workdir, argv=argv, remote_root=remote_root or REMOTE_PROJECT_ROOT)
-        if workdir
-        else build_bounded_remote_probe_command(argv)
-    )
-    return run_remote_process(
-        target=target,
-        remote_command=remote_command,
-        timeout_seconds=timeout_seconds,
-        expected_outputs=[],
-        tool_id=Path(executable).name,
-        side_effect_level=side_effect_level,
-    )
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_run_command(arguments, process_executor=run_process, remote_executor=run_remote_process)
+
 
 
 
@@ -15870,106 +15814,17 @@ def remote_run_command(arguments: JsonDict) -> JsonDict:
 
 
 def remote_run_shell(arguments: JsonDict) -> JsonDict:
-    command = str(arguments["command"])
-    if shell_requests_scheduler_submit(command):
-        return engine_specific_submit_required(
-            entrypoint="remote_run_shell",
-            requested_command=command,
-        )
-    workdir = optional_string(arguments.get("workdir"))
-    timeout_seconds = int(arguments.get("timeout_seconds") or 120)
-    expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
-    resources = dict(arguments.get("resources") or {})
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    side_effect_level = classify_remote_shell_side_effect(command)
-    if not workdir:
-        return remote_policy_block(
-            failure_class="remote_path_policy",
-            blocker="remote_workdir_required",
-        )
-    candidate = canonical_remote_mutation_command(
-        "remote_run_shell",
-        command=command,
-        workdir=workdir,
-        timeout_seconds=timeout_seconds,
-        resources=resources,
-        expected_artifacts=expected_outputs,
-    )
-    block, _authorization = admit_remote_mutation(
-        arguments,
-        action="remote_run_shell",
-        command_candidate=candidate,
-        target=target,
-        remote_paths=[workdir],
-        timeout_seconds=timeout_seconds,
-        expected_artifacts=expected_outputs,
-        side_effect_level=side_effect_level,
-    )
-    if block:
-        return block
-    return run_remote_process(
-        target=target,
-        remote_command=command,
-        timeout_seconds=timeout_seconds,
-        expected_outputs=expected_outputs,
-        tool_id="remote-shell",
-        side_effect_level=side_effect_level,
-    )
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_run_shell(arguments, process_executor=run_process, remote_executor=run_remote_process)
+
 
 
 
 
 def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
-    modules = [str(module) for module in arguments.get("modules") or []]
-    executable = str(arguments["executable"])
-    args = [str(arg) for arg in arguments.get("args") or []]
-    if shell_requests_scheduler_submit(" ".join([executable, *args])):
-        return engine_specific_submit_required(
-            entrypoint="remote_run_with_modules",
-            requested_command=executable,
-        )
-    workdir = str(arguments["workdir"])
-    timeout_seconds = int(arguments.get("timeout_seconds") or 120)
-    expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
-    resources = dict(arguments.get("resources") or {})
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    side_effect_level = classify_tool_side_effect(executable)
-    candidate = canonical_remote_mutation_command(
-        "remote_run_with_modules",
-        modules=modules,
-        executable=executable,
-        args=args,
-        workdir=workdir,
-        timeout_seconds=timeout_seconds,
-        resources=resources,
-        expected_artifacts=expected_outputs,
-    )
-    block, _authorization = admit_remote_mutation(
-        arguments,
-        action="remote_run_with_modules",
-        command_candidate=candidate,
-        target=target,
-        remote_paths=[workdir],
-        timeout_seconds=timeout_seconds,
-        expected_artifacts=expected_outputs,
-        side_effect_level=side_effect_level,
-    )
-    if block:
-        return block
-    lines = ["set -e"]
-    lines.append(f"cd {quote_linux(workdir)}")
-    for module in modules:
-        lines.append(f"module load {quote_linux(module)}")
-    lines.append(quote_linux_args([executable, *args]))
-    remote_command = "bash -lc " + quote_linux("\n".join(lines))
-    return run_remote_process(
-        target=target,
-        remote_command=remote_command,
-        timeout_seconds=timeout_seconds,
-        expected_outputs=expected_outputs,
-        tool_id=Path(executable).name,
-        side_effect_level=side_effect_level,
-    )
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_run_with_modules(arguments, process_executor=run_process, remote_executor=run_remote_process)
+
 
 
 def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
@@ -15988,67 +15843,8 @@ def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
 
 
 def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    workdir = str(arguments["workdir"])
-    command = str(arguments.get("command") or "hostname")
-    probe_argv = SHORT_SMOKE_PROBE_ARGV.get(command)
-    if probe_argv is None:
-        return remote_generic_probe_policy_denial("short_smoke_probe_not_allowed")
-    if backend == "local":
-        return run_process(
-            command=list(probe_argv),
-            workdir=workdir,
-            timeout_seconds=int(arguments.get("timeout_seconds") or 60),
-            expected_outputs=[],
-            tool_id="local-short-smoke",
-            env_id="local",
-            side_effect_level="P2_local_process",
-            qualification_boundary="short smoke command result only",
-        )
-    timeout_seconds = int(arguments.get("timeout_seconds") or 60)
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    configured_root, root_error = remote_project_root_for_target(
-        target,
-        fallback_root=REMOTE_PROJECT_ROOT,
-    )
-    remote_root = optional_string(arguments.get("remote_root")) or configured_root
-    if not remote_root:
-        return remote_generic_probe_policy_denial(root_error or "remote_root_not_configured")
-    policy_block = remote_generic_probe_admission_block(
-        workdir=workdir,
-        argv=list(probe_argv),
-        remote_root=remote_root,
-    )
-    if policy_block:
-        return policy_block
-    side_effect_level = "P3_remote_probe"
-    candidate = (
-        "remote_submit_short_smoke_job backend=remote "
-        f"command={json.dumps(command, separators=(',', ':'))} "
-        f"workdir={workdir} side_effect={side_effect_level}"
-    )
-    block = exact_remote_command_authorization_block(
-        arguments,
-        command_candidate=candidate,
-        target=target,
-        remote_paths=[workdir],
-        timeout_seconds=timeout_seconds,
-        side_effect_level=side_effect_level,
-    )
-    if block:
-        return block
-    return run_remote_process(
-        target=target,
-        remote_command=build_guarded_remote_probe_command(
-            workdir=workdir,
-            argv=list(probe_argv),
-            remote_root=remote_root,
-        ),
-        timeout_seconds=timeout_seconds,
-        expected_outputs=[],
-        tool_id="remote-short-smoke",
-        side_effect_level="P3_remote_probe",
-    )
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_submit_short_smoke_job(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
@@ -16073,431 +15869,41 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_task_layout_profile(arguments: JsonDict) -> JsonDict:
-    engine = normalize_task_layout_engine(optional_string(arguments.get("engine")) or "all")
-    target = optional_string(arguments.get("target"))
-    explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
-    remote_root = explicit_root or configured_root or ""
-    if root_error and not explicit_root:
-        return {
-            "status": "needs_configuration",
-            "target": target or REMOTE_DEFAULT_TARGET or None,
-            "remote_root": None,
-            "blockers": [root_error],
-            "can_promote_to_success": False,
-        }
-    profiles = remote_task_engine_profiles()
-    selected = profiles if engine == "all" else {engine: profiles[engine]}
-    return {
-        "status": "ok",
-        "target": normalize_remote_target(target),
-        "remote_root": remote_root,
-        "shared_layout": shared_remote_task_layout(remote_root),
-        "engine_profiles": selected,
-        "boundary": "layout policy only; does not create directories or validate scientific readiness",
-        "can_promote_to_success": False,
-    }
 
 
-def remote_task_path_plan(arguments: JsonDict) -> JsonDict:
-    engine = normalize_task_layout_engine(str(arguments["engine"]))
-    target = optional_string(arguments.get("target"))
-    explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
-    remote_root = explicit_root or configured_root or ""
-    if root_error and not explicit_root:
-        return {
-            "status": "needs_configuration",
-            "target": target or REMOTE_DEFAULT_TARGET or None,
-            "remote_root": None,
-            "blockers": [root_error],
-            "can_promote_to_success": False,
-        }
-    project_id = optional_string(arguments.get("project_id")) or "default_project"
-    campaign_id = optional_string(arguments.get("campaign_id")) or "default_campaign"
-    logical_task_id = str(arguments["logical_task_id"])
-    stage_id = optional_string(arguments.get("stage_id")) or ""
-    run_id = optional_string(arguments.get("run_id")) or "run_current"
-    naming_policy = optional_string(arguments.get("naming_policy")) or "snake_case"
-    plan = build_remote_task_layout_plan(
-        engine=engine,
-        remote_root=remote_root,
-        project_id=project_id,
-        campaign_id=campaign_id,
-        logical_task_id=logical_task_id,
-        stage_id=stage_id,
-        run_id=run_id,
-        naming_policy=naming_policy,
-    )
-    return {"status": "ok", **plan}
+
 
 
 def remote_task_path_audit(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    plan_payload = remote_task_path_plan(arguments)
-    if plan_payload.get("status") != "ok":
-        return plan_payload
-    plan = plan_payload["plan"]
-    workdir = str(arguments["workdir"]).rstrip("/")
-    expected = str(plan["workdir"]).rstrip("/")
-    findings = []
-    from project_layout import directory_path
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_task_path_audit(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
-    try:
-        directory_path(plan["project_root"], workdir, role="calculations", remote=True)
-    except ValueError as exc:
-        findings.append({"code": str(exc), "severity": "BLOCK", "actual": workdir})
-    if workdir != expected:
-        findings.append(
-            {
-                "code": "layout.workdir_mismatch",
-                "severity": "BLOCK",
-                "expected": expected,
-                "actual": workdir,
-            }
-        )
-    if backend == "local":
-        inventory = local_layout_inventory(Path(plan["project_root"]), plan["required_directories"])
-        for path in Path(workdir).rglob("*"):
-            if path.is_dir() and len(path.relative_to(Path(plan["project_root"])).parts) > 3:
-                findings.append({"code": "layout_directory_depth_exceeded", "severity": "BLOCK", "path": str(path)})
-        execution = {"status": "local"}
-    else:
-        inventory, execution = remote_layout_inventory(
-            arguments, plan["project_root"], plan["required_directories"]
-        )
-    observed_roles = {item["role"] for item in inventory}
-    for role in set(plan["required_directories"]) - observed_roles:
-        inventory.append({"role": role, "exists": False, "path": plan["directories"][role], "type": "dir"})
-    for item in inventory:
-        if item["role"] == "depth_violation":
-            findings.append({"code": "layout_directory_depth_exceeded", "severity": "BLOCK", "path": item["path"]})
-        if item["role"] in plan["directories"] and item["path"] != plan["directories"][item["role"]]:
-            findings.append({"code": "layout.directory_mapping_mismatch", "severity": "BLOCK", "path": item["path"]})
-        if item["role"] in plan["required_directories"] and not item["exists"]:
-            findings.append(
-                {
-                    "code": "layout.required_directory_missing",
-                    "severity": "BLOCK",
-                    "role": item["role"],
-                    "path": item["path"],
-                }
-            )
-    status = "PASS" if not any(item["severity"] == "BLOCK" for item in findings) else "BLOCK"
-    return {
-        "status": status,
-        "backend": backend,
-        "target": normalize_remote_target(optional_string(arguments.get("target"))),
-        "engine": plan["engine"],
-        "workdir": workdir,
-        "expected_workdir": expected,
-        "plan": plan,
-        "inventory": inventory,
-        "findings": findings,
-        "execution": execution,
-        "boundary": "layout and file-role audit only; engine-specific scientific checks stay in engine MCPs",
-        "can_promote_to_success": False,
-    }
 
 
 def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    if backend not in {"local", "remote"}:
-        return {
-            "status": "BLOCK",
-            "failure_class": "backend_invalid",
-            "blockers": ["backend_must_be_local_or_remote"],
-            "side_effects_executed": False,
-            "can_promote_to_success": False,
-        }
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    configured_root, root_error = remote_project_root_for_target(
-        target,
-        fallback_root=REMOTE_PROJECT_ROOT,
-    ) if backend == "remote" else (None, None)
-    remote_root = optional_string(arguments.get("remote_root")) or configured_root
-    if backend == "remote" and not remote_root:
-        return {
-            "status": "BLOCK",
-            "failure_class": "remote_namespace_required",
-            "blockers": [root_error or "remote_root_required_for_remote_materialization"],
-            "side_effects_executed": False,
-            "can_promote_to_success": False,
-        }
-    layout = remote_task_path_plan(arguments)
-    if layout.get("status") != "ok":
-        return layout
-    plan = layout["plan"]
-    directories = [*plan["directories"].values(), plan["workdir"]]
-    remote_root = str(remote_root or "")
-    timeout_seconds = int(arguments.get("timeout_seconds") or 120)
-    resources = dict(arguments.get("resources") or {})
-    expected_artifacts = []
-    candidate = canonical_remote_mutation_command(
-        "remote_task_materialize_dirs",
-        backend=backend,
-        target=target,
-        engine=str(arguments["engine"]),
-        directories=directories,
-        timeout_seconds=timeout_seconds,
-        resources=resources,
-        expected_artifacts=expected_artifacts,
-    )
-    block, authorization = admit_remote_mutation(
-        arguments,
-        action="remote_task_materialize_dirs",
-        command_candidate=candidate,
-        target=target,
-        remote_paths=directories,
-        timeout_seconds=timeout_seconds,
-        expected_artifacts=expected_artifacts,
-        side_effect_level="P3_remote_file_write",
-    )
-    if block:
-        return block
-    if backend == "local":
-        for path in directories:
-            Path(str(path)).mkdir(parents=True, exist_ok=True)
-        execution = {"status": "completed", "mode": "local"}
-    else:
-        script = "\n".join(
-            [
-                "set -euo pipefail",
-                'materialize_block() { printf \'remote_materialize_block|%s\\n\' "$1" >&2; exit "$2"; }',
-                'resolved_configured_root=$(readlink -f -- "$1") || materialize_block configured_root_unresolved 64',
-                'resolved_workdir=$(readlink -f -- "$2") || materialize_block workdir_unresolved 65',
-                'expected_workdir="$3"',
-                '[ "$resolved_workdir" = "$expected_workdir" ] || materialize_block workdir_canonical_mismatch 66',
-                'case "$resolved_workdir" in',
-                '  "$resolved_configured_root"|"$resolved_configured_root"/*) ;;',
-                "  *) materialize_block workdir_outside_configured_root 67 ;;",
-                "esac",
-                'cd -- "$resolved_workdir"',
-                '[ "$(pwd -P)" = "$expected_workdir" ] || materialize_block workdir_changed 68',
-                "shift 3",
-                'for requested_dir in "$@"; do',
-                '  canonical_dir=$(readlink -m -- "$requested_dir") || materialize_block directory_unresolved 69',
-                '  case "$canonical_dir" in',
-                '    "$resolved_workdir"|"$resolved_workdir"/*) ;;',
-                "    *) materialize_block directory_outside_workdir 70 ;;",
-                "  esac",
-                '  mkdir -p -- "$canonical_dir"',
-                '  [ "$(readlink -f -- "$canonical_dir")" = "$canonical_dir" ] || materialize_block directory_canonical_mismatch 71',
-                "done",
-            ]
-        )
-        command = (
-            "bash -lc "
-            + quote_linux(script)
-            + " -- "
-            + quote_linux_args(
-                [
-                    remote_root,
-                    remote_root,
-                    normalize_remote_path_text(remote_root),
-                    *directories,
-                ]
-            )
-        )
-        execution = run_remote_process(
-            target=target,
-            remote_command=command,
-            timeout_seconds=timeout_seconds,
-            expected_outputs=[],
-            tool_id="remote-task-layout-materialize",
-            side_effect_level="P3_remote_file_write",
-        )
-    return {
-        "status": "ok" if execution.get("status") == "completed" else "BLOCK",
-        "backend": backend,
-        "target": normalize_remote_target(optional_string(arguments.get("target"))),
-        "plan": layout,
-        "execution": execution,
-        "authorization": authorization,
-        "side_effect_level": "P3_remote_file_write",
-        "can_promote_to_success": False,
-    }
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_task_materialize_dirs(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
-def shared_remote_task_layout(remote_root: str) -> JsonDict:
-    from project_layout import REMOTE_DIRECTORIES
-
-    return {
-        "remote_root": remote_root,
-        "observed_top_level": {
-            name: f"{remote_root.rstrip('/')}/{name}" for name in REMOTE_DIRECTORIES
-        },
-        "identity_layers": ["calculations", "readable_run_name"],
-        "required_run_directories": [],
-        "max_directory_depth": 3,
-        "native_files_in_run": True,
-    }
 
 
-def remote_task_engine_profiles() -> dict[str, JsonDict]:
-    return {
-        "vasp": {
-            "input_roles": ["INCAR", "POSCAR", "KPOINTS", "POTCAR"],
-            "output_roles": ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.err"],
-            "submit_roles": ["*.sbatch", "*.pbs", "*.vasp", "*.sh"],
-            "preferred_submit_tool": "submit_canonical_vasp_task",
-            "notes": "POTCAR is licensed material; provenance must record source and order.",
-        },
-        "gaussian": {
-            "input_roles": ["*.gjf", "*.com", "*.chk", "*.fchk"],
-            "output_roles": ["*.log", "*.out", "*.chk", "*.fchk", "*.cube"],
-            "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
-            "preferred_submit_tool": "remote_submit_canonical_gaussian_task",
-            "notes": "Execution must go through scheduler compute nodes; login-node g16 execution is not an acceptance path.",
-        },
-        "md": {
-            "input_roles": ["topology", "coordinates", "mdp/in/control", "forcefield"],
-            "output_roles": ["trajectory", "energy", "log", "checkpoint", "final_structure"],
-            "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
-            "preferred_submit_tool": "md_engine_*_remote_smoke / future canonical MD submit",
-            "notes": "Engine-specific profiles differ for GROMACS, LAMMPS, OpenMM, and CP2K.",
-        },
-        "ml": {
-            "input_roles": ["dataset", "features", "split_manifest", "training_config"],
-            "output_roles": ["checkpoint", "metrics", "predictions", "model_registry_record"],
-            "submit_roles": ["*.sbatch", "*.pbs", "*.sh"],
-            "preferred_submit_tool": "future canonical ML train submit",
-            "notes": "Dataset/model lineage must stay explicit; large artifacts should be collected by manifest.",
-        },
-    }
 
 
-def normalize_task_layout_engine(value: str) -> str:
-    engine = value.strip().lower().replace("-", "_")
-    aliases = {
-        "g16": "gaussian",
-        "gauss": "gaussian",
-        "lammps": "md",
-        "gromacs": "md",
-        "openmm": "md",
-        "cp2k": "md",
-        "machine_learning": "ml",
-        "ml_train": "ml",
-    }
-    engine = aliases.get(engine, engine)
-    if engine == "all":
-        return engine
-    profiles = remote_task_engine_profiles()
-    if engine not in profiles:
-        raise ValueError(f"unsupported layout engine: {value}")
-    return engine
 
 
-def build_remote_task_layout_plan(
-    *,
-    engine: str,
-    remote_root: str,
-    project_id: str,
-    campaign_id: str,
-    logical_task_id: str,
-    stage_id: str,
-    run_id: str,
-    naming_policy: str,
-) -> JsonDict:
-    from project_layout import REMOTE_DIRECTORIES, directory_path, readable_base
-
-    profile = remote_task_engine_profiles()[engine]
-    task_slug = readable_base(normalize_layout_slug(logical_task_id, policy=naming_policy))
-    stage_slug = normalize_layout_slug(stage_id, policy=naming_policy) if stage_id else ""
-    if stage_slug and stage_slug not in task_slug:
-        task_slug += "_" + stage_slug
-    sequence = re.search(r"(?:^|[_ -])(\d{1,3})$", run_id)
-    number = int(sequence[1]) if sequence else 1
-    base = str(directory_path(remote_root, f"calculations/{task_slug}_{number:02d}", role="calculations", remote=True))
-    directories = {role: f"{remote_root.rstrip('/')}/{role}" for role in REMOTE_DIRECTORIES}
-    return {
-        "engine": engine,
-        "engine_profile": profile,
-        "remote_root": remote_root,
-        "naming_policy": naming_policy,
-        "project_id": project_id,
-        "campaign_id": campaign_id,
-        "logical_task_id": logical_task_id,
-        "stage_id": stage_id,
-        "run_id": run_id,
-        "slugs": {
-            "task": task_slug,
-            "stage": stage_slug,
-            "run": f"{number:02d}",
-        },
-        "plan": {
-            "workdir": base,
-            "project_root": remote_root,
-            "run_root": base,
-            "directories": directories,
-            "required_directories": list(directories),
-            "engine": engine,
-            "engine_profile": profile,
-        },
-        "boundary": "path plan only; does not create directories",
-        "can_promote_to_success": False,
-    }
 
 
-def normalize_layout_slug(value: str, *, policy: str = "snake_case") -> str:
-    text = re.sub(r"[^A-Za-z0-9_-]+", "_", str(value).strip()).strip("_-")
-    if not text:
-        return "default"
-    if policy == "kebab_case":
-        return re.sub(r"[_-]+", "-", text).lower()
-    if policy == "preserve":
-        return text
-    return re.sub(r"[_-]+", "_", text).lower()
 
 
-def local_layout_inventory(workdir: Path, roles: list[str]) -> list[JsonDict]:
-    return [
-        {
-            "role": role,
-            "path": str(workdir / role),
-            "exists": (workdir / role).is_dir(),
-            "type": "dir",
-        }
-        for role in roles
-    ]
+
 
 
 def remote_layout_inventory(
     arguments: JsonDict, workdir: str, roles: list[str]
 ) -> tuple[list[JsonDict], JsonDict]:
-    if arguments.get("fixture_stdout") is not None:
-        stdout = str(arguments.get("fixture_stdout") or "")
-        execution = {"status": "fixture"}
-    else:
-        script = "\n".join(
-            [
-                "set -e",
-                f"workdir={quote_linux(workdir)}",
-                "for role in " + " ".join(quote_linux(role) for role in roles) + "; do",
-                '  path="$workdir/$role"',
-                '  if [ -d "$path" ] && [ ! -L "$path" ] && [ "$(readlink -f -- "$path")" = "$path" ]; then printf "%s|dir|1|%s\\n" "$role" "$path"; else printf "%s|dir|0|%s\\n" "$role" "$path"; fi',
-                "done",
-                'find "$workdir" -mindepth 4 -maxdepth 4 -type d -exec printf "depth_violation|dir|1|%s\\n" {} \\;',
-            ]
-        )
-        execution = run_remote_process(
-            target=normalize_remote_target(optional_string(arguments.get("target"))),
-            remote_command="bash -lc " + quote_linux(script),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[],
-            tool_id="remote-task-layout-audit",
-            side_effect_level="P3_remote_read",
-        )
-        stdout = str(execution.get("stdout") or "")
-    inventory = []
-    for line in stdout.splitlines():
-        parts = line.split("|", 3)
-        if len(parts) != 4:
-            continue
-        role, kind, exists, path = parts
-        inventory.append({"role": role, "type": kind, "exists": exists == "1", "path": path})
-    return inventory, execution
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_layout_inventory(arguments, workdir, roles, process_executor=run_process, remote_executor=run_remote_process)
+
 
 
 def remote_submit_gaussian_slurm(arguments: JsonDict) -> JsonDict:
@@ -19682,23 +19088,9 @@ def gaussian_remote_boundary(
 
 
 def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    log_path = str(arguments["log_path"])
-    lines = int(arguments.get("lines") or 80)
-    if backend == "local":
-        path = Path(log_path).resolve()
-        content = path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
-        return {"status": "ok", "backend": backend, "path": str(path), "lines": content}
-    result = remote_tail_file(
-        {
-            "target": arguments.get("target"),
-            "path": log_path,
-            "lines": lines,
-            "timeout_seconds": arguments.get("timeout_seconds") or 60,
-        }
-    )
-    result["backend"] = backend
-    return result
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_tail_scheduler_logs(arguments, process_executor=run_process, remote_executor=run_remote_process)
+
 
 
 
@@ -19706,442 +19098,19 @@ def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
 
 
 def remote_scheduler(arguments: JsonDict) -> JsonDict:
-    scheduler_command = str(arguments["scheduler_command"])
-    if scheduler_command in ENGINE_SPECIFIC_SCHEDULER_SUBMIT_COMMANDS:
-        return engine_specific_submit_required(
-            entrypoint="remote_scheduler",
-            requested_command=scheduler_command,
-        )
-    allowed = {
-        "squeue",
-        "sstat",
-        "sinfo",
-        "sacct",
-        "scontrol",
-        "scancel",
-        "qstat",
-        "qdel",
-        "pbsnodes",
-    }
-    if scheduler_command not in allowed:
-        return {
-            "status": "BLOCK",
-            "failure_class": "unsupported_scheduler_command",
-            "scheduler_command": scheduler_command,
-            "blockers": ["unsupported_scheduler_command"],
-            "supported_commands": sorted(allowed | ENGINE_SPECIFIC_SCHEDULER_SUBMIT_COMMANDS),
-            "message": f"unsupported scheduler command: {scheduler_command}",
-            "remote_scheduler_mutation_executed": False,
-            "side_effect_level": "P0_readonly",
-        }
-    if scheduler_command in {"sbatch", "qsub"}:
-        return {
-            "status": "BLOCK",
-            "failure_class": "engine_specific_submit_required",
-            "scheduler_command": scheduler_command,
-            "blockers": ["engine_specific_submit_required"],
-            "recommended_tools": [
-                "submit_canonical_vasp_task",
-                "remote_submit_canonical_vasp_task",
-                "remote_submit_gaussian_slurm",
-            ],
-            "message": (
-                "Generic scheduler submission cannot prove engine input, structure, "
-                "parameter, and provenance gates. Use the matching engine safe-submit tool."
-            ),
-            "remote_scheduler_mutation_executed": False,
-            "side_effect_level": "P0_readonly",
-        }
-    args = [str(arg) for arg in arguments.get("args") or []]
-    if scheduler_command == "scontrol" and (
-        not args
-        or args[0].lower() != "show"
-        or any(
-            item.lower() in {"update", "requeue", "hold", "release", "notify"}
-            for item in args
-        )
-    ):
-        return {
-            "status": "BLOCK",
-            "failure_class": "unsupported_scheduler_query",
-            "scheduler_command": scheduler_command,
-            "blockers": ["scontrol_read_only_show_required"],
-            "message": "Only scontrol show queries are available through remote_scheduler.",
-            "remote_scheduler_mutation_executed": False,
-            "side_effect_level": "P0_readonly",
-        }
-    if scheduler_command == "sstat":
-        job_id, error = _remote_scheduler_sstat_job_id(args)
-        if error:
-            return {
-                "status": "BLOCK",
-                "failure_class": "invalid_sstat_request",
-                "scheduler_command": scheduler_command,
-                "blockers": [error],
-                "message": "sstat requires one validated Slurm job or step ID",
-                "remote_scheduler_mutation_executed": False,
-                "side_effect_level": "P0_readonly",
-            }
-        args = [
-            "--noheader",
-            "--parsable2",
-            f"--jobs={job_id}",
-            "--format=JobID,AllocCPUS,MaxRSS,AveRSS,AveCPU",
-        ]
-    mutation_commands = {"scancel", "qdel"}
-    side_effect_level = (
-        "P4_scheduler_mutation" if scheduler_command in mutation_commands else "P3_remote_probe"
-    )
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    timeout_seconds = int(arguments.get("timeout_seconds") or 120)
-    if scheduler_command in mutation_commands:
-        workdir = optional_string(arguments.get("workdir"))
-        expected_artifacts = [str(item) for item in arguments.get("expected_outputs") or []]
-        resources = dict(arguments.get("resources") or {})
-        remote_paths = [workdir] if workdir else []
-        candidate = canonical_remote_mutation_command(
-            "remote_scheduler",
-            scheduler_command=scheduler_command,
-            args=args,
-            workdir=workdir,
-            timeout_seconds=timeout_seconds,
-            resources=resources,
-            expected_artifacts=expected_artifacts,
-        )
-        block, _authorization = admit_remote_mutation(
-            arguments,
-            action=f"remote_scheduler:{scheduler_command}",
-            command_candidate=candidate,
-            target=target,
-            remote_paths=remote_paths,
-            timeout_seconds=timeout_seconds,
-            expected_artifacts=expected_artifacts,
-            side_effect_level=side_effect_level,
-        )
-        if block:
-            return block
-    result = run_remote_process(
-        target=target,
-        remote_command=quote_linux_args([scheduler_command, *args]),
-        timeout_seconds=timeout_seconds,
-        expected_outputs=[],
-        tool_id=scheduler_command,
-        side_effect_level=side_effect_level,
-    )
-    if scheduler_command == "sstat":
-        return _structure_sstat_result(result, requested_job_id=job_id)
-    return result
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_scheduler(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
-def _remote_scheduler_sstat_job_id(args: list[str]) -> tuple[str | None, str | None]:
-    """Accept a single Slurm ID and harmless output-format flags only."""
-    import re
-
-    job_ids: list[str] = []
-    allowed_fields = {"JobID", "AllocCPUS", "MaxRSS", "AveRSS", "AveCPU"}
-    index = 0
-    while index < len(args):
-        item = args[index]
-        if item in {"-j", "--jobs"}:
-            index += 1
-            if index >= len(args):
-                return None, "sstat_job_id_missing"
-            job_ids.append(args[index])
-        elif item.startswith("--jobs="):
-            job_ids.append(item.partition("=")[2])
-        elif item in {"-n", "--noheader", "-P", "--parsable2"}:
-            pass
-        elif item.startswith("--format="):
-            fields = item.partition("=")[2].split(",")
-            if not fields or any(field not in allowed_fields for field in fields):
-                return None, "sstat_format_not_supported"
-        elif item == "--format":
-            index += 1
-            if index >= len(args) or any(
-                field not in allowed_fields for field in args[index].split(",")
-            ):
-                return None, "sstat_format_not_supported"
-        else:
-            job_ids.append(item)
-        index += 1
-    if len(job_ids) != 1:
-        return None, "sstat_requires_exactly_one_job_id"
-    job_id = job_ids[0]
-    if not re.fullmatch(r"[0-9]+(?:_[0-9]+)?(?:\.[0-9]+)?(?:\+[0-9]+)?", job_id):
-        return None, "sstat_job_id_invalid"
-    return job_id, None
 
 
-def _structure_sstat_result(result: JsonDict, *, requested_job_id: str) -> JsonDict:
-    import re
-    from datetime import UTC, datetime
 
-    observed_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-    stdout = str(result.get("stdout") or "")
-    rows: list[JsonDict] = []
-    for line in stdout.splitlines():
-        # Keep empty trailing fields: Slurm may leave a metric unavailable while
-        # still returning the complete parsable2 row.
-        fields = line.strip().split("|")
-        if len(fields) != 5:
-            continue
-        job_step_id, alloc_cpus, max_rss, ave_rss, ave_cpu = fields
-        metrics: JsonDict = {}
-        cpu_match = re.fullmatch(r"[0-9]+", alloc_cpus.strip())
-        metrics["alloc_cpus"] = {
-            "raw_value": alloc_cpus,
-            "value": int(alloc_cpus) if cpu_match else None,
-            "unit": "CPU",
-            "status": "available" if cpu_match else "missing",
-        }
-        for name, raw in (("max_rss", max_rss), ("ave_rss", ave_rss)):
-            memory_match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)([KMGT]?)", raw.strip())
-            metrics[name] = {
-                "raw_value": raw,
-                "value": float(memory_match.group(1)) if memory_match else None,
-                "unit": memory_match.group(2) if memory_match else None,
-                "status": "available" if memory_match else "missing",
-            }
-        metrics["ave_cpu"] = {
-            "raw_value": ave_cpu,
-            "value": ave_cpu or None,
-            "unit": "Slurm elapsed CPU time",
-            "status": "available" if ave_cpu.strip() else "missing",
-        }
-        rows.append({"job_step_id": job_step_id, "metrics": metrics})
-    missing = [
-        f"{row['job_step_id']}:{name}"
-        for row in rows
-        for name, metric in row["metrics"].items()
-        if metric["status"] == "missing"
-    ]
-    usage_status = "available" if rows and not missing else "partial" if rows else "no_statistics"
-    return {
-        **result,
-        "requested_job_id": requested_job_id,
-        "statistics_source": "Slurm sstat",
-        "observed_at": observed_at,
-        "usage_status": usage_status,
-        "job_steps": rows,
-        "missing_metrics": missing,
-        "metric_semantics": {
-            "alloc_cpus": "allocated CPUs for the reported Slurm step",
-            "max_rss": "step maximum resident memory; Slurm memory unit is preserved",
-            "ave_rss": "step average resident memory; Slurm memory unit is preserved",
-            "ave_cpu": "step average CPU time string as reported by Slurm",
-            "not_node_capacity_or_requested_memory": True,
-        },
-    }
 
 
 def remote_tail_file(arguments: JsonDict) -> JsonDict:
-    if "path" not in arguments:
-        if "paths" in arguments:
-            return {
-                "status": "BLOCK",
-                "failure_class": "schema_error",
-                "blockers": ["remote_tail_file_requires_path_not_paths"],
-                "message": "remote_tail_file requires path, not paths",
-            }
-        return {
-            "status": "BLOCK",
-            "failure_class": "schema_error",
-            "blockers": ["remote_tail_file_path_required"],
-            "message": "remote_tail_file requires path",
-        }
-    lines = int(arguments.get("lines") or 200)
-    path = str(arguments["path"])
-    missing_policy = TransportMissingPolicy(
-        str(arguments.get("missing_policy") or TransportMissingPolicy.REQUIRED)
-    )
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
-    remote_root = explicit_root or configured_root or ""
-    if explicit_root:
-        root_error = None
-    observed_at = datetime.now(UTC)
+    # Compatibility port binding until the public host exports are assembled in R12.
+    return implementation_remote_tail_file(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
-    def finalize(
-        payload: JsonDict,
-        observation: TransportPathObservation,
-        *,
-        limitations: tuple[str, ...] = (),
-    ) -> JsonDict:
-        client_workdir = str(
-            payload.get("client_workdir") or payload.get("workdir") or PROJECT_ROOT
-        )
-        payload.pop("workdir", None)
-        payload["observed_at"] = observed_at.isoformat().replace("+00:00", "Z")
-        return project_transport_receipt(
-            payload,
-            operation=TransportOperation.TAIL_READ,
-            execution_location=TransportExecutionLocation.REMOTE_TARGET,
-            transport=TransportKind.SSH_COMMAND,
-            target=target,
-            client_workdir=client_workdir,
-            observations=(observation,),
-            observed_at=observed_at,
-            limitations=limitations,
-        )
-
-    if missing_policy == TransportMissingPolicy.NOT_APPLICABLE:
-        observation = TransportPathObservation(
-            logical_name="remote_tail_file",
-            path_domain=TransportPathDomain.NOT_APPLICABLE,
-            requested_path=None,
-            resolved_path=None,
-            missing_policy=TransportMissingPolicy.NOT_APPLICABLE,
-            status=TransportPathStatus.NOT_APPLICABLE,
-            exists=None,
-        )
-        return finalize(
-            {
-                "status": "not_applicable",
-                "failure_class": None,
-                "path": path,
-                "resolved_path": None,
-                "exists": None,
-                "missing_policy": missing_policy.value,
-                "exit_code": None,
-                "stdout": "",
-                "stderr": "",
-                "can_promote_to_success": False,
-            },
-            observation,
-            limitations=("transport_not_invoked_missing_policy_not_applicable",),
-        )
-
-    blocker = root_error or remote_read_path_blocker(path, remote_root=remote_root)
-    if not blocker and is_remote_sensitive_content_name(path):
-        blocker = "remote_sensitive_content_forbidden"
-    if blocker:
-        observation = TransportPathObservation(
-            logical_name="remote_tail_file",
-            path_domain=TransportPathDomain.REMOTE_POSIX,
-            requested_path=path,
-            resolved_path=None,
-            missing_policy=missing_policy,
-            status=TransportPathStatus.FAILED,
-            exists=None,
-            error=TransportObservationError(
-                failure_class=blocker,
-                message="remote path was rejected before transport",
-                retryable=False,
-            ),
-        )
-        return finalize(
-            {
-                "status": "BLOCK",
-                "failure_class": "remote_read_policy",
-                "blockers": [blocker],
-                "path": path,
-                "resolved_path": None,
-                "exists": None,
-                "missing_policy": missing_policy.value,
-                "stdout": "",
-                "stderr": "",
-                "can_promote_to_success": False,
-            },
-            observation,
-            limitations=("transport_not_invoked_local_policy_block",),
-        )
-    result = run_remote_process(
-        target=target,
-        remote_command=build_guarded_remote_tail_command(
-            path=path, lines=lines, remote_root=remote_root
-        ),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[],
-        tool_id="tail",
-        side_effect_level="P3_remote_read",
-        observed_at=observed_at,
-    )
-    marker, cleaned_stderr = extract_remote_path_probe_marker(str(result.get("stderr") or ""))
-    payload = {
-        **result,
-        "path": path,
-        "resolved_path": None,
-        "exists": None,
-        "missing_policy": missing_policy.value,
-        "stderr": cleaned_stderr,
-        "can_promote_to_success": False,
-    }
-    if marker is None:
-        failure_class = str(result.get("failure_class") or "remote_path_probe_protocol_error")
-        if str(result.get("status") or "").lower() in {"completed", "ok"}:
-            payload["status"] = "failed"
-            payload["failure_class"] = failure_class
-        observation = TransportPathObservation(
-            logical_name="remote_tail_file",
-            path_domain=TransportPathDomain.REMOTE_POSIX,
-            requested_path=path,
-            resolved_path=None,
-            missing_policy=missing_policy,
-            status=TransportPathStatus.FAILED,
-            exists=None,
-            error=TransportObservationError(
-                failure_class=failure_class,
-                message="remote tail transport did not return a valid path observation",
-                retryable=failure_class in {"launch_error", "timeout"},
-            ),
-        )
-    elif marker.status == TransportPathStatus.OBSERVED:
-        payload["resolved_path"] = marker.resolved_path
-        payload["exists"] = True
-        observation = TransportPathObservation(
-            logical_name="remote_tail_file",
-            path_domain=TransportPathDomain.REMOTE_POSIX,
-            requested_path=path,
-            resolved_path=marker.resolved_path,
-            missing_policy=missing_policy,
-            status=TransportPathStatus.OBSERVED,
-            exists=True,
-        )
-    elif marker.status == TransportPathStatus.MISSING:
-        payload["exists"] = False
-        observation = TransportPathObservation(
-            logical_name="remote_tail_file",
-            path_domain=TransportPathDomain.REMOTE_POSIX,
-            requested_path=path,
-            resolved_path=None,
-            missing_policy=missing_policy,
-            status=TransportPathStatus.MISSING,
-            exists=False,
-        )
-        if missing_policy == TransportMissingPolicy.REQUIRED:
-            payload["status"] = "BLOCK"
-            payload["failure_class"] = "remote_required_file_missing"
-            payload["blockers"] = ["remote_required_file_missing"]
-        else:
-            payload["status"] = "completed"
-            payload["failure_class"] = None
-            payload.pop("blockers", None)
-    else:
-        failure_class = marker.failure_class or "remote_path_probe_protocol_error"
-        observation = TransportPathObservation(
-            logical_name="remote_tail_file",
-            path_domain=TransportPathDomain.REMOTE_POSIX,
-            requested_path=path,
-            resolved_path=None,
-            missing_policy=missing_policy,
-            status=TransportPathStatus.FAILED,
-            exists=None,
-            error=TransportObservationError(
-                failure_class=failure_class,
-                message="remote path observation failed before content was read",
-                retryable=False,
-            ),
-        )
-        if failure_class == "remote_path_root_escape":
-            payload["status"] = "BLOCK"
-            payload["failure_class"] = "remote_read_policy"
-            payload["blockers"] = [failure_class]
-        else:
-            payload["status"] = "failed"
-            payload["failure_class"] = failure_class
-            payload.pop("blockers", None)
-    return finalize(payload, observation)
 
 
 def remote_transfer_profile() -> JsonDict:
