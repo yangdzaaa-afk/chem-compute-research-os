@@ -7020,6 +7020,7 @@ def _project_facade_collect_vasp_read_only_outputs(
                 "allowed_local_root": str(local_dir),
                 "method": "scp",
                 "_scp_compress": name == "vasprun.xml",
+                "_preserve_vasp_runtime_name": True,
                 "create_parents": True,
                 "timeout_seconds": timeout_seconds,
                 **(

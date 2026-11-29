@@ -4729,14 +4729,15 @@ def test_remote_transfer_get_can_create_local_parent_directory(
 
 
 @pytest.mark.parametrize("structure_name", ["POSCAR", "CONTCAR"])
-def test_remote_transfer_get_saves_vasp_structures_with_vesta_extension(
-    monkeypatch: Any, tmp_path: Path, structure_name: str
+@pytest.mark.parametrize("native_runtime_name", [False, True])
+def test_remote_transfer_get_saves_viewer_and_native_vasp_names(
+    monkeypatch: Any, tmp_path: Path, structure_name: str, native_runtime_name: bool
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     import chem_mcp_server
 
     remote_path = f"/home/gengzi/yzw/security/transfer/{structure_name}"
-    target = tmp_path / "custom-download-name"
+    target = tmp_path / (structure_name if native_runtime_name else "custom-download-name")
     staged_paths = []
 
     def fake_transfer(**kwargs: Any) -> dict[str, Any]:
@@ -4758,14 +4759,16 @@ def test_remote_transfer_get_saves_vasp_structures_with_vesta_extension(
             "remote_path": remote_path,
             "local_path": str(target),
             "allowed_local_root": str(tmp_path),
+            **({"_preserve_vasp_runtime_name": True} if native_runtime_name else {}),
         }
     )
 
-    destination = tmp_path / f"{structure_name}.vasp"
+    destination = target if native_runtime_name else tmp_path / f"{structure_name}.vasp"
     assert result["status"] == "completed", result
     assert result["local_path"] == str(destination)
     assert destination.read_bytes() == b"structure bytes\n"
-    assert not target.exists()
+    if not native_runtime_name:
+        assert not target.exists()
     assert staged_paths[0].name == destination.name
 
 

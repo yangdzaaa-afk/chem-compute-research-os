@@ -173,7 +173,9 @@ def remote_transfer_get(arguments: JsonDict, *, process_executor, remote_executo
         }
     requested_local_path = Path(str(arguments["local_path"])).expanduser()
     remote_name = posixpath.basename(requested_remote_path.rstrip("/"))
-    if remote_name in {"POSCAR", "CONTCAR"}:
+    # Project collection keeps native filenames for engine parsers and recovery.
+    # Standalone structure downloads retain their existing viewer extension.
+    if remote_name in {"POSCAR", "CONTCAR"} and arguments.get("_preserve_vasp_runtime_name") is not True:
         requested_local_path = requested_local_path.with_name(f"{remote_name}.vasp")
     if not requested_local_path.is_absolute():
         requested_local_path = allowed_local_root / requested_local_path
