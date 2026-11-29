@@ -871,8 +871,8 @@ def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
         }
     )
 
-    assert calls[0]["command"][1] == "yzw-cluster"
-    assert payload["command_preview"][1] == "yzw-cluster"
+    assert calls[0]["command"][1:4] == ["-x", "-T", "yzw-cluster"]
+    assert payload["command_preview"][1:4] == ["-x", "-T", "yzw-cluster"]
     assert "workdir" not in payload
     assert payload["execution_location"] == "remote_target"
     assert payload["transport"] == "ssh_command"

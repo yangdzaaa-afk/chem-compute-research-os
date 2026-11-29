@@ -32,7 +32,7 @@ def run_remote_process(
 ) -> JsonDict:
     ssh_target = normalize_remote_target(target)
     result = process_executor(
-        command=[local_command_path("ssh"), ssh_target, remote_command],
+        command=[local_command_path("ssh"), "-x", "-T", ssh_target, remote_command],
         workdir=str(PROJECT_ROOT),
         timeout_seconds=timeout_seconds,
         expected_outputs=expected_outputs,
