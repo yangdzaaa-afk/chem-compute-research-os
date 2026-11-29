@@ -740,8 +740,9 @@ def test_native_collect_parse_and_new_run_preserve_parent(application, engine, r
         # The MCP host uses the same native recovery port and authority, even
         # though it still retains its specialized legacy VASP recovery hook.
         sys.path.insert(0, str(repo / "tools" / "mcp"))
-        import project_tasks
-        handler = next(tool.handler for tool in project_tasks.project_task_tools(runtime.executor)
+        from project_host import project_task_tools
+
+        handler = next(tool.handler for tool in project_task_tools(runtime.executor)
                        if tool.name == "chem_compute_project_recover")
         recovered = handler({**arguments, "project_root": str(root), "execute": True})
     else:

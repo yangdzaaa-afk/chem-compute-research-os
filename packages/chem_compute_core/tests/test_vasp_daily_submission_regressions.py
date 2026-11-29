@@ -299,7 +299,7 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
         poscar.write_text(poscar.read_text().replace("0 0 0", "0 0 1"))
         poscar_row = next(row for row in snapshot["remote"]["files"] if row["name"] == "POSCAR")
         poscar_row["sha256"] = hashlib.sha256(poscar.read_bytes()).hexdigest()
-        request["remote_workdir"] += "-revision"
+        request["remote_workdir"] = args["remote_root"] + "/calculations/daily_revision_01"
         revised = server.chem_compute_project_prepare({
             **prepare_args,
             "remote_workdir": request["remote_workdir"],
@@ -332,7 +332,7 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
     })
 
     retry = {"project_root": str(project), "task_id": "retry", "engine": "vasp", "execute": True}
-    new_remote = args["remote_root"] + "/retry"
+    new_remote = args["remote_root"] + "/calculations/daily_retry_01"
     recovered = call("recover", {
         "project_root": str(project), "task_id": args["task_id"], "new_task_id": retry["task_id"],
         "new_remote_workdir": new_remote, "execute": True,

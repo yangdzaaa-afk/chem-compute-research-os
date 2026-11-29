@@ -84,6 +84,25 @@ def test_remote_analysis_directories_remain_unique_across_distinct_inputs(projec
     assert paths[0] != paths[1]
 
 
+@pytest.mark.parametrize("record,reason", [
+    ({"job_ids": ["123"]}, "Correct input"),
+    ({"submission_uncertain": True}, "Correct input"),
+    ({"task_id": "prepared"}, None),
+])
+def test_run_revision_keeps_submitted_uncertain_and_unexplained_paths_bound(project, record, reason):
+    _, arguments, _ = project
+    from project_layout import allocate_run, bind_project_paths
+
+    args = clean_arguments(arguments, remote_workdir="/scratch/project/calculations/original_01")
+    original = bind_project_paths(args, action="prepare")
+    with pytest.raises(ValueError, match="layout_remote_name_already_bound"):
+        bind_project_paths(
+            {**original, "remote_workdir": "/scratch/project/calculations/revision_01",
+             "input_revision_reason": reason}, action="prepare", record=record,
+        )
+    assert allocate_run(args)["remote_workdir"] == original["remote_workdir"]
+
+
 def test_parallel_allocations_and_retries_survive_restart(project):
     _, arguments, _ = project
     from project_layout import allocate_run, ensure_project

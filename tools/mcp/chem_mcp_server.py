@@ -4579,7 +4579,7 @@ def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
         and execution_mode is not ExecutionMode.CONTROLLED
     ):
         with project_authorization_scope(str(project_root)):
-            if inline_vasp:
+            if inline_vasp and not arguments.get("_project_preparation_plan"):
                 return _project_facade_prepare_and_submit_vasp(
                     arguments,
                     project_root=project_root,

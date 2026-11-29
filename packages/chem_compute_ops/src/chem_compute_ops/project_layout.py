@@ -228,7 +228,7 @@ def _assert_remote_path_available(
             raise ValueError("layout_legacy_remote_name_collision_requires_review")
 
 
-def allocate_run(arguments, *, persist=True):
+def allocate_run(arguments, *, persist=True, revise_remote=False):
     root = Path(arguments["project_root"]).resolve()
     identity = str(arguments["task_id"])
     local_base, remote_base = run_names(arguments)
@@ -243,7 +243,19 @@ def allocate_run(arguments, *, persist=True):
             if supplied and str(directory_path(root, supplied, role="03_计算")) != item["local"]:
                 raise ValueError("layout_run_path_already_bound")
             if arguments.get("remote_workdir"):
-                if PurePosixPath(arguments["remote_workdir"]).name != item.get("remote_name"):
+                remote_path = str(PurePosixPath(arguments["remote_workdir"]))
+                if revise_remote:
+                    _assert_remote_path_available(
+                        bindings["runs"], identity, target=arguments.get("target"), path=remote_path,
+                    )
+                    item.update(
+                        remote_name=PurePosixPath(remote_path).name,
+                        remote_workdir=remote_path,
+                        remote_target=str(arguments.get("target") or ""),
+                    )
+                    if persist and not save_layout_state(backend, key, current, bindings):
+                        continue
+                elif PurePosixPath(remote_path).name != item.get("remote_name"):
                     raise ValueError("layout_remote_name_already_bound")
                 bound_path = item.get("remote_workdir")
                 if bound_path and _remote_path_key(
@@ -321,7 +333,13 @@ def bind_project_paths(arguments, *, action, record=None, persist=True):
         raise ValueError("one_run_directory_required")
     if args.get("remote_root") and args.get("remote_workdir") and args.get("backend") != "local":
         run_path(args["remote_root"], args["remote_workdir"], remote=True)
-    binding = allocate_run(args, persist=persist)
+    revise_remote = bool(
+        action == "prepare" and args.get("input_revision_reason") and existing
+        and not existing.get("job_ids") and not existing.get("submission_uncertain")
+    )
+    binding = allocate_run(
+        args, persist=persist, revise_remote=revise_remote,
+    )
     for key in ("workdir", "local_bundle_dir"):
         if args.get(key):
             run_path(root, args[key])

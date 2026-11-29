@@ -2798,9 +2798,12 @@ def project_task_tools(executor, *, facade=None):
             "input_paths": [str(destination / name) for name, _ in inputs],
         }
         selected = Path(str(source.get("input_file") or "POSCAR")).name
+        native_recovery = str(plan.get("engine_adapter_version") or "").startswith("chem.compute.")
         if selected in dict(inputs):
-            next_args.update(input_file=selected, input_path=str(destination / selected))
-        if source.get("engine") == "vasp":
+            next_args["input_file"] = selected
+            if source.get("engine") != "vasp" or native_recovery:
+                next_args["input_path"] = str(destination / selected)
+        if source.get("engine") == "vasp" and native_recovery:
             next_args["source_directory"] = str(destination)
         for key in ("tpr_path", "manifest_path"):
             if source.get(key):
