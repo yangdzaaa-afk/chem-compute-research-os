@@ -445,7 +445,8 @@ def test_projected_dos_uses_version_specific_local_and_remote_inputs(
     remote_binary = tmp_path / "remote-bin" / "vaspkit"
     write_fake_vaspkit(remote_binary, "1.3.0", "LDOS_ELEMENTS.dat")
     monkeypatch.setattr(
-        server, "remote_project_root_for_target", lambda _target: (str(remote_root), None)
+        server, "remote_project_root_for_target",
+        lambda _target, *, fallback_root=None: (str(remote_root), None),
     )
     monkeypatch.setattr(server, "remote_read_path_blocker", lambda *_args, **_kwargs: None)
 
