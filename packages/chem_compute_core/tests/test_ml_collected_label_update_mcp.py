@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from test_collected_input_binding_mcp import bound_feedback as bound_feedback
 from test_ml_collected_feedback_mcp import _mutate_task
 from test_ml_collected_feedback_mcp import collected_feedback_case as collected_feedback_case
@@ -14,7 +15,6 @@ from test_ml_feedback_mcp import _files
 from test_ml_label_update_mcp import _call
 from test_ml_training_preview_mcp import _evaluation_request
 from test_prepared_state_feedback_mcp import prepared_feedback as prepared_feedback
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_ml import DatasetSnapshot
 

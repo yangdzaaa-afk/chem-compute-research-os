@@ -3,14 +3,14 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import _mcp_router_helpers as router_module
 import pytest
-import test_project_mcp_router as router_module
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.workflow_recipe_registry import (
     GAUSSIAN_LIFECYCLE_RECIPE_ID,
     MD_GROMACS_LIFECYCLE_RECIPE_ID,
 )
 from chem_compute_core.workflow_envelope import NextStageHandoff, StageReceipt
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def molecular_inputs(project, engine):

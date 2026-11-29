@@ -12,13 +12,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.authorization import AuthorizationTicketModel
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.local_engine_files import local_reference_path
 from test_ml_artifact_uri_mcp import _call
 from test_ml_external_artifacts_mcp import _forbid_domain_reads
 from test_ml_external_artifacts_mcp import daily_case as make_daily_case
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_core import SqliteQueueConsumer, read_sqlite_queue_tasks
 
@@ -380,7 +380,7 @@ sys.meta_path.insert(0,NoModels())
 sys.path.insert(0,sys.argv[2])
 from chem_compute_ops import LocalArtifactStoreAdapter
 LocalArtifactStoreAdapter.write=lambda *a: (_ for _ in ()).throw(AssertionError("artifact write"))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 old=json.loads(Path(sys.argv[1]).read_bytes())
 new=load_chem_mcp_server().chem_compute_call_tool({"server":"ml-train","tool":"ml_train_enqueue_candidate","execution_mode":"assist","arguments":old["replay_request"]})
 assert new["result_status"]=="ok",new

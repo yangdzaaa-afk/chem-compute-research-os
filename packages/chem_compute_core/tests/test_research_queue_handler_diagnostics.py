@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 
-import test_project_mcp_router as router_module
+import _mcp_router_helpers as router_module
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.workflow_recipe_registry import (
     WorkflowRecipe,
     WorkflowRecipeRegistry,
@@ -13,7 +14,6 @@ from chem_compute_core.durable_state import DurableStateKey
 from chem_compute_core.workflow_envelope import OutputRef, StageReceipt
 from chem_compute_ops.research_plan_store import ResearchPlanStore
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def test_public_queue_preserves_mcp_handler_exception_and_replays_no_side_effects(

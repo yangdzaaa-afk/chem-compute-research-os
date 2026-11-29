@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.workflow_recipe_registry import VASP_COLLECT_ANALYZE_RECIPE_ID
 from chem_compute_ops.research_plan_store import ResearchPlanStore
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.fixture

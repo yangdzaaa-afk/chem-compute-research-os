@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+import _mcp_router_helpers as router_module
 import pytest
-import test_project_mcp_router as router_module
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.workflow_recipe_registry import (
     VASP_STRUCTURE_SCREENING_RECIPE_ID,
     RecipeParameterSource,
@@ -27,7 +28,6 @@ from chem_compute_vasp.modeling import (
     CandidateStructureManifest,
     LocalStructureSnapshot,
 )
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def _fresh_server(monkeypatch):

@@ -9,8 +9,8 @@ import shlex
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import write_minimal_vasp_input_set
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.fixture

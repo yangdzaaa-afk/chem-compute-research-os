@@ -3,8 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 
+import _mcp_router_helpers as router_module
 import pytest
-import test_project_mcp_router as router_module
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.workflow_recipe_registry import VASP_NEB_LIFECYCLE_RECIPE_ID
 from chem_compute_core.workflow_envelope import NextStageHandoff, StageReceipt
 from chem_compute_vasp.modeling import (
@@ -14,7 +15,6 @@ from chem_compute_vasp.modeling import (
     interpolate_neb_candidates,
     review_neb_candidate_path,
 )
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.mark.parametrize("prepare_blocked", [False, True])

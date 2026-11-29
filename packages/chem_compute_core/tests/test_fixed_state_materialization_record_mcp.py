@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from test_fixed_state_artifact_materialization_mcp import materialize
 from test_fixed_state_materialization_reconciliation_mcp import accepted_case as accepted_case
 from test_fixed_state_materialization_reconciliation_mcp import archive_case as archive_case
@@ -38,7 +39,6 @@ from test_fixed_state_materialization_reconciliation_mcp import (
 )
 from test_ml_candidate_predictions_mcp import _call
 from test_project_fixed_state_lifecycle import _change
-from test_project_mcp_router import load_chem_mcp_server
 
 TOOL = "ml_train_persist_vasp_state_materialization_reconciliation"
 
@@ -456,7 +456,7 @@ def test_persisted_composite_recovers_in_a_new_source_process_without_current_wr
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner, SshSlurmTransportProfile
 from chem_compute_ops.local_artifact_store import LocalArtifactStoreAdapter
 router = load_chem_mcp_server()

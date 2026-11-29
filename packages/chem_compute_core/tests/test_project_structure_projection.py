@@ -2,7 +2,7 @@
 
 import hashlib
 
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 
 XYZ = "2\nObserved\nH 0 0 0\nH 0 0 0.74\n"
 

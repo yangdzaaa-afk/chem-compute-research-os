@@ -2,6 +2,7 @@ import shlex
 import subprocess
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
     build_autonomous_research_plan,
@@ -9,7 +10,6 @@ from chem_compute_campaign.autonomous_orchestration import (
 from chem_compute_core.execution_mode import execution_mode_scope
 from test_gromacs_analysis_identity import manifest
 from test_md_engine_gromacs import gromacs_request, load_md_engine
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def msd_request(**overrides):
@@ -261,7 +261,7 @@ def test_unsupported_or_unverified_runtime_cannot_bind_even_existing_output(monk
 
 
 def test_failed_engine_diagnostics_survive_project_facade(monkeypatch, tmp_path):
-    from test_project_mcp_router import router_stub_result
+    from _mcp_router_helpers import router_stub_result
 
     server = load_chem_mcp_server()
     monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **kw: None)

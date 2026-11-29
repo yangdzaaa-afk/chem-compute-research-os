@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from test_ml_candidate_predictions_mcp import _call
@@ -13,7 +14,6 @@ from test_ml_collected_feedback_mcp import _mutate_task
 from test_ml_state_admission_mcp import state_admission as state_admission
 from test_ml_state_plan_mcp import state_plan_request
 from test_ml_vasp_preparation_mcp import preparation_case as preparation_case
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_core import QueueTaskSpec, SqliteQueueConsumer, read_sqlite_queue_tasks
 

@@ -10,11 +10,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.authorization import AuthorizationTicketModel
 from chem_compute_core.execution_mode import ExecutionMode
 from chem_compute_core.local_engine_files import local_reference_path
-from test_project_mcp_router import load_chem_mcp_server
 
 import chem_compute_ml as ml
 from chem_compute_core import read_sqlite_queue_tasks

@@ -5,8 +5,8 @@ from __future__ import annotations
 import importlib
 
 import pytest
+from _mcp_router_helpers import _router_authority_context, load_chem_mcp_server
 from test_ml_vasp_parser_checkpoint import _result as ml_result
-from test_project_mcp_router import _router_authority_context, load_chem_mcp_server
 from test_vasp_submission_parser_checkpoint import _result as vasp_result
 
 CASES = (

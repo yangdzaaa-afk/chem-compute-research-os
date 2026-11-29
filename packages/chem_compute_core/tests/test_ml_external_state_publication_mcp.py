@@ -448,7 +448,7 @@ from chem_compute_core import SqliteQueueConsumer
 SqliteQueueConsumer.__init__=lambda *a,**kw: (_ for _ in ()).throw(AssertionError("mutable queue"))
 from chem_compute_ops import LocalArtifactStoreAdapter
 LocalArtifactStoreAdapter.write=lambda *a: (_ for _ in ()).throw(AssertionError("artifact store write"))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 from servers import ml_state_admission
 def fail(*a,**kw): raise AssertionError("enqueue/runner")

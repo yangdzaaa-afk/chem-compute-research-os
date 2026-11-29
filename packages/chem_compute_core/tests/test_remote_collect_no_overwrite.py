@@ -6,7 +6,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 from test_remote_collect_failed_download import (
     _archive,
     _assert_no_publication,

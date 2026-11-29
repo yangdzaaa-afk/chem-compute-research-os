@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign._runner_adapter_state import RunnerAdapterJournal
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
@@ -30,7 +31,6 @@ from test_fixed_state_submission_mcp import queued_publication as queued_publica
 from test_fixed_state_submission_mcp import submission_case as submission_case
 from test_ml_candidate_predictions_mcp import _call
 from test_project_fixed_state_lifecycle import _manifest
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def test_fixed_state_recovery_is_a_callable_source_tool():
@@ -621,7 +621,7 @@ def test_new_source_process_recovers_without_any_remote_executor_call(recovery_c
     script.write_text("""import json,sys
 from pathlib import Path
 root=Path(sys.argv[1]);sys.path.insert(0,str(root/'packages/chem_compute_core/tests'))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 from servers import ml_state_recovery as module
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner,SshSlurmTransportProfile

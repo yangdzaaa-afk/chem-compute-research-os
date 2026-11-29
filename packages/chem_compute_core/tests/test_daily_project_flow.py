@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import write_completed_vasp_task
 from jsonschema import Draft202012Validator
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.fixture

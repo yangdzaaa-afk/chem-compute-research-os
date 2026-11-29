@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from test_fixed_state_artifact_materialization_mcp import _materialized_energy_case, calls, files
 from test_fixed_state_artifact_materialization_mcp import accepted_case as accepted_case
 from test_fixed_state_artifact_materialization_mcp import bound_case as bound_case
@@ -24,7 +25,6 @@ from test_fixed_state_artifact_materialization_mcp import reconciliation_case as
 from test_materialized_state_collection_mcp import energy_request
 from test_ml_candidate_predictions_mcp import _call
 from test_ml_feedback_mcp import _files
-from test_project_mcp_router import load_chem_mcp_server
 
 TOOL = "ml_train_parse_materialized_vasp_state"
 PARSED_FILES = ("OUTCAR", "vasprun.xml", "CONTCAR", "POSCAR")
@@ -311,7 +311,7 @@ def test_new_process_replays_saved_parse_without_transport_or_any_file_writes(
     script.write_text("""import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner, SshSlurmTransportProfile
 router = load_chem_mcp_server()
 from servers import ml_state_reconciliation as runtime

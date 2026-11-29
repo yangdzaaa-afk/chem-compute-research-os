@@ -8,9 +8,9 @@ import runpy
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256
-from test_project_mcp_router import load_chem_mcp_server
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = runpy.run_path(str(ROOT / "packages/chem_compute_ml/tests/test_prediction_evaluation.py"))

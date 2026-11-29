@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.campaign_queue_orchestrator import _claimed_dispatch_request
 from chem_compute_core.contracts import ArtifactBundle, ArtifactReceipt
 from chem_compute_core.runner_dispatcher import RunnerSubmissionRejectedError
@@ -31,7 +32,6 @@ from test_ml_external_vasp_preparation_mcp import (
 from test_ml_state_publication_mcp import _queue
 from test_ml_state_publication_mcp import queued_publication as queued_publication
 from test_ml_vasp_preparation_mcp import preparation_case as preparation_case
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_core import (
     DomainRef,

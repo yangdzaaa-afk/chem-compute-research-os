@@ -4,8 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.file_output import write_new_text
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def test_exclusive_writer_preserves_existing_and_dangling_symlinks(tmp_path):

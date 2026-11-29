@@ -7,8 +7,8 @@ import types
 from typing import Any
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import import_structure_server
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.mark.parametrize(

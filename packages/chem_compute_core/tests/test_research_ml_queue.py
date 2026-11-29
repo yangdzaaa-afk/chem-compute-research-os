@@ -1,9 +1,9 @@
 """Public queue control flow; domain failures are fixtures, not ML evidence."""
 
+import _mcp_router_helpers as router_module
 import pytest
-import test_project_mcp_router as router_module
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.ml_compute_workflow import _STAGES, RECIPE_ID
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.mark.parametrize("terminal", ["failed", "cancelled", "unknown"])

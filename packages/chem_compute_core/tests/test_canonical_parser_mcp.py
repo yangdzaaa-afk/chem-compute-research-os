@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.research_decision import (
     MethodDecisionModel,
     ModelingDecisionModel,
@@ -36,7 +37,6 @@ from chem_compute_ops.task_center import (
     TaskCenterAdmissionRequest,
     admit_task_graph_to_task_center,
 )
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_core import CanonicalExecutionContext, DomainRef, SideEffectLevel
 from chem_compute_ops import (

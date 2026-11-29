@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.contracts import (
     ClaimEligibility,
     DomainRef,
@@ -12,7 +13,6 @@ from chem_compute_core.contracts import (
     ParserReceipt,
 )
 from chem_compute_core.durable_state import durable_state_payload_sha256 as digest
-from test_project_mcp_router import load_chem_mcp_server
 
 load_chem_mcp_server()
 from servers.vasp_submission_parser_checkpoint import (  # noqa: E402

@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_vasp.modeling import (
     LocalStructureSnapshot,
     NebInterpolationRequest,
@@ -16,7 +17,6 @@ from chem_compute_vasp.modeling import (
     interpolate_neb_candidates,
     review_neb_candidate_path,
 )
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.fixture

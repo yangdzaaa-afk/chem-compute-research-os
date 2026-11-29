@@ -371,7 +371,7 @@ def fail(*a,**kw): raise AssertionError("write or runner")
 SqliteQueueConsumer.__init__=fail
 from chem_compute_ops import LocalArtifactStoreAdapter
 LocalArtifactStoreAdapter.write=fail
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 import chem_mcp_shared
 chem_mcp_shared.run_process=fail

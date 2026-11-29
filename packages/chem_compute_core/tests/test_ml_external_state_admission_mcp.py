@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.authorization import AuthorizationTicketModel
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.local_engine_files import local_reference_path
@@ -24,7 +25,6 @@ from test_ml_external_vasp_preparation_mcp import (
 from test_ml_state_admission_mcp import _database, _present, _state_ids
 from test_ml_state_admission_mcp import state_admission as state_admission
 from test_ml_vasp_preparation_mcp import preparation_case as preparation_case
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_core import SqliteQueueConsumer, read_sqlite_queue_tasks
 
@@ -460,7 +460,7 @@ sys.meta_path.insert(0,NoModels())
 sys.path.insert(0,sys.argv[2])
 from chem_compute_ops import LocalArtifactStoreAdapter
 LocalArtifactStoreAdapter.write=lambda *a: (_ for _ in ()).throw(AssertionError("artifact write"))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 import chem_mcp_shared
 chem_mcp_shared.run_process=lambda **kw: (_ for _ in ()).throw(AssertionError("runner"))

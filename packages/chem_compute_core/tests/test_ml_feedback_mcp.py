@@ -9,9 +9,9 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_campaign import bind_ml_campaign_proposal_to_queue
 from chem_compute_core import DomainRef, RunnerQueueState, SqliteQueueConsumer

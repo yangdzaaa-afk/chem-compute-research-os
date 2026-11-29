@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult, SshSlurmRunner
 from packages.chem_compute_ops.tests.test_ssh_slurm_runner import RecordingRemoteExecutor
@@ -24,7 +25,6 @@ from test_project_fixed_state_lifecycle import preparation_case as preparation_c
 from test_project_fixed_state_lifecycle import project_authority_case as project_authority_case
 from test_project_fixed_state_lifecycle import publication_case as publication_case
 from test_project_fixed_state_lifecycle import queued_publication as queued_publication
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def test_accepted_state_reconciliation_is_a_callable_source_tool():
@@ -335,7 +335,7 @@ def test_source_tool_continues_in_a_new_python_process(reconciliation_case, tmp_
     script.write_text("""import json,sys
 from pathlib import Path
 root=Path(sys.argv[1]);sys.path.insert(0,str(root/'packages/chem_compute_core/tests'))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 from servers import ml_state_reconciliation as module
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner,SshSlurmTransportProfile,RemoteCommandResult

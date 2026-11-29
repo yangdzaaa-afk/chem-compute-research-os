@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from test_fixed_state_artifact_archive_mcp import accepted_case as accepted_case
 from test_fixed_state_artifact_archive_mcp import archive
 from test_fixed_state_artifact_archive_mcp import archive_case as archive_case
@@ -20,7 +21,6 @@ from test_fixed_state_artifact_archive_mcp import queued_publication as queued_p
 from test_fixed_state_artifact_archive_mcp import reconciliation_case as reconciliation_case
 from test_ml_candidate_predictions_mcp import _call
 from test_project_fixed_state_lifecycle import _change
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def test_original_archive_materialization_and_inspection_are_callable_source_tools():
@@ -712,7 +712,7 @@ def test_materialization_receipt_recovers_in_new_source_process_without_transpor
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner, SshSlurmTransportProfile
 router = load_chem_mcp_server()
 from servers import ml_state_reconciliation as runtime

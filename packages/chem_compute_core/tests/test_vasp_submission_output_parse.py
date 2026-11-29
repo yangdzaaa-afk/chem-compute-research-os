@@ -13,9 +13,9 @@ from types import SimpleNamespace
 import pytest
 import test_structure_review as review_cases
 import test_vasp_submission_outputs as output_cases
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult
 from packages.chem_compute_vasp.tests import test_submission_service as service_cases
-from test_project_mcp_router import load_chem_mcp_server
 
 import chem_compute_core as core
 

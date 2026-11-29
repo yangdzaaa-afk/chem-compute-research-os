@@ -7,10 +7,10 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as digest
 from jsonschema import Draft202012Validator
 from test_ml_vasp_parser_checkpoint import _result as ml_result
-from test_project_mcp_router import load_chem_mcp_server
 from test_vasp_submission_parser_checkpoint import _result as vasp_result
 
 CASES = (

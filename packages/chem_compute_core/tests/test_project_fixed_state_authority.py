@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.authorization import build_compute_authorization_from_ticket
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 from packages.chem_compute_campaign.tests.test_runner_adapter_restart import _durable
@@ -14,7 +15,6 @@ from test_bound_fixed_state_dispatch_mcp import bound_case as bound_case
 from test_bound_fixed_state_dispatch_mcp import preparation_case as preparation_case
 from test_bound_fixed_state_dispatch_mcp import publication_case as publication_case
 from test_bound_fixed_state_dispatch_mcp import queued_publication as queued_publication
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_campaign import CampaignQueueOrchestrator
 from chem_compute_core import DomainRef, InMemoryRunnerDispatcher, SqliteQueueConsumer

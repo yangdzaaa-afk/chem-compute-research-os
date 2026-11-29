@@ -8,12 +8,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.contracts import GateResult
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from test_ml_candidate_feedback_mcp import candidate_feedback_case as _candidate_feedback_fixture
 from test_ml_feedback_mcp import _files
-from test_project_mcp_router import load_chem_mcp_server
 
 import chem_compute_ml as ml
 from chem_compute_core import QueueTaskSpec, RunnerQueueState, SqliteQueueConsumer

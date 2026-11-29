@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.execution_lifecycle import (
     ExecutionActionKind,
     ExecutionAttemptRecord,
@@ -28,7 +29,6 @@ from packages.chem_compute_vasp.tests.test_submission_service import (
     _Staging,
 )
 from test_canonical_parser_mcp import _persist_case
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_core import DomainRef
 from chem_compute_ops import PersistentTaskAuthority, SqliteDurableStateStore

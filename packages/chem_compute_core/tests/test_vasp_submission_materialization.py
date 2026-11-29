@@ -18,6 +18,7 @@ import pytest
 import test_vasp_submission_archive as archive_cases
 import test_vasp_submission_output_parse as parser_cases
 import yaml
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import DurableStateWriteRequest
 from chem_compute_core.execution_mode import execution_mode_scope
 from chem_compute_ops.artifact_local_materialization import (
@@ -28,7 +29,6 @@ from chem_compute_ops.artifact_local_materialization import (
 from chem_compute_ops.local_artifact_store import LocalArtifactStoreAdapter
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult
-from test_project_mcp_router import load_chem_mcp_server
 
 import chem_compute_core as core
 

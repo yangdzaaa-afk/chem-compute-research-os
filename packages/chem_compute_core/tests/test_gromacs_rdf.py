@@ -80,11 +80,11 @@ def test_controlled_rdf_authorization_includes_actual_tpr(monkeypatch):
 
 
 def test_rdf_research_plans_analyze_existing_trajectory_and_match_public_schema(tmp_path):
+    from _mcp_router_helpers import load_chem_mcp_server
     from chem_compute_campaign.autonomous_orchestration import (
         AutonomousResearchRequest,
         build_autonomous_research_plan,
     )
-    from test_project_mcp_router import load_chem_mcp_server
 
     scope = rdf_request(project_root=str(tmp_path), run_id="rdf-existing")
     scope.pop("operation")
@@ -157,8 +157,8 @@ def test_nested_rdf_facade_collects_bound_curve_and_explains_model(
     import json
     from pathlib import Path
 
+    from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
     from chem_compute_md.rdf_profile import GromacsRdfParameters
-    from test_project_mcp_router import load_chem_mcp_server, router_stub_result
 
     server = load_chem_mcp_server()
     xvg = b'@ title "Radial distribution"\n@ xaxis label "r (nm)"\n@ yaxis label "g(r)"\n@ s0 legend "O-O"\n0 0\n0.01 1.25\n'

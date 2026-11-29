@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_ops.remote_artifact_manifest import artifact_manifest_command
 from chem_compute_ops.sqlite_durable_state_store import SqliteDurableStateStore
 from chem_compute_ops.ssh_slurm_runner import (
@@ -23,7 +24,6 @@ from test_project_fixed_state_authority import preparation_case as preparation_c
 from test_project_fixed_state_authority import project_authority_case as project_authority_case
 from test_project_fixed_state_authority import publication_case as publication_case
 from test_project_fixed_state_authority import queued_publication as queued_publication
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_campaign import CampaignDagNodeSpec, CampaignQueueOrchestrator
 from chem_compute_core import QueueTaskState

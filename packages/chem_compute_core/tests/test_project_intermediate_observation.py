@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 from test_quantum_job_status import gaussian, row, vasp
 
 pytest_plugins = ["test_daily_project_flow"]

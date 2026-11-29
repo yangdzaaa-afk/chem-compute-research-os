@@ -12,9 +12,9 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_vasp.input_compile import replay_legacy_daily_vasp_input_bundle
 from test_ml_vasp_preparation_mcp import preparation_case as preparation_case
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_vasp import (
     VaspDailyInputRenderingRequest,

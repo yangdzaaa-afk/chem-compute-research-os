@@ -121,7 +121,7 @@ def test_native_catalog_and_future_software_need_no_schema_updates(cluster):
 
 
 def test_menu_batch_can_fill_only_unspecified_native_options(cluster):
-    from test_project_mcp_router import load_chem_mcp_server
+    from _mcp_router_helpers import load_chem_mcp_server
 
     _, _, _, _, command = cluster
     server = load_chem_mcp_server()
@@ -350,7 +350,7 @@ def test_generic_submission_records_failure_and_preserves_active_workdir(cluster
 
 
 def test_jobsub_is_discoverable_through_router(cluster):
-    from test_project_mcp_router import load_chem_mcp_server
+    from _mcp_router_helpers import load_chem_mcp_server
 
     _, _, _, _, command = cluster
     server = load_chem_mcp_server()

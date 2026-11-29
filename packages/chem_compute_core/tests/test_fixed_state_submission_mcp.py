@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_ops.remote_artifact_manifest import artifact_manifest_command
 from chem_compute_ops.ssh_slurm_runner import (
@@ -28,7 +29,6 @@ from test_project_fixed_state_authority import preparation_case as preparation_c
 from test_project_fixed_state_authority import project_authority_case as project_authority_case
 from test_project_fixed_state_authority import publication_case as publication_case
 from test_project_fixed_state_authority import queued_publication as queued_publication
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def test_fixed_state_submission_is_a_callable_source_tool():
@@ -496,7 +496,7 @@ def test_first_submission_and_duplicate_run_in_separate_python_processes(submiss
     script.write_text("""import json,sys
 from pathlib import Path
 root=Path(sys.argv[1]);sys.path.insert(0,str(root/'packages/chem_compute_core/tests'))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 from servers import ml_state_submission as module
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner,SshSlurmTransportProfile,RemoteCommandResult

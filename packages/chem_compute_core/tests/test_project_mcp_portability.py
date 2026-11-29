@@ -192,7 +192,7 @@ def test_install_manifest_catches_tampering_and_ships_daily_assets(tmp_path: Pat
 
 @pytest.mark.parametrize("mode", ["assist", "reproducible"])
 def test_daily_plan_uses_project_entrypoints_without_research_packets(mode):
-    from test_project_mcp_router import load_chem_mcp_server
+    from _mcp_router_helpers import load_chem_mcp_server
 
     router = load_chem_mcp_server()
     result = router.chem_compute_real_run_plan({"engine": "vasp", "execution_mode": mode})

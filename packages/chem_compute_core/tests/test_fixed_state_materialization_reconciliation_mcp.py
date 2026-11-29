@@ -266,7 +266,7 @@ import sys
 from pathlib import Path
 from datetime import UTC, datetime, timedelta
 sys.path.insert(0, sys.argv[2])
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner, SshSlurmTransportProfile
 from chem_compute_ops.local_artifact_store import LocalArtifactStoreAdapter
 from chem_compute_ops import artifact_local_materialization as ops
@@ -369,8 +369,8 @@ def test_returned_reconciliation_obeys_the_same_record_read_budget(
 
 
 def test_controlled_reconciliation_refuses_before_schema_or_runtime(monkeypatch):
+    from _mcp_router_helpers import load_chem_mcp_server
     from chem_compute_core.execution_mode import execution_mode_scope
-    from test_project_mcp_router import load_chem_mcp_server
 
     load_chem_mcp_server()
     from servers import ml_state_artifact_materialization as module

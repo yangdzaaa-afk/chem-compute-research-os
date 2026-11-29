@@ -7,8 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.engine_worker import WorkerExecutionRequest
-from test_project_mcp_router import load_chem_mcp_server
 
 import chem_compute_ml as ml
 from chem_compute_ops import LocalArtifactStoreAdapter

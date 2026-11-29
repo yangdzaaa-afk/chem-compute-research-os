@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.local_engine_files import local_reference_path
 from test_ml_artifact_uri_mcp import _call
@@ -21,7 +22,6 @@ from test_ml_external_queue_mcp import _admit, _files
 from test_ml_external_queue_mcp import admission_case as make_admission_case
 from test_ml_state_plan_mcp import state_plan_request
 from test_ml_vasp_preparation_mcp import preparation_case as preparation_case
-from test_project_mcp_router import load_chem_mcp_server
 
 import chem_compute_ml as ml
 from chem_compute_core import read_sqlite_queue_tasks
@@ -487,7 +487,7 @@ from chem_compute_core import SqliteQueueConsumer
 SqliteQueueConsumer.__init__=lambda *a,**kw: (_ for _ in ()).throw(AssertionError("mutable queue"))
 from chem_compute_ops import LocalArtifactStoreAdapter
 LocalArtifactStoreAdapter.write=lambda *a: (_ for _ in ()).throw(AssertionError("artifact write"))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 old=json.loads(Path(sys.argv[1]).read_bytes())
 server=load_chem_mcp_server()
 def call(tool,arguments):

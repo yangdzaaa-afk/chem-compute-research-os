@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from test_ml_artifact_uri_mcp import _call
 from test_ml_collected_feedback_mcp import _mutate_task
@@ -24,7 +25,6 @@ from test_ml_external_vasp_preparation_mcp import (
 from test_ml_state_admission_mcp import _database, _present, _state_ids
 from test_ml_state_admission_mcp import state_admission as state_admission
 from test_ml_vasp_preparation_mcp import preparation_case as preparation_case
-from test_project_mcp_router import load_chem_mcp_server
 
 from chem_compute_core import SqliteQueueConsumer, read_sqlite_queue_tasks
 
@@ -474,7 +474,7 @@ class NoModels(importlib.abc.MetaPathFinder):
         if fullname.split(".")[0] in {"sklearn","skops"}: raise AssertionError("model import")
 sys.meta_path.insert(0,NoModels())
 sys.path.insert(0,sys.argv[2])
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 def fail(*a,**kw): raise AssertionError("planning/model/runner")
 from servers import ml_state_admission

@@ -14,7 +14,7 @@ pytest_plugins = ["test_daily_project_flow"]
 
 @pytest.fixture(autouse=True)
 def source_mcp():
-    from test_project_mcp_router import load_chem_mcp_server
+    from _mcp_router_helpers import load_chem_mcp_server
 
     load_chem_mcp_server()
 

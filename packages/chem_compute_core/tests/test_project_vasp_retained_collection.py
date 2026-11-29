@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_project_mcp_router import load_chem_mcp_server, router_stub_result
+from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
 
 
 @pytest.fixture(params=["assist", "reproducible"])

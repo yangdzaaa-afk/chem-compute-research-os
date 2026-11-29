@@ -496,8 +496,8 @@ def test_group_admission_cannot_execute_or_mutate_runner_state(
 
 
 def test_controlled_mode_stops_before_handling(monkeypatch):
+    from _mcp_router_helpers import load_chem_mcp_server
     from chem_compute_core.execution_mode import execution_mode_scope
-    from test_project_mcp_router import load_chem_mcp_server
 
     load_chem_mcp_server()
     from servers import ml_state_admission as module

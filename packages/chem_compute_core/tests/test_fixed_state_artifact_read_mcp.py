@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult
 from test_fixed_state_reconciliation_mcp import _invoke as reconcile
@@ -19,7 +20,6 @@ from test_project_fixed_state_lifecycle import preparation_case as preparation_c
 from test_project_fixed_state_lifecycle import project_authority_case as project_authority_case
 from test_project_fixed_state_lifecycle import publication_case as publication_case
 from test_project_fixed_state_lifecycle import queued_publication as queued_publication
-from test_project_mcp_router import load_chem_mcp_server
 
 
 def test_original_artifact_byte_read_is_a_callable_source_tool():
@@ -493,7 +493,7 @@ def test_completed_sources_are_readable_in_a_new_source_router_process(byte_case
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner, SshSlurmTransportProfile, RemoteCommandResult
 router = load_chem_mcp_server()
 from servers import ml_state_reconciliation as runtime

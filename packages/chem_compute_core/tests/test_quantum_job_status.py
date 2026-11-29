@@ -339,8 +339,8 @@ def test_launcher_failure_is_classified_as_cluster_environment_failure(tmp_path)
     "state", ["FAILED", "CANCELLED", "TIMEOUT", "COMPLETED", "RUNNING"]
 )
 def test_source_project_status_to_workbench_and_durable_task(monkeypatch, tmp_path, state):
+    from _mcp_router_helpers import load_chem_mcp_server
     from chem_compute_ops.workbench_projection import workbench_projection_path
-    from test_project_mcp_router import load_chem_mcp_server
 
     server = load_chem_mcp_server()
     project = tmp_path / "project"
@@ -412,7 +412,7 @@ def test_monitor_rejects_duplicate_rows_before_lookup_loses_them():
 
 
 def test_vasp_framed_snapshot_preserves_completed_allocation(monkeypatch):
-    from test_project_mcp_router import load_chem_mcp_server, router_vasp_snapshot_fixture
+    from _mcp_router_helpers import load_chem_mcp_server, router_vasp_snapshot_fixture
 
     server = load_chem_mcp_server()
     monkeypatch.setattr(

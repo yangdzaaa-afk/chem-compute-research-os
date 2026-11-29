@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import anyio
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from mcp.client.stdio import stdio_client
-from test_project_mcp_router import load_chem_mcp_server
 
 from mcp import ClientSession, StdioServerParameters
 

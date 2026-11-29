@@ -13,11 +13,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256
 from chem_compute_core.execution_mode import ExecutionMode
 from chem_compute_core.local_engine_files import local_reference_path
 from test_ml_artifact_uri_mcp import _call
-from test_project_mcp_router import load_chem_mcp_server
 
 import chem_compute_ml as ml
 
@@ -150,7 +150,7 @@ sys.meta_path.insert(0, NoModels())
 sys.path.insert(0,sys.argv[4])
 from chem_compute_ops import LocalArtifactStoreAdapter
 LocalArtifactStoreAdapter.write=lambda *a: (_ for _ in ()).throw(AssertionError("store write"))
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 raw=json.loads(Path(sys.argv[1]).read_bytes())
 base={"project_root":sys.argv[2],"snapshot":raw["snapshot"],"snapshot_sha256":raw["snapshot_sha256"]}
 server=load_chem_mcp_server()

@@ -4,10 +4,10 @@ import hashlib
 import json
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_md.msd_profile import GromacsMsdParameters
 from chem_compute_ops.workbench_projection import record_project_operation_result
 from test_output_identity import manifest
-from test_project_mcp_router import load_chem_mcp_server
 
 pytest_plugins = ["test_daily_project_flow"]
 

@@ -3,11 +3,11 @@ from __future__ import annotations
 from copy import deepcopy
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.autonomous_orchestration import (
     build_autonomous_research_plan,
 )
 from chem_compute_ops.research_plan_store import ResearchPlanStore
-from test_project_mcp_router import load_chem_mcp_server
 from test_research_entry_quantum import quantum_request
 
 pytest_plugins = ["test_research_entry_recovery"]

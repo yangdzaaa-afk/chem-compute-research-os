@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import pytest
+from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
     build_autonomous_research_plan,
 )
-from test_project_mcp_router import load_chem_mcp_server
 
 
 @pytest.fixture

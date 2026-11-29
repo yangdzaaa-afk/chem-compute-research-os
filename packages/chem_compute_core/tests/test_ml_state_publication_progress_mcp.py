@@ -350,7 +350,7 @@ def fail(*a,**kw): raise AssertionError("plan/enqueue/write/runner")
 SqliteQueueConsumer.__init__=fail
 from chem_compute_ops import LocalArtifactStoreAdapter
 LocalArtifactStoreAdapter.write=fail
-from test_project_mcp_router import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server
 server=load_chem_mcp_server()
 from servers import ml_state_admission,ml_state_publication,ml_vasp_preparation
 ml_state_admission.ml_train_enqueue_vasp_states=fail
