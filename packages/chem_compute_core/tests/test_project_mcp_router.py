@@ -5758,8 +5758,7 @@ def test_compute_router_project_vasp_analyze_reads_output_outside_project(
     (external_output / "OUTCAR").write_text("external output", encoding="utf-8")
     observed = []
     monkeypatch.setattr(
-        mcp_server,
-        "_project_facade_vasp_parse_local_outputs",
+        "mcp_vasp_analysis._project_facade_vasp_parse_local_outputs",
         lambda arguments, **kwargs: (
             observed.append((arguments, kwargs))
             or {"status": "ok", "analysis_result": {"observed": True}}
@@ -5853,13 +5852,11 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
     call_order: list[str] = []
 
     monkeypatch.setattr(
-        mcp_server,
-        "_project_facade_remote_lease_block",
+        "mcp_vasp_analysis._project_facade_remote_lease_block",
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        mcp_server,
-        "issue_project_operation_ticket",
+        "mcp_vasp_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: {
             "status": "authorized",
             "ticket_path": str(tmp_path / "internal-ticket.yaml"),
@@ -6526,11 +6523,10 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
             }
         return router_stub_result(mcp_server, kwargs, payload)
 
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fake_lease)
-    monkeypatch.setattr(mcp_server, "validate_project_lease_scope", fake_validate)
+    monkeypatch.setattr("mcp_vasp_analysis._project_facade_remote_lease_block", fake_lease)
+    monkeypatch.setattr("mcp_vasp_analysis.validate_project_lease_scope", fake_validate)
     monkeypatch.setattr(
-        mcp_server,
-        "issue_project_operation_ticket",
+        "mcp_vasp_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
     )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
