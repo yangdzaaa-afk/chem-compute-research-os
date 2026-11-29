@@ -37,7 +37,10 @@ def _calculator(payload):
         from chgnet.model import CHGNet
         from chgnet.model.dynamics import CHGNetCalculator
 
-        model = CHGNet.from_file(weights_path).to(device)
+        compatibility = {}
+        if version := payload.get("chgnet_model_version"):
+            compatibility = {"version": version, "mlp_out_bias": version == "0.2.0"}
+        model = CHGNet.from_file(weights_path, **compatibility).to(device)
         calculator = CHGNetCalculator(model=model, use_device=device)
         distribution = "chgnet"
     elif model_id == "mattersim":

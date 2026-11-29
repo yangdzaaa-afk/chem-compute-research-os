@@ -233,6 +233,7 @@ def configuration_from_handoff(path: Path) -> dict[str, Any]:
                 "python_environment": environment,
                 "dtype": "float32",
                 "model_modal": "mpa" if family == "sevennet" else None,
+                "chgnet_model_version": reference.removeprefix("chgnet-") if family == "chgnet" else None,
                 "available_heads": [],
             }
         )
