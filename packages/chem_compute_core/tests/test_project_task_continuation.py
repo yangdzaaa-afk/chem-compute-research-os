@@ -11,7 +11,6 @@ from types import SimpleNamespace
 import anyio
 import pytest
 from _mcp_router_helpers import load_chem_mcp_server
-from project_host import project_task_call
 
 pytest_plugins = ["test_daily_project_flow"]
 
@@ -70,6 +69,8 @@ def test_calculation_identity_survives_operations_and_changes_with_recorded_inpu
 
 
 def test_projection_binds_exact_saved_event_even_if_a_later_call_finishes(project, monkeypatch):
+    from project_host import project_task_call
+
     _, args, _ = project
     import project_tasks
 

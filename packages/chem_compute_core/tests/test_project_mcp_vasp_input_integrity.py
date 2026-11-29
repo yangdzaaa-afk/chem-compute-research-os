@@ -189,10 +189,9 @@ def test_compiled_incar_preserves_active_template_and_overrides(tmp_path: Path) 
         **vasp.INCAR_PROFILE_DEFAULTS["relax"],
         "ENCUT": "520",
     }
-    assert any(
-        line.startswith("ENCUT = 520") and "沿用项目的截断能收敛测试结果。" in line
-        for line in text.splitlines()
-    )
+    assert "ENCUT = 520 # cutoff energy for the planewave basis set in eV" in text.splitlines()
+    assert result["incar_template_version"] == "teacher-al2o3-v1"
+    assert "ENCUT" not in result["missing_incar_parameter_reasons"]
     assert not (tmp_path / "INCAR").exists()
 
     (tmp_path / "INCAR").write_text("# ENCUT = 520\nEDIFFG = -0.02\n", encoding="utf-8")

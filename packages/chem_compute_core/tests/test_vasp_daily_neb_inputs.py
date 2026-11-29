@@ -24,7 +24,7 @@ def neb_inputs(tmp_path, monkeypatch):
     import_vasp_server()
     daily = importlib.reload(importlib.import_module("servers.vasp_daily"))
     stage = importlib.reload(importlib.import_module("project_vasp"))
-    local = tmp_path / "project" / "inputs"
+    local = tmp_path / "project with spaces" / "inputs"
     write_minimal_vasp_input_set(local)
     initial = LocalStructureSnapshot.from_payload(
         structure_id="neb.initial",
@@ -154,7 +154,7 @@ def neb_inputs(tmp_path, monkeypatch):
     return daily, stage, arguments, local, metadata, execute, calls
 
 
-@pytest.mark.parametrize("relative", ["new remote task", "new series/candidate-000"])
+@pytest.mark.parametrize("relative", ["calculations/new_remote_task_01", "calculations/candidate_01"])
 def test_neb_staging_materializes_and_reads_back_all_candidate_bound_images(neb_inputs, relative):
     _, stage, arguments, local, _, execute, _ = neb_inputs
     remote = local.parent / relative
@@ -200,7 +200,7 @@ def test_neb_staging_materializes_and_reads_back_all_candidate_bound_images(neb_
 @pytest.mark.parametrize("damage", ["hash", "extra_file", "extra_dir", "file_symlink", "image_symlink", "path_symlink"])
 def test_staging_retry_preserves_existing_tree_on_conflict(neb_inputs, damage):
     _, stage, arguments, local, _, execute, _ = neb_inputs
-    remote = local.parent / "retry-conflict"
+    remote = local.parent / "calculations" / "retry_conflict_01"
     request = {
         **arguments, "project_root": str(local.parent), "local_bundle_dir": str(local),
         "remote_workdir": str(remote), "neb_image_count": 1, "execute": True,
@@ -240,10 +240,10 @@ def test_neb_prepare_inspection_uses_existing_shared_remote_transport(neb_inputs
     # A permissive **kwargs remote mock hid the incompatible expected_outputs
     # argument during prepare's dry-run submission preflight.
     def process(**kwargs):
-        assert kwargs["command"][:2] == [
-            chem_mcp_shared.local_command_path("ssh"), arguments["target"]
+        assert kwargs["command"][:4] == [
+            chem_mcp_shared.local_command_path("ssh"), "-x", "-T", arguments["target"]
         ]
-        return execute(remote_command=kwargs["command"][2])
+        return execute(remote_command=kwargs["command"][-1])
 
     monkeypatch.setattr(chem_mcp_shared, "run_process", process)
     monkeypatch.setattr(daily, "run_remote_process", chem_mcp_shared.run_remote_process)

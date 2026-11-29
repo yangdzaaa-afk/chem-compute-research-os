@@ -29,8 +29,8 @@ def test_vasp_inline_prepare_submit(project, monkeypatch, case):
         }
     )
     assert lease["status"] == "ok"
-    bundle = Path(args["project_root"]) / "inputs"
-    bundle.mkdir()
+    bundle = Path(args["project_root"]) / "03_计算" / "Cu111_static_01"
+    bundle.mkdir(parents=True)
     if case in {"compile", "preview"}:
         (bundle / "POTCAR").write_text(INPUTS["POTCAR"])
         args["input_bundle_arguments"] = {
@@ -41,7 +41,7 @@ def test_vasp_inline_prepare_submit(project, monkeypatch, case):
     else:
         for name, content in INPUTS.items():
             (bundle / name).write_text(content)
-    args["local_bundle_dir"] = "inputs"
+    args["local_bundle_dir"] = "03_计算/Cu111_static_01"
     args["execute"] = case != "preview"
     args["background_monitor"] = False
     calls = []

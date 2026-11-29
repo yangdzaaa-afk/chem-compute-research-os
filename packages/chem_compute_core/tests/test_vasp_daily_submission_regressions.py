@@ -30,7 +30,7 @@ def case(monkeypatch, tmp_path):
         "backend": "remote",
         "target": "test-cluster",
         "remote_root": "/scratch/test",
-        "remote_workdir": "/scratch/test/daily-regression",
+        "remote_workdir": "/scratch/test/calculations/daily_regression_01",
         "task_family": "static",
         "resources": {"nodes": 1, "ntasks": 1, "walltime": "00:01:00", "partition": "test"},
     }
@@ -38,8 +38,8 @@ def case(monkeypatch, tmp_path):
 
 
 def bundle_at(project):
-    bundle = project / "bundle"
-    bundle.mkdir()
+    bundle = project / "03_计算" / "daily_regression_01"
+    bundle.mkdir(parents=True)
     for name in ("INCAR", "KPOINTS", "POSCAR", "POTCAR"):
         (bundle / name).write_text(f"{name} transfer-test bytes; not scientific input\n")
     return bundle
@@ -47,7 +47,7 @@ def bundle_at(project):
 
 def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch):
     server, args, project, _ = case
-    bundle = project / "bundle"
+    bundle = project / "03_计算" / "daily_regression_01"
     write_minimal_vasp_input_set(bundle)
     staged = []
 
@@ -61,7 +61,7 @@ def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch)
     from servers import vasp_daily
 
     monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(__import__("mcp_vasp_prepare"), "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", lambda a, **opts: {"status": "planned"})
     result = server.chem_compute_project_prepare(
         {**args, "local_bundle_dir": str(bundle), "execute": True}
@@ -196,7 +196,7 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
     from project_tasks import latest_task, save_task_event
     from servers import authorization, vasp_daily
 
-    bundle = project / "bundle"
+    bundle = project / "03_计算" / "daily_regression_01"
     write_minimal_vasp_input_set(bundle)
     staged = []
     scheduler_calls = []
@@ -211,7 +211,14 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
             return {"call_status": "ok", "result": {"status": "ok"}}
         assert tool == "vasp_materialize_input_bundle"
         staged.append(arguments)
-        return {"call_status": "ok", "result": {"status": "ok", "readback_verified": True}}
+        return {"call_status": "ok", "result": {
+            "status": "ok", "readback_verified": True,
+            "files": [
+                {"name": item.name, "sha256": hashlib.sha256(item.read_bytes()).hexdigest(),
+                 "byte_size": item.stat().st_size}
+                for item in bundle.iterdir()
+            ],
+        }}
 
     snapshot = {
         "status": "ok", "snapshot_workdir": str(bundle),
@@ -395,7 +402,7 @@ def test_stage_guard_uses_request_or_validated_lease_root(case, monkeypatch, use
 
 def test_destination_guard_default_resolves_current_configuration(case, monkeypatch):
     server, args, _, _ = case
-    monkeypatch.setattr(server, "REMOTE_PROJECT_ROOT", args["remote_root"])
+    monkeypatch.setattr(__import__("mcp_transfer_paths"), "REMOTE_PROJECT_ROOT", args["remote_root"])
     command = server.build_guarded_remote_transfer_destination_command(args["remote_workdir"])
     assert shlex.split(command)[-2:] == [args["remote_root"], args["remote_workdir"]]
     assert "destination_outside_configured_root" in command
@@ -490,7 +497,7 @@ def test_stage_guard_rechecks_canonical_destination_against_lease(case, monkeypa
     archive = project / "bundle.tgz"
     archive.write_bytes(b"fixture")
     monkeypatch.setattr(
-        server,
+        __import__("mcp_transfer_paths"),
         "resolve_remote_transfer_destination",
         lambda target, path, **kwargs: {
             "status": "completed",
@@ -515,9 +522,9 @@ def test_transfer_put_passes_request_root_to_lexical_and_canonical_checks(case, 
     server, args, project, _ = case
     source = project / "transfer.txt"
     source.write_text("isolated transfer fixture\n")
-    monkeypatch.setattr(server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(__import__("mcp_transfer"), "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(
-        server, "admit_remote_mutation", lambda *a, **kw: (None, {"status": "authorized"})
+        __import__("mcp_transfer"), "admit_remote_mutation", lambda *a, **kw: (None, {"status": "authorized"})
     )
     roots = []
 
@@ -525,9 +532,9 @@ def test_transfer_put_passes_request_root_to_lexical_and_canonical_checks(case, 
         roots.append(kwargs["remote_root"])
         return {"status": "completed", "path": path}
 
-    monkeypatch.setattr(server, "resolve_remote_transfer_destination", resolve)
+    monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_destination", resolve)
     monkeypatch.setattr(
-        server, "_execute_remote_transfer_put", lambda receipt: {"status": "completed"}
+        __import__("mcp_transfer"), "_execute_remote_transfer_put", lambda receipt, **ports: {"status": "completed"}
     )
     result = server.remote_transfer_put(
         {**args, "local_path": str(source), "remote_path": args["remote_workdir"] + "/transfer.txt"}

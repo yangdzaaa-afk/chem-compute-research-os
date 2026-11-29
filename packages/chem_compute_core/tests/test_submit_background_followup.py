@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from project_host import project_task_call
 
 pytest_plugins = ["test_daily_project_flow"]
 
@@ -41,6 +40,8 @@ def _submit_handler(seen, result):
 def test_confirmed_submit_registers_once_after_task_record_and_strips_monitor_options(
     submit_context,
 ):
+    from project_host import project_task_call
+
     project_tasks, arguments, calls, _actual_register = submit_context
     seen = []
     handler = project_task_call(
@@ -99,6 +100,8 @@ def test_confirmed_submit_registers_once_after_task_record_and_strips_monitor_op
 
 
 def test_preview_does_not_register_background_monitor(submit_context):
+    from project_host import project_task_call
+
     _project_tasks, arguments, calls, _actual_register = submit_context
     seen = []
     handler = project_task_call(
@@ -112,6 +115,8 @@ def test_preview_does_not_register_background_monitor(submit_context):
 
 
 def test_reused_monitor_is_saved_and_recoverable(submit_context, monkeypatch):
+    from project_host import project_task_call
+
     project_tasks, arguments, _calls, _actual_register = submit_context
     import project_background
 
@@ -155,6 +160,8 @@ def test_reused_monitor_is_saved_and_recoverable(submit_context, monkeypatch):
 def test_monitor_registration_failure_is_durable_without_repeating_submission(
     submit_context, monkeypatch
 ):
+    from project_host import project_task_call
+
     project_tasks, arguments, _calls, _actual_register = submit_context
     import project_background
 
@@ -199,6 +206,8 @@ def test_monitor_registration_failure_is_durable_without_repeating_submission(
 def test_concurrent_task_event_is_not_overwritten_by_monitor_registration(
     submit_context, monkeypatch
 ):
+    from project_host import project_task_call
+
     project_tasks, arguments, _calls, _actual_register = submit_context
     original_save = project_tasks.save_task_event
     interleaved = False
@@ -240,6 +249,8 @@ def test_concurrent_task_event_is_not_overwritten_by_monitor_registration(
 def test_task_record_failure_does_not_register_or_repeat_submission(
     submit_context, monkeypatch
 ):
+    from project_host import project_task_call
+
     project_tasks, arguments, calls, _actual_register = submit_context
     original_save = project_tasks.save_task_event
     submit_calls = []
@@ -271,6 +282,8 @@ def test_task_record_failure_does_not_register_or_repeat_submission(
 
 
 def test_failed_submit_is_not_retried_or_registered(submit_context, monkeypatch):
+    from project_host import project_task_call
+
     _project_tasks, arguments, calls, actual_register = submit_context
     import project_background
 
