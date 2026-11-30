@@ -215,8 +215,8 @@ def test_native_incar_annotations_preserve_assignment_syntax(
 ) -> None:
     vasp = import_vasp_server()
     poscar, potcar = _write_two_species_inputs(tmp_path / "source")
-    monkeypatch.setattr(vasp, "local_command_path", lambda _: sys.executable)
-    monkeypatch.setattr(vasp, "_run_vaspkit_input_tasks", lambda *_: ({"INCAR": native}, {}))
+    monkeypatch.setattr('servers.vasp_input_compiler.local_command_path', lambda _: sys.executable)
+    monkeypatch.setattr('servers.vasp_input_compiler._run_vaspkit_input_tasks', lambda *_: ({"INCAR": native}, {}))
     workdir = tmp_path / "compiled"
     result = vasp.vasp_input_bundle_compile(
         {
@@ -252,8 +252,7 @@ def test_generate_potcar_default_preserves_component_bytes_and_rejects_conflict(
     component_path.parent.mkdir(parents=True)
     component_path.write_bytes(component)
     monkeypatch.setattr(
-        vasp,
-        "validate_vasp_mutation_authorization",
+        'servers.vasp_submit_authorization.validate_vasp_mutation_authorization',
         lambda *_args, **_kwargs: {"status": "authorized", "authorization_id": "fixture"},
     )
     arguments = {
@@ -588,10 +587,9 @@ def test_generate_remote_potcar_preview_is_explicit_and_write_receipt_is_fixture
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     vasp = import_vasp_server()
-    monkeypatch.setattr(vasp, "REMOTE_PROJECT_ROOT", "/review/root")
+    monkeypatch.setattr('servers.vasp_potcar.REMOTE_PROJECT_ROOT', "/review/root")
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_potcar.run_remote_process',
         lambda **_kwargs: pytest.fail("preview must not execute remote commands"),
     )
     preview = vasp.generate_remote_potcar_default(
@@ -629,12 +627,11 @@ def test_generate_remote_potcar_preview_is_explicit_and_write_receipt_is_fixture
         }
 
     monkeypatch.setattr(
-        vasp, "validate_vasp_mutation_authorization", lambda *_a, **_k: {"status": "authorized"}
+        'servers.vasp_submit_authorization.validate_vasp_mutation_authorization', lambda *_a, **_k: {"status": "authorized"}
     )
-    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr('servers.vasp_potcar.run_remote_process', fake_run_remote_process)
     monkeypatch.setattr(
-        vasp,
-        "vasp_potcar_verify_order",
+        'servers.vasp_input_checks.vasp_potcar_verify_order',
         lambda args: {
             "status": "ok",
             "species_order": ["Fe"],
@@ -677,18 +674,16 @@ def test_generate_remote_potcar_blocks_failed_empty_and_truncated_receipts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     vasp = import_vasp_server()
-    monkeypatch.setattr(vasp, "REMOTE_PROJECT_ROOT", "/review/root")
+    monkeypatch.setattr('servers.vasp_potcar.REMOTE_PROJECT_ROOT', "/review/root")
     monkeypatch.setattr(
-        vasp, "validate_vasp_mutation_authorization", lambda *_a, **_k: {"status": "authorized"}
+        'servers.vasp_submit_authorization.validate_vasp_mutation_authorization', lambda *_a, **_k: {"status": "authorized"}
     )
     monkeypatch.setattr(
-        vasp,
-        "vasp_potcar_verify_order",
+        'servers.vasp_input_checks.vasp_potcar_verify_order',
         lambda _args: pytest.fail("invalid command output must not reach POTCAR verification"),
     )
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_potcar.run_remote_process',
         lambda **kwargs: {
             "status": "completed",
             "exit_code": 0,
@@ -712,8 +707,7 @@ def test_generate_remote_potcar_blocks_failed_empty_and_truncated_receipts(
 
     content_hash = hashlib.sha256(b"partial").hexdigest()
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_potcar.run_remote_process',
         lambda **kwargs: {
             "status": "completed",
             "exit_code": 0,
@@ -726,8 +720,7 @@ def test_generate_remote_potcar_blocks_failed_empty_and_truncated_receipts(
         },
     )
     monkeypatch.setattr(
-        vasp,
-        "vasp_potcar_verify_order",
+        'servers.vasp_input_checks.vasp_potcar_verify_order',
         lambda _args: {
             "status": "invalid",
             "problems": ["potcar_dataset_terminator_mismatch"],
@@ -752,13 +745,12 @@ def test_generate_remote_potcar_blocks_execution_target_mismatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     vasp = import_vasp_server()
-    monkeypatch.setattr(vasp, "REMOTE_PROJECT_ROOT", "/review/root")
+    monkeypatch.setattr('servers.vasp_potcar.REMOTE_PROJECT_ROOT', "/review/root")
     monkeypatch.setattr(
-        vasp, "validate_vasp_mutation_authorization", lambda *_a, **_k: {"status": "authorized"}
+        'servers.vasp_submit_authorization.validate_vasp_mutation_authorization', lambda *_a, **_k: {"status": "authorized"}
     )
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_potcar.run_remote_process',
         lambda **_kwargs: {
             "status": "completed",
             "exit_code": 0,
@@ -770,8 +762,7 @@ def test_generate_remote_potcar_blocks_execution_target_mismatch(
         },
     )
     monkeypatch.setattr(
-        vasp,
-        "vasp_potcar_verify_order",
+        'servers.vasp_input_checks.vasp_potcar_verify_order',
         lambda _args: pytest.fail("mismatched target must be blocked before snapshot verification"),
     )
 
@@ -819,8 +810,7 @@ def test_remote_potcar_order_uses_snapshot_integrity_metadata_and_safe_proxy(
     )
     original_sha256 = hashlib.sha256(source_potcar).hexdigest()
     monkeypatch.setattr(
-        vasp,
-        "snapshot_remote_single_vasp_workdir",
+        'servers.vasp_campaign_paths.snapshot_remote_single_vasp_workdir',
         lambda **_kwargs: {
             "status": "ok",
             "local_workdir": snapshot_dir,
@@ -874,7 +864,7 @@ def test_generated_remote_potcar_verification_keeps_the_effective_root(
 ) -> None:
     vasp = import_vasp_server()
     root = "/review/request" if explicit_root else "/review/configured"
-    monkeypatch.setattr(vasp, "REMOTE_PROJECT_ROOT", "" if explicit_root else root)
+    monkeypatch.setattr('servers.vasp_potcar.REMOTE_PROJECT_ROOT', "" if explicit_root else root)
     poscar, potcar = _write_two_species_inputs(tmp_path / "snapshot")
     original_hash = hashlib.sha256(potcar.read_bytes()).hexdigest()
     original_size = potcar.stat().st_size
@@ -896,13 +886,12 @@ def test_generated_remote_potcar_verification_keeps_the_effective_root(
             "execution": {},
         }
 
-    monkeypatch.setattr(vasp, "snapshot_remote_single_vasp_workdir", snapshot)
+    monkeypatch.setattr('servers.vasp_campaign_paths.snapshot_remote_single_vasp_workdir', snapshot)
     monkeypatch.setattr(
-        vasp, "validate_vasp_mutation_authorization", lambda *_a, **_k: {"status": "authorized"}
+        'servers.vasp_submit_authorization.validate_vasp_mutation_authorization', lambda *_a, **_k: {"status": "authorized"}
     )
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_potcar.run_remote_process',
         lambda **kwargs: {
             "status": "completed",
             "exit_code": 0,

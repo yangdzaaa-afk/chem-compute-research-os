@@ -348,8 +348,7 @@ def test_oversized_projection_preserves_missing_row_source_and_blocks(
     assert len(stdout.encode("utf-8")) <= 19_000
     assert rows == []
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_campaign_snapshot.run_remote_process',
         lambda **kwargs: {"status": "completed", "stdout": stdout},
     )
     tasks = vasp.fetch_remote_campaign_task_summary_batch(

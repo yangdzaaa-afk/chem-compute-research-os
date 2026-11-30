@@ -40,14 +40,13 @@ def fetch(monkeypatch):
         builds.append(list(workdirs))
         return "fixture summary command"
 
-    monkeypatch.setattr(vasp, "build_remote_campaign_summary_script", fake_build)
+    monkeypatch.setattr('servers.vasp_campaign_snapshot.build_remote_campaign_summary_script', fake_build)
 
     def run(workdirs, rows=(), *, stdout=None):
         if stdout is None:
             stdout = "\n".join(json.dumps(row) for row in rows)
         monkeypatch.setattr(
-            vasp,
-            "run_remote_process",
+            'servers.vasp_campaign_snapshot.run_remote_process',
             lambda **_kwargs: {"status": "completed", "stdout": stdout, "stderr": ""},
         )
         return vasp.fetch_remote_campaign_task_summary_batch("fixture-target", workdirs, 30, {})

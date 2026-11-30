@@ -1190,9 +1190,9 @@ def test_vasp_campaign_remote_fast_summary_batches_remote_tasks(monkeypatch) -> 
         }
 
     monkeypatch.setattr(
-        vasp, "build_remote_campaign_summary_script", fake_build_remote_campaign_summary_script
+        'servers.vasp_campaign_snapshot.build_remote_campaign_summary_script', fake_build_remote_campaign_summary_script
     )
-    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr('servers.vasp_campaign_snapshot.run_remote_process', fake_run_remote_process)
     task_dirs = [f"/remote/campaign/task-{index:02d}" for index in range(30)]
 
     rows = vasp.fetch_remote_campaign_task_summaries("yzw-cluster", task_dirs, 20, {})
@@ -1215,7 +1215,7 @@ def test_remote_campaign_discovery_covers_wave_nested_task_dirs(monkeypatch) -> 
             "stdout": "/remote/project/wave1/dft_001\n/remote/project/wave2/dft_002\n",
         }
 
-    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr('servers.vasp_campaign_paths.run_remote_process', fake_run_remote_process)
 
     rows = vasp.discover_remote_vasp_task_dirs({"project_root": "/remote/project"}, "yzw-cluster")
 
@@ -1683,11 +1683,10 @@ def test_prepare_vasp_restart_remote_write_requires_authorization(monkeypatch: A
         return {"status": "completed"}
 
     monkeypatch.setattr(
-        vasp.vasp_remote_audit,
-        "snapshot_remote_vasp_workdir",
+        "servers.vasp_remote_audit.snapshot_remote_vasp_workdir",
         fake_snapshot_remote_vasp_workdir,
     )
-    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr('servers.vasp_recovery.run_remote_process', fake_run_remote_process)
 
     payload = vasp.prepare_vasp_restart(
         {
@@ -1772,7 +1771,7 @@ def test_generate_potcar_default_remote_write_requires_authorization(
         called.append(kwargs)
         return {"status": "completed"}
 
-    monkeypatch.setattr(vasp, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr('servers.vasp_potcar.run_remote_process', fake_run_remote_process)
 
     payload = vasp.generate_potcar_default(
         {
@@ -1797,13 +1796,11 @@ def test_generate_potcar_default_remote_write_runs_authorized_vaspkit(
     from servers import vasp
 
     monkeypatch.setattr(
-        vasp,
-        "validate_vasp_mutation_authorization",
+        'servers.vasp_submit_authorization.validate_vasp_mutation_authorization',
         lambda *_args, **_kwargs: {"status": "authorized", "ticket_path": "fixture"},
     )
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_potcar.run_remote_process',
         lambda **_kwargs: {
             "status": "completed",
             "stdout": "__CHEM_POTCAR_RESULT__|size=1456732|sha256=" + "a" * 64 + "\n",

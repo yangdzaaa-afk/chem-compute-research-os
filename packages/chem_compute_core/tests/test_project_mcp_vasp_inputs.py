@@ -1711,7 +1711,7 @@ def test_composite_catalyst_constraint_policy_keeps_adsorbate_mobile(
         (fixture.parent / "POSCAR_FIX.vasp").write_text("\n".join(rows) + "\n")
         return {"status": "completed", "version": "1.5.0", "interactive_transport": "local_pty"}
 
-    monkeypatch.setattr(vasp, "run_local_vaspkit", native_output)
+    monkeypatch.setattr('servers.vasp_input_compiler.run_local_vaspkit', native_output)
     constrained, summary = vasp.apply_selective_dynamics_policy_to_poscar(
         poscar.encode("utf-8"), policy, execute_vaspkit=True,
     )
@@ -1742,7 +1742,7 @@ def test_composite_catalyst_constraint_policy_keeps_adsorbate_mobile(
         (source.parent / "POSCAR_FIX.vasp").write_bytes(source.read_bytes())
         return {"status": "completed", "exit_code": 0, "interactive_transport": "local_pty"}
 
-    monkeypatch.setattr(vasp, "run_local_vaspkit", unchanged_output)
+    monkeypatch.setattr('servers.vasp_input_compiler.run_local_vaspkit', unchanged_output)
     with pytest.raises(vasp.VaspkitConstraintExecutionError, match="vaspkit_constraint_mask_mismatch"):
         vasp.apply_selective_dynamics_policy_to_poscar(poscar.encode(), policy, execute_vaspkit=True)
 
@@ -1782,7 +1782,7 @@ def test_local_vaspkit_constraint_runs_in_existing_poscar_directory_and_cleans_s
         Path(workdir, "SELECTED_ATOMS_LIST").write_text("1\n", encoding="utf-8")
         return {"status": "completed", "version": "1.5.0", "interactive_transport": "local_pty"}
 
-    monkeypatch.setattr(vasp, "run_local_vaspkit", native_output)
+    monkeypatch.setattr('servers.vasp_input_compiler.run_local_vaspkit', native_output)
     generated, summary = vasp.apply_selective_dynamics_policy_to_poscar(
         poscar.encode("utf-8"),
         policy,

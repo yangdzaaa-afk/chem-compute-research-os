@@ -211,8 +211,7 @@ def test_oversized_batch_metadata_omits_whole_rows_and_fetch_blocks_missing_task
     assert len(stdout.encode("utf-8")) <= 19_000
     assert rows == []  # Even a row with no events exceeds its metadata budget.
     monkeypatch.setattr(
-        vasp,
-        "run_remote_process",
+        'servers.vasp_campaign_snapshot.run_remote_process',
         lambda **_kwargs: {"status": "completed", "stdout": stdout, "stderr": ""},
     )
     tasks = vasp.fetch_remote_campaign_task_summary_batch("default", workdirs, 30, {})
