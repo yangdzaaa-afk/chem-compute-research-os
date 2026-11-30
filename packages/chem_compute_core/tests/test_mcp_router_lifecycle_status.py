@@ -6,6 +6,7 @@ from _mcp_router_cases import router_project_identity as router_project_identity
 from _mcp_router_cases import router_stub_error, write_router_authorization_ticket
 from _mcp_router_helpers import (
     load_chem_mcp_server,
+    load_mcp_module,
     router_stub_result,
     router_vasp_snapshot_fixture,
 )
@@ -31,7 +32,7 @@ def test_compute_router_project_status_forwards_explicit_remote_root(
             {"status": "completed", "progress": [{"workdir": workdir, "status": "ok"}]},
         )
 
-    monkeypatch.setattr(server, "chem_compute_call_tool", snapshot_result)
+    monkeypatch.setattr(load_mcp_module("mcp_router_call"), "chem_compute_call_tool", snapshot_result)
     outcome = server.invoke_mcp_tool(
         "compute",
         "chem_compute_project_status",
@@ -106,7 +107,7 @@ def test_compute_router_vasp_status_delegates_once_to_atomic_snapshot(monkeypatc
             },
         )
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", snapshot_result)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", snapshot_result)
 
     payload = mcp_server.chem_compute_real_run_status(
         {
@@ -171,7 +172,7 @@ def test_compute_router_vasp_status_blocks_legacy_fixture_without_snapshot_fixtu
             },
         )
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", record_delegation)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", record_delegation)
 
     for legacy_arguments in [
         {
@@ -226,7 +227,7 @@ def test_compute_router_vasp_status_excludes_disabled_snapshot_dimension(monkeyp
             },
         )
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", snapshot_result)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", snapshot_result)
 
     scheduler_disabled = mcp_server.chem_compute_real_run_status(
         {
@@ -373,7 +374,7 @@ def test_compute_router_real_run_status_blocks_target_tool_exceptions(
             return router_stub_error(mcp_server, arguments, exception_type="RuntimeError")
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_snapshot)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fail_vasp_snapshot)
 
     payload = mcp_server.chem_compute_real_run_status(
         {
@@ -420,7 +421,7 @@ def test_compute_router_real_run_status_without_ticket_delegates_read_only_snaps
             },
         )
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_status_delegation)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", track_status_delegation)
 
     payload = mcp_server.chem_compute_real_run_status(
         {

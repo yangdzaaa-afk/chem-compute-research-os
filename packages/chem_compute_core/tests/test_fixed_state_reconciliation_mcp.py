@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_ops.ssh_slurm_runner import RemoteCommandResult, SshSlurmRunner
 from packages.chem_compute_ops.tests.test_ssh_slurm_runner import RecordingRemoteExecutor
@@ -300,7 +300,7 @@ def test_default_profile_uses_application_configuration_and_fixed_manifest_allow
     source = original.model_dump(mode="json")
     source["allowed_commands"].remove("python3")
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_remote_profile'),
         "remote_cluster_profile",
         lambda: {
             "status": "ok",
@@ -312,7 +312,7 @@ def test_default_profile_uses_application_configuration_and_fixed_manifest_allow
     assert profile.ssh_target == original.ssh_target
     assert "python3" in profile.allowed_commands
     assert "python3" not in source["allowed_commands"]
-    monkeypatch.setattr(server, "remote_cluster_profile", lambda: {"status": "needs_configuration"})
+    monkeypatch.setattr(load_mcp_module('mcp_remote_profile'), "remote_cluster_profile", lambda: {"status": "needs_configuration"})
     with pytest.raises(ValueError, match="unavailable"):
         c["profile_provider"]()
 

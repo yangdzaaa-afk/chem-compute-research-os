@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import _router_authority_context, load_chem_mcp_server
+from _mcp_router_helpers import _router_authority_context, load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, mcp_request, start_mcp_server
 
 
@@ -219,7 +219,7 @@ def test_compute_router_validates_target_schema_before_handler(monkeypatch) -> N
         ),
         handler=handler,
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {"server": "vasp", "tool": "demo_tool", "arguments": {"extra": True}}
@@ -264,7 +264,7 @@ def test_compute_router_assist_allows_local_preview_without_full_authority(monke
         input_schema=mcp_server.object_schema({"write": {"type": "boolean"}}),
         handler=lambda arguments: calls.append(arguments) or {"status": "preview"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {
@@ -378,7 +378,7 @@ def test_compute_router_assist_override_works_with_controlled_process_default(mo
         input_schema=mcp_server.object_schema({"write": {"type": "boolean"}}),
         handler=lambda arguments: calls.append(arguments) or {"status": "preview"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {
@@ -403,7 +403,7 @@ def test_compute_router_controlled_keeps_preview_on_full_authority_path(monkeypa
         input_schema=mcp_server.object_schema({"write": {"type": "boolean"}}),
         handler=lambda arguments: calls.append(arguments) or {"status": "preview"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {
@@ -520,7 +520,7 @@ def test_source_entrypoint_configures_one_persistent_authority_profile(
     mcp_server.configure_decision_authority_resolver(None)
     mcp_server.configure_task_authority_resolver(None)
     try:
-        mcp_server._configure_persistent_authority_from_environment()
+        load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
         resolver = execution_authority.configured_decision_authority_resolver()
         task_resolver = execution_authority.configured_task_authority_resolver()
         assert resolver is not None
@@ -549,7 +549,7 @@ def test_source_entrypoint_derives_project_scoped_authority_without_global_roots
         monkeypatch.delenv("CHEM_COMPUTE_PROJECT_ROOT", raising=False)
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)
-        status = mcp_server._configure_persistent_authority_from_environment()
+        status = load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
         resolver = execution_authority.configured_decision_authority_resolver()
         task_resolver = execution_authority.configured_task_authority_resolver()
         assert status["status"] == "not_required"
@@ -575,7 +575,7 @@ def test_source_entrypoint_keeps_partial_global_authority_configuration_fail_clo
     mcp_server.configure_decision_authority_resolver(None)
     mcp_server.configure_task_authority_resolver(None)
     try:
-        status = mcp_server._configure_persistent_authority_from_environment()
+        status = load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
         assert execution_authority.configured_decision_authority_resolver() is None
         assert execution_authority.configured_task_authority_resolver() is None
         assert status["status"] == "error"
@@ -603,7 +603,7 @@ def test_compute_router_exposes_read_only_authority_diagnostics(
     mcp_server.configure_decision_authority_resolver(None)
     mcp_server.configure_task_authority_resolver(None)
     try:
-        status = mcp_server._configure_persistent_authority_from_environment()
+        status = load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
         assert status["status"] == "not_required"
         assert status["execution_mode"] == "assist"
         payload = mcp_server.chem_compute_authority_status({})
@@ -635,7 +635,7 @@ def test_compute_router_strips_decision_context_before_target_handler(monkeypatc
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     payload = mcp_server.chem_compute_call_tool(
         {
             "server": "remote-cluster",
@@ -658,7 +658,7 @@ def test_compute_router_rejects_caller_forged_internal_scope(monkeypatch) -> Non
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {
@@ -889,7 +889,7 @@ def test_compute_router_preserves_full_json_schema_validation(monkeypatch) -> No
         ),
         handler=handler,
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {
@@ -919,7 +919,7 @@ def test_compute_router_sanitizes_handler_exception(monkeypatch) -> None:
         input_schema=mcp_server.object_schema(properties={}),
         handler=handler,
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {"server": "vasp", "tool": "demo_tool", "arguments": {}}
@@ -945,7 +945,7 @@ def test_compute_router_propagates_domain_block_without_invocation_error(monkeyp
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: {"status": "BLOCK", "blockers": ["review_required"]},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {"server": "vasp", "tool": "demo_tool", "arguments": {}}
@@ -967,7 +967,7 @@ def test_compute_router_propagates_nested_gate_block(monkeypatch) -> None:
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: {"gate": {"status": "blocked", "blockers": ["evidence_drift"]}},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {"server": "vasp", "tool": "demo_tool", "arguments": {}}
@@ -987,7 +987,7 @@ def test_compute_router_reports_canonical_tool_for_compatibility_alias(monkeypat
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
 
     payload = mcp_server.chem_compute_call_tool(
         {
@@ -1108,8 +1108,7 @@ def test_compute_router_project_lifecycle_schema_marks_mutating_facades() -> Non
 
 
 def test_compute_router_auto_binding_does_not_forge_project_lease_reference() -> None:
-    mcp_server = load_chem_mcp_server()
-    binding = mcp_server._auto_execution_binding(
+    binding = load_mcp_module('mcp_lifecycle_binding')._auto_execution_binding(
         arguments={"project_root": "D:/projects/example"},
         context={},
         authority_receipt=None,

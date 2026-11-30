@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
     build_autonomous_research_plan,
@@ -26,7 +26,7 @@ def md_entry(tmp_path, monkeypatch):
         result = getattr(engine, kwargs["tool"])(kwargs["arguments"])
         return {"result": result}
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
     args = {
         "project_root": str(tmp_path),
         "task_id": "short-md",

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module, router_stub_result
 from chem_compute_core.execution_mode import execution_mode_scope
 
 
@@ -50,7 +50,8 @@ def test_compute_router_project_gaussian_analyze_parses_local_log_and_returns_fe
             },
         )
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -94,7 +95,12 @@ def test_compute_router_project_gaussian_analyze_blocks_log_path_escape(
     outside_log = tmp_path / "outside.log"
     outside_log.write_text("outside project fixture", encoding="utf-8")
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("Gaussian log path escape must stop before parser call"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("Gaussian log path escape must stop before parser call"),
     )
@@ -145,7 +151,8 @@ def test_compute_router_project_gaussian_analyze_keeps_parser_warnings_non_block
             },
         )
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -236,7 +243,8 @@ def test_compute_router_project_gaussian_analyze_collects_remote_log_before_pars
             }
         return router_stub_result(mcp_server, kwargs, payload)
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -323,12 +331,19 @@ def test_compute_router_project_gaussian_assist_analyze_reads_declared_log_per_f
             },
         )
 
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fail_lease)
-    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fail_ticket)
-    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
-    monkeypatch.setattr(mcp_server, "remote_checksum", fake_checksum)
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_transfer'), "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_checksum", fake_checksum)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     arguments = {
         "project_root": str(project_root),
@@ -452,7 +467,8 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
         "mcp_gaussian_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
     )
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     with execution_mode_scope("controlled"):
         result = mcp_server.chem_compute_project_analyze(
@@ -496,14 +512,20 @@ def test_compute_router_project_gaussian_assist_blocks_resolved_remote_escape(
             "path": "/home/gengzi/yzw/gaussian/other/job.log",
         }
 
-    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_transfer'), "resolve_remote_transfer_source", fake_resolve)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_transfer_get",
         lambda arguments: pytest.fail("remote escape must stop before transfer"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("remote escape must stop before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("remote escape must stop before parser"),
     )
@@ -539,12 +561,17 @@ def test_compute_router_project_gaussian_assist_blocks_existing_local_log(
     remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_transfer'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "remote_checksum",
         lambda arguments: {
             "status": "completed",
@@ -552,12 +579,17 @@ def test_compute_router_project_gaussian_assist_blocks_existing_local_log(
         },
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_transfer_get",
         lambda arguments: pytest.fail("existing local log must not be overwritten"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("existing local log must stop before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("existing local log must stop before parser"),
     )
@@ -591,7 +623,12 @@ def test_compute_router_project_gaussian_assist_blocks_remote_hash_mismatch(
     remote_workdir = "/home/gengzi/yzw/gaussian/assist-read"
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
     )
@@ -602,14 +639,19 @@ def test_compute_router_project_gaussian_assist_blocks_remote_hash_mismatch(
         destination.write_bytes(b"local bytes")
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_checksum",
         lambda arguments: {"status": "completed", "stdout": f"{'0' * 64}  {arguments['path']}\n"},
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("hash mismatch must stop before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("hash mismatch must stop before parser"),
     )

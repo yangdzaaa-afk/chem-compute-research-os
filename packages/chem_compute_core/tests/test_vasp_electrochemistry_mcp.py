@@ -8,7 +8,7 @@ import runpy
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 
 _helpers = runpy.run_path(
@@ -311,9 +311,11 @@ def test_collected_tool_refuses_unversioned_legacy_derivation(tmp_path, requests
 def test_daily_json_workflow_reparses_without_writes_or_research_gate(
     tmp_path, requests, monkeypatch, mode
 ):
-    server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server, "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+        load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
     )
     before = {
         str(p): (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.rglob("*") if p.is_file()

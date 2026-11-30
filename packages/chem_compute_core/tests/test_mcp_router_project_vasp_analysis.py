@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module, router_stub_result
 from chem_compute_core.execution_mode import execution_mode_scope
 
 
@@ -52,7 +52,8 @@ def test_compute_router_project_vasp_analyze_parses_local_outputs_and_returns_fe
             pytest.fail(f"unexpected VASP parser delegate: {tool}")
         return router_stub_result(mcp_server, kwargs, payload)
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -125,7 +126,8 @@ def test_compute_router_project_vasp_dos_is_hash_bound_and_nonblocking(
             pytest.fail(kwargs["tool"])
         return router_stub_result(mcp_server, kwargs, payload)
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate)
     result = mcp_server.chem_compute_project_analyze(
         {
             "project_root": str(project_root),
@@ -239,7 +241,8 @@ def test_compute_router_project_vasp_analyze_keeps_convergence_warnings_non_bloc
             pytest.fail(f"unexpected VASP parser delegate: {tool}")
         return router_stub_result(mcp_server, kwargs, payload)
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -326,7 +329,8 @@ def test_compute_router_project_vasp_analyze_collects_remote_outputs_before_pars
             pytest.fail(f"unexpected VASP remote delegate: {tool}")
         return router_stub_result(mcp_server, kwargs, payload)
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -367,7 +371,7 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
     output_sha256 = hashlib.sha256(output_bytes).hexdigest()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: pytest.fail("assist collection must not require a lease"),
     )
@@ -376,7 +380,7 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
         assert kwargs["remote_root"] == remote_root
         return {"status": "completed", "path": path}
 
-    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "resolve_remote_transfer_source", fake_resolve)
 
     def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
         assert arguments["remote_root"] == remote_root
@@ -385,7 +389,7 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
         destination.write_bytes(output_bytes)
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
 
     def fake_checksum(arguments):
         assert arguments["remote_root"] == remote_root
@@ -394,7 +398,7 @@ def test_compute_router_project_vasp_read_only_collect_returns_observation(
             "stdout": f"{output_sha256}  {arguments['path']}\n",
         }
 
-    monkeypatch.setattr(mcp_server, "remote_checksum", fake_checksum)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_checksum", fake_checksum)
     arguments = {
         "project_root": str(project_root),
         "task_id": "vasp-assist-collect",
@@ -435,7 +439,12 @@ def test_compute_router_project_vasp_read_only_collect_blocks_transfer_size_drif
     output_sha256 = hashlib.sha256(output_bytes).hexdigest()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
     )
@@ -450,9 +459,9 @@ def test_compute_router_project_vasp_read_only_collect_blocks_transfer_size_drif
             "artifacts": [{"size": len(output_bytes) + 1}],
         }
 
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_checksum",
         lambda arguments: {
             "status": "completed",
@@ -486,7 +495,6 @@ def test_project_collection_readback_blocks_path_replacement_before_open(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    mcp_server = load_chem_mcp_server()
     source = tmp_path / "OUTCAR"
     replacement = tmp_path / "replacement"
     source.write_bytes(b"original content")
@@ -501,7 +509,7 @@ def test_project_collection_readback_blocks_path_replacement_before_open(
     monkeypatch.setattr(Path, "open", replace_before_open)
 
     with pytest.raises(ValueError, match="changed during readback"):
-        mcp_server._project_facade_readback_file_facts(source)
+        load_mcp_module('mcp_collection_files')._project_facade_readback_file_facts(source)
 
 
 def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_file(
@@ -567,12 +575,19 @@ def test_compute_router_project_vasp_assist_analyze_reads_declared_outputs_per_f
             },
         )
 
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", fail_lease)
-    monkeypatch.setattr(mcp_server, "issue_project_operation_ticket", fail_ticket)
-    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
-    monkeypatch.setattr(mcp_server, "remote_checksum", fake_checksum)
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_remote_lease_block", fail_lease)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "issue_project_operation_ticket", fail_ticket)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_transfer'), "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_checksum", fake_checksum)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -626,7 +641,12 @@ def test_compute_router_project_vasp_readback_drift_blocks_observation_and_parse
     readback_calls = 0
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
     )
@@ -637,16 +657,16 @@ def test_compute_router_project_vasp_readback_drift_blocks_observation_and_parse
         destination.write_bytes(original_bytes)
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_checksum",
         lambda arguments: {
             "status": "completed",
             "stdout": f"{original_sha256}  {arguments['path']}\n",
         },
     )
-    read_file_facts = mcp_server._project_facade_readback_file_facts
+    read_file_facts = load_mcp_module('mcp_collection_files')._project_facade_readback_file_facts
 
     def mutate_before_final_collection_check(path: Path) -> tuple[int, str]:
         nonlocal readback_calls
@@ -662,7 +682,12 @@ def test_compute_router_project_vasp_readback_drift_blocks_observation_and_parse
         mutate_before_final_collection_check,
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("readback drift must block parser delegation"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("readback drift must block parser delegation"),
     )
@@ -695,7 +720,14 @@ def test_compute_router_project_vasp_assist_requires_explicit_artifact_names(
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
+        "resolve_remote_transfer_source",
+        lambda *args, **kwargs: pytest.fail(
+            "missing artifact declaration must stop before transport"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
         "resolve_remote_transfer_source",
         lambda *args, **kwargs: pytest.fail(
             "missing artifact declaration must stop before transport"
@@ -734,14 +766,20 @@ def test_compute_router_project_vasp_assist_blocks_resolved_remote_escape(
             "path": "/home/gengzi/yzw/vasp/other/OUTCAR",
         }
 
-    monkeypatch.setattr(mcp_server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_transfer'), "resolve_remote_transfer_source", fake_resolve)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_transfer_get",
         lambda arguments: pytest.fail("remote escape must stop before transfer"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("remote escape must stop before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("remote escape must stop before parser"),
     )
@@ -776,12 +814,17 @@ def test_compute_router_project_vasp_assist_blocks_existing_local_artifact(
     remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_transfer'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "remote_checksum",
         lambda arguments: {
             "status": "completed",
@@ -789,12 +832,17 @@ def test_compute_router_project_vasp_assist_blocks_existing_local_artifact(
         },
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_transfer_get",
         lambda arguments: pytest.fail("existing local artifact must not be overwritten"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("existing local artifact must stop before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("existing local artifact must stop before parser"),
     )
@@ -827,7 +875,12 @@ def test_compute_router_project_vasp_assist_blocks_remote_hash_mismatch(
     remote_workdir = "/home/gengzi/yzw/vasp/assist-read"
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
         "resolve_remote_transfer_source",
         lambda target, path, **kwargs: {"status": "completed", "path": path},
     )
@@ -838,14 +891,19 @@ def test_compute_router_project_vasp_assist_blocks_remote_hash_mismatch(
         destination.write_bytes(b"local bytes")
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "remote_checksum",
         lambda arguments: {"status": "completed", "stdout": f"{'0' * 64}  {arguments['path']}\n"},
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("hash mismatch must stop before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("hash mismatch must stop before parser"),
     )
@@ -952,7 +1010,8 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
         "mcp_vasp_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
     )
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     with execution_mode_scope("controlled"):
         result = mcp_server.chem_compute_project_analyze(

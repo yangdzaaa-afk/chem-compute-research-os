@@ -1,8 +1,7 @@
 """Public queue control flow; domain failures are fixtures, not ML evidence."""
 
-import _mcp_router_helpers as router_module
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.ml_compute_workflow import _STAGES, RECIPE_ID
 
 
@@ -17,7 +16,7 @@ def test_ml_preview_and_failure_recovery_never_replay_or_release_successors(
     calls = []
 
     def fresh():
-        monkeypatch.setattr(router_module, "_CHEM_MCP_SERVER", None)
+
         server = load_chem_mcp_server()
 
         def invoke(group, tool, tools, arguments, **kwargs):
@@ -37,7 +36,7 @@ def test_ml_preview_and_failure_recovery_never_replay_or_release_successors(
                 "payload": {"call_status": "ok", "result": {"status": terminal}},
             }
 
-        monkeypatch.setattr(server, "invoke_mcp_tool", invoke)
+        monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", invoke)
         return server
 
     args = {

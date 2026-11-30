@@ -2,6 +2,7 @@ import shlex
 import subprocess
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from chem_compute_core.execution_mode import execution_mode_scope
 from test_md_engine_gromacs import gromacs_request, load_md_engine
 
@@ -168,9 +169,22 @@ def test_nested_rdf_facade_collects_bound_curve_and_explains_model(
     rdf = GromacsRdfParameters.model_validate(
         {k: params[k] for k in GromacsRdfParameters.model_fields}
     ).observation()
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_gaussian_analysis'),
+        "issue_project_operation_ticket",
+        lambda *a, **kw: {"status": "authorized", "ticket_path": str(tmp_path / "internal.yaml")},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_analysis'),
+        "issue_project_operation_ticket",
+        lambda *a, **kw: {"status": "authorized", "ticket_path": str(tmp_path / "internal.yaml")},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
         "issue_project_operation_ticket",
         lambda *a, **kw: {"status": "authorized", "ticket_path": str(tmp_path / "internal.yaml")},
     )
@@ -210,8 +224,9 @@ def test_nested_rdf_facade_collects_bound_curve_and_explains_model(
         dest.write_bytes(xvg + (b"0.02 9\n" if corrupt_transfer else b""))
         return {"status": "completed", "local_path": str(dest)}
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
-    monkeypatch.setattr(server, "remote_transfer_get", transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", transfer)
     nested = {k: v for k, v in params.items() if k.startswith(("analysis_", "rdf_"))}
     result = server.chem_compute_project_analyze(
         {

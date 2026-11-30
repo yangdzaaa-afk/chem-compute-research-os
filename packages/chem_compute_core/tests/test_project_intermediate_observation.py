@@ -6,14 +6,14 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from test_quantum_job_status import gaussian, row, vasp
 
 pytest_plugins = ["test_daily_project_flow"]
 
 
 def status_call(server, root, **extra):
-    return inspect.unwrap(server._tracked_project_status)(
+    return inspect.unwrap(load_mcp_module('mcp_project_observation')._tracked_project_status)(
         {
             "project_root": str(root),
             "task_id": "water",
@@ -33,7 +33,7 @@ def running(tmp_path, monkeypatch):
     server = load_chem_mcp_server()
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(tmp_path))
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_observation'),
         "chem_compute_real_run_status",
         lambda _: {
             "status": "observed",
@@ -53,7 +53,7 @@ def running(tmp_path, monkeypatch):
             "parser_contract": "test.parser.v1",
         }
 
-    monkeypatch.setattr(server, "_project_facade_gaussian_analyze", analyze)
+    monkeypatch.setattr(load_mcp_module('mcp_project_observation'), "_project_facade_gaussian_analyze", analyze)
     return server, tmp_path, seen
 
 
@@ -87,8 +87,10 @@ def test_default_status_observes_scheduler_without_reading_calculation_outputs(
         diagnosis_count.append(request)
         return {"reason": "terminal_job"}
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", observe)
-    monkeypatch.setattr(server, "quantum_failure_diagnosis", diagnose)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_status'), "lifecycle_delegate_tool", observe)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", observe)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "lifecycle_delegate_tool", observe)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_status'), "quantum_failure_diagnosis", diagnose)
     values = {**args, "engine": engine, "job_ids": ["123"]}
     values.pop("execute", None)
     result = server.chem_compute_project_status(values)
@@ -153,7 +155,7 @@ def test_disabled_or_ambiguous_queries_do_not_collect(running, overrides):
 def test_nonrunning_queries_do_not_collect(running, monkeypatch, state):
     server, root, seen = running
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_observation'),
         "chem_compute_real_run_status",
         lambda _: {"scheduler_observation": {"status": state, "terminal_confirmed": False}},
     )
@@ -172,7 +174,7 @@ def test_interim_read_failure_keeps_running_state(running, monkeypatch, failure)
             return {"status": "ok", "analysis_result": {"energy_ev": -9}}
         return {"status": "blocked", "blockers": ["output_changed_during_capture"]}
 
-    monkeypatch.setattr(server, "_project_facade_gaussian_analyze", fail)
+    monkeypatch.setattr(load_mcp_module('mcp_project_observation'), "_project_facade_gaussian_analyze", fail)
     result = status_call(server, root, include_intermediate=True)
     assert result["status"] == "running"
     assert result["blockers"] == []
@@ -201,8 +203,8 @@ def test_vasp_reads_only_available_outputs_with_same_size_limit(running, monkeyp
             "parser_contract": "test.parser.v1",
         }
 
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", probe)
-    monkeypatch.setattr(server, "_project_facade_vasp_analyze", analyze)
+    monkeypatch.setattr(load_mcp_module("mcp_project_observation"), "resolve_remote_transfer_source", probe)
+    monkeypatch.setattr(load_mcp_module("mcp_project_observation"), "_project_facade_vasp_analyze", analyze)
     default = status_call(server, root, engine="vasp")
     assert default["status"] == "running"
     assert "intermediate_observation" not in default
@@ -222,9 +224,9 @@ def test_authenticated_source_requirement_blocks_running_remote_probe(running, m
         probes.append((args, kwargs))
         pytest.fail("authenticated observation must stop before remote file probing")
 
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", probe)
+    monkeypatch.setattr(load_mcp_module("mcp_project_observation"), "resolve_remote_transfer_source", probe)
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_observation'),
         "_project_facade_gaussian_analyze",
         lambda *args, **kwargs: pytest.fail(
             "authenticated observation must stop before parser delegation"

@@ -9,7 +9,7 @@ import shlex
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import write_minimal_vasp_input_set
 
 
@@ -60,7 +60,9 @@ def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch)
 
     from servers import vasp_daily
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(__import__("mcp_vasp_staging"), "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", lambda a, **opts: {"status": "planned"})
     result = server.chem_compute_project_prepare(
@@ -72,7 +74,7 @@ def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch)
 
 
 def test_submit_reuses_authorized_nodes_from_preparation_plan(case, monkeypatch):
-    server, args, project, _ = case
+    _server, args, project, _ = case
     captured = {}
 
     def planned(arguments, *, expected_plan=None):
@@ -107,7 +109,7 @@ def test_submit_reuses_authorized_nodes_from_preparation_plan(case, monkeypatch)
         "resource_plan_sha256": "b" * 64,
         "input_sha256": "c" * 64,
     }
-    result = server._project_facade_daily_submit(
+    result = load_mcp_module('mcp_project_daily_submit')._project_facade_daily_submit(
         {
             **args,
             "_project_preparation_plan": prepared_plan,
@@ -131,7 +133,13 @@ def test_prepare_rejects_invalid_resources_before_staging(case, monkeypatch, exe
     server, args, project, _ = case
     bundle = bundle_at(project)
     monkeypatch.setattr(
-        server, "lifecycle_delegate_tool", lambda **opts: pytest.fail("prepare ran before resource check")
+        load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", lambda **opts: pytest.fail("prepare ran before resource check")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", lambda **opts: pytest.fail("prepare ran before resource check")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", lambda **opts: pytest.fail("prepare ran before resource check")
     )
 
     result = server.invoke_mcp_tool(
@@ -154,7 +162,19 @@ def test_prepare_preview_resolves_partition_and_script_before_any_write(case, mo
 
     bundle = bundle_at(project)
     monkeypatch.setattr(
-        server, "lifecycle_delegate_tool",
+        load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool",
+        lambda **opts: {"call_status": "ok", "result": {"status": "ok"}}
+        if opts["tool"] == "vasp_validate_input_set"
+        else pytest.fail("preview ran a write tool"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool",
+        lambda **opts: {"call_status": "ok", "result": {"status": "ok"}}
+        if opts["tool"] == "vasp_validate_input_set"
+        else pytest.fail("preview ran a write tool"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool",
         lambda **opts: {"call_status": "ok", "result": {"status": "ok"}}
         if opts["tool"] == "vasp_validate_input_set"
         else pytest.fail("preview ran a write tool"),
@@ -230,7 +250,10 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
         ]},
     }
     observed = {"node_status": {"status": "completed"}, "queue": {"status": "completed"}}
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(vasp_daily.vasp, "vasp_validate_input_set", lambda _: snapshot)
     monkeypatch.setattr(vasp_daily.vasp, "vasp_task_family_check", lambda _: {"status": "ok"})
     monkeypatch.setattr(
@@ -372,10 +395,10 @@ def test_prepared_bundle_reuses_snapshot_and_blocks_changed_script_at_submit(
 
 @pytest.mark.parametrize("use_request_root", [True, False])
 def test_stage_guard_uses_request_or_validated_lease_root(case, monkeypatch, use_request_root):
-    server, args, project, _ = case
+    _server, args, project, _ = case
     archive = project / "bundle.tgz"
     archive.write_bytes(b"fixture")
-    monkeypatch.setattr(server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(load_mcp_module('mcp_transfer_paths'), "REMOTE_PROJECT_ROOT", "")
     calls = []
 
     def remote(**values):
@@ -384,9 +407,9 @@ def test_stage_guard_uses_request_or_validated_lease_root(case, monkeypatch, use
         calls.append(values)
         return {"status": "completed", "stdout": argv[-1] + "\n", "exit_code": 0}
 
-    monkeypatch.setattr(server, "run_remote_process", remote)
+    monkeypatch.setattr(load_mcp_module('mcp_transfer_ports'), "run_remote_process", remote)
     inputs = args if use_request_root else {k: v for k, v in args.items() if k != "remote_root"}
-    block, receipt = server._prepare_authorized_stage_transfer(
+    block, receipt = load_mcp_module('mcp_transfer_ports')._prepare_authorized_stage_transfer(
         inputs,
         local_path=archive,
         archive_name="bundle.tgz",
@@ -434,7 +457,7 @@ def test_materialization_optional_manifest_matches_public_schema(case):
 
 def test_remote_materialization_accepts_validated_project_lease(case, monkeypatch):
     server, args, project, _ = case
-    import chem_mcp_server as materializer
+    import mcp_vasp_materialization as materializer
     from servers import authorization
 
     bundle = bundle_at(project)
@@ -448,7 +471,8 @@ def test_remote_materialization_accepts_validated_project_lease(case, monkeypatc
             "allowed_operations": ["prepare"],
         }
     )
-    monkeypatch.setattr(materializer, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(load_mcp_module("mcp_transfer"), "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_paths"), "REMOTE_PROJECT_ROOT", "")
     calls = []
     remote_signature = inspect.signature(materializer.run_remote_process)
 
@@ -468,6 +492,7 @@ def test_remote_materialization_accepts_validated_project_lease(case, monkeypatc
         return {"status": "completed", "stdout": stdout, "stderr": "", "exit_code": 0}
 
     monkeypatch.setattr(materializer, "run_remote_process", remote)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_remote_process", remote)
     monkeypatch.setattr(
         materializer,
         "_execute_remote_transfer_put",
@@ -494,7 +519,7 @@ def test_remote_materialization_accepts_validated_project_lease(case, monkeypatc
 
 
 def test_stage_guard_rechecks_canonical_destination_against_lease(case, monkeypatch):
-    server, args, project, _ = case
+    _server, args, project, _ = case
     archive = project / "bundle.tgz"
     archive.write_bytes(b"fixture")
     monkeypatch.setattr(
@@ -505,7 +530,7 @@ def test_stage_guard_rechecks_canonical_destination_against_lease(case, monkeypa
             "path": path.replace("/scratch/test", "/scratch/other"),
         },
     )
-    block, receipt = server._prepare_authorized_stage_transfer(
+    block, receipt = load_mcp_module('mcp_transfer_ports')._prepare_authorized_stage_transfer(
         args,
         local_path=archive,
         archive_name="bundle.tgz",

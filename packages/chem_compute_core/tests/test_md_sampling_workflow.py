@@ -5,7 +5,7 @@ import json
 
 import numpy as np
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from test_output_identity import manifest
 
 pytest_plugins = ["test_daily_project_flow"]
@@ -48,8 +48,7 @@ def energy_result(tmp_path, kind="energy"):
         + "\n".join(f"{i / 2} {v:.12g}" for i, v in enumerate(values))
         + "\n"
     )
-    server = load_chem_mcp_server()
-    result = server._project_facade_gromacs_plot_result(
+    result = load_mcp_module('mcp_project_analysis')._project_facade_gromacs_plot_result(
         {
             "analysis_kind": kind,
             "selection": "Potential",

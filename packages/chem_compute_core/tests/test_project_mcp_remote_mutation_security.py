@@ -522,7 +522,8 @@ def test_remote_writes_without_explicit_root_or_namespace_stop_before_transport(
 ) -> None:
     server = import_mcp_server()
     monkeypatch.delenv("CHEM_REMOTE_PROJECT_ROOTS", raising=False)
-    monkeypatch.setattr(server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(load_mcp_module('mcp_remote_admission'), "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(load_mcp_module('mcp_remote_layout'), "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(__import__("mcp_remote_admission"), "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(__import__("mcp_remote_layout"), "REMOTE_PROJECT_ROOT", "")
     calls: list[dict[str, Any]] = []
@@ -764,11 +765,16 @@ def test_transfer_get_confines_remote_content_and_local_destination(
 def test_vasp_source_collection_compresses_xml_and_preserves_partial_receipt(
     monkeypatch: Any, tmp_path: Path, xml_times_out: bool
 ) -> None:
-    server = import_mcp_server()
+    _server = import_mcp_server()
     remote_workdir = "/home/gengzi/yzw/security/vasp-results"
     hashes = {name: hashlib.sha256(name.encode()).hexdigest() for name in ("OUTCAR", "vasprun.xml")}
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_analysis_ports'),
+        "resolve_remote_transfer_source",
+        lambda _target, path, **_kwargs: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
         "resolve_remote_transfer_source",
         lambda _target, path, **_kwargs: {"status": "completed", "path": path},
     )
@@ -778,7 +784,7 @@ def test_vasp_source_collection_compresses_xml_and_preserves_partial_receipt(
         lambda _target, path, **_kwargs: {"status": "completed", "path": path},
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_analysis_ports'),
         "remote_checksum",
         lambda args: {"status": "completed", "stdout": hashes[Path(args["path"]).name]},
     )
@@ -796,7 +802,7 @@ def test_vasp_source_collection_compresses_xml_and_preserves_partial_receipt(
 
     monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_process", fetch)
     local_dir = tmp_path / "collected"
-    result = server._project_facade_collect_vasp_read_only_outputs(
+    result = load_mcp_module('mcp_project_analysis_ports')._project_facade_collect_vasp_read_only_outputs(
         arguments={"target": "default", "timeout_seconds": 35},
         project_root=tmp_path,
         local_dir=local_dir,
@@ -2687,7 +2693,7 @@ def test_generic_module_runner_cannot_hide_scheduler_submit_in_shell_args(
     server = import_mcp_server()
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_remote_operations'),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )

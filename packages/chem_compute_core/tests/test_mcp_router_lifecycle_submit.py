@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from _mcp_router_cases import create_router_project_lease, write_router_authorization_ticket
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module, router_stub_result
 from _mcp_test_helpers import write_adsorption_vasp_input_set
 
 
@@ -242,7 +242,10 @@ def test_compute_router_vasp_submit_exposes_and_delegates_locator_ref_only(
             },
         )
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_engine_recommendation'), "chem_compute_call_tool", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "chem_compute_call_tool", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_router_catalog'), "chem_compute_call_tool", fake_submit)
     submission_ref = {
         "ref_id": "sha256:" + "a" * 64,
         "ref_type": "vasp_submission_request",
@@ -304,7 +307,7 @@ def test_compute_router_real_run_submit_registers_exact_job_and_task_record(
 
     import project_background
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fake_submit)
     monkeypatch.setattr(project_background, "register_submission_monitor", fake_register)
     result = mcp_server.chem_compute_real_run_submit(
         {
@@ -386,7 +389,7 @@ def test_compute_router_real_run_preflight_and_submit_block_failed_target_result
             )
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_preflight_and_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fail_preflight_and_submit)
 
     preflight_arguments = {
         "engine": "vasp",
@@ -443,7 +446,7 @@ def test_compute_router_real_run_preflight_without_ticket_delegates_read_only_pr
             {"status": "ok", "can_submit": False, "blocking_reasons": ["fixture"]},
         )
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_preflight_delegation)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", track_preflight_delegation)
 
     vasp_workdir = tmp_path / "vasp_static"
     write_adsorption_vasp_input_set(vasp_workdir)
@@ -514,7 +517,7 @@ def test_compute_router_real_run_gaussian_preflight_requires_authorized_remote_e
             )
         raise AssertionError(f"unexpected delegated tool: {tool}")
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_gaussian_preflight)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fake_gaussian_preflight)
 
     without_ticket = mcp_server.chem_compute_real_run_preflight(
         {
@@ -624,7 +627,7 @@ def test_compute_router_vasp_submit_delegates_to_service_without_outer_ticket(
         delegated_tools.append(arguments.get("tool"))
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_submit_delegation)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", track_submit_delegation)
 
     vasp_workdir = tmp_path / "vasp_static"
     write_adsorption_vasp_input_set(vasp_workdir)
@@ -690,7 +693,7 @@ def test_compute_router_gaussian_submit_derives_internal_ticket_from_project_lea
         )
         return router_stub_result(mcp_server, arguments, {"status": "submitted"})
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fake_submit)
 
     payload = mcp_server.chem_compute_real_run_submit(
         {
@@ -750,7 +753,7 @@ def test_compute_router_gaussian_submit_rejects_existing_ticket_outside_scope(
             {"status": "blocked", "blockers": ["fixture_boundary"]},
         )
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_without_side_effects)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", delegate_without_side_effects)
 
     result = mcp_server.chem_compute_real_run_submit(
         {
@@ -827,8 +830,8 @@ def test_compute_router_gaussian_collect_validates_project_lease(
             {"status": "blocked", "blockers": ["fixture_boundary"]},
         )
 
-    monkeypatch.setattr(mcp_server, "validate_remote_authorization", validate)
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", collect_target)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "validate_remote_authorization", validate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", collect_target)
 
     result = mcp_server.chem_compute_real_run_collect(
         {
@@ -895,7 +898,7 @@ def test_compute_router_gaussian_collect_blocks_lease_outside_remote_root(
             {"status": "ok"},
         )
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", collect_target)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", collect_target)
 
     result = mcp_server.chem_compute_real_run_collect(
         {

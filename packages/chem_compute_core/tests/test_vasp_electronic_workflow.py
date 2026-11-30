@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from _mcp_router_helpers import load_mcp_module
 from chem_compute_ops.workbench_projection import workbench_projection_path
 
 pytest_plugins = ["test_daily_project_flow"]
@@ -22,7 +23,7 @@ def test_observation_before_first_ionic_step_is_running_and_replaced_with_new_by
     log.write_text(HEADER + "DAV: 1 -12.1 -1.2 -0.3 16 0.2\n")
     save_task_event(args, action="submit", result={"status": "submitted", "job_id": "123"})
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_observation'),
         "chem_compute_real_run_status",
         lambda _: {
             "status": "observed",
@@ -31,7 +32,7 @@ def test_observation_before_first_ionic_step_is_running_and_replaced_with_new_by
         },
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_analysis_ports'),
         "resolve_remote_transfer_source",
         lambda target, path, **kw: (
             {"status": "completed", "path": path}
@@ -39,7 +40,25 @@ def test_observation_before_first_ionic_step_is_running_and_replaced_with_new_by
             else {"status": "failed"}
         ),
     )
-    original = server._project_facade_vasp_analyze
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_observation'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kw: (
+            {"status": "completed", "path": path}
+            if path.endswith("OSZICAR")
+            else {"status": "failed"}
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kw: (
+            {"status": "completed", "path": path}
+            if path.endswith("OSZICAR")
+            else {"status": "failed"}
+        ),
+    )
+    original = load_mcp_module('mcp_project_analysis_ports')._project_facade_vasp_analyze
 
     def local_snapshot(options, **kwargs):
         local_options = dict(options)
@@ -52,7 +71,7 @@ def test_observation_before_first_ionic_step_is_running_and_replaced_with_new_by
             **{**kwargs, "backend": "local"},
         )
 
-    monkeypatch.setattr(server, "_project_facade_vasp_analyze", local_snapshot)
+    monkeypatch.setattr(load_mcp_module('mcp_project_observation'), "_project_facade_vasp_analyze", local_snapshot)
     values = {
         **args,
         "engine": "vasp",

@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 
-import _mcp_router_helpers as router_module
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.workflow_recipe_registry import (
     WorkflowRecipe,
     WorkflowRecipeRegistry,
@@ -93,7 +92,7 @@ def test_public_queue_preserves_mcp_handler_exception_and_replays_no_side_effect
         )
 
     def fresh_server():
-        monkeypatch.setattr(router_module, "_CHEM_MCP_SERVER", None)
+
         server = load_chem_mcp_server()
         tool = server.ToolSpec(
             name=tool_name,
@@ -103,7 +102,7 @@ def test_public_queue_preserves_mcp_handler_exception_and_replays_no_side_effect
             ),
             handler=handler,
         )
-        monkeypatch.setattr(server, "build_tools", lambda _group: {tool_name: tool})
+        monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "build_tools", lambda _group: {tool_name: tool})
         return server
 
     first = fresh_server().chem_compute_research_orchestrate({

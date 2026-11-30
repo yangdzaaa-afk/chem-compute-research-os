@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.workflow_recipe_registry import VASP_COLLECT_ANALYZE_RECIPE_ID
 from chem_compute_ops.research_plan_store import ResearchPlanStore
 
@@ -33,7 +33,7 @@ def entry(tmp_path, monkeypatch):
             },
         }
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", invoke)
     args = {
         "research_question": "Compare adsorption energy on Cu surfaces.",
         "materials": ["cu.vasp"],
@@ -117,7 +117,7 @@ def test_registered_recipe_preview_uses_mcp_entry_without_invoking_adapter(tmp_p
     )
     monkeypatch.setattr(registry_module, "get_default_workflow_recipe_registry", lambda: registry)
     tool_calls = []
-    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: tool_calls.append(args))
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", lambda *args, **kwargs: tool_calls.append(args))
 
     result = server.chem_compute_research_orchestrate(
         {
@@ -208,7 +208,7 @@ def test_default_vasp_recipe_collects_then_analyzes_verified_handoff(
             }
         return {"call_status": "ok", "result_status": "ok", "payload": payload}
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", fake_invoke)
     arguments = {
         "project_root": str(tmp_path),
         "research_question": "Collect and inspect existing VASP outputs",
@@ -285,7 +285,7 @@ def test_default_vasp_recipe_collects_then_analyzes_verified_handoff(
 def test_unknown_recipe_is_rejected_by_mcp_before_dispatch(tmp_path, monkeypatch):
     server = load_chem_mcp_server()
     calls = []
-    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
 
     result = server.chem_compute_research_orchestrate(
         {
@@ -627,7 +627,7 @@ def test_two_callers_with_one_token_advance_only_once(entry, monkeypatch):
     states["monitor"] = "completed"
     calls.clear()
     entered, release = Event(), Event()
-    invoke = server.invoke_mcp_tool
+    invoke = load_mcp_module("mcp_research_execution").invoke_mcp_tool
 
     def bounded_invoke(*invoke_args, **kwargs):
         if invoke_args[1].endswith("status"):
@@ -635,7 +635,7 @@ def test_two_callers_with_one_token_advance_only_once(entry, monkeypatch):
             assert release.wait(5)
         return invoke(*invoke_args, **kwargs)
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", bounded_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", bounded_invoke)
     with ThreadPoolExecutor(max_workers=2) as pool:
         one = pool.submit(_continue, entry, first)
         assert entered.wait(5)
@@ -648,7 +648,7 @@ def test_two_callers_with_one_token_advance_only_once(entry, monkeypatch):
 
 def test_in_progress_marker_exists_before_first_project_call(entry, monkeypatch):
     server, args, _, _, store = entry
-    invoke = server.invoke_mcp_tool
+    invoke = load_mcp_module("mcp_research_execution").invoke_mcp_tool
 
     def inspect(*invoke_args, **kwargs):
         files = list(store.directory.glob("*.json"))
@@ -657,7 +657,7 @@ def test_in_progress_marker_exists_before_first_project_call(entry, monkeypatch)
         assert saved["latest_receipt"]["status"] == "executing"
         return invoke(*invoke_args, **kwargs)
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", inspect)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", inspect)
     assert server.chem_compute_research_orchestrate(args)["status"] == "waiting"
 
 
@@ -898,7 +898,7 @@ def test_failed_md_branch_is_persisted_while_other_branches_continue(entry, monk
             )
         return {"call_status": "ok", "payload": payload}
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", invoke)
     first = server.chem_compute_research_orchestrate(args)
     assert first["status"] == "waiting"
     assert first["failed_steps"] == ["monitor-1"]

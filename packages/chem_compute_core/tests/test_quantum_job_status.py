@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/mcp"))
 from quantum_failure_diagnosis import quantum_failure_diagnosis
@@ -359,8 +360,12 @@ def test_source_project_status_to_workbench_and_durable_task(monkeypatch, tmp_pa
             row(state=state, detail_source="sacct"), primary="failed", fallback="completed"
         )
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
-    monkeypatch.setattr(server, "run_remote_process", lambda **kwargs: {"status": "failed"})
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_status'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_status'), "run_remote_process", lambda **kwargs: {"status": "failed"})
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "run_remote_process", lambda **kwargs: {"status": "failed"})
+    monkeypatch.setattr(load_mcp_module('mcp_transfer_ports'), "run_remote_process", lambda **kwargs: {"status": "failed"})
     result = server.chem_compute_project_status(
         {
             "project_root": str(project),
@@ -416,7 +421,7 @@ def test_vasp_framed_snapshot_preserves_completed_allocation(monkeypatch):
 
     server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_lifecycle_status'),
         "run_remote_process",
         lambda **kwargs: pytest.fail("fixture must not read remote logs"),
     )

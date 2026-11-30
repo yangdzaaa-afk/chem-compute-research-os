@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
@@ -238,7 +239,7 @@ def test_compute_discovery_refresh_invalidates_cached_tool_schema(monkeypatch) -
         )
         return {spec.name: spec}
 
-    monkeypatch.setattr(server, "build_tools", build_tools)
+    monkeypatch.setattr(load_mcp_module('mcp_router_catalog'), "build_tools", build_tools)
     args = {"server": "vasp", "tool": "fixture_tool", "detail": "full", "refresh": True}
     first = server.chem_compute_list_tools(args)
     version = first["schema_version"]
@@ -255,7 +256,7 @@ def test_compute_discovery_refresh_invalidates_cached_tool_schema(monkeypatch) -
     assert refreshed["schema_version"] != version
     assert "second" in refreshed["tools"][0]["inputSchema"]["properties"]
     assert calls == ["vasp", "vasp"]
-    server._mcp_discovery_view.cache_clear()
+    load_mcp_module('mcp_discovery')._mcp_discovery_view.cache_clear()
 
 
 def test_mcp_rich_success_result_delivers_image_pixels_outside_structured_content(

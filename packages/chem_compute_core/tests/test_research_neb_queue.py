@@ -3,9 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 
-import _mcp_router_helpers as router_module
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.workflow_recipe_registry import VASP_NEB_LIFECYCLE_RECIPE_ID
 from chem_compute_core.workflow_envelope import NextStageHandoff, StageReceipt
 from chem_compute_vasp.modeling import (
@@ -57,7 +56,7 @@ def test_neb_queue_restarts_from_real_review_without_replaying_same_token(
     calls = []
 
     def fresh_server():
-        monkeypatch.setattr(router_module, "_CHEM_MCP_SERVER", None)
+
         server = load_chem_mcp_server()
         invoke = server.invoke_mcp_tool
 
@@ -79,7 +78,7 @@ def test_neb_queue_restarts_from_real_review_without_replaying_same_token(
                 "prepare_stages": {"readback_verified": True, "input_identity": identity},
             }}
 
-        monkeypatch.setattr(server, "invoke_mcp_tool", observed)
+        monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", observed)
         return server, invoke
 
     server, _ = fresh_server()

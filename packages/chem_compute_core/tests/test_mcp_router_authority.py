@@ -10,7 +10,7 @@ from _mcp_router_cases import (
     _RouterTaskAuthorityFixture,
 )
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import _router_authority_context, load_chem_mcp_server
+from _mcp_router_helpers import _router_authority_context, load_chem_mcp_server, load_mcp_module
 
 
 def test_compute_router_authority_readback_requires_lifecycle_writer_before_handler(
@@ -28,7 +28,7 @@ def test_compute_router_authority_readback_requires_lifecycle_writer_before_hand
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     try:
         payload = mcp_server.chem_compute_call_tool(
             {
@@ -77,7 +77,7 @@ def test_compute_router_authority_readback_fail_closed(monkeypatch, failure: str
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     try:
         payload = mcp_server.chem_compute_call_tool(
             {
@@ -107,7 +107,7 @@ def test_compute_router_authority_readback_requires_configured_resolver(monkeypa
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     payload = mcp_server.chem_compute_call_tool(
         {
             "server": "remote-cluster",
@@ -133,7 +133,7 @@ def test_compute_router_uses_real_persistent_composite_authority(monkeypatch) ->
         input_schema=mcp_server.passthrough_object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
     mcp_server.configure_task_authority_resolver(resolver)
     try:
@@ -164,7 +164,7 @@ def test_compute_router_blocks_execution_without_lifecycle_write_authority(monke
         input_schema=mcp_server.passthrough_object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
     mcp_server.configure_task_authority_resolver(resolver)
     try:
@@ -207,7 +207,7 @@ def test_compute_router_blocks_real_persistent_composite_authority_drift(monkeyp
         input_schema=mcp_server.object_schema(properties={}),
         handler=lambda arguments: calls.append(arguments) or {"status": "ok"},
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
     mcp_server.configure_task_authority_resolver(resolver)
     try:
@@ -437,7 +437,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
         monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
         mcp_server.configure_decision_authority_resolver(None)
         mcp_server.configure_task_authority_resolver(None)
-        mcp_server._configure_persistent_authority_from_environment()
+        load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
         rebuilt_decisions = execution_authority.configured_decision_authority_resolver()
         resolver = execution_authority.configured_task_authority_resolver()
         assert rebuilt_decisions is not None
@@ -561,7 +561,7 @@ def test_compute_router_reads_real_sqlite_authority_after_resolver_rebuild(
             input_schema=mcp_server.object_schema(properties={}),
             handler=handler,
         )
-        monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+        monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
         accepted = mcp_server.chem_compute_call_tool(
             {
                 "server": "remote-cluster",
@@ -915,7 +915,7 @@ def test_router_authority_to_bytes_to_parser_qualification_chain(monkeypatch) ->
             }
         ),
     )
-    monkeypatch.setattr(mcp_server, "build_tools", lambda server: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda server: {tool.name: tool})
     mcp_server.configure_decision_authority_resolver(resolver.decision_resolver)
     mcp_server.configure_task_authority_resolver(resolver)
     try:

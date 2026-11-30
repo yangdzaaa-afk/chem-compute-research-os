@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-import _mcp_router_helpers as router_module
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.workflow_recipe_registry import (
     VASP_STRUCTURE_SCREENING_RECIPE_ID,
     RecipeParameterSource,
@@ -31,7 +30,7 @@ from chem_compute_vasp.modeling import (
 
 
 def _fresh_server(monkeypatch):
-    monkeypatch.setattr(router_module, "_CHEM_MCP_SERVER", None)
+
     return load_chem_mcp_server()
 
 
@@ -106,7 +105,7 @@ def _observe_tool_calls(server, monkeypatch, calls):
             calls.append((requested_tool, dict(arguments), result))
         return result
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", observed)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "invoke_mcp_tool", observed)
 
 
 def test_queue_recipe_preview_does_not_create_queue_or_dispatch_adapters(

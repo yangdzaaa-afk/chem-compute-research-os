@@ -2,13 +2,12 @@
 
 import hashlib
 
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_mcp_module
 
 XYZ = "2\nObserved\nH 0 0 0\nH 0 0 0.74\n"
 
 
 def test_gaussian_snapshot_carries_geometry_and_original_log_hash(tmp_path, monkeypatch):
-    server = load_chem_mcp_server()
     path = tmp_path / "hydrogen.log"
     path.write_text("original log")
 
@@ -16,8 +15,8 @@ def test_gaussian_snapshot_carries_geometry_and_original_log_hash(tmp_path, monk
         assert kwargs["arguments"]["use_cclib"] is True
         return {"result": {"status": "ok", "parsed": {"cclib": {"geometry_xyz": XYZ}}}}
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", parse)
-    result = server._project_facade_gaussian_parse_snapshot(
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "lifecycle_delegate_tool", parse)
+    result = load_mcp_module('mcp_project_analysis_ports')._project_facade_gaussian_parse_snapshot(
         path, parser_tool="gaussian_parse_log_summary"
     )
     binding = result["output_binding"]
@@ -30,13 +29,12 @@ def test_gaussian_snapshot_carries_geometry_and_original_log_hash(tmp_path, monk
 
 
 def test_vasp_geometry_comes_from_collected_snapshot_not_leftovers(tmp_path, monkeypatch):
-    server = load_chem_mcp_server()
     contcar = tmp_path / "CONTCAR"
     contcar.write_text("Si\n1\n1 0 0\n0 1 0\n0 0 1\nSi\n1\nDirect\n0 0 0\n")
     outcar = tmp_path / "OUTCAR"
     outcar.write_text("collected")
     monkeypatch.setattr(
-        server, "_project_facade_vasp_parse_snapshot", lambda *a, **k: {"status": "ok"}
+        load_mcp_module('mcp_vasp_parse'), "_project_facade_vasp_parse_snapshot", lambda *a, **k: {"status": "ok"}
     )
     options = dict(
         project_root=tmp_path,
@@ -46,9 +44,9 @@ def test_vasp_geometry_comes_from_collected_snapshot_not_leftovers(tmp_path, mon
         backend="local",
         execute_requested=False,
     )
-    local = server._project_facade_vasp_parse_local_outputs({}, **options)
+    local = load_mcp_module('mcp_project_analysis_ports')._project_facade_vasp_parse_local_outputs({}, **options)
     assert local["visualization_structures"][0]["data"] == contcar.read_text()
-    collected = server._project_facade_vasp_parse_local_outputs(
+    collected = load_mcp_module('mcp_project_analysis_ports')._project_facade_vasp_parse_local_outputs(
         {},
         collection={
             "collection_status": "completed",

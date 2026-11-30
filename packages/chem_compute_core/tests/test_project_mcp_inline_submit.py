@@ -4,6 +4,7 @@ import hashlib
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from test_daily_project_flow import project as project
 
 POSCAR = "H\n1\n4 0 0\n0 4 0\n0 0 4\nH\n1\nDirect\n0 0 0\n"
@@ -117,7 +118,10 @@ def test_vasp_inline_prepare_submit(project, monkeypatch, case):
             return {"status": "blocked", "blockers": ["prepared_input_identity_changed:POSCAR"]}
         return {**plan, "status": "submitted", "job_id": "123", "submission_performed": True}
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", run_daily)
     monkeypatch.setattr(vasp, "vasp_potcar_verify_order", lambda _: {
         "status": "ok", "potcar_sha256": "c" * 64, "potcar_byte_size": 16,

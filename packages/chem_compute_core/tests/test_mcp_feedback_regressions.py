@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import import_vasp_server, write_minimal_vasp_input_set
 from chem_compute_vasp.text_output import stream_outcar_summary, stream_vasprun_summary
 
@@ -55,7 +56,7 @@ def test_mcp007_target_version_does_not_block_annotated_preview(tmp_path: Path):
 
 def test_mcp013_facade_keeps_poscar_constraints_in_verified_snapshot(tmp_path: Path):
     import_vasp_server()
-    server = importlib.import_module("chem_mcp_server")
+    _server = importlib.import_module("chem_mcp_server")
     (tmp_path / "POSCAR").write_text(
         "fixed slab\n1\n10 0 0\n0 10 0\n0 0 20\nAg\n16\nSelective dynamics\nDirect\n"
         + "0 0 0 F F F\n" * 8 + "0 0 0 T T T\n" * 8
@@ -66,7 +67,7 @@ def test_mcp013_facade_keeps_poscar_constraints_in_verified_snapshot(tmp_path: P
         + "0 0 0 0.148719 0 0\n" * 8 + "0 0 0 0.005527 0 0\n" * 8
         + " ----\n reached required accuracy\n General timing and accounting informations\n"
     )
-    result = server._project_facade_vasp_parse_local_outputs(
+    result = load_mcp_module('mcp_project_analysis_ports')._project_facade_vasp_parse_local_outputs(
         {"analysis_kind": "convergence", "task_family": "relax"}, project_root=tmp_path,
         task_id="slab", workdir=tmp_path, output_dir=tmp_path, backend="local",
         execute_requested=True,
@@ -230,7 +231,9 @@ def test_mcp014_collect_publishes_requested_manifest_without_clobber(project, mo
             "local_sha256": digest, "remote_sha256": digest,
         }], "blockers": []}}
 
-    monkeypatch.setattr(server, "_project_facade_collect_vasp_read_only_outputs", collect)
+    monkeypatch.setattr(load_mcp_module('mcp_project_collection'), "_project_facade_collect_vasp_read_only_outputs", collect)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_collect_vasp_read_only_outputs", collect)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_collect_vasp_read_only_outputs", collect)
     manifest = local / "manifest.json"
     values = {**args, "artifact_names": ["OUTCAR"], "local_dir": str(local),
               "manifest_path": str(manifest), "execute": True}
@@ -249,7 +252,7 @@ def test_mcp003_native_zero_exit_does_not_accept_wrong_mesh(tmp_path, monkeypatc
     import_vasp_server()
     server = importlib.import_module("chem_mcp_server")
     (tmp_path / "KPOINTS").write_text("Gamma\n0\nGamma\n1 1 1\n0 0 0\n")
-    monkeypatch.setattr(server, "run_backend_command_with_input", lambda **k: {
+    monkeypatch.setattr(load_mcp_module("mcp_vaspkit_tools"), "run_backend_command_with_input", lambda **k: {
         "status": "completed", "exit_code": 0,
     })
     values = {"backend": "local-wrapper", "workdir": str(tmp_path),

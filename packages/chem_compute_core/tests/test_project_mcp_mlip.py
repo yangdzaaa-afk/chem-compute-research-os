@@ -5,6 +5,7 @@ import sys
 from typing import Any
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
@@ -16,11 +17,10 @@ from _mcp_test_helpers import (
 
 def test_project_local_submit_uses_single_structure_tool_without_remote_manifest(monkeypatch):
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server as server
 
     calls = []
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", lambda **kwargs: calls.append(kwargs) or {"status": "ok"})
-    result = server._project_facade_engine_call(engine="ml", action="submit", arguments={
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", lambda **kwargs: calls.append(kwargs) or {"status": "ok"})
+    result = load_mcp_module('mcp_project_adapters')._project_facade_engine_call(engine="ml", action="submit", arguments={
         "engine": "ml", "backend": "local", "project_root": "/fixture/project", "execute": True,
         "parameters": {"operation": "relax_short", "structure": "/fixture/project/input.xyz",
                        "output": "/fixture/project/optimized.extxyz", "charge": 0,
@@ -35,13 +35,12 @@ def test_project_local_submit_uses_single_structure_tool_without_remote_manifest
 
 def test_local_project_projection_reports_execution_and_completed_task_stage(tmp_path):
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    import chem_mcp_server as server
     from chem_compute_ops.project_task_store import _observed_task_stage
 
     local = {"status": "ok", "execution_site": "local", "source_mode": "real.local",
              "execution_performed": True, "process_started": True, "execution_completed": True,
              "output_parsed": True, "integrity_passed": True, "input_sha256": "a" * 64}
-    result = server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="submit", project_root=tmp_path, task_id="local", engine="ml", workdir=tmp_path,
         backend="local", delegated={"status": "ok", "result": local},
         execution_allowed=True, execute_requested=True,
@@ -51,7 +50,7 @@ def test_local_project_projection_reports_execution_and_completed_task_stage(tmp
     assert result["source_mode"] == "real.local"
     assert _observed_task_stage({"context": {"engine": "ml"}, "action": "submit", "status": "ok"}, result) == "completed"
     local.update(execution_performed=False, execution_completed=False, source_mode="preview")
-    preview = server._project_facade_projection(
+    preview = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="submit", project_root=tmp_path, task_id="local", engine="ml", workdir=tmp_path,
         backend="local", delegated={"status": "preview", "result": local},
         execution_allowed=True, execute_requested=False,
@@ -234,7 +233,8 @@ def test_generic_remote_mutations_require_authorization(monkeypatch: Any) -> Non
         calls.append(kwargs)
         return {"status": "completed", "stdout": "should-not-run"}
 
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(load_mcp_module('mcp_execution_ports'), "run_process", fake_run_process)
+    monkeypatch.setattr(load_mcp_module('mcp_remote_operations'), "run_process", fake_run_process)
 
     shell_payload = chem_mcp_server.remote_run_shell(
         {
@@ -330,7 +330,7 @@ def test_mlip_router_assist_allows_bounded_score_without_ticket(monkeypatch: Any
         return {"status": "completed", "stdout": '{"energy": -1.0}\n'}
 
     monkeypatch.setattr(mlip, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(chem_mcp_server, "load_server_module", lambda _server: mlip)
+    monkeypatch.setattr(load_mcp_module('mcp_loader'), "load_server_module", lambda _server: mlip)
 
     payload = chem_mcp_server.chem_compute_call_tool(
         {
@@ -367,7 +367,7 @@ def test_mlip_router_assist_allows_bounded_short_relax_without_ticket(
         }
 
     monkeypatch.setattr(mlip, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(chem_mcp_server, "load_server_module", lambda _server: mlip)
+    monkeypatch.setattr(load_mcp_module('mcp_loader'), "load_server_module", lambda _server: mlip)
 
     payload = chem_mcp_server.chem_compute_call_tool(
         {

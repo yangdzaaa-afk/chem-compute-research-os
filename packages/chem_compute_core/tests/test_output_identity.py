@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 
 pytest_plugins = ["test_daily_project_flow"]
 
@@ -163,11 +164,11 @@ def test_outputs_and_analysis_identity_restore_in_a_fresh_process(project):
 def test_collection_persists_hashes_without_fabricating_a_parser_result(project):
     from project_tasks import latest_task, save_task_event
 
-    server, args, _ = project
+    _server, args, _ = project
     root = Path(args["project_root"])
     path = root / "output.log"
     path.write_text("collected")
-    result = server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="collect",
         project_root=root,
         task_id=args["task_id"],
@@ -213,14 +214,14 @@ def test_local_gaussian_result_exposes_exact_hash_without_claiming_job_provenanc
 
 
 def test_vasp_remote_parser_cannot_read_uncollected_directory_leftovers(project):
-    server, args, _ = project
+    _server, args, _ = project
     root = Path(args["project_root"])
     output = root / "outputs"
     output.mkdir()
     outcar = output / "OUTCAR"
     outcar.write_text("free  energy   TOTEN  =      -10.25 eV\n")
     (output / "OSZICAR").write_text(" 1 F= -.999999E+04 E0= -.999999E+04 d E = .0\n")
-    result = server._project_facade_vasp_parse_local_outputs(
+    result = load_mcp_module('mcp_project_analysis_ports')._project_facade_vasp_parse_local_outputs(
         args,
         project_root=root,
         task_id=args["task_id"],
@@ -237,7 +238,7 @@ def test_vasp_remote_parser_cannot_read_uncollected_directory_leftovers(project)
 
 
 def test_gaussian_discards_parsed_values_if_source_changes(project, monkeypatch):
-    server, args, _ = project
+    _server, args, _ = project
     path = Path(args["project_root"]) / "result.log"
     path.write_text("before")
 
@@ -246,8 +247,8 @@ def test_gaussian_discards_parsed_values_if_source_changes(project, monkeypatch)
         path.write_text("after")
         return {"status": "ok", "result": {"last_scf_energy_hartree": -1}}
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", parse)
-    result = server._project_facade_gaussian_parse_snapshot(
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "lifecycle_delegate_tool", parse)
+    result = load_mcp_module('mcp_project_analysis_ports')._project_facade_gaussian_parse_snapshot(
         path, parser_tool="gaussian_parse_log_summary"
     )
     assert result["status"] == "blocked"
@@ -257,17 +258,17 @@ def test_gaussian_discards_parsed_values_if_source_changes(project, monkeypatch)
 
 
 def test_md_hash_mismatch_cannot_retain_engine_numeric_result(project):
-    server, args, _ = project
+    _server, args, _ = project
     path = Path(args["project_root"]) / "energy.xvg"
     path.write_text('@ xaxis label "Time (ps)"\n@ yaxis label "Energy (kJ/mol)"\n0 -10\n1 -11\n')
     collection = manifest(path)
-    accepted = server._project_facade_gromacs_plot_result({"energy": -11}, collection=collection)
+    accepted = load_mcp_module('mcp_project_analysis')._project_facade_gromacs_plot_result({"energy": -11}, collection=collection)
     assert (
         accepted["output_identity"][path.name]["sha256"]
         == hashlib.sha256(path.read_bytes()).hexdigest()
     )
     path.write_text("changed")
-    rejected = server._project_facade_gromacs_plot_result({"energy": -11}, collection=collection)
+    rejected = load_mcp_module('mcp_project_analysis')._project_facade_gromacs_plot_result({"energy": -11}, collection=collection)
     assert rejected == {"output_binding_error": "output_manifest_hash_mismatch"}
 
 

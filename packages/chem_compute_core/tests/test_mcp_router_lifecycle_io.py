@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from _mcp_router_cases import router_project_identity as router_project_identity
 from _mcp_router_cases import write_router_authorization_ticket
-from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module, router_stub_result
 from _mcp_test_helpers import write_completed_vasp_task
 
 
@@ -51,7 +51,7 @@ def test_compute_router_real_run_collect_failed_target_does_not_mark_transfer(
             )
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_vasp_collect)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fail_vasp_collect)
 
     collect = mcp_server.chem_compute_real_run_collect(
         {
@@ -93,7 +93,7 @@ def test_compute_router_real_run_preview_failed_target_does_not_mark_preview(
             )
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", fail_gaussian_preview)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", fail_gaussian_preview)
 
     log_path = tmp_path / "gaussian.log"
     log_path.write_text("partial gaussian log\n", encoding="utf-8")
@@ -128,7 +128,7 @@ def test_compute_router_real_run_preview_without_ticket_delegates_read_only_log_
             {"status": "ok", "lines": ["SCF Done: fixture"]},
         )
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_preview_delegation)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", track_preview_delegation)
 
     preview = mcp_server.chem_compute_real_run_preview(
         {"engine": "gaussian", "path": "/scratch/gaussian/run-1/job.log", "execute": True}
@@ -154,7 +154,7 @@ def test_compute_router_real_run_cancel_without_ticket_does_not_delegate(
         delegated_tools.append(arguments.get("tool"))
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_cancel_delegation)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", track_cancel_delegation)
 
     cancel = mcp_server.chem_compute_real_run_cancel(
         {"engine": "gaussian", "job_id": "12345", "execute": True}
@@ -180,7 +180,7 @@ def test_compute_router_real_run_qualify_without_result_evidence_does_not_delega
         delegated_tools.append(arguments.get("tool"))
         return original_call_tool(arguments)
 
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", track_qualify_delegation)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "chem_compute_call_tool", track_qualify_delegation)
 
     qualify = mcp_server.chem_compute_real_run_qualify(
         {"engine": "gaussian", "task_family": "opt", "execute": True}
@@ -461,7 +461,7 @@ def test_compute_router_vasp_collect_execute_defaults_to_transfer(
             {"status": "ok"},
         )
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", collect_target)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", collect_target)
 
     result = mcp_server.chem_compute_real_run_collect(
         {
@@ -493,7 +493,7 @@ def test_compute_router_real_run_collect_explicit_preview_skips_target_and_execu
             {"status": "ok"},
         )
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", collect_target)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", collect_target)
     remote_workdir = "/scratch/project/collect-target"
     local_dir = tmp_path / "collected"
 
@@ -540,7 +540,7 @@ def test_compute_router_real_run_collect_explicit_dry_run_skips_remote_authoriza
     mcp_server = load_chem_mcp_server()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_collect'),
         "validate_remote_authorization",
         lambda arguments, *, action: {
             "status": "BLOCK",
@@ -548,7 +548,7 @@ def test_compute_router_real_run_collect_explicit_dry_run_skips_remote_authoriza
         },
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_collect'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("explicit dry-run must not delegate a transfer"),
     )
@@ -611,7 +611,7 @@ def test_compute_router_project_collect_explicit_dry_run_skips_project_lease(
         delegated.append(arguments)
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "chem_compute_real_run_collect", fake_collect)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -648,7 +648,7 @@ def test_compute_router_project_collect_authenticated_source_requirement_blocks_
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("authenticated project collection must stop before delegate"),
     )

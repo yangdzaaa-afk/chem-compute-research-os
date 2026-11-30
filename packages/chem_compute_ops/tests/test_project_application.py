@@ -537,7 +537,9 @@ def test_mcp_native_submit_reuses_service_without_creating_codex_worker(applicat
             stdout = "\n".join(f"__CHEM_INPUT__\t{name}\t{item['bytes']}\t{item['sha256']}" for name, item in identity.items())
         return {"status": "completed", "exit_code": 0, "stdout": stdout, "stderr": ""}
 
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", executor)
+    import mcp_project_adapters
+
+    monkeypatch.setattr(mcp_project_adapters, "run_remote_process", executor)
     monkeypatch.setattr(project_background, "register_submission_monitor",
         lambda *args, **kwargs: pytest.fail("native workbench task must not create a Codex worker"))
     submitted = chem_mcp_server.chem_compute_project_submit({"project_root": str(root), "task_id": "water", "execute": True})

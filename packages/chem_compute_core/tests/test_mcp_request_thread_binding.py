@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import anyio
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from mcp.client.stdio import stdio_client
 
 from mcp import ClientSession, StdioServerParameters
@@ -25,10 +25,9 @@ class _RequestApp:
 
 
 def test_sdk_binding_uses_host_request_metadata():
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread.host"})
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app, "chem_compute_background_monitor", {}
     )
 
@@ -37,9 +36,8 @@ def test_sdk_binding_uses_host_request_metadata():
 
 
 def test_sdk_binding_reads_nested_meta_alias_and_context_thread_attribute():
-    server = load_chem_mcp_server()
     nested = _RequestApp({"_meta": {"thread_id": "thread.nested"}})
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         nested, "chem_compute_background_monitor", {}
     )
     assert thread_id == "thread.nested"
@@ -48,7 +46,7 @@ def test_sdk_binding_reads_nested_meta_alias_and_context_thread_attribute():
     direct = SimpleNamespace(
         request_context=SimpleNamespace(meta=None, codex_thread_id="thread.attr")
     )
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         direct, "chem_compute_background_monitor", {}
     )
     assert thread_id == "thread.attr"
@@ -56,10 +54,9 @@ def test_sdk_binding_reads_nested_meta_alias_and_context_thread_attribute():
 
 
 def test_sdk_binding_rejects_explicit_thread_conflicting_with_host():
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread.host"})
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app,
         "chem_compute_project_submit",
         {"codex_thread_id": "thread.other"},
@@ -71,7 +68,6 @@ def test_sdk_binding_rejects_explicit_thread_conflicting_with_host():
 
 
 def test_sdk_binding_rejects_conflicting_identifiers_across_request_metadata_sources():
-    server = load_chem_mcp_server()
     app = SimpleNamespace(
         request_context=SimpleNamespace(
             meta={"codex_thread_id": "thread.host"},
@@ -81,7 +77,7 @@ def test_sdk_binding_rejects_conflicting_identifiers_across_request_metadata_sou
         )
     )
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app, "chem_compute_background_monitor", {}
     )
 
@@ -92,7 +88,6 @@ def test_sdk_binding_rejects_conflicting_identifiers_across_request_metadata_sou
 
 
 def test_sdk_binding_accepts_same_identifier_repeated_across_metadata_sources():
-    server = load_chem_mcp_server()
     app = SimpleNamespace(
         request_context=SimpleNamespace(
             meta={"codex_thread_id": "thread.host"},
@@ -102,7 +97,7 @@ def test_sdk_binding_accepts_same_identifier_repeated_across_metadata_sources():
         )
     )
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app, "chem_compute_background_monitor", {}
     )
 
@@ -111,10 +106,9 @@ def test_sdk_binding_accepts_same_identifier_repeated_across_metadata_sources():
 
 
 def test_sdk_binding_does_not_trust_explicit_thread_without_host_context():
-    server = load_chem_mcp_server()
     app = _RequestApp(missing=True)
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app,
         "chem_compute_background_monitor",
         {"codex_thread_id": "thread.argument"},
@@ -125,20 +119,18 @@ def test_sdk_binding_does_not_trust_explicit_thread_without_host_context():
 
 
 def test_sdk_binding_rejects_invalid_host_thread_identifier():
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread with spaces"})
 
     with pytest.raises(ValueError, match="request_context_thread_id_invalid"):
-        server._sdk_request_thread_binding(
+        load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
             app, "chem_compute_background_monitor", {}
         )
 
 
 def test_sdk_binding_ignores_empty_compatibility_metadata_alias():
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread.host", "thread_id": ""})
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app, "chem_compute_background_monitor", {}
     )
 
@@ -147,11 +139,10 @@ def test_sdk_binding_ignores_empty_compatibility_metadata_alias():
 
 
 def test_sdk_binding_missing_context_blocks_process_environment_fallback(monkeypatch):
-    server = load_chem_mcp_server()
     monkeypatch.setenv("CODEX_THREAD_ID", "thread.shared-process")
     app = _RequestApp(missing=True)
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app, "chem_compute_background_monitor", {}
     )
 
@@ -160,11 +151,10 @@ def test_sdk_binding_missing_context_blocks_process_environment_fallback(monkeyp
 
 
 def test_sdk_binding_does_not_inject_into_unrelated_tools(monkeypatch):
-    server = load_chem_mcp_server()
     monkeypatch.setenv("CODEX_THREAD_ID", "thread.shared-process")
     app = _RequestApp({"codex_thread_id": "thread.host"})
 
-    thread_id, error = server._sdk_request_thread_binding(
+    thread_id, error = load_mcp_module('mcp_sdk_requests')._sdk_request_thread_binding(
         app, "chem_compute_project_status", {}
     )
 
@@ -191,7 +181,6 @@ def test_direct_slurm_submit_tools_expose_scoped_monitor_options():
 
 
 def test_direct_submit_sdk_call_registers_only_returned_job_ids(monkeypatch, tmp_path):
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread.direct"})
     captured = {}
     registered = []
@@ -212,7 +201,7 @@ def test_direct_submit_sdk_call_registers_only_returned_job_ids(monkeypatch, tmp
 
     import project_background
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     monkeypatch.setattr(
         project_background,
         "register_submission_monitor",
@@ -220,7 +209,7 @@ def test_direct_submit_sdk_call_registers_only_returned_job_ids(monkeypatch, tmp
         or {"status": "registered", "monitor_id": "monitor.direct"},
     )
     response = anyio.run(
-        server._handle_sdk_call_tool,
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool,
         app,
         "remote-cluster",
         {"remote_submit_gaussian_slurm": SimpleNamespace(input_schema={})},
@@ -237,7 +226,6 @@ def test_direct_submit_sdk_call_registers_only_returned_job_ids(monkeypatch, tmp
 
 
 def test_nested_call_tool_direct_submit_registers_exact_batch_ids(monkeypatch, tmp_path):
-    server = load_chem_mcp_server()
     app = _RequestApp({"thread_id": "thread.nested-submit"})
     registered = []
 
@@ -260,7 +248,7 @@ def test_nested_call_tool_direct_submit_registers_exact_batch_ids(monkeypatch, t
 
     import project_background
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     monkeypatch.setattr(
         project_background,
         "register_submission_monitor",
@@ -268,7 +256,7 @@ def test_nested_call_tool_direct_submit_registers_exact_batch_ids(monkeypatch, t
         or {"status": "registered", "monitor_id": "monitor.nested"},
     )
     response = anyio.run(
-        server._handle_sdk_call_tool,
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool,
         app,
         "compute",
         {"chem_compute_call_tool": SimpleNamespace(input_schema={})},
@@ -293,7 +281,6 @@ def test_nested_call_tool_direct_submit_registers_exact_batch_ids(monkeypatch, t
 def test_direct_submit_without_host_context_ignores_argument_and_environment_thread(
     monkeypatch, tmp_path
 ):
-    server = load_chem_mcp_server()
     app = _RequestApp(missing=True)
     registered = []
 
@@ -307,7 +294,7 @@ def test_direct_submit_without_host_context_ignores_argument_and_environment_thr
     import project_background
 
     monkeypatch.setenv("CODEX_THREAD_ID", "thread.environment")
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     monkeypatch.setattr(
         project_background,
         "register_submission_monitor",
@@ -315,7 +302,7 @@ def test_direct_submit_without_host_context_ignores_argument_and_environment_thr
         or {"status": "registered"},
     )
     anyio.run(
-        server._handle_sdk_call_tool,
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool,
         app,
         "remote-cluster",
         {"remote_submit_gaussian_slurm": SimpleNamespace(input_schema={})},
@@ -331,7 +318,6 @@ def test_direct_submit_without_host_context_ignores_argument_and_environment_thr
 
 
 def test_sdk_handler_injects_metadata_before_invocation(monkeypatch):
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread.host"})
     captured = {}
 
@@ -348,9 +334,9 @@ def test_sdk_handler_injects_metadata_before_invocation(monkeypatch):
             "payload": {"status": "ok"},
         }
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     anyio.run(
-        server._handle_sdk_call_tool,
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool,
         app,
         "compute",
         {"chem_compute_background_monitor": SimpleNamespace(input_schema={})},
@@ -362,7 +348,6 @@ def test_sdk_handler_injects_metadata_before_invocation(monkeypatch):
 
 
 def test_sdk_monitor_update_does_not_inject_a_new_recipient(monkeypatch):
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread.new"})
     captured = {}
 
@@ -370,9 +355,9 @@ def test_sdk_monitor_update_does_not_inject_a_new_recipient(monkeypatch):
         captured.update(arguments)
         return {"call_status": "ok", "result_status": "ok", "payload": {"status": "updated"}}
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     anyio.run(
-        server._handle_sdk_call_tool, app, "compute",
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool, app, "compute",
         {"chem_compute_background_monitor": SimpleNamespace(input_schema={})},
         "chem_compute_background_monitor",
         {"action": "update", "monitor_id": "one", "notification_profile": "quiet_end"},
@@ -382,7 +367,6 @@ def test_sdk_monitor_update_does_not_inject_a_new_recipient(monkeypatch):
 
 
 def test_sdk_handler_propagates_metadata_through_compute_router(monkeypatch):
-    server = load_chem_mcp_server()
     app = _RequestApp({"codex_thread_id": "thread.host"})
     captured = {}
 
@@ -394,9 +378,9 @@ def test_sdk_handler_propagates_metadata_through_compute_router(monkeypatch):
             "payload": {"status": "ok"},
         }
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     anyio.run(
-        server._handle_sdk_call_tool,
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool,
         app,
         "compute",
         {"chem_compute_call_tool": SimpleNamespace(input_schema={})},
@@ -423,7 +407,7 @@ from types import SimpleNamespace
 repo_root = Path({str(repo_root)!r})
 sys.path[:0] = [str(repo_root / "tools" / "mcp"), *(str(path) for path in (repo_root / "packages").glob("*/src"))]
 
-import chem_mcp_server as chem
+import mcp_sdk_requests as chem
 from mcp import types
 from mcp.server import InitializationOptions, NotificationOptions, Server
 from mcp.server.stdio import stdio_server

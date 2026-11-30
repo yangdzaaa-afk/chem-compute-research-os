@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from test_ml_collected_feedback_mcp import _mutate_task
@@ -407,7 +407,6 @@ def test_readonly_without_research_admission_queue_mutation_or_process(
     tmp_path, round_evaluation, monkeypatch
 ):
     arguments, _, _ = _arguments(tmp_path, round_evaluation)
-    server = load_chem_mcp_server()
     from servers import ml_train
 
     from chem_compute_core import SqliteQueueConsumer
@@ -415,7 +414,8 @@ def test_readonly_without_research_admission_queue_mutation_or_process(
     def fail(*a, **kw):
         pytest.fail("unexpected research admission, queue mutation or process")
 
-    monkeypatch.setattr(server, "_ensure_controlled_authority", fail)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", fail)
+    monkeypatch.setattr(load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", fail)
     monkeypatch.setattr(ml_train, "run_process", fail)
     for name in ("enqueue_task", "mark_dispatched", "mark_completed", "claim_task"):
         if hasattr(SqliteQueueConsumer, name):

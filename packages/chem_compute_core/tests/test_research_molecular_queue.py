@@ -3,9 +3,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-import _mcp_router_helpers as router_module
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.workflow_recipe_registry import (
     GAUSSIAN_LIFECYCLE_RECIPE_ID,
     MD_GROMACS_LIFECYCLE_RECIPE_ID,
@@ -54,7 +53,7 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
     artifacts = {}
 
     def fresh_server():
-        monkeypatch.setattr(router_module, "_CHEM_MCP_SERVER", None)
+
         server = load_chem_mcp_server()
 
         def observed(group, tool, tools, arguments, **kwargs):
@@ -101,7 +100,7 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
                 pytest.fail(tool)
             return {"call_status": "ok", "payload": payload}
 
-        monkeypatch.setattr(server, "invoke_mcp_tool", observed)
+        monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", observed)
         return server
 
     arguments = {

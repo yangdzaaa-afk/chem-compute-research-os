@@ -6,7 +6,7 @@ from pathlib import Path
 
 from _mcp_router_cases import router_project_identity as router_project_identity
 from _mcp_router_cases import write_router_authorization_ticket
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 
 
 def test_compute_router_record_and_cancel_facades_preserve_boundaries(
@@ -128,7 +128,16 @@ def test_compute_router_forwards_ssh_fallback_record_and_accepts_dry_run_receipt
         captured.append(kwargs)
         return {"call_status": "ok", "result": {"status": "ok", "record_path": "receipt.jsonl"}}
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_parse'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_record'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_status'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", record_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", record_tool)
     command = "ssh yzw-cluster 'cd /scratch/project/task-1 && sbatch --nodes=1 --ntasks=60 --time=00:10:00 --test-only vasp.slurm'"
     resources = {"nodes": 1, "ntasks": 60, "walltime": "00:10:00", "mem": "64G"}
     arguments = {

@@ -59,9 +59,24 @@ def shared_project_action(action: str, arguments: JsonDict, *, executor, transfe
     native = native_application_result(action, arguments, executor=executor, transfer=transfer)
     if native is not None:
         return native
-    server = importlib.import_module("chem_mcp_server")
-    handler = getattr(server, "chem_compute_project_" + action)
-    return handler(arguments)
+    if action == "prepare":
+        from mcp_project_preparation import chem_compute_project_prepare
+
+        return chem_compute_project_prepare(arguments)
+    if action == "status":
+        from mcp_project_observation import chem_compute_project_status
+
+        return chem_compute_project_status(arguments)
+    if action == "submit":
+        from mcp_project_submission import chem_compute_project_submit
+
+        return chem_compute_project_submit(arguments)
+    if action in {"collect", "analyze"}:
+        from mcp_project_results import chem_compute_project_analyze, chem_compute_project_collect
+
+        handler = chem_compute_project_collect if action == "collect" else chem_compute_project_analyze
+        return handler(arguments)
+    raise ValueError(f"unsupported project action: {action}")
 
 
 def _thread_identity():

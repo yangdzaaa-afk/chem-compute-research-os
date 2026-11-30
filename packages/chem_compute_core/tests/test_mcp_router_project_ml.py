@@ -26,7 +26,9 @@ def test_compute_router_project_ml_prepare_normalizes_local_weight_path_and_pres
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
 
     local_result = mcp_server.chem_compute_project_prepare(
         {
@@ -70,7 +72,9 @@ def test_compute_router_project_ml_prepare_preserves_parameters_resources_and_ta
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
 
     result = mcp_server.chem_compute_project_prepare(
         {
@@ -140,7 +144,10 @@ def test_compute_router_project_ml_submit_execute_does_not_default_to_dry_run(
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
 
     result = mcp_server.chem_compute_project_submit(
         {
@@ -168,7 +175,22 @@ def test_compute_router_project_ml_remote_submit_rejects_relative_manifest_path(
     project_root.mkdir()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_preflight'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_lifecycle_submit'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_preparation'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
     )
@@ -199,7 +221,17 @@ def test_compute_router_project_ml_remote_collect_rejects_nested_relative_manife
     project_root.mkdir()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_collect'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("relative remote ML manifest must be rejected"),
     )
@@ -234,7 +266,9 @@ def test_compute_router_project_ml_remote_collect_preserves_absolute_nested_mani
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate_tool)
 
     remote_manifest = "/remote/project/batch.json"
     result = mcp_server.chem_compute_project_collect(
@@ -282,7 +316,10 @@ def test_compute_router_project_ml_submit_preserves_parameters_resources_and_tas
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
 
     result = mcp_server.chem_compute_project_submit(
         {
@@ -326,7 +363,7 @@ def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
         delegated.append(arguments)
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_submit", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_project_submission'), "chem_compute_real_run_submit", fake_submit)
 
     expected_identity = {
         "INCAR": {"sha256": "a" * 64, "bytes": 20},
@@ -380,10 +417,9 @@ def test_compute_router_project_submit_preserves_lifecycle_fields_for_engine(
 def test_project_facade_nested_resources_preserve_top_level_walltime(
     tmp_path: Path,
 ) -> None:
-    mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    composed, error = mcp_server._project_facade_compose_arguments(
+    composed, error = load_mcp_module('mcp_project_context')._project_facade_compose_arguments(
         {
             "project_root": str(project_root),
             "task_id": "walltime-task",
@@ -419,10 +455,9 @@ def test_project_facade_nested_resources_preserve_top_level_walltime(
 
 
 def test_project_facade_nested_preflight_cannot_replace_remote_root(tmp_path: Path) -> None:
-    mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
-    composed, error = mcp_server._project_facade_compose_arguments(
+    composed, error = load_mcp_module('mcp_project_context')._project_facade_compose_arguments(
         {
             "project_root": str(project_root),
             "task_id": "remote-root-task",
@@ -468,7 +503,7 @@ def test_compute_router_project_submit_preserves_expected_input_identity(
         delegated.append(arguments)
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_submit", fake_submit)
+    monkeypatch.setattr(load_mcp_module('mcp_project_submission'), "chem_compute_real_run_submit", fake_submit)
     result = mcp_server.chem_compute_project_submit(
         {
             "project_root": str(project_root),
@@ -499,7 +534,7 @@ def test_compute_router_project_collect_preserves_lifecycle_fields_for_engine(
         delegated.append(arguments)
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "chem_compute_real_run_collect", fake_collect)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -595,7 +630,10 @@ def test_compute_router_project_ml_submit_reuses_project_lease(
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
 
     result = mcp_server.chem_compute_project_submit(
         {
@@ -633,7 +671,34 @@ def test_compute_router_project_ml_submit_projects_nested_remote_execution_flag(
     project_root.mkdir()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_preflight'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: router_stub_result(
+            mcp_server,
+            kwargs,
+            {"status": "ok", "remote_execution": {"status": "completed"}},
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_lifecycle_submit'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: router_stub_result(
+            mcp_server,
+            kwargs,
+            {"status": "ok", "remote_execution": {"status": "completed"}},
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: router_stub_result(
+            mcp_server,
+            kwargs,
+            {"status": "ok", "remote_execution": {"status": "completed"}},
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_preparation'),
         "lifecycle_delegate_tool",
         lambda **kwargs: router_stub_result(
             mcp_server,
@@ -690,7 +755,9 @@ def test_compute_router_project_ml_collect_reuses_project_lease(
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate_tool)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -732,7 +799,11 @@ def test_compute_router_project_facade_routes_non_vasp_status_and_ml_collect(
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_status'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate_tool)
 
     structure_status = mcp_server.chem_compute_project_status(
         {

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 
 
@@ -59,9 +59,11 @@ def _call(tmp_path, tool, payload, *, mode="assist"):
 def test_daily_freeze_and_json_snapshot_recheck_without_authority(
     tmp_path, dataset_request, monkeypatch, mode
 ):
-    server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server, "_ensure_controlled_authority", lambda *args: pytest.fail("research gate called")
+        load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", lambda *args: pytest.fail("research gate called")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *args: pytest.fail("research gate called")
     )
     source = Path(dataset_request["source_path"])
     before = source.read_bytes()

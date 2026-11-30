@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import (
     call_mcp_tool,
     import_vasp_server,
@@ -217,7 +218,10 @@ def test_daily_router_allows_identical_retry_without_research_authority(inputs, 
 
     server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server, "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+        load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
     )
 
     def call():

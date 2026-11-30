@@ -9,7 +9,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256
 
@@ -138,9 +138,11 @@ def test_discovery_exposes_full_receipt_and_explicit_queue_without_completion_in
 def test_feedback_uses_existing_queue_without_writes_or_research_gate(
     tmp_path, feedback_arguments, monkeypatch, mode
 ):
-    server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server, "_ensure_controlled_authority", lambda *a: pytest.fail("research gate called")
+        load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate called")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate called")
     )
     monkeypatch.setattr(
         SqliteQueueConsumer, "_initialize_schema", lambda *a: pytest.fail("writer initialized")

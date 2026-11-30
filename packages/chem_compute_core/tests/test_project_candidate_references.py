@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from test_daily_project_flow import project as project
 
 POSCAR = "H\n1\n4 0 0\n0 4 0\n0 0 4\nH\n1\nDirect\n0 0 0\n"
@@ -79,7 +80,7 @@ def candidate_project(project, monkeypatch):
     def daily(values, *, plan_only=False, expected_plan=None):
         return {"status": "planned", "can_submit": True, "resources": values["resources"]}
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module("mcp_project_preparation"), "lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", daily)
     monkeypatch.setattr(vasp, "vasp_potcar_verify_order", lambda _: {
         "status": "ok", "potcar_sha256": "e" * 64, "potcar_byte_size": 16,
@@ -118,7 +119,7 @@ def test_selected_candidate_prepares_from_hash_bound_poscar(candidate_project, s
     sidecar = bundle / "candidate-source.json"
     assert not sidecar.exists()
     assert result["prepare_stages"]["candidate_source"]["sha256"] == hashlib.sha256(
-        server._project_facade_candidate_source_bytes(args["candidate_source"])
+        load_mcp_module('mcp_vasp_input_intent')._project_facade_candidate_source_bytes(args["candidate_source"])
     ).hexdigest()
     assert "candidate-source.json" not in result["prepare_stages"]["input_identity"]
     assert not (bundle.parent / "staged" / sidecar.name).exists()
@@ -149,7 +150,7 @@ def test_selected_candidate_blocks_poscar_hash_drift(candidate_project, source):
 def test_selected_candidate_requires_matching_poscar_readback(candidate_project, monkeypatch, damage):
     server, args, bundle, _ = candidate_project
     (bundle / "POSCAR").write_text(POSCAR)
-    delegate = server.lifecycle_delegate_tool
+    delegate = load_mcp_module("mcp_project_preparation").lifecycle_delegate_tool
 
     def damaged_materialization(**request):
         result = delegate(**request)
@@ -165,7 +166,9 @@ def test_selected_candidate_requires_matching_poscar_readback(candidate_project,
                         row["sha256"] = "f" * 64
         return result
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", damaged_materialization)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", damaged_materialization)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", damaged_materialization)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", damaged_materialization)
 
     result = server.chem_compute_project_prepare(args)
 
@@ -189,10 +192,10 @@ def test_real_materializer_transfers_only_runtime_inputs_and_verifies_poscar(
     if damage != "without_sidecar":
         sidecar.write_text('{"candidate_id":"candidate-1"}\n')
     (source / "notes.txt").write_text("unrelated local file\n")
-    monkeypatch.setattr(server, "validate_project_lease_scope", lambda *args, **kwargs: {
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_materialization'), "validate_project_lease_scope", lambda *args, **kwargs: {
         "status": "authorized",
     })
-    monkeypatch.setattr(server, "_prepare_authorized_stage_transfer", lambda arguments, **kwargs: (
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_materialization'), "_prepare_authorized_stage_transfer", lambda arguments, **kwargs: (
         None,
         SimpleNamespace(
             resolved_workdir=str(destination),
@@ -226,8 +229,9 @@ def test_real_materializer_transfers_only_runtime_inputs_and_verifies_poscar(
             "return_code": result.returncode, "stdout": result.stdout, "stderr": result.stderr,
         }
 
-    monkeypatch.setattr(server, "_execute_remote_transfer_put", transfer)
-    monkeypatch.setattr(server, "run_remote_process", remote)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_materialization'), "_execute_remote_transfer_put", transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_transfer_ports'), "run_remote_process", remote)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_materialization'), "run_remote_process", remote)
     arguments = {
         "backend": "remote", "target": "test-cluster",
         "local_bundle_dir": str(source), "remote_workdir": str(destination),

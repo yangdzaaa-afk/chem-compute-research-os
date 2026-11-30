@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module, router_stub_result
 
 
 @pytest.fixture(params=["assist", "reproducible"])
@@ -109,12 +109,12 @@ def retained_case(request, monkeypatch, tmp_path):
         )
         return router_stub_result(server, kwargs, payload)
 
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", forbidden)
-    monkeypatch.setattr(server, "issue_project_operation_ticket", forbidden)
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", resolve)
-    monkeypatch.setattr(server, "remote_transfer_get", transfer)
-    monkeypatch.setattr(server, "remote_checksum", checksum)
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "_project_facade_remote_lease_block", forbidden)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "issue_project_operation_ticket", forbidden)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "resolve_remote_transfer_source", resolve)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_checksum", checksum)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate)
     return case
 
 

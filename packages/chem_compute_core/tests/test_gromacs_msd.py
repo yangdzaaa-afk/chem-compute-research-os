@@ -2,7 +2,7 @@ import shlex
 import subprocess
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
     build_autonomous_research_plan,
@@ -48,7 +48,7 @@ def test_default_msd_plan_schema_and_project_handoff(goal):
     server = load_chem_mcp_server()
     schema = server.build_tools("compute")[step.tool_name].input_schema
     assert not server.validate_mcp_arguments(schema, step.arguments)
-    forwarded = server._project_facade_md_gromacs_arguments(step.arguments, operation="analyze")
+    forwarded = load_mcp_module('mcp_project_md')._project_facade_md_gromacs_arguments(step.arguments, operation="analyze")
     assert forwarded["msd_max_lag_ps"] == 0.06
     assert forwarded["msd_fit_start_ps"] == 0.01
 
@@ -174,7 +174,6 @@ def test_verified_msd_plot_preserves_points_and_method_versions(tmp_path):
     from chem_compute_md.msd_profile import GromacsMsdParameters
     from chem_compute_ops.workbench_projection import record_project_operation_result
 
-    server = load_chem_mcp_server()
     xvg = b'@ title "Mean Squared Displacement"\n@ xaxis label "Time (ps)"\n@ yaxis label "MSD (nm^2)"\n@ s0 legend "System"\n0 0\n0.01 0.0012\n0.02 0.0047\n'
     path = tmp_path / "msd.xvg"
     path.write_bytes(xvg)
@@ -197,7 +196,7 @@ def test_verified_msd_plot_preserves_points_and_method_versions(tmp_path):
     ).observation()
     previous_id = None
     for end in (0.05, 0.04):
-        data = server._project_facade_gromacs_plot_result(
+        data = load_mcp_module('mcp_project_analysis')._project_facade_gromacs_plot_result(
             {
                 "analysis_kind": "msd",
                 "selection": "System",
@@ -233,7 +232,7 @@ def test_verified_msd_plot_preserves_points_and_method_versions(tmp_path):
             assert len(view["figures"]) == 2
         previous_id = figure["figure_id"]
     path.write_bytes(xvg + b"0.03 9\n")
-    corrupt = server._project_facade_gromacs_plot_result(
+    corrupt = load_mcp_module('mcp_project_analysis')._project_facade_gromacs_plot_result(
         {"analysis_kind": "msd", "msd_parameters": msd}, collection=collection
     )
     assert "plot_data" not in corrupt
@@ -264,9 +263,33 @@ def test_failed_engine_diagnostics_survive_project_facade(monkeypatch, tmp_path)
     from _mcp_router_helpers import router_stub_result
 
     server = load_chem_mcp_server()
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_remote_lease_block", lambda *a, **kw: None)
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kw: router_stub_result(
+            server,
+            kw,
+            {
+                "status": "failed",
+                "analysis_performed": False,
+                "blockers": ["gromacs_msd_requires_stable_2025_or_newer"],
+                "analysis_result": {"analysis_kind": "msd", "gromacs_version": "2022.2"},
+                "execution": {
+                    "status": "failed",
+                    "failure_class": "nonzero_exit",
+                    "exit_code": 66,
+                    "stderr": "Requires stable GROMACS 2025+",
+                    "stdout": "CHEM_MD_MSD_VERSION 2022.2\n",
+                },
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kw: router_stub_result(
             server,
@@ -370,7 +393,7 @@ def test_private_runtime_reaches_planner_schema_facade_and_engine():
     assert not server.validate_mcp_arguments(
         server.build_tools("compute")[step.tool_name].input_schema, step.arguments
     )
-    forwarded = server._project_facade_md_gromacs_arguments(step.arguments, operation="analyze")
+    forwarded = load_mcp_module('mcp_project_md')._project_facade_md_gromacs_arguments(step.arguments, operation="analyze")
     assert forwarded["runtime_prefix"] == prefix
     result = module.md_engine_gromacs_run(forwarded)
     assert result["status"] == "planned"

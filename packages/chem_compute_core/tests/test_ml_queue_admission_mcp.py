@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.authorization import AuthorizationTicketModel
 from test_ml_ranking_mcp import _call, ranking_arguments  # noqa: F401
@@ -42,9 +42,11 @@ def admission_arguments(tmp_path, ranking_arguments, monkeypatch):  # noqa: F811
 def test_daily_admission_persists_candidate_with_enqueue_only_authority(
     tmp_path, admission_arguments, monkeypatch, mode
 ):
-    server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server, "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+        load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
     )
     admission_arguments["ranking_request"]["evaluation_request"]["input_preview"][
         "execution_mode"

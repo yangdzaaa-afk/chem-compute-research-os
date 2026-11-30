@@ -8,7 +8,7 @@ import runpy
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256
 
@@ -52,11 +52,13 @@ def test_daily_source_tool_evaluates_without_model_or_writes(
     request, _, daily = (INTERVALS if intervals else FIXTURE)["_case"](tmp_path)
     # The test fixture makes a ready preview in the same active route mode.
     daily["execution_mode"] = mode
-    server = load_chem_mcp_server()
     from servers import ml_train
 
     monkeypatch.setattr(
-        server, "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+        load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate")
     )
     monkeypatch.setattr(ml_train, "run_process", lambda **kw: pytest.fail("runner launched"))
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.iterdir()}

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_core.execution_lifecycle import (
     ExecutionActionKind,
     ExecutionAttemptRecord,
@@ -64,7 +64,7 @@ def submission_case(monkeypatch, tmp_path):
     prior_task = server.configured_task_authority_resolver()
     monkeypatch.setattr(
         __import__("mcp_authority_runtime"), "_PERSISTENT_AUTHORITY_STATUS",
-        dict(server._PERSISTENT_AUTHORITY_STATUS),
+        dict(load_mcp_module('mcp_authority_runtime')._PERSISTENT_AUTHORITY_STATUS),
     )
     monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(seed.database))
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(seed.directory))
@@ -72,7 +72,7 @@ def submission_case(monkeypatch, tmp_path):
     monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
     server.configure_decision_authority_resolver(None)
     server.configure_task_authority_resolver(None)
-    server._configure_persistent_authority_from_environment()
+    load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
 
     source = tmp_path / "materialized-input"
     source.mkdir()
@@ -119,20 +119,20 @@ def submission_case(monkeypatch, tmp_path):
     load_server_module = server.load_server_module
     vasp = load_server_module("vasp")
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_loader'),
         "load_server_module",
         lambda name: vasp if name == "vasp" else load_server_module(name),
     )
     vasp.configure_vasp_submission_service(service)
     delegated_results = []
-    delegate = server.lifecycle_delegate_tool
+    delegate = load_mcp_module("mcp_lifecycle_submit").lifecycle_delegate_tool
 
     def record_delegation(**kwargs):
         result = delegate(**kwargs)
         delegated_results.append(result)
         return result
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", record_delegation)
+    monkeypatch.setattr(load_mcp_module("mcp_lifecycle_submit"), "lifecycle_delegate_tool", record_delegation)
     case = SimpleNamespace(
         server=server,
         authority=seed.authority,
@@ -216,7 +216,7 @@ def _lifecycle_state(case, *, binding=None):
 def _assert_rejected_without_history_write(case, payload, *, binding=None):
     before = case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
     with pytest.raises(ValueError):
-        case.server._record_execution_lifecycle(
+        load_mcp_module('mcp_lifecycle_binding')._record_execution_lifecycle(
             _lifecycle_state(case, binding=binding), payload=payload
         )
     assert case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id) == before

@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 
 TOOL = "vasp_modeling_import_remote_mlip_relaxation"
@@ -203,7 +203,7 @@ def test_readonly_annotation_does_not_exempt_a_writer(tmp_path, monkeypatch, exi
         handler=writer,
         annotations={"readOnlyHint": True},
     )
-    monkeypatch.setattr(server, "build_tools", lambda name: {tool.name: tool})
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "build_tools", lambda name: {tool.name: tool})
     result = server.chem_compute_call_tool(
         {
             "server": "vasp",

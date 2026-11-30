@@ -11,7 +11,7 @@ from _mcp_router_cases import (
     _signed_collection_source_attestation_fixture,
 )
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_core.execution_mode import execution_mode_scope
 
 
@@ -67,7 +67,7 @@ def test_compute_router_real_run_collect_rejects_malformed_source_attestation(
 ) -> None:
     mcp_server = load_chem_mcp_server()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_collect'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("malformed source attestation must stop before transfer"),
     )
@@ -120,7 +120,7 @@ def test_compute_router_real_run_collect_blocks_valid_attestation_without_truste
             }
         )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_collect'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("authenticated generic collection must stop before transfer"),
     )
@@ -150,17 +150,27 @@ def test_project_collect_blocks_source_attestation_before_specialized_collection
     project_root.mkdir()
     attestation = _signed_collection_source_attestation_fixture()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("attestation must block before the lower collect facade"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_collection'),
         "_project_facade_collect_vasp_read_only_outputs",
         lambda **kwargs: pytest.fail("attestation must block before VASP read-only collection"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **kwargs: pytest.fail("attestation must block before VASP read-only collection"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **kwargs: pytest.fail("attestation must block before VASP read-only collection"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "_project_facade_engine_call",
         lambda **kwargs: pytest.fail("attestation must block before MD collection"),
     )
@@ -194,14 +204,24 @@ def test_project_collect_blocks_deeply_nested_source_attestation_before_collecti
     project_root.mkdir()
     attestation = _signed_collection_source_attestation_fixture()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail(
             "deep source attestation must block before generic collection"
         ),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_collection'),
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **kwargs: pytest.fail("deep source attestation must block before VASP collection"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **kwargs: pytest.fail("deep source attestation must block before VASP collection"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
         "_project_facade_collect_vasp_read_only_outputs",
         lambda **kwargs: pytest.fail("deep source attestation must block before VASP collection"),
     )
@@ -237,7 +257,7 @@ def test_project_collect_rejects_conflicting_nested_source_attestations(
     project_root.mkdir()
     attestation = _signed_collection_source_attestation_fixture()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail(
             "conflicting source attestations must block before collection"
@@ -325,7 +345,7 @@ def test_compute_router_project_vasp_collect_execute_does_not_default_to_dry_run
             "mutating_side_effects_executed": False,
         }
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "chem_compute_real_run_collect", fake_collect)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -367,7 +387,7 @@ def test_compute_router_project_local_collect_rejects_source_outside_project(
     outside.mkdir()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("local source outside project must be rejected"),
     )
@@ -399,7 +419,7 @@ def test_compute_router_project_local_collect_rejects_destination_outside_projec
     outside.mkdir()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("local destination outside project must be rejected"),
     )
@@ -434,7 +454,7 @@ def test_compute_router_project_remote_collect_preserves_posix_source_path(
         delegated.append(arguments)
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", fake_collect)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "chem_compute_real_run_collect", fake_collect)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -460,7 +480,7 @@ def test_compute_router_project_remote_collect_rejects_noncanonical_source_path(
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("noncanonical remote source must be rejected"),
     )
@@ -497,7 +517,7 @@ def test_compute_router_project_local_collect_rejects_source_symlink_escape(
         pytest.skip(f"directory symlinks unavailable: {exc}")
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("local source symlink escape must be rejected"),
     )
@@ -562,7 +582,7 @@ def test_project_collect_uses_verified_original_vasp_source_and_current_project_
             },
         }
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_collect", collect)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "chem_compute_real_run_collect", collect)
     result = mcp_server.chem_compute_project_collect(
         {
             "project_root": str(project_root),
@@ -619,7 +639,7 @@ def test_project_collect_rejects_verified_original_source_without_current_projec
 
     monkeypatch.setattr(__import__("mcp_project_collection"), "_project_facade_remote_lease_block", reject_lease)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("collection must stop without a current project lease"),
     )
@@ -659,10 +679,16 @@ def test_project_vasp_submission_event_binds_original_signed_collection_source(
     workdir.mkdir(parents=True)
     task_id = "task-a"
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(evidence_root))
-    monkeypatch.setattr(mcp_server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module('mcp_project_collection'), "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module('mcp_project_submission'), "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_staging'), "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(__import__("mcp_project_collection"), "_project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_submission'),
         "chem_compute_real_run_submit",
         lambda arguments: {
             "status": "submitted",
@@ -690,7 +716,7 @@ def test_project_vasp_submission_event_binds_original_signed_collection_source(
             }
         )
     assert submitted["job_id"] == "job-123"
-    task_record = mcp_server.latest_task({"project_root": str(project_root), "task_id": task_id})
+    task_record = load_mcp_module('chem_compute_ops.project_task_store').latest_task({"project_root": str(project_root), "task_id": task_id})
     assert task_record is not None
     assert task_record["job_ids"] == ["job-123"]
 
@@ -702,7 +728,7 @@ def test_project_vasp_submission_event_binds_original_signed_collection_source(
         ),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: {
             "status": "collected",
@@ -793,7 +819,7 @@ def test_project_collect_rejects_original_vasp_source_binding_drift_before_colle
         ),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_results'),
         "chem_compute_real_run_collect",
         lambda arguments: pytest.fail("mismatched signed source must block before collect"),
     )
@@ -832,7 +858,7 @@ def test_compute_router_project_analyze_authenticated_source_requirement_blocks_
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
         "_project_facade_vasp_analyze",
         lambda *args, **kwargs: pytest.fail(
             "authenticated project analysis must stop before parser/transfer delegate"

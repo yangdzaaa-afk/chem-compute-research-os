@@ -89,7 +89,7 @@ def test_compute_router_project_facade_overrides_nested_context_and_normalizes_p
         delegated.append(arguments)
         return {"status": "ok", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_preflight", fake_preflight)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "chem_compute_real_run_preflight", fake_preflight)
 
     result = mcp_server.chem_compute_project_prepare(
         {
@@ -135,7 +135,7 @@ def test_compute_router_project_gaussian_prepare_overrides_nested_context(
         delegated.append(arguments)
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_preflight", fake_preflight)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "chem_compute_real_run_preflight", fake_preflight)
 
     result = mcp_server.chem_compute_project_prepare(
         {
@@ -231,7 +231,9 @@ def test_compute_router_project_structure_prepare_uses_real_task_family_prefligh
         delegated.append(kwargs)
         return original_delegate(**kwargs)
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", capture_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", capture_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", capture_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", capture_delegate)
 
     result = mcp_server.chem_compute_project_prepare(
         {
@@ -293,7 +295,17 @@ def test_compute_router_project_structure_prepare_rejects_nested_potcar_path_out
     outside_potcar.write_text("outside", encoding="utf-8")
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_preflight'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("nested potcar path escape must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("nested potcar path escape must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_preparation'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("nested potcar path escape must be rejected"),
     )
@@ -369,7 +381,7 @@ def test_compute_router_project_remote_prepare_preserves_remote_campaign_root(
         delegated.append(arguments)
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_preflight", fake_preflight)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "chem_compute_real_run_preflight", fake_preflight)
 
     result = mcp_server.chem_compute_project_prepare(
         {
@@ -395,7 +407,7 @@ def test_compute_router_project_remote_prepare_rejects_nested_remote_path_traver
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_preparation'),
         "chem_compute_real_run_preflight",
         lambda arguments: pytest.fail("remote path traversal must be rejected"),
     )
@@ -427,7 +439,7 @@ def test_compute_router_project_remote_prepare_rejects_relative_campaign_root(
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_preparation'),
         "chem_compute_real_run_preflight",
         lambda arguments: pytest.fail("relative remote campaign root must be rejected"),
     )
@@ -540,8 +552,10 @@ def test_compute_router_project_prepare_stages_vasp_before_full_preflight(
             "target_result_status": "ok",
         }
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_preflight", fake_preflight)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "chem_compute_real_run_preflight", fake_preflight)
     monkeypatch.setattr(
         load_mcp_module("mcp_vasp_staging"), "_project_facade_remote_lease_block", lambda *args, **kwargs: None
     )
@@ -606,7 +620,6 @@ def test_vasp_materialization_reuses_matching_existing_bundle_without_overwrite(
 
 @pytest.mark.parametrize("damage", [None, "changed", "extra", "symlink"])
 def test_remote_materialization_directory_guard_checks_exact_input_tree(tmp_path: Path, damage) -> None:
-    mcp_server = load_chem_mcp_server()
     destination = tmp_path / "remote-task"
     expected = []
     for name, data in (("INCAR", b"ENCUT=400\n"), ("POSCAR", b"Si\n")):
@@ -615,7 +628,7 @@ def test_remote_materialization_directory_guard_checks_exact_input_tree(tmp_path
             "sha256": hashlib.sha256(data).hexdigest(),
             "byte_size": len(data),
         })
-    command = mcp_server._build_vasp_materialization_directory_command(str(destination), expected)
+    command = load_mcp_module('mcp_vasp_materialization')._build_vasp_materialization_directory_command(str(destination), expected)
     fresh = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
     assert fresh.returncode == 0
     (destination / "INCAR").write_bytes(b"ENCUT=400\n")
@@ -750,8 +763,10 @@ def test_compute_router_project_prepare_vasp_preview_does_not_require_generated_
         assert arguments["workdir"] == "/scratch/project/vasp-preview"
         return {"status": "planned", "side_effects_executed": False}
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
-    monkeypatch.setattr(mcp_server, "chem_compute_real_run_preflight", fake_preflight)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "chem_compute_real_run_preflight", fake_preflight)
 
     result = mcp_server.chem_compute_project_prepare(
         {
@@ -800,9 +815,11 @@ def test_compute_router_project_prepare_allows_external_poscar_source_but_not_po
             return {"call_status": "ok", "result": {"status": "ok"}}
         raise AssertionError(f"unexpected delegated tool: {server}/{tool}")
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_preparation'),
         "chem_compute_real_run_preflight",
         lambda _arguments: {"status": "planned", "blockers": []},
     )
@@ -842,8 +859,7 @@ def test_compute_router_project_prepare_allows_external_poscar_source_but_not_po
 def test_compute_router_project_facade_projects_scientific_risk_as_warning(
     tmp_path: Path,
 ) -> None:
-    mcp_server = load_chem_mcp_server()
-    result = mcp_server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="prepare",
         project_root=tmp_path,
         task_id="vasp-01",
@@ -864,8 +880,7 @@ def test_compute_router_project_facade_projects_scientific_risk_as_warning(
 def test_compute_router_project_facade_keeps_security_blocker_with_scientific_text(
     tmp_path: Path,
 ) -> None:
-    mcp_server = load_chem_mcp_server()
-    result = mcp_server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="prepare",
         project_root=tmp_path,
         task_id="vasp-01",
@@ -890,8 +905,7 @@ def test_compute_router_project_facade_keeps_security_blocker_with_scientific_te
 def test_compute_router_project_facade_filters_non_scientific_warnings(
     tmp_path: Path,
 ) -> None:
-    mcp_server = load_chem_mcp_server()
-    result = mcp_server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="prepare",
         project_root=tmp_path,
         task_id="md-warning-separation",
@@ -925,8 +939,7 @@ def test_compute_router_project_facade_filters_non_scientific_warnings(
 def test_compute_router_project_facade_planned_preview_is_allowed_when_safe(
     tmp_path: Path,
 ) -> None:
-    mcp_server = load_chem_mcp_server()
-    result = mcp_server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="submit",
         project_root=tmp_path,
         task_id="vasp-01",

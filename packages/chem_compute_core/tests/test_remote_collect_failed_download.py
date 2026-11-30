@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 
 
 def _archive(path, members):
@@ -47,11 +47,23 @@ def collector_case(request, tmp_path, monkeypatch):
         "path_scopes": [remote],
         "artifact_request": [filename],
     }
-    monkeypatch.setattr(server, "validate_remote_authorization", lambda *a, **kw: authorization)
-    monkeypatch.setattr(server, "admit_remote_mutation", lambda *a, **kw: (None, authorization))
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_archive_collection'), "validate_remote_authorization", lambda *a, **kw: authorization)
+    monkeypatch.setattr(load_mcp_module('mcp_archive_collection'), "admit_remote_mutation", lambda *a, **kw: (None, authorization))
+    monkeypatch.setattr(load_mcp_module('mcp_transfer'), "admit_remote_mutation", lambda *a, **kw: (None, authorization))
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_archive_collection'), "admit_remote_mutation", lambda *a, **kw: (None, authorization))
     monkeypatch.setattr("mcp_archive_collection.admit_remote_mutation", lambda *a, **kw: (None, authorization))
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_artifact_collection'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kw: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_transfer'),
+        "resolve_remote_transfer_source",
+        lambda target, path, **kw: {"status": "completed", "path": path},
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_archive_collection'),
         "resolve_remote_transfer_source",
         lambda target, path, **kw: {"status": "completed", "path": path},
     )
@@ -69,8 +81,10 @@ def collector_case(request, tmp_path, monkeypatch):
         assert tool == "remote-cleanup-vasp-artifact-archive", tool
         return {"status": "completed", "stdout": ""}
 
-    monkeypatch.setattr(server, "run_remote_process", run_remote)
-    monkeypatch.setattr(server, "remote_pack", lambda *a, **kw: {"status": "completed"})
+    monkeypatch.setattr(load_mcp_module('mcp_artifact_collection'), "run_remote_process", run_remote)
+    monkeypatch.setattr(load_mcp_module('mcp_transfer_ports'), "run_remote_process", run_remote)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_archive_collection'), "run_remote_process", run_remote)
+    monkeypatch.setattr(load_mcp_module('mcp_artifact_collection'), "remote_pack", lambda *a, **kw: {"status": "completed"})
     arguments = {
         "backend": "remote",
         "target": "synthetic.invalid",
@@ -112,7 +126,7 @@ def _transfer(c, monkeypatch, status, *, downloaded=None):
             "blockers": ["synthetic transfer failed"] if status != "completed" else [],
         }
 
-    monkeypatch.setattr(c["server"], "remote_transfer_get", get)
+    monkeypatch.setattr(load_mcp_module(c["handler"].__module__), "remote_transfer_get", get)
 
 
 def _assert_no_publication(c, result):

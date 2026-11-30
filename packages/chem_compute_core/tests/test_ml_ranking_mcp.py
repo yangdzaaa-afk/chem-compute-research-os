@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256
 from test_ml_training_preview_mcp import _evaluation_request, input_request  # noqa: F401
@@ -65,9 +65,11 @@ def ranking_arguments(tmp_path, input_request):  # noqa: F811 - imported pytest 
 def test_daily_ranking_and_snapshot_replay_preserve_lineage_without_writes(
     tmp_path, ranking_arguments, monkeypatch, mode
 ):
-    server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server, "_ensure_controlled_authority", lambda *a: pytest.fail("research gate called")
+        load_mcp_module('mcp_router_call'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate called")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *a: pytest.fail("research gate called")
     )
     from servers import ml_train
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 
 import pytest
-from _mcp_router_helpers import _router_authority_context, load_chem_mcp_server
+from _mcp_router_helpers import _router_authority_context, load_chem_mcp_server, load_mcp_module
 from test_ml_vasp_parser_checkpoint import _result as ml_result
 from test_vasp_submission_parser_checkpoint import _result as vasp_result
 
@@ -46,8 +46,8 @@ def test_controlled_read_only_call_ignores_inherited_context_in_strict_schema(
     def forbidden(*args, **kwargs):
         pytest.fail("read-only call attempted execution-authority readback")
 
-    monkeypatch.setattr(server, "readback_decision_authority", forbidden)
-    with server.decision_authority_scope(_router_authority_context()):
+    monkeypatch.setattr(load_mcp_module('mcp_invocation'), "readback_decision_authority", forbidden)
+    with load_mcp_module('execution_authority').decision_authority_scope(_router_authority_context()):
         result = server.invoke_mcp_tool(
             server_name,
             tool_name,
@@ -68,7 +68,7 @@ def test_controlled_read_only_call_still_rejects_explicit_unknown_context(
     server = load_chem_mcp_server()
     arguments = arguments_for(module_name, issue_name, factory)
     arguments["decision_context"] = _router_authority_context()
-    with server.decision_authority_scope(_router_authority_context()):
+    with load_mcp_module('execution_authority').decision_authority_scope(_router_authority_context()):
         result = server.invoke_mcp_tool(
             server_name,
             tool_name,
@@ -104,9 +104,9 @@ def test_controlled_execution_still_requires_context_and_authority_before_handle
         readbacks.append(value)
         return {"ok": False, "code": "decision_authority_unresolved"}
 
-    monkeypatch.setattr(server, "_ensure_controlled_authority", lambda *args: None)
-    monkeypatch.setattr(server, "readback_decision_authority", reject_readback)
-    with server.decision_authority_scope(context):
+    monkeypatch.setattr(load_mcp_module('mcp_invocation'), "_ensure_controlled_authority", lambda *args: None)
+    monkeypatch.setattr(load_mcp_module('mcp_invocation'), "readback_decision_authority", reject_readback)
+    with load_mcp_module('execution_authority').decision_authority_scope(context):
         result = server.invoke_mcp_tool(
             "remote-cluster",
             tool.name,

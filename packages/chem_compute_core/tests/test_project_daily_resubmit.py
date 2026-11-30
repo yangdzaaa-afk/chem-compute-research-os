@@ -4,6 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from test_project_task_continuation import seed
 
 pytest_plugins = ["test_daily_project_flow"]
@@ -16,7 +17,7 @@ def test_confirmed_submission_is_reused_without_dispatch_or_new_event(project, m
     args = seed(args)
     previous = latest_task(args)
     monkeypatch.setattr(
-        server, "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
+        load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
     )
     result = server.chem_compute_project_submit({**args, "execute": True})
     assert result["status"] == "already_running", result
@@ -33,7 +34,7 @@ def test_changed_submission_identity_does_not_reuse_job(project, monkeypatch, ch
     server, args, _ = project
     args = seed(args)
     monkeypatch.setattr(
-        server, "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
+        load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
     )
     if change == "local_input":
         (Path(args["workdir"]) / "POSCAR").write_text("changed geometry")
@@ -55,7 +56,7 @@ def test_uncertain_submission_stays_uncertain_without_dispatch(project, monkeypa
     server, args, _ = project
     args = seed(args, job=False)
     monkeypatch.setattr(
-        server, "_project_facade_daily_submit", lambda *a, **k: pytest.fail("uncertain dispatch")
+        load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit", lambda *a, **k: pytest.fail("uncertain dispatch")
     )
     result = server.chem_compute_project_submit({**args, "execute": True})
     assert result["status"] == "uncertain", result
@@ -76,7 +77,7 @@ def test_known_terminal_job_is_reused_with_observed_status(project, monkeypatch,
     })
     previous = latest_task(args)
     monkeypatch.setattr(
-        server, "_project_facade_daily_submit", lambda *a, **k: pytest.fail("terminal dispatch")
+        load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit", lambda *a, **k: pytest.fail("terminal dispatch")
     )
     result = server.chem_compute_project_submit({**args, "execute": True})
     assert result["status"] == terminal_status, result
@@ -156,7 +157,7 @@ def test_repeated_input_reference_checks_source_bytes(project, monkeypatch, chan
     if changed_source:
         source.write_text("changed geometry")
     monkeypatch.setattr(
-        server, "_project_facade_prepare", lambda *a, **k: pytest.fail("duplicate prepare")
+        load_mcp_module('mcp_project_submission'), "_project_facade_prepare", lambda *a, **k: pytest.fail("duplicate prepare")
     )
     result = server.chem_compute_project_submit({**args, "execute": True})
     assert result["status"] == ("blocked" if changed_source else "already_running"), result
@@ -187,7 +188,7 @@ def test_reuse_compares_effective_nested_resources(project, monkeypatch):
     assert latest_task(fresh)["context"]["resources"] == {"ntasks": 8}
     assert latest_task(args)["context"]["resources"] == {"ntasks": 8}
     monkeypatch.setattr(
-        server, "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
+        load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
     )
     assert server.chem_compute_project_submit({**args, "execute": True})["status"] == "already_running"
     changed = {key: value for key, value in args.items() if key != "submit_arguments"}
@@ -216,7 +217,7 @@ def test_prepared_inline_submit_block_preserves_new_plan_context(project):
 
 
 def test_submission_request_merge_matches_facade_nested_overrides(project):
-    server, args, _ = project
+    _server, args, _ = project
     from project_tasks import _submission_request_arguments
 
     request = {
@@ -229,7 +230,7 @@ def test_submission_request_merge_matches_facade_nested_overrides(project):
             "target": "ignored-nested-target",
         },
     }
-    composed, error = server._project_facade_compose_arguments(
+    composed, error = load_mcp_module('mcp_project_context')._project_facade_compose_arguments(
         deepcopy(request), project_root=Path(args["project_root"]), task_id=args["task_id"],
         workdir=Path(args["project_root"]) / args["task_id"], backend="remote",
         nested_key="submit_arguments",
@@ -258,7 +259,7 @@ def test_task_reference_rechecks_generated_gaussian_bundle(project, monkeypatch)
         "prepare_stages": {"readback_verified": True, "local_bundle_dir": str(bundle)},
     })
     monkeypatch.setattr(
-        server, "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
+        load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit", lambda *a, **k: pytest.fail("duplicate dispatch")
     )
     key = {"project_root": args["project_root"], "task_id": args["task_id"], "execute": True}
     assert server.chem_compute_project_submit(key)["status"] == "already_running"

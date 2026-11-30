@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import anyio
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 
 pytest_plugins = ["test_daily_project_flow"]
 
@@ -128,7 +128,7 @@ def test_new_session_status_restores_engine_target_job_and_input_context(project
     args = seed(args)
     seen = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_observation'),
         "chem_compute_real_run_status",
         lambda values: seen.append(values) or {"status": "ok"},
     )
@@ -149,7 +149,7 @@ def test_status_with_only_task_id_restores_project_root_for_scheduler_observatio
 
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", args["project_root"])
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_observation'),
         "chem_compute_real_run_status",
         lambda values: {"status": "ok", "scheduler_observation": {"status": "pending"}},
     )
@@ -178,7 +178,7 @@ def test_prepare_revision_restores_original_goal_and_next_action(project, monkey
             None,
         )
 
-    monkeypatch.setattr(server, "_project_facade_vasp_prepare", prepare)
+    monkeypatch.setattr(load_mcp_module("mcp_project_preparation"), "_project_facade_vasp_prepare", prepare)
     intent = {
         "goal": "修正输入后继续提交纯 Cu 与修饰 Cu 优化",
         "deliverables": ["Slurm 作业号"],
@@ -232,7 +232,7 @@ def test_prepare_revision_restores_original_goal_and_next_action(project, monkey
         submit_calls.append(values)
         return {"status": "submitted", "job_id": "123"}
 
-    monkeypatch.setattr(server, "_project_facade_daily_submit", submit)
+    monkeypatch.setattr(load_mcp_module("mcp_project_submission"), "_project_facade_daily_submit", submit)
     submitted = call("submit", {**key, "engine": "vasp", "execute": True})
     assert submitted["task_card"]["stage"] == "submitted"
     assert submitted["task_card"]["next_action"] == "done"
@@ -456,7 +456,7 @@ def test_read_only_observation_cannot_clear_pending_submission(project, monkeypa
     from project_tasks import latest_task
 
     args = seed(args, job=False)
-    monkeypatch.setattr(server, "chem_compute_real_run_status", lambda _: {"status": "unknown"})
+    monkeypatch.setattr(load_mcp_module('mcp_project_observation'), "chem_compute_real_run_status", lambda _: {"status": "unknown"})
     response = server.chem_compute_project_status({**args, "execute": True})
     assert latest_task(args)["submission_uncertain"] is True
     assert response["task_card"]["next_action"] == "reconcile"
@@ -479,7 +479,7 @@ def test_submit_does_not_use_prepare_record_revised_after_hydration(project, mon
 
     monkeypatch.setattr(project_tasks, "save_task_event", revise_before_intent)
     monkeypatch.setattr(
-        server, "_project_facade_daily_submit",
+        load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit",
         lambda *a, **k: pytest.fail("stale plan reached submit"),
     )
 
@@ -496,14 +496,14 @@ def test_compact_hook_resumes_only_tasks_from_its_own_codex_session(project, mon
     from project_tasks import save_task_event
 
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_preparation'),
         "_project_facade_vasp_prepare",
         lambda *a, **k: ({"status": "planned"}, {}, None),
     )
     fresh_tools = server.build_tools("compute")
     app = SimpleNamespace(request_context=SimpleNamespace(meta={"threadId": "compact.session"}))
     prepared = anyio.run(
-        server._handle_sdk_call_tool,
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool,
         app,
         "compute",
         fresh_tools,
@@ -520,7 +520,7 @@ def test_compact_hook_resumes_only_tasks_from_its_own_codex_session(project, mon
 
     before = set(evidence.rglob("*.json"))
     output = anyio.run(
-        server._handle_sdk_call_tool,
+        load_mcp_module('mcp_sdk_requests')._handle_sdk_call_tool,
         app,
         "compute",
         fresh_tools,
@@ -1213,7 +1213,8 @@ def test_saved_static_input_is_used_after_local_collection(project, monkeypatch)
             captured.append(kw["arguments"])
         return original(**kw)
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate)
     server.chem_compute_project_analyze(
         {
             "project_root": args["project_root"],

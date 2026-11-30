@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.research_decision import (
     MethodDecisionModel,
     ModelingDecisionModel,
@@ -390,7 +390,7 @@ def canonical_case(monkeypatch, tmp_path):
         monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "controlled")
         server.configure_decision_authority_resolver(None)
         server.configure_task_authority_resolver(None)
-        server._configure_persistent_authority_from_environment()
+        load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
         case.server = server
         return case
 
@@ -479,7 +479,7 @@ def test_canonical_parser_mcp_binds_real_domain_package_and_survives_resolver_re
 
     case.server.configure_decision_authority_resolver(None)
     case.server.configure_task_authority_resolver(None)
-    case.server._configure_persistent_authority_from_environment()
+    load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
     qualified = _invoke(case, action="qualification")
     assert qualified["call_status"] == "ok", qualified
     qualification = qualified["payload"]
@@ -804,7 +804,7 @@ def test_canonical_local_collection_mcp_binds_sources_before_parse_and_qualifica
     assert collected.collected_artifacts == identities
     case.server.configure_decision_authority_resolver(None)
     case.server.configure_task_authority_resolver(None)
-    case.server._configure_persistent_authority_from_environment()
+    load_mcp_module('mcp_authority_runtime')._configure_persistent_authority_from_environment()
 
     parsed = _invoke(case)
     assert parsed["call_status"] == "ok", parsed

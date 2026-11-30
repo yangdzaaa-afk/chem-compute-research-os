@@ -629,7 +629,7 @@ factory._validate_installed_runtime=lambda *a,**kw:None
 factory._resolve_project_submission_authority=lambda *a,**kw:authority
 def select(**kw):
     assert kw['checked_request'].model_dump(mode='json')==data['request']
-factory._select_project_submission_runtime=select
+factory._select_output_source_runtime=select
 class ForbiddenExecutor:
     transport_profile=profile
     def run(self,**kw):
@@ -667,7 +667,7 @@ print(json.dumps(result))
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
     inspected = json.loads(completed.stdout)
-    assert inspected["status"] == "inspected", inspected
+    assert inspected["status"] == "inspected", json.dumps(inspected, indent=2)
     assert inspected["record"] == result["record"]
     assert inspected["materialization_receipt"] == result["materialization_receipt"]
     assert inspected["local_file_verified"] and inspected["materialization_complete"]

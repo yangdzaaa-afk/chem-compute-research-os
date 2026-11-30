@@ -4,7 +4,7 @@ import shlex
 import subprocess
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_mcp_module
 from chem_compute_core.execution_mode import execution_mode_scope
 from test_gromacs_analysis_identity import manifest
 from test_md_engine_gromacs import gromacs_request, load_md_engine
@@ -135,12 +135,11 @@ def test_energy_without_window_keeps_original_command_and_parameter_shape(monkey
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_project_handoff_preserves_explicit_energy_bounds(nested):
-    server = load_chem_mcp_server()
     arguments = _request(analysis_start_ps=5, analysis_end_ps=15)
     if nested:
         arguments = {"analyze_arguments": arguments}
 
-    forwarded = server._project_facade_md_gromacs_arguments(arguments, operation="analyze")
+    forwarded = load_mcp_module('mcp_project_md')._project_facade_md_gromacs_arguments(arguments, operation="analyze")
     result = load_md_engine().md_engine_gromacs_run(forwarded)
 
     assert result["status"] == "planned", result

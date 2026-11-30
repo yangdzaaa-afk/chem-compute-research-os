@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import write_completed_vasp_task
+from chem_compute_core.execution_mode import execution_mode_scope
 from jsonschema import Draft202012Validator
 
 
@@ -48,7 +49,7 @@ def test_vasp_prepare_infers_remote_path_domain_only_when_backend_omitted(projec
         assert values["remote_workdir"] == workdir
         return {"status": "planned"}, {}, None
 
-    monkeypatch.setattr(server, "_project_facade_vasp_prepare", prepare)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "_project_facade_vasp_prepare", prepare)
     response = server.chem_compute_project_prepare(args)
     assert response["backend"] == expected
     if backend is None:
@@ -181,9 +182,9 @@ def test_daily_submit_mcp_receipt_exposes_monitor_without_id(project, monitor_st
 
 @pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
 def test_submit_projection_preserves_reused_terminal_status(project, status):
-    server, args, _ = project
+    _server, args, _ = project
     root = Path(args["project_root"])
-    result = server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="submit", project_root=root, task_id=args["task_id"], engine="gaussian",
         workdir=root / "task", backend="remote", execution_allowed=True,
         delegated={"result": {
@@ -202,9 +203,9 @@ def test_submit_projection_preserves_reused_terminal_status(project, status):
     [("job-123", True), (123, True), (True, False), ("123;exit", False), ("123 456", False)],
 )
 def test_submit_projection_requires_a_single_safe_job_id(project, job_id, accepted):
-    server, args, _ = project
+    _server, args, _ = project
     root = Path(args["project_root"])
-    result = server._project_facade_projection(
+    result = load_mcp_module('mcp_project_context')._project_facade_projection(
         action="submit", project_root=root, task_id=args["task_id"], engine="gaussian",
         workdir=root / "task", backend="remote", execution_allowed=True,
         delegated={"result": {
@@ -549,14 +550,14 @@ def test_download_collision_stops_before_remote_probe(project, monkeypatch):
     destination = root / "saved.out"
     destination.write_text("original")
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_transfer'),
         "resolve_remote_transfer_source",
         lambda *a, **k: pytest.fail("remote probe before collision check"),
     )
     result = server.remote_transfer_get(
         {
             "target": "test-cluster",
-            "remote_path": server.REMOTE_PROJECT_ROOT + "/task/OUTCAR",
+            "remote_path": load_mcp_module('chem_mcp_shared').REMOTE_PROJECT_ROOT + "/task/OUTCAR",
             "local_path": str(destination),
             "allowed_local_root": str(root),
         }
@@ -570,7 +571,7 @@ def test_download_publishes_exclusively_after_transfer(project, monkeypatch, col
     server, args, _ = project
     root = Path(args["project_root"])
     destination = root / "downloaded.out"
-    remote = server.REMOTE_PROJECT_ROOT + "/task/OUTCAR"
+    remote = load_mcp_module('chem_mcp_shared').REMOTE_PROJECT_ROOT + "/task/OUTCAR"
     monkeypatch.setattr(
         __import__("mcp_transfer"),
         "resolve_remote_transfer_source",
@@ -601,7 +602,10 @@ def test_download_publishes_exclusively_after_transfer(project, monkeypatch, col
 def test_controlled_md_submission_without_lease_never_calls_engine(project, monkeypatch):
     server, args, _ = project
     monkeypatch.setattr(
-        server, "_project_facade_engine_call", lambda **k: pytest.fail("MD without lease")
+        load_mcp_module('mcp_project_preparation'), "_project_facade_engine_call", lambda **k: pytest.fail("MD without lease")
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_submission'), "_project_facade_engine_call", lambda **k: pytest.fail("MD without lease")
     )
     result = server.chem_compute_project_submit(
         {
@@ -618,11 +622,16 @@ def test_controlled_md_submission_without_lease_never_calls_engine(project, monk
 def test_scoped_controlled_md_submission_cannot_be_downgraded(project, monkeypatch):
     server, args, _ = project
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_preparation'),
         "_project_facade_engine_call",
         lambda **_: pytest.fail("controlled MD without lease"),
     )
-    with server.execution_mode_scope("controlled"):
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_submission'),
+        "_project_facade_engine_call",
+        lambda **_: pytest.fail("controlled MD without lease"),
+    )
+    with execution_mode_scope("controlled"):
         result = server.chem_compute_project_submit(
             {
                 **args,
@@ -671,7 +680,8 @@ def test_controlled_md_submission_reuses_project_lease(project, monkeypatch):
         assert "authorization_ticket_path" not in query
         return {"status": "submitted", "job_id": "123"}
 
-    monkeypatch.setattr(server, "_project_facade_engine_call", submit)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "_project_facade_engine_call", submit)
+    monkeypatch.setattr(load_mcp_module('mcp_project_submission'), "_project_facade_engine_call", submit)
     result = server.chem_compute_project_submit(
         {
             **args,
@@ -798,7 +808,17 @@ def test_daily_collection_reuses_read_only_transfers_without_tickets(
 
     monkeypatch.setattr(mcp_project_collection, "_project_facade_collect_vasp_read_only_outputs", collect)
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_gaussian_analysis'),
+        "issue_project_operation_ticket",
+        lambda *a, **k: pytest.fail("read-only transfer ticket"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_analysis'),
+        "issue_project_operation_ticket",
+        lambda *a, **k: pytest.fail("read-only transfer ticket"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
         "issue_project_operation_ticket",
         lambda *a, **k: pytest.fail("read-only transfer ticket"),
     )
@@ -822,7 +842,17 @@ def test_daily_collection_rejects_missing_unsafe_or_unsupported_files(
 ):
     server, args, _ = project
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_collection'),
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **k: pytest.fail("unsafe read"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_collect_vasp_read_only_outputs",
+        lambda **k: pytest.fail("unsafe read"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
         "_project_facade_collect_vasp_read_only_outputs",
         lambda **k: pytest.fail("unsafe read"),
     )
@@ -836,7 +866,7 @@ def test_daily_collection_rejects_missing_unsafe_or_unsupported_files(
 def test_daily_status_includes_observed_job_progress(project, monkeypatch):
     server, args, _ = project
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_observation'),
         "chem_compute_real_run_status",
         lambda _: {
             "status": "ok",

@@ -7,7 +7,7 @@ import types
 from typing import Any
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import import_structure_server
 
 
@@ -182,7 +182,7 @@ def test_compute_router_exposes_mp_tools_and_delegates_through_its_tool_router(
         calls.append(arguments)
         return {"call_status": "ok", "result": {"status": "ok", "provider": "materials_project"}}
 
-    monkeypatch.setattr(server, "chem_compute_call_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_router_catalog'), "chem_compute_call_tool", delegate)
     tools = server.build_tools("compute")
     assert expected.issubset(tools)
     result = tools["chem_compute_mp_search"].handler({"query": "Si"})

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import load_chem_mcp_server, router_stub_result
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module, router_stub_result
 from chem_compute_core.execution_mode import execution_mode_scope
 
 
@@ -23,12 +23,17 @@ def test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket(
     delegated: list[dict[str, object]] = []
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_submission'),
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: pytest.fail("assist short MD submit must not require a lease"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_vasp_staging'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist short MD submit must not require a lease"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('servers.authorization'),
         "issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail("assist short MD submit must not issue a ticket"),
     )
@@ -47,7 +52,10 @@ def test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket(
             },
         )
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_submit'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", fake_delegate)
 
     with execution_mode_scope("assist"):
         result = mcp_server.chem_compute_project_submit(
@@ -157,12 +165,48 @@ def test_compute_router_project_md_collect_transfers_declared_artifacts_and_buil
     transfer_calls: list[dict[str, object]] = []
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_gaussian_analysis'),
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_collection'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_gaussian_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
         "issue_project_operation_ticket",
         lambda *args, **kwargs: {
             "status": "authorized",
@@ -210,8 +254,10 @@ def test_compute_router_project_md_collect_transfers_declared_artifacts_and_buil
             "resolved_remote_path": arguments["remote_path"],
         }
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -253,14 +299,56 @@ def test_compute_router_project_md_assist_collect_bypasses_lease_and_ticket(
     transfer_calls: list[dict[str, object]] = []
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_gaussian_analysis'),
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: pytest.fail(
             "assist MD collection must not require a project lease"
         ),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not require a project lease"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_collection'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not require a project lease"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not require a project lease"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not require a project lease"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_gaussian_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not issue an authorization ticket"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD collection must not issue an authorization ticket"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
         "issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail(
             "assist MD collection must not issue an authorization ticket"
@@ -295,8 +383,10 @@ def test_compute_router_project_md_assist_collect_bypasses_lease_and_ticket(
         destination.write_bytes(artifact_bytes)
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_collect'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -334,12 +424,41 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
     transfer_calls: list[dict[str, object]] = []
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_gaussian_analysis'),
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: pytest.fail("assist MD analysis must not require a project lease"),
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist MD analysis must not require a project lease"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist MD analysis must not require a project lease"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: pytest.fail("assist MD analysis must not require a project lease"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_gaussian_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD analysis must not issue an authorization ticket"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: pytest.fail(
+            "assist MD analysis must not issue an authorization ticket"
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
         "issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail(
             "assist MD analysis must not issue an authorization ticket"
@@ -380,8 +499,9 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
         destination.write_bytes(xvg_bytes)
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -484,7 +604,8 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
         "mcp_project_analysis.issue_project_operation_ticket",
         lambda *args, **kwargs: pytest.fail("controlled project analysis must reuse its lease"),
     )
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
 
     def fake_transfer(arguments: dict[str, object]) -> dict[str, object]:
         destination = Path(str(arguments["local_path"]))
@@ -492,7 +613,7 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
         destination.write_bytes(xvg_bytes)
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
 
     with execution_mode_scope("controlled"):
         result = mcp_server.chem_compute_project_analyze(
@@ -528,12 +649,32 @@ def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotio
     project_root.mkdir()
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_gaussian_analysis'),
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_collection'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_gaussian_analysis'),
         "issue_project_operation_ticket",
         lambda *args, **kwargs: {
             "status": "authorized",
@@ -541,7 +682,69 @@ def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotio
         },
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_lifecycle_collect'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "operation": "collect",
+                "artifact_manifest": {
+                    "expected": ["nvt.xtc"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "nvt.xtc",
+                            "remote_path": "/home/gengzi/yzw/md/task-1/nvt.xtc",
+                            "remote_sha256": "0" * 64,
+                        }
+                    ],
+                },
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: router_stub_result(
+            mcp_server,
+            kwargs,
+            {
+                "status": "ok",
+                "operation": "collect",
+                "artifact_manifest": {
+                    "expected": ["nvt.xtc"],
+                    "missing": [],
+                    "present": [
+                        {
+                            "name": "nvt.xtc",
+                            "remote_path": "/home/gengzi/yzw/md/task-1/nvt.xtc",
+                            "remote_sha256": "0" * 64,
+                        }
+                    ],
+                },
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: router_stub_result(
             mcp_server,
@@ -570,7 +773,7 @@ def test_compute_router_project_md_collect_blocks_hash_mismatch_without_promotio
         destination.write_bytes(b"different-bytes")
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
 
     result = mcp_server.chem_compute_project_collect(
         {
@@ -607,12 +810,43 @@ def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
     transfer_calls: list[dict[str, object]] = []
 
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_gaussian_analysis'),
         "_project_facade_remote_lease_block",
         lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vaspkit_analysis'),
+        "_project_facade_remote_lease_block",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_gaussian_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_analysis'),
+        "issue_project_operation_ticket",
+        lambda *args, **kwargs: {
+            "status": "authorized",
+            "ticket_path": str(tmp_path / "internal-ticket.yaml"),
+        },
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_vasp_analysis'),
         "issue_project_operation_ticket",
         lambda *args, **kwargs: {
             "status": "authorized",
@@ -654,8 +888,9 @@ def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
         destination.write_bytes(xvg_bytes)
         return {"status": "completed", "local_path": str(destination)}
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
-    monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", fake_delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "remote_transfer_get", fake_transfer)
 
     result = mcp_server.chem_compute_project_analyze(
         {
@@ -712,7 +947,12 @@ def test_compute_router_project_md_analyze_blocks_local_backend_without_engine_c
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("local GROMACS analysis must not call an engine"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("local GROMACS analysis must not call an engine"),
     )
@@ -744,7 +984,17 @@ def test_compute_router_project_md_collect_rejects_local_destination_escape(
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_collect'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("local destination escape must stop before engine call"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("local destination escape must stop before engine call"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("local destination escape must stop before engine call"),
     )
@@ -780,7 +1030,9 @@ def test_compute_router_project_md_prepare_normalizes_file_refs_and_preserves_lo
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "PASS"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
 
     result = mcp_server.chem_compute_project_prepare(
         {
@@ -836,7 +1088,9 @@ def test_compute_router_project_md_remote_refs_stay_logical_and_unknown_backend_
         delegated.append(kwargs)
         return router_stub_result(mcp_server, kwargs, {"status": "ok"})
 
-    monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate_tool)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", delegate_tool)
 
     remote_result = mcp_server.chem_compute_project_prepare(
         {
@@ -889,7 +1143,17 @@ def test_compute_router_project_md_prepare_rejects_file_ref_parent_traversal(
     project_root = tmp_path / "project"
     project_root.mkdir()
     monkeypatch.setattr(
-        mcp_server,
+        load_mcp_module('mcp_lifecycle_preflight'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("MD file-ref traversal must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("MD file-ref traversal must be rejected"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_preparation'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("MD file-ref traversal must be rejected"),
     )

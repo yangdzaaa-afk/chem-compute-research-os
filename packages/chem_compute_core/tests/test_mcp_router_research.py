@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from _mcp_router_cases import router_project_identity as router_project_identity
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 
 
 def test_research_orchestration_tool_dispatches_internal_project_steps(monkeypatch) -> None:
@@ -26,7 +26,8 @@ def test_research_orchestration_tool_dispatches_internal_project_steps(monkeypat
             "error": None,
         }
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "invoke_mcp_tool", fake_invoke)
     result = tool.handler(
         {
             "research_question": "Compare adsorption energy on Cu and Ag surfaces.",
@@ -98,7 +99,8 @@ def test_research_orchestration_executes_generated_steps_when_steps_are_omitted(
             "error": None,
         }
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "invoke_mcp_tool", fake_invoke)
     result = tool.handler(
         {
             "research_question": "Compare adsorption energy on Cu and Ag surfaces.",
@@ -152,7 +154,8 @@ def test_research_orchestration_does_not_label_read_only_steps_as_side_effects(m
             "error": None,
         }
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", fake_invoke)
+    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "invoke_mcp_tool", fake_invoke)
     result = tool.handler(
         {
             "research_question": "Compare adsorption energy on Cu and Ag surfaces.",
@@ -176,7 +179,7 @@ def test_research_route_preview_is_persisted_and_unavailable_execution_never_dis
 
     server = load_chem_mcp_server()
     calls = []
-    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
     result = server.chem_compute_research_orchestrate(
         {
             "research_question": "计算声子色散",
@@ -207,7 +210,7 @@ def test_research_information_response_exposes_persisted_identity_and_next_actio
 
     server = load_chem_mcp_server()
     calls = []
-    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
     result = server.chem_compute_research_orchestrate(
         {
             "research_question": "计算声子色散",
@@ -236,7 +239,7 @@ def test_research_replan_persists_child_lineage_without_dispatching_tools(
 
     server = load_chem_mcp_server()
     calls = []
-    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
     parent_result = server.chem_compute_research_orchestrate(
         {
             "research_question": "Calculate adsorption energy on a Cu surface",
@@ -290,7 +293,7 @@ def test_research_replan_rejects_unknown_answer_and_execute(tmp_path, monkeypatc
 
     server = load_chem_mcp_server()
     monkeypatch.setattr(
-        server, "invoke_mcp_tool", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError())
+        load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError())
     )
     parent_result = server.chem_compute_research_orchestrate(
         {
@@ -349,7 +352,7 @@ def test_research_plan_discovery_lists_persisted_waiting_plan_without_execution(
 
     server = load_chem_mcp_server()
     calls = []
-    monkeypatch.setattr(server, "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", lambda *args, **kwargs: calls.append(args))
     preview = server.chem_compute_research_orchestrate(
         {
             "research_question": "Compare adsorption energy on Cu surfaces.",

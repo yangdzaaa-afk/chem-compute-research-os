@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from test_project_task_continuation import task_tool
 
 pytest_plugins = ["test_daily_project_flow"]
@@ -210,16 +211,16 @@ def test_three_recoveries_are_siblings_and_only_copy_inputs(project):
 
 
 def test_collect_reuses_hash_equal_files_and_preserves_conflicts(project, monkeypatch):
-    server, args, _ = project
+    _server, args, _ = project
     path = Path(args["project_root"]) / "OUTCAR"
     path.write_bytes(b"finished")
     digest = hashlib.sha256(b"finished").hexdigest()
-    monkeypatch.setattr(server, "remote_checksum", lambda _: {"status": "completed", "stdout": digest + "  OUTCAR"})
-    item = server._project_reuse_collected_file(args, path, "/scratch/project/OUTCAR", "OUTCAR")
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "remote_checksum", lambda _: {"status": "completed", "stdout": digest + "  OUTCAR"})
+    item = load_mcp_module('mcp_project_analysis_ports')._project_reuse_collected_file(args, path, "/scratch/project/OUTCAR", "OUTCAR")
     assert item["transfer_status"] == "reused"
-    monkeypatch.setattr(server, "remote_checksum", lambda _: {"status": "completed", "stdout": "a" * 64})
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis_ports'), "remote_checksum", lambda _: {"status": "completed", "stdout": "a" * 64})
     with pytest.raises(ValueError, match="collection_existing_content_conflict"):
-        server._project_reuse_collected_file(args, path, "/scratch/project/OUTCAR", "OUTCAR")
+        load_mcp_module('mcp_project_analysis_ports')._project_reuse_collected_file(args, path, "/scratch/project/OUTCAR", "OUTCAR")
     assert path.read_bytes() == b"finished"
 
 
@@ -271,7 +272,7 @@ def test_migration_resumes_rebinds_tasks_and_preserves_original_history(project,
 
 
 def test_recycle_archive_retains_deep_history_and_is_not_discovered(project):
-    server, args, _ = project
+    _server, args, _ = project
     from project_layout import ensure_project
     from project_layout_migration import organize_project
 
@@ -290,7 +291,7 @@ def test_recycle_archive_retains_deep_history_and_is_not_discovered(project):
     assert organize_project(request)["status"] == "organized"
     retired = archive.parent / "input.gjf"
     retired.write_text("retired")
-    _, error = server._project_facade_resolve_local_path(str(retired), project_root=root, field="log_path")
+    _, error = load_mcp_module('mcp_project_context')._project_facade_resolve_local_path(str(retired), project_root=root, field="log_path")
     assert error["blockers"] == ["recycled_material_not_an_input"]
     assert archive.is_file()
 
@@ -327,7 +328,7 @@ def test_legacy_active_submit_retry_reuses_job_before_layout_allocation(project,
     legacy.mkdir(parents=True)
     args = {**args, "workdir": str(legacy), "remote_workdir": "/scratch/project/old/nested/run"}
     save_task_event(args, action="submit", result={"status": "submitted", "job_id": "123"})
-    monkeypatch.setattr(server, "_project_facade_daily_submit", lambda *_a, **_k: pytest.fail("retry submitted twice"))
+    monkeypatch.setattr(load_mcp_module('mcp_project_submission'), "_project_facade_daily_submit", lambda *_a, **_k: pytest.fail("retry submitted twice"))
     result = server.chem_compute_project_submit({"project_root": str(root), "task_id": args["task_id"], "execute": True})
     assert result["status"] == "already_running", result
     assert result["job_ids"] == ["123"]
@@ -470,9 +471,14 @@ def test_vaspkit_project_analysis_binds_sources_outputs_and_matching_directories
         assert kwargs["expected_artifacts"] == ["TDOS.dat"]
         return {"status": "ok", "result": {"status": "collected"}}
 
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lease)
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
-    monkeypatch.setattr(server, "_project_facade_collect_vasp_read_only_outputs", collect)
+    monkeypatch.setattr(load_mcp_module('mcp_gaussian_analysis'), "_project_facade_remote_lease_block", lease)
+    monkeypatch.setattr(load_mcp_module('mcp_project_analysis'), "_project_facade_remote_lease_block", lease)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_remote_lease_block", lease)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_remote_lease_block", lease)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_project_results'), "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr(load_mcp_module('mcp_vasp_analysis'), "_project_facade_collect_vasp_read_only_outputs", collect)
+    monkeypatch.setattr(load_mcp_module('mcp_vaspkit_analysis'), "_project_facade_collect_vasp_read_only_outputs", collect)
     result = server.chem_compute_project_analyze(arguments)
     assert result["status"] == "ok", result
     assert len(calls) == 1

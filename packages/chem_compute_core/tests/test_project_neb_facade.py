@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_vasp.modeling import (
     LocalStructureSnapshot,
     NebInterpolationRequest,
@@ -64,7 +64,7 @@ def neb_facade(monkeypatch, tmp_path):
         "input_bundle_arguments": {"defer_potcar": True},
     }
     monkeypatch.setattr(
-        server,
+        load_mcp_module('mcp_project_preparation'),
         "chem_compute_real_run_preflight",
         lambda _: {"status": "planned", "blockers": [], "side_effects_executed": False},
     )
@@ -89,7 +89,9 @@ def test_neb_prepare_preview_runs_real_compiler_and_review_without_input_writes(
             generated_incar.append(result["result"]["files"]["INCAR"]["content"])
         return result
 
-    monkeypatch.setattr(case.server, "lifecycle_delegate_tool", capture_compiler)
+    monkeypatch.setattr(load_mcp_module('mcp_lifecycle_preflight'), "lifecycle_delegate_tool", capture_compiler)
+    monkeypatch.setattr(load_mcp_module('mcp_project_adapters'), "lifecycle_delegate_tool", capture_compiler)
+    monkeypatch.setattr(load_mcp_module('mcp_project_preparation'), "lifecycle_delegate_tool", capture_compiler)
     result = case.server.chem_compute_project_prepare(case.arguments)
     assert result["status"] == "planned", result
     assert result["execution_performed"] is False
@@ -259,9 +261,9 @@ def neb_collection(neb_facade, monkeypatch):
             "resolved_remote_path": arguments["remote_path"],
         }
 
-    monkeypatch.setattr(case.server, "resolve_remote_transfer_source", resolve)
-    monkeypatch.setattr(case.server, "remote_checksum", checksum)
-    monkeypatch.setattr(case.server, "remote_transfer_get", transfer)
+    monkeypatch.setattr(load_mcp_module("mcp_project_results"), "resolve_remote_transfer_source", resolve)
+    monkeypatch.setattr(load_mcp_module("mcp_project_results"), "remote_checksum", checksum)
+    monkeypatch.setattr(load_mcp_module("mcp_project_results"), "remote_transfer_get", transfer)
     case.collection_arguments = arguments
     case.contents = contents
     case.calls = calls
@@ -329,7 +331,17 @@ def test_neb_retained_image_hash_drift_blocks_before_parser_or_download(
     image.write_bytes(image.read_bytes() + b"changed after collection\n")
     calls = list(case.calls)
     monkeypatch.setattr(
-        case.server,
+        load_mcp_module('mcp_lifecycle_collect'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("hash drift must block before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_adapters'),
+        "lifecycle_delegate_tool",
+        lambda **kwargs: pytest.fail("hash drift must block before parser"),
+    )
+    monkeypatch.setattr(
+        load_mcp_module('mcp_project_results'),
         "lifecycle_delegate_tool",
         lambda **kwargs: pytest.fail("hash drift must block before parser"),
     )
