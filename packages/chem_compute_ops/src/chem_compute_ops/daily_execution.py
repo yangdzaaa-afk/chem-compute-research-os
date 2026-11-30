@@ -343,11 +343,12 @@ def submit_daily_script(
         'case "$path" in "$root"/*) ;; *) echo REMOTE_PATH_OUTSIDE_ROOT >&2; exit 64;; esac',
         'cd -- "$path"',
     ]
-    input_guard = [
-        *[
+    output_guard = {
+        name:
             f"{{ test ! -e {quote_linux(name)} && test ! -L {quote_linux(name)}; }} || {{ echo EXISTING_OUTPUT >&2; exit 66; }}"
-            for name in protected_outputs
-        ],
+        for name in protected_outputs
+    }
+    input_guard = [
         *[
             f"test ! -L {quote_linux(name)}; test -s {quote_linux(name)}; printf '%s  %s\\n' {quote_linux(digest)} {quote_linux(name)} | sha256sum --status -c -"
             for name, digest in input_hashes.items()
@@ -360,7 +361,18 @@ def submit_daily_script(
     # Queue waiting must not turn a previously checked input into an unchecked run.
     transport_guard = []
     if reviewed_script_sha256 is None:
-        startup = "set -euo pipefail\n" + "\n".join([*workdir_guard, *input_guard]) + "\n"
+        # Slurm opens explicitly named stdout/stderr before the batch starts.
+        # They must be absent at submission, but can exist at startup; scientific
+        # outputs still must be absent and log paths must remain non-symlinks.
+        scheduler_outputs = {
+            match.group(1) for line in script.splitlines()
+            if (match := re.fullmatch(r"#SBATCH\s+--(?:output|error)=([^\s]+)\s*", line))
+        }
+        startup_outputs = [
+            f"test ! -L {quote_linux(name)}" if name in scheduler_outputs else guard
+            for name, guard in output_guard.items()
+        ]
+        startup = "set -euo pipefail\n" + "\n".join([*workdir_guard, *startup_outputs, *input_guard]) + "\n"
         if "set -euo pipefail\n" not in script:
             raise ValueError("daily submission script lacks the startup guard marker")
         script = script.replace("set -euo pipefail\n", startup, 1)
@@ -434,6 +446,7 @@ trap finish_submit EXIT""",
         *workdir_guard,
         'test "$path" = "$guarded_workdir"',
         "submission_blocker=submit_input_or_output_guard_failed",
+        *output_guard.values(),
         *input_guard,
         f"dependency={quote_linux(scheduler_dependency)}",
         'if test -n "$project_dependency"; then dependency="${dependency:+$dependency,}$project_dependency"; fi',
