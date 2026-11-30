@@ -204,34 +204,17 @@ def _annotate_vaspkit_incar(
     return "\n".join(lines) + "\n"
 
 
-def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
-    # Keep the lexical path until link checks; resolve() would hide aliases.
-    from servers.vasp_incar_profiles import normalize_profile
-    from servers.vasp_input_checks import (
-        normalize_potential_family,
-        normalize_potential_mapping,
-        vasp_kpoints_plan,
-        vasp_potcar_verify_order,
-        vasp_validate_input_set,
-    )
-    from servers.vasp_input_contracts import build_vasp_input_bundle_submit_handoff
-    from servers.vasp_potcar import _assemble_local_potcar
+class _InputCompilationBlocked(ValueError):
+    """Carry the existing blocked response across one compiler phase."""
 
-    workdir_path = Path(str(arguments["workdir"])).absolute()
-    workdir = workdir_path.resolve()
-    family = normalize_task_family(str(arguments["task_family"]))
-    if family not in VASP_TASK_FAMILY_MATRIX:
-        raise ValueError(f"unsupported VASP task family: {family}")
-    profile = normalize_profile(family)
-    matrix = VASP_TASK_FAMILY_MATRIX[family]
-    defaults = dict(INCAR_PROFILE_DEFAULTS.get(profile, {}))
-    overrides = {
-        str(key).upper(): str(value)
-        for key, value in (arguments.get("incar_overrides") or {}).items()
-    }
-    defaults.update(overrides)
-    parameter_reasons = arguments.get("parameter_reasons")
-    vasp_version = optional_string(arguments.get("vasp_version"))
+    def __init__(self, result: JsonDict) -> None:
+        super().__init__(str(result.get("blockers", [])))
+        self.result = result
+
+
+def _plan_input_providers(arguments, matrix, workdir, family):
+    from servers.vasp_input_checks import vasp_kpoints_plan
+
     kpoints_strategy = optional_string(arguments.get("kpoints_strategy")) or str(
         matrix["kpoints_strategy"]
     )
@@ -250,7 +233,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         try:
             vaspkit_found = shutil.which(local_command_path("vaspkit")) is not None
         except ValueError:
-            return {"status": "BLOCK", "blockers": ["configured_vaspkit_not_found"]}
+            raise _InputCompilationBlocked(
+                {"status": "BLOCK", "blockers": ["configured_vaspkit_not_found"]}
+            ) from None
     if (
         kspacing is None
         and prefer_vaspkit
@@ -271,7 +256,9 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             or (strategy_id == "gamma-only" and kspacing != 0)
             or "kpoints" in arguments
         ):
-            return {"status": "BLOCK", "blockers": ["vaspkit_kspacing_or_strategy_invalid"]}
+            raise _InputCompilationBlocked(
+                {"status": "BLOCK", "blockers": ["vaspkit_kspacing_or_strategy_invalid"]}
+            ) from None
         scheme = "Gamma" if strategy_id in gamma_strategies else "Monkhorst-Pack"
         native_tasks["KPOINTS"] = ([], ["102", "2" if scheme == "Gamma" else "1", str(kspacing)])
         kpoints_plan = {
@@ -294,16 +281,18 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             }
         )
         if kpoints_plan["status"] != "ok":
-            return {
-                "status": "BLOCK",
-                "workdir": str(workdir),
-                "task_family": family,
-                "blockers": list(kpoints_plan.get("blockers") or ["invalid_kpoints"]),
-                "kpoints_plan": kpoints_plan,
-                "files": {},
-                "files_written": False,
-                "can_promote_to_success": False,
-            }
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "workdir": str(workdir),
+                    "task_family": family,
+                    "blockers": list(kpoints_plan.get("blockers") or ["invalid_kpoints"]),
+                    "kpoints_plan": kpoints_plan,
+                    "files": {},
+                    "files_written": False,
+                    "can_promote_to_success": False,
+                }
+            ) from None
         kpoints_plan["provider"] = "builtin"
         if arguments.get("expected_kpoints") is not None:
             verification = verify_kpoints_expectation(
@@ -311,18 +300,478 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             )
             kpoints_plan["verification"] = verification
             if verification["status"] != "ok":
-                return {
-                    "status": "BLOCK",
-                    "blockers": verification["blockers"],
-                    "kpoints_plan": kpoints_plan,
-                    "files_written": False,
-                }
+                raise _InputCompilationBlocked(
+                    {
+                        "status": "BLOCK",
+                        "blockers": verification["blockers"],
+                        "kpoints_plan": kpoints_plan,
+                        "files_written": False,
+                    }
+                ) from None
     if incar_template:
         if not re.fullmatch(r"[A-Z]{2,24}", incar_template) or arguments.get("incar_overrides"):
-            return {"status": "BLOCK", "blockers": ["vaspkit_incar_template_or_overrides_invalid"]}
+            raise _InputCompilationBlocked(
+                {"status": "BLOCK", "blockers": ["vaspkit_incar_template_or_overrides_invalid"]}
+            ) from None
         native_tasks["INCAR"] = (["-task", "101", "-inp", incar_template], [])
     if native_tasks and not vaspkit_found:
-        return {"status": "BLOCK", "blockers": ["local_vaspkit_not_found"]}
+        raise _InputCompilationBlocked(
+            {"status": "BLOCK", "blockers": ["local_vaspkit_not_found"]}
+        ) from None
+    return (
+        kpoints_plan,
+        native_tasks,
+        kspacing,
+        incar_template,
+        use_teacher_template,
+        incar_template_metadata,
+        prefer_vaspkit,
+        vaspkit_found,
+    )
+
+
+def _read_input_sources(
+    arguments,
+    workdir,
+    family,
+    planned,
+    inline_poscar,
+    defer_potcar,
+    potcar_root_value,
+    native_potcar,
+    native_tasks,
+):
+    copied_files = []
+    if inline_poscar is not None:
+        if not isinstance(inline_poscar, str) or len(inline_poscar.encode("utf-8")) > 8_000_000:
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "workdir": str(workdir),
+                    "task_family": family,
+                    "blockers": ["inline_poscar_content_invalid"],
+                    "files": {},
+                    "files_written": False,
+                    "can_promote_to_success": False,
+                }
+            ) from None
+        if arguments.get("poscar_path"):
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "workdir": str(workdir),
+                    "task_family": family,
+                    "blockers": ["inline_poscar_source_conflict"],
+                    "files": {},
+                    "files_written": False,
+                    "can_promote_to_success": False,
+                }
+            ) from None
+        if not (
+            defer_potcar
+            or potcar_root_value
+            or native_potcar
+            or native_tasks
+            or arguments.get("write")
+        ):
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "workdir": str(workdir),
+                    "task_family": family,
+                    "blockers": ["inline_poscar_preview_requires_deferred_potcar"],
+                    "files": {},
+                    "files_written": False,
+                    "can_promote_to_success": False,
+                }
+            ) from None
+        poscar_text = inline_poscar.replace("\r\n", "\n").replace("\r", "\n")
+        if not poscar_text.endswith("\n"):
+            poscar_text += "\n"
+        summary = parse_poscar_summary_text(poscar_text)
+        if (
+            summary is None
+            or not summary.get("symbols")
+            or not summary.get("counts")
+            or any(type(count) is not int or count < 1 for count in summary["counts"])
+            or summary["atom_count"] < 1
+        ):
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "workdir": str(workdir),
+                    "task_family": family,
+                    "blockers": ["inline_poscar_unparseable"],
+                    "files": {},
+                    "files_written": False,
+                    "can_promote_to_success": False,
+                }
+            ) from None
+        planned["POSCAR"] = poscar_text.encode("utf-8")
+    for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
+        if name == "POSCAR" and inline_poscar is not None:
+            continue
+        if name == "POTCAR" and (defer_potcar or potcar_root_value or native_potcar):
+            continue
+        source_path = Path(str(arguments.get(field) or workdir / name)).absolute()
+        try:
+            assert_no_reparse_path(Path(source_path.anchor), source_path)
+        except AuthorizationTicketRootPolicyError as exc:
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "workdir": str(workdir),
+                    "task_family": family,
+                    "blockers": [exc.code],
+                    "files": {},
+                    "files_written": False,
+                    "can_promote_to_success": False,
+                }
+            ) from None
+        if arguments.get(field) and not source_path.exists():
+            raise FileNotFoundError(f"VASP input source missing: {source_path}")
+        if source_path.exists():
+            if not source_path.is_file():
+                raise _InputCompilationBlocked(
+                    {
+                        "status": "BLOCK",
+                        "workdir": str(workdir),
+                        "task_family": family,
+                        "blockers": [f"{name.lower()}_source_not_regular_file"],
+                        "files": {},
+                        "files_written": False,
+                        "can_promote_to_success": False,
+                    }
+                ) from None
+            planned[name] = source_path.read_bytes()
+            copied_files.append(name)
+    return copied_files
+
+
+def _apply_compilation_constraints(arguments, planned, poscar_path, write):
+    selective_policy_summary = None
+    if arguments.get("selective_dynamics_policy") is not None:
+        try:
+            constrained_poscar, selective_policy_summary = (
+                apply_selective_dynamics_policy_to_poscar(
+                    planned.get("POSCAR"),
+                    arguments["selective_dynamics_policy"],
+                    execute_vaspkit=write,
+                    working_directory=(
+                        str(poscar_path.parent)
+                        if write
+                        and poscar_path.name == "POSCAR"
+                        and poscar_path.is_file()
+                        and poscar_path.read_bytes() == planned.get("POSCAR")
+                        else None
+                    ),
+                )
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "blockers": [str(exc) or "selective_dynamics_policy_invalid"],
+                    "files_written": False,
+                    **(
+                        {"vaspkit_executions": {"POSCAR_constraint_402": exc.execution}}
+                        if isinstance(exc, VaspkitConstraintExecutionError)
+                        else {}
+                    ),
+                }
+            ) from None
+        planned["POSCAR"] = constrained_poscar
+    return selective_policy_summary
+
+
+def _generate_native_inputs(
+    arguments,
+    planned,
+    files,
+    native_tasks,
+    native_potcar,
+    write,
+    kpoints_plan,
+    kspacing,
+    family,
+    parameter_reasons,
+    vasp_version,
+    incar_annotations,
+):
+    from servers.vasp_input_checks import normalize_potential_family, normalize_potential_mapping
+
+    vaspkit_executions: JsonDict = {}
+    if native_tasks or native_potcar:
+        structure = parse_poscar_summary_text(planned.get("POSCAR", b"").decode("utf-8", "replace"))
+        if not structure:
+            raise _InputCompilationBlocked(
+                {"status": "BLOCK", "blockers": ["vaspkit_poscar_required"]}
+            ) from None
+        if native_potcar:
+            symbols = structure["symbols"]
+            declared = arguments.get("potential_mapping")
+            mapping = (
+                normalize_potential_mapping(declared)
+                if declared is not None
+                else {symbol: symbol for symbol in symbols}
+            )
+            if (
+                not mapping
+                or set(mapping) != set(symbols)
+                or any(
+                    not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) for name in mapping.values()
+                )
+            ):
+                raise _InputCompilationBlocked(
+                    {"status": "BLOCK", "blockers": ["vaspkit_potential_mapping_invalid"]}
+                ) from None
+            native_tasks = {
+                "POTCAR": ([], ["104", *(mapping[symbol] for symbol in symbols)]),
+                **native_tasks,
+            }
+        if write:
+            generated, vaspkit_executions = _run_vaspkit_input_tasks(native_tasks, planned)
+            if generated.keys() != native_tasks.keys():
+                raise _InputCompilationBlocked(
+                    {
+                        "status": "BLOCK",
+                        "blockers": ["vaspkit_input_generation_failed"],
+                        "vaspkit_executions": vaspkit_executions,
+                        "files_written": False,
+                    }
+                ) from None
+            if native_potcar:
+                metadata = parse_potcar_metadata_bytes(generated["POTCAR"])
+                expected = [{"element": symbol, "potential": mapping[symbol]} for symbol in symbols]
+                if (
+                    metadata["symbols"] != symbols
+                    or metadata["dataset_end_count"] != len(symbols)
+                    or normalize_potential_family(metadata["potential_family"]) != "PBE"
+                    or metadata["potential_mapping"] != expected
+                ):
+                    raise _InputCompilationBlocked(
+                        {
+                            "status": "BLOCK",
+                            "blockers": ["vaspkit_potcar_verification_failed"],
+                            "vaspkit_executions": vaspkit_executions,
+                            "files_written": False,
+                        }
+                    ) from None
+            if "KPOINTS" in generated:
+                mesh = _vaspkit_grid_mesh(generated["KPOINTS"], kpoints_plan["mode"])
+                if not mesh or (kspacing == 0 and mesh != [1, 1, 1]):
+                    raise _InputCompilationBlocked(
+                        {
+                            "status": "BLOCK",
+                            "blockers": ["vaspkit_kpoints_verification_failed"],
+                            "vaspkit_executions": vaspkit_executions,
+                            "files_written": False,
+                        }
+                    ) from None
+                files["KPOINTS"] = generated["KPOINTS"].decode("utf-8")
+                kpoints_plan.update(status="ok", mesh=mesh, content=files["KPOINTS"])
+                if arguments.get("expected_kpoints") is not None:
+                    verification = verify_kpoints_expectation(
+                        files["KPOINTS"], arguments["expected_kpoints"], provider="vaspkit"
+                    )
+                    kpoints_plan["verification"] = verification
+                    if verification["status"] != "ok":
+                        raise _InputCompilationBlocked(
+                            {
+                                "status": "BLOCK",
+                                "blockers": verification["blockers"],
+                                "kpoints_plan": kpoints_plan,
+                                "files_written": False,
+                            }
+                        ) from None
+            if "INCAR" in generated:
+                annotated = _annotate_vaspkit_incar(
+                    generated["INCAR"],
+                    task_family=family,
+                    parameter_reasons=parameter_reasons,
+                    vasp_version=vasp_version,
+                )
+                if annotated is not None:
+                    generated["INCAR"] = annotated.encode("utf-8")
+                    incar_annotations = "rendered"
+                else:
+                    incar_annotations = "native_syntax_preserved"
+                files["INCAR"] = generated["INCAR"].decode("utf-8", "replace")
+            planned.update(generated)
+    return native_tasks, incar_annotations, vaspkit_executions
+
+
+def _readback_compiled_inputs(
+    arguments,
+    workdir,
+    defer_potcar,
+    write,
+    poscar_path,
+    potcar_path,
+    potential_family,
+    native_potcar,
+    potcar_assembly,
+    copied_files,
+    planned,
+    native_tasks,
+    family,
+):
+    from servers.vasp_input_checks import vasp_potcar_verify_order, vasp_validate_input_set
+    from servers.vasp_input_contracts import build_vasp_input_bundle_submit_handoff
+
+    input_summary = (
+        vasp_validate_input_set({"workdir": str(workdir)})
+        if workdir.exists() and not defer_potcar
+        else None
+    )
+    # Once written, the destination bytes are the input authority for this check.
+    checked_poscar = workdir / "POSCAR" if write else poscar_path
+    checked_potcar = workdir / "POTCAR" if write else potcar_path
+    potcar_summary = (
+        vasp_potcar_verify_order(
+            {
+                "poscar_path": str(checked_poscar),
+                "potcar_path": str(checked_potcar),
+                "potential_family": potential_family,
+                "potential_mapping": arguments.get("potential_mapping"),
+                "require_complete": native_potcar or potcar_assembly is not None,
+            }
+        )
+        if checked_poscar.exists()
+        and checked_potcar.exists()
+        and not defer_potcar
+        and (write or ("POSCAR" in copied_files and "POTCAR" in copied_files))
+        else None
+    )
+    planned_input_bytes = {name: raw for name, raw in planned.items() if name != "runbook.md"}
+    submit_handoff = None
+    if not defer_potcar and (write or (not native_tasks and potcar_assembly is None)):
+        submit_handoff = build_vasp_input_bundle_submit_handoff(
+            workdir=workdir,
+            family=family,
+            input_summary=input_summary,
+            potcar_summary=potcar_summary,
+            planned_input_bytes=planned_input_bytes,
+            poscar_path=checked_poscar,
+            potcar_path=checked_potcar,
+            potential_family=potential_family,
+            potential_mapping=arguments.get("potential_mapping"),
+        )
+    return input_summary, potcar_summary, submit_handoff
+
+
+def _validate_and_publish_inputs(
+    arguments,
+    workdir_path,
+    workdir,
+    planned,
+    files,
+    write,
+    family,
+    incar_annotations,
+    incar_template_metadata,
+    incar_annotation_warnings,
+    missing_incar_parameter_reasons,
+):
+    if write:
+        try:
+            assert_no_reparse_path(Path(workdir_path.anchor), workdir_path)
+            # Report an existing destination conflict before semantic write gates. This
+            # keeps retries fail-closed and preserves the path-boundary contract even
+            # when the planned INCAR still needs parameter reasons.
+            if workdir.exists() and workdir.is_dir():
+                for name, raw in planned.items():
+                    _vasp_compiled_input_exists(workdir / name, raw)
+        except FileExistsError:
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "blockers": ["local_output_exists"],
+                    "message": "输入文件内容冲突, 已有文件已保留。请使用新目录或原请求重试。",
+                }
+            ) from None
+        except AuthorizationTicketRootPolicyError as exc:
+            raise _InputCompilationBlocked({"status": "BLOCK", "blockers": [exc.code]}) from None
+    if (
+        write
+        and arguments.get("require_task_reasons") is True
+        and (missing_incar_parameter_reasons or incar_annotations == "native_syntax_preserved")
+    ):
+        raise _InputCompilationBlocked(
+            {
+                "status": "BLOCK",
+                "blockers": [
+                    "incar_annotation_syntax_unsupported"
+                    if incar_annotations == "native_syntax_preserved"
+                    else "missing_incar_parameter_reasons",
+                ],
+                "workdir": str(workdir),
+                "task_family": family,
+                "files": {
+                    "INCAR": {
+                        "path": str(workdir / "INCAR"),
+                        "content": files["INCAR"],
+                        "written": False,
+                    }
+                },
+                "files_written": False,
+                "incar_annotations": incar_annotations,
+                **incar_template_metadata,
+                "incar_annotation_warnings": incar_annotation_warnings,
+                "missing_incar_parameter_reasons": missing_incar_parameter_reasons,
+            }
+        ) from None
+    publication = None
+    if write:
+        try:
+            assert_no_reparse_path(Path(workdir_path.anchor), workdir_path)
+            publication = _publish_vasp_compiled_inputs(workdir, planned)
+        except FileExistsError:
+            raise _InputCompilationBlocked(
+                {
+                    "status": "BLOCK",
+                    "blockers": ["local_output_exists"],
+                    "message": "输入文件内容冲突, 已有文件已保留。请使用新目录或原请求重试。",
+                }
+            ) from None
+        except AuthorizationTicketRootPolicyError as exc:
+            raise _InputCompilationBlocked({"status": "BLOCK", "blockers": [exc.code]}) from None
+    return publication
+
+
+def _compile_input_bundle(arguments: JsonDict) -> JsonDict:
+    # Keep the lexical path until link checks; resolve() would hide aliases.
+    from servers.vasp_incar_profiles import normalize_profile
+    from servers.vasp_input_checks import (
+        normalize_potential_family,
+    )
+    from servers.vasp_potcar import _assemble_local_potcar
+
+    workdir_path = Path(str(arguments["workdir"])).absolute()
+    workdir = workdir_path.resolve()
+    family = normalize_task_family(str(arguments["task_family"]))
+    if family not in VASP_TASK_FAMILY_MATRIX:
+        raise ValueError(f"unsupported VASP task family: {family}")
+    profile = normalize_profile(family)
+    matrix = VASP_TASK_FAMILY_MATRIX[family]
+    defaults = dict(INCAR_PROFILE_DEFAULTS.get(profile, {}))
+    overrides = {
+        str(key).upper(): str(value)
+        for key, value in (arguments.get("incar_overrides") or {}).items()
+    }
+    defaults.update(overrides)
+    parameter_reasons = arguments.get("parameter_reasons")
+    vasp_version = optional_string(arguments.get("vasp_version"))
+    (
+        kpoints_plan,
+        native_tasks,
+        kspacing,
+        incar_template,
+        use_teacher_template,
+        incar_template_metadata,
+        prefer_vaspkit,
+        vaspkit_found,
+    ) = _plan_input_providers(arguments, matrix, workdir, family)
     poscar_path = Path(str(arguments.get("poscar_path") or workdir / "POSCAR")).resolve()
     potcar_path = Path(str(arguments.get("potcar_path") or workdir / "POTCAR")).resolve()
     potcar_root_value = optional_string(arguments.get("potcar_root"))
@@ -381,7 +830,6 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "runbook.md": runbook_text,
     }
     incar_annotations = "planned" if incar_template else "rendered"
-    copied_files = []
     planned = {}
     for name, content in files.items():
         if content is None:
@@ -390,97 +838,17 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         if not normalized.endswith("\n"):
             normalized += "\n"
         planned[name] = normalized.encode("utf-8")
-    if inline_poscar is not None:
-        if not isinstance(inline_poscar, str) or len(inline_poscar.encode("utf-8")) > 8_000_000:
-            return {
-                "status": "BLOCK",
-                "workdir": str(workdir),
-                "task_family": family,
-                "blockers": ["inline_poscar_content_invalid"],
-                "files": {},
-                "files_written": False,
-                "can_promote_to_success": False,
-            }
-        if arguments.get("poscar_path"):
-            return {
-                "status": "BLOCK",
-                "workdir": str(workdir),
-                "task_family": family,
-                "blockers": ["inline_poscar_source_conflict"],
-                "files": {},
-                "files_written": False,
-                "can_promote_to_success": False,
-            }
-        if not (
-            defer_potcar
-            or potcar_root_value
-            or native_potcar
-            or native_tasks
-            or arguments.get("write")
-        ):
-            return {
-                "status": "BLOCK",
-                "workdir": str(workdir),
-                "task_family": family,
-                "blockers": ["inline_poscar_preview_requires_deferred_potcar"],
-                "files": {},
-                "files_written": False,
-                "can_promote_to_success": False,
-            }
-        poscar_text = inline_poscar.replace("\r\n", "\n").replace("\r", "\n")
-        if not poscar_text.endswith("\n"):
-            poscar_text += "\n"
-        summary = parse_poscar_summary_text(poscar_text)
-        if (
-            summary is None
-            or not summary.get("symbols")
-            or not summary.get("counts")
-            or any(type(count) is not int or count < 1 for count in summary["counts"])
-            or summary["atom_count"] < 1
-        ):
-            return {
-                "status": "BLOCK",
-                "workdir": str(workdir),
-                "task_family": family,
-                "blockers": ["inline_poscar_unparseable"],
-                "files": {},
-                "files_written": False,
-                "can_promote_to_success": False,
-            }
-        planned["POSCAR"] = poscar_text.encode("utf-8")
-    for field, name in (("poscar_path", "POSCAR"), ("potcar_path", "POTCAR")):
-        if name == "POSCAR" and inline_poscar is not None:
-            continue
-        if name == "POTCAR" and (defer_potcar or potcar_root_value or native_potcar):
-            continue
-        source_path = Path(str(arguments.get(field) or workdir / name)).absolute()
-        try:
-            assert_no_reparse_path(Path(source_path.anchor), source_path)
-        except AuthorizationTicketRootPolicyError as exc:
-            return {
-                "status": "BLOCK",
-                "workdir": str(workdir),
-                "task_family": family,
-                "blockers": [exc.code],
-                "files": {},
-                "files_written": False,
-                "can_promote_to_success": False,
-            }
-        if arguments.get(field) and not source_path.exists():
-            raise FileNotFoundError(f"VASP input source missing: {source_path}")
-        if source_path.exists():
-            if not source_path.is_file():
-                return {
-                    "status": "BLOCK",
-                    "workdir": str(workdir),
-                    "task_family": family,
-                    "blockers": [f"{name.lower()}_source_not_regular_file"],
-                    "files": {},
-                    "files_written": False,
-                    "can_promote_to_success": False,
-                }
-            planned[name] = source_path.read_bytes()
-            copied_files.append(name)
+    copied_files = _read_input_sources(
+        arguments,
+        workdir,
+        family,
+        planned,
+        inline_poscar,
+        defer_potcar,
+        potcar_root_value,
+        native_potcar,
+        native_tasks,
+    )
     potcar_assembly = None
     if potcar_root_value:
         structure = parse_poscar_summary_text(planned.get("POSCAR", b"").decode("utf-8", "replace"))
@@ -499,122 +867,23 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
             }
         planned["POTCAR"] = combined
     write = bool(arguments.get("write"))
-    selective_policy_summary = None
-    if arguments.get("selective_dynamics_policy") is not None:
-        try:
-            constrained_poscar, selective_policy_summary = (
-                apply_selective_dynamics_policy_to_poscar(
-                    planned.get("POSCAR"),
-                    arguments["selective_dynamics_policy"],
-                    execute_vaspkit=write,
-                    working_directory=(
-                        str(poscar_path.parent)
-                        if write
-                        and poscar_path.name == "POSCAR"
-                        and poscar_path.is_file()
-                        and poscar_path.read_bytes() == planned.get("POSCAR")
-                        else None
-                    ),
-                )
-            )
-        except (OSError, TypeError, ValueError) as exc:
-            return {
-                "status": "BLOCK",
-                "blockers": [str(exc) or "selective_dynamics_policy_invalid"],
-                "files_written": False,
-                **(
-                    {"vaspkit_executions": {"POSCAR_constraint_402": exc.execution}}
-                    if isinstance(exc, VaspkitConstraintExecutionError)
-                    else {}
-                ),
-            }
-        planned["POSCAR"] = constrained_poscar
-    vaspkit_executions: JsonDict = {}
-    if native_tasks or native_potcar:
-        structure = parse_poscar_summary_text(planned.get("POSCAR", b"").decode("utf-8", "replace"))
-        if not structure:
-            return {"status": "BLOCK", "blockers": ["vaspkit_poscar_required"]}
-        if native_potcar:
-            symbols = structure["symbols"]
-            declared = arguments.get("potential_mapping")
-            mapping = (
-                normalize_potential_mapping(declared)
-                if declared is not None
-                else {symbol: symbol for symbol in symbols}
-            )
-            if (
-                not mapping
-                or set(mapping) != set(symbols)
-                or any(
-                    not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) for name in mapping.values()
-                )
-            ):
-                return {"status": "BLOCK", "blockers": ["vaspkit_potential_mapping_invalid"]}
-            native_tasks = {
-                "POTCAR": ([], ["104", *(mapping[symbol] for symbol in symbols)]),
-                **native_tasks,
-            }
-        if write:
-            generated, vaspkit_executions = _run_vaspkit_input_tasks(native_tasks, planned)
-            if generated.keys() != native_tasks.keys():
-                return {
-                    "status": "BLOCK",
-                    "blockers": ["vaspkit_input_generation_failed"],
-                    "vaspkit_executions": vaspkit_executions,
-                    "files_written": False,
-                }
-            if native_potcar:
-                metadata = parse_potcar_metadata_bytes(generated["POTCAR"])
-                expected = [{"element": symbol, "potential": mapping[symbol]} for symbol in symbols]
-                if (
-                    metadata["symbols"] != symbols
-                    or metadata["dataset_end_count"] != len(symbols)
-                    or normalize_potential_family(metadata["potential_family"]) != "PBE"
-                    or metadata["potential_mapping"] != expected
-                ):
-                    return {
-                        "status": "BLOCK",
-                        "blockers": ["vaspkit_potcar_verification_failed"],
-                        "vaspkit_executions": vaspkit_executions,
-                        "files_written": False,
-                    }
-            if "KPOINTS" in generated:
-                mesh = _vaspkit_grid_mesh(generated["KPOINTS"], kpoints_plan["mode"])
-                if not mesh or (kspacing == 0 and mesh != [1, 1, 1]):
-                    return {
-                        "status": "BLOCK",
-                        "blockers": ["vaspkit_kpoints_verification_failed"],
-                        "vaspkit_executions": vaspkit_executions,
-                        "files_written": False,
-                    }
-                files["KPOINTS"] = generated["KPOINTS"].decode("utf-8")
-                kpoints_plan.update(status="ok", mesh=mesh, content=files["KPOINTS"])
-                if arguments.get("expected_kpoints") is not None:
-                    verification = verify_kpoints_expectation(
-                        files["KPOINTS"], arguments["expected_kpoints"], provider="vaspkit"
-                    )
-                    kpoints_plan["verification"] = verification
-                    if verification["status"] != "ok":
-                        return {
-                            "status": "BLOCK",
-                            "blockers": verification["blockers"],
-                            "kpoints_plan": kpoints_plan,
-                            "files_written": False,
-                        }
-            if "INCAR" in generated:
-                annotated = _annotate_vaspkit_incar(
-                    generated["INCAR"],
-                    task_family=family,
-                    parameter_reasons=parameter_reasons,
-                    vasp_version=vasp_version,
-                )
-                if annotated is not None:
-                    generated["INCAR"] = annotated.encode("utf-8")
-                    incar_annotations = "rendered"
-                else:
-                    incar_annotations = "native_syntax_preserved"
-                files["INCAR"] = generated["INCAR"].decode("utf-8", "replace")
-            planned.update(generated)
+    selective_policy_summary = _apply_compilation_constraints(
+        arguments, planned, poscar_path, write
+    )
+    native_tasks, incar_annotations, vaspkit_executions = _generate_native_inputs(
+        arguments,
+        planned,
+        files,
+        native_tasks,
+        native_potcar,
+        write,
+        kpoints_plan,
+        kspacing,
+        family,
+        parameter_reasons,
+        vasp_version,
+        incar_annotations,
+    )
     incar_annotation_warnings = []
     if vasp_version and vasp_version != DEFAULT_VASP_VERSION:
         incar_annotation_warnings.append(
@@ -633,101 +902,34 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         incar_annotation_warnings.append(
             "有活跃 INCAR 设置缺少本任务的选值依据。可通过 parameter_reasons 补充。"
         )
-    if write:
-        try:
-            assert_no_reparse_path(Path(workdir_path.anchor), workdir_path)
-            # Report an existing destination conflict before semantic write gates. This
-            # keeps retries fail-closed and preserves the path-boundary contract even
-            # when the planned INCAR still needs parameter reasons.
-            if workdir.exists() and workdir.is_dir():
-                for name, raw in planned.items():
-                    _vasp_compiled_input_exists(workdir / name, raw)
-        except FileExistsError:
-            return {
-                "status": "BLOCK",
-                "blockers": ["local_output_exists"],
-                "message": "输入文件内容冲突, 已有文件已保留。请使用新目录或原请求重试。",
-            }
-        except AuthorizationTicketRootPolicyError as exc:
-            return {"status": "BLOCK", "blockers": [exc.code]}
-    if (
-        write
-        and arguments.get("require_task_reasons") is True
-        and (missing_incar_parameter_reasons or incar_annotations == "native_syntax_preserved")
-    ):
-        return {
-            "status": "BLOCK",
-            "blockers": [
-                "incar_annotation_syntax_unsupported"
-                if incar_annotations == "native_syntax_preserved"
-                else "missing_incar_parameter_reasons",
-            ],
-            "workdir": str(workdir),
-            "task_family": family,
-            "files": {
-                "INCAR": {
-                    "path": str(workdir / "INCAR"),
-                    "content": files["INCAR"],
-                    "written": False,
-                }
-            },
-            "files_written": False,
-            "incar_annotations": incar_annotations,
-            **incar_template_metadata,
-            "incar_annotation_warnings": incar_annotation_warnings,
-            "missing_incar_parameter_reasons": missing_incar_parameter_reasons,
-        }
-    publication = None
-    if write:
-        try:
-            assert_no_reparse_path(Path(workdir_path.anchor), workdir_path)
-            publication = _publish_vasp_compiled_inputs(workdir, planned)
-        except FileExistsError:
-            return {
-                "status": "BLOCK",
-                "blockers": ["local_output_exists"],
-                "message": "输入文件内容冲突, 已有文件已保留。请使用新目录或原请求重试。",
-            }
-        except AuthorizationTicketRootPolicyError as exc:
-            return {"status": "BLOCK", "blockers": [exc.code]}
-    input_summary = (
-        vasp_validate_input_set({"workdir": str(workdir)})
-        if workdir.exists() and not defer_potcar
-        else None
+    publication = _validate_and_publish_inputs(
+        arguments,
+        workdir_path,
+        workdir,
+        planned,
+        files,
+        write,
+        family,
+        incar_annotations,
+        incar_template_metadata,
+        incar_annotation_warnings,
+        missing_incar_parameter_reasons,
     )
-    # Once written, the destination bytes are the input authority for this check.
-    checked_poscar = workdir / "POSCAR" if write else poscar_path
-    checked_potcar = workdir / "POTCAR" if write else potcar_path
-    potcar_summary = (
-        vasp_potcar_verify_order(
-            {
-                "poscar_path": str(checked_poscar),
-                "potcar_path": str(checked_potcar),
-                "potential_family": potential_family,
-                "potential_mapping": arguments.get("potential_mapping"),
-                "require_complete": native_potcar or potcar_assembly is not None,
-            }
-        )
-        if checked_poscar.exists()
-        and checked_potcar.exists()
-        and not defer_potcar
-        and (write or ("POSCAR" in copied_files and "POTCAR" in copied_files))
-        else None
+    input_summary, potcar_summary, submit_handoff = _readback_compiled_inputs(
+        arguments,
+        workdir,
+        defer_potcar,
+        write,
+        poscar_path,
+        potcar_path,
+        potential_family,
+        native_potcar,
+        potcar_assembly,
+        copied_files,
+        planned,
+        native_tasks,
+        family,
     )
-    planned_input_bytes = {name: raw for name, raw in planned.items() if name != "runbook.md"}
-    submit_handoff = None
-    if not defer_potcar and (write or (not native_tasks and potcar_assembly is None)):
-        submit_handoff = build_vasp_input_bundle_submit_handoff(
-            workdir=workdir,
-            family=family,
-            input_summary=input_summary,
-            potcar_summary=potcar_summary,
-            planned_input_bytes=planned_input_bytes,
-            poscar_path=checked_poscar,
-            potcar_path=checked_potcar,
-            potential_family=potential_family,
-            potential_mapping=arguments.get("potential_mapping"),
-        )
     return {
         "status": ("partial" if write else "preview")
         if defer_potcar
@@ -795,6 +997,13 @@ def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
         "submit_handoff": submit_handoff,
         **({"publication": publication} if write else {}),
     }
+
+
+def vasp_input_bundle_compile(arguments: JsonDict) -> JsonDict:
+    try:
+        return _compile_input_bundle(arguments)
+    except _InputCompilationBlocked as exc:
+        return exc.result
 
 
 def apply_selective_dynamics_policy_to_poscar(
