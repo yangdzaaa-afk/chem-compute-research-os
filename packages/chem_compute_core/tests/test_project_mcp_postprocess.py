@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
@@ -183,7 +184,7 @@ def test_vaspkit_vtst_profile_remote_probe_reports_executable(
         )
         return {"status": "completed", "stdout": completed.stdout}
 
-    monkeypatch.setattr("chem_mcp_server.run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr("mcp_vaspkit_profile.run_remote_process", fake_run_remote_process)
 
     payload = vaspkit_vtst_profile({"probe_remote": True, "target": "yzw-cluster"})
 
@@ -221,7 +222,7 @@ def test_vaspkit_remote_expected_outputs_are_observed_in_execution_directory(
             stdin_text=kwargs["stdin_text"],
         )
 
-    monkeypatch.setattr(server, "run_remote_process", fake_ssh)
+    monkeypatch.setattr(load_mcp_module("mcp_vaspkit_backend"), "run_remote_process", fake_ssh)
     result = server.vaspkit_run_command(
         {
             "backend": "remote",
@@ -345,7 +346,7 @@ def test_local_vaspkit_402_requires_poscar_workdir(
     def unexpected_execution(**_kwargs: Any) -> None:
         pytest.fail("VASPKIT 402 must not run without its POSCAR directory")
 
-    monkeypatch.setattr(server, "run_backend_command_with_input", unexpected_execution)
+    monkeypatch.setattr(load_mcp_module("mcp_vaspkit_tools"), "run_backend_command_with_input", unexpected_execution)
     if entry == "vaspkit_run_task":
         arguments = {"backend": "local-wrapper", "task_lines": ["4", "402", "1"]}
     else:
@@ -445,10 +446,10 @@ def test_projected_dos_uses_version_specific_local_and_remote_inputs(
     remote_binary = tmp_path / "remote-bin" / "vaspkit"
     write_fake_vaspkit(remote_binary, "1.3.0", "LDOS_ELEMENTS.dat")
     monkeypatch.setattr(
-        server, "remote_project_root_for_target",
+        load_mcp_module("mcp_vaspkit_tools"), "remote_project_root_for_target",
         lambda _target, *, fallback_root=None: (str(remote_root), None),
     )
-    monkeypatch.setattr(server, "remote_read_path_blocker", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(load_mcp_module("mcp_vaspkit_tools"), "remote_read_path_blocker", lambda *_args, **_kwargs: None)
 
     transport_calls: list[dict[str, Any]] = []
 
@@ -477,7 +478,7 @@ def test_projected_dos_uses_version_specific_local_and_remote_inputs(
             "execution_location": "remote_target",
         }
 
-    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_vaspkit_tools"), "run_remote_process", fake_remote_process)
     remote_result = server.vaspkit_run_task(
         {
             "backend": "remote",

@@ -351,9 +351,9 @@ def test_generic_remote_mutations_require_file_ticket_before_transport(
         return {"status": "completed"}
 
     monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_remote_process", fake_transport)
-    monkeypatch.setattr(server, "run_remote_process", fake_transport)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_remote_process", fake_transport)
     monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_process", fake_transport)
-    monkeypatch.setattr(server, "run_process", fake_transport)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_process", fake_transport)
     handler = getattr(server, handler_name)
 
     missing = handler(dict(base_arguments))
@@ -388,7 +388,7 @@ def test_scheduler_mutation_ticket_binds_job_args_and_resources(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -472,7 +472,7 @@ def test_materialize_ticket_covers_every_derived_remote_path(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -527,12 +527,12 @@ def test_remote_writes_without_explicit_root_or_namespace_stop_before_transport(
     monkeypatch.setattr(__import__("mcp_remote_layout"), "REMOTE_PROJECT_ROOT", "")
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_execution_ports"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -2602,7 +2602,7 @@ def test_generic_scheduler_submit_is_reserved_for_engine_services(
     server = import_mcp_server()
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -2636,7 +2636,7 @@ def test_generic_remote_shell_cannot_submit_scheduler_jobs(monkeypatch: Any, com
     server = import_mcp_server()
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -2661,7 +2661,7 @@ def test_generic_module_runner_cannot_submit_scheduler_jobs(
     server = import_mcp_server()
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -2858,12 +2858,12 @@ def test_short_smoke_schema_and_handler_use_fixed_probe_allowlist(
     local_calls: list[dict[str, Any]] = []
     remote_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_remote_operations"),
         "run_process",
         lambda **kwargs: local_calls.append(kwargs) or {"status": "completed"},
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
     )
@@ -2895,7 +2895,7 @@ def test_local_short_smoke_runs_fixed_probe_without_powershell(
     server = import_mcp_server()
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_remote_operations"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )

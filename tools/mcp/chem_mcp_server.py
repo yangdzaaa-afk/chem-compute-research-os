@@ -8,19 +8,14 @@ import json
 import os
 import posixpath
 import re
-import shutil
-import sqlite3
-import subprocess
-import sys
 import tempfile
 import uuid
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 import anyio
-import yaml
 from canonical_parsing import (
     collect_canonical_sources,
     parse_canonical_result,
@@ -43,35 +38,13 @@ from chem_compute_core.text_hygiene import (
     TextHygienePolicy,
     normalize_text_inputs_in_workdir,
     scan_text_inputs_in_workdir,
-    write_text_lf,
 )
 from chem_mcp_shared import (
-    LOCAL_VASPKIT_ANALYSIS_INPUTS,
-    LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
-    LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
-    LOCAL_VASPKIT_FIXED_STRUCTURE,
-    LOCAL_VASPKIT_INTERACTIVE_TASKS,
-    LOCAL_VASPKIT_PREPARE_INPUTS,
-    LOCAL_VASPKIT_PREPARE_TASKS,
-    LOCAL_VASPKIT_SPIN_OUTPUTS,
-    LOCAL_VASPKIT_STRUCTURE_INPUTS,
-    LOCAL_VASPKIT_STRUCTURE_OUTPUTS,
-    LOCAL_VASPKIT_SUMMARY_TASKS,
-    LOCAL_VASPKIT_UNVERIFIED_TASKS,
-    REMOTE_DEFAULT_TARGET,
     REMOTE_PROJECT_ROOT,
     JsonDict,
-    ToolHandler,
     ToolSpec,
-    local_vaspkit_402_filenames,
-    local_vaspkit_pbe_library,
-    local_vaspkit_task_id,
     remote_project_root_for_target,
-    remote_read_path_blocker,
-    run_local_vaspkit,
-    vaspkit_version_from_output,
 )
-from chem_mcp_shared import normalize_remote_target as resolve_remote_target
 from execution_authority import (
     active_decision_authority_receipt,
     active_decision_context,
@@ -149,6 +122,39 @@ from mcp_collection_files import (
 from mcp_collection_files import (
     _validate_remote_collection_source_attestation_argument as _validate_remote_collection_source_attestation_argument,
 )
+from mcp_design_knowledge import (
+    DEFAULT_DESIGN_DB as DEFAULT_DESIGN_DB,
+)
+from mcp_design_knowledge import (
+    DEFAULT_MODEL as DEFAULT_MODEL,
+)
+from mcp_design_knowledge import (
+    DEFAULT_PROVIDER as DEFAULT_PROVIDER,
+)
+from mcp_design_knowledge import (
+    design_kb_query as design_kb_query,
+)
+from mcp_design_knowledge import (
+    design_kb_read_doc as design_kb_read_doc,
+)
+from mcp_design_knowledge import (
+    design_kb_refresh as design_kb_refresh,
+)
+from mcp_design_knowledge import (
+    design_kb_refresh_doc_index as design_kb_refresh_doc_index,
+)
+from mcp_design_knowledge import (
+    design_kb_slice_gate as design_kb_slice_gate,
+)
+from mcp_design_knowledge import (
+    design_kb_tools as design_kb_tools,
+)
+from mcp_design_knowledge import (
+    design_kb_verify as design_kb_verify,
+)
+from mcp_design_knowledge import (
+    load_design_kb_module as load_design_kb_module,
+)
 from mcp_discovery import _MCP_DISCOVERY_CACHE_LOCK as _MCP_DISCOVERY_CACHE_LOCK
 from mcp_discovery import _mcp_discovery_view as _mcp_discovery_view
 from mcp_discovery import _MCPDiscoveryView as _MCPDiscoveryView
@@ -158,6 +164,18 @@ from mcp_discovery import compute_domain_servers as compute_domain_servers
 from mcp_discovery import normalize_compute_server_name as normalize_compute_server_name
 from mcp_discovery import raw_compute_server_name as raw_compute_server_name
 from mcp_discovery import suggest_compute_server as suggest_compute_server
+from mcp_execution_ports import (
+    remote_scheduler as remote_scheduler,
+)
+from mcp_execution_ports import (
+    remote_tail_file as remote_tail_file,
+)
+from mcp_execution_ports import (
+    resolve_remote_shell_path as resolve_remote_shell_path,
+)
+from mcp_execution_ports import (
+    run_remote_process as run_remote_process,
+)
 from mcp_gaussian_analysis import (
     _project_facade_gaussian_analyze as implementation__project_facade_gaussian_analyze,
 )
@@ -391,6 +409,27 @@ from mcp_invocation import (
 from mcp_invocation import (
     invoke_mcp_tool as invoke_mcp_tool,
 )
+from mcp_legacy_reuse import (
+    DEFAULT_LEGACY_ROOT as DEFAULT_LEGACY_ROOT,
+)
+from mcp_legacy_reuse import (
+    legacy_anchor_lookup as legacy_anchor_lookup,
+)
+from mcp_legacy_reuse import (
+    legacy_list_roots as legacy_list_roots,
+)
+from mcp_legacy_reuse import (
+    legacy_read_file as legacy_read_file,
+)
+from mcp_legacy_reuse import (
+    legacy_reuse_tools as legacy_reuse_tools,
+)
+from mcp_legacy_reuse import (
+    legacy_roots as legacy_roots,
+)
+from mcp_legacy_reuse import (
+    legacy_search as legacy_search,
+)
 from mcp_lifecycle_binding import (
     _auto_execution_binding as _auto_execution_binding,
 )
@@ -436,6 +475,21 @@ from mcp_loader import load_server_module as load_server_module
 from mcp_loader import load_server_module_tools as load_server_module_tools
 from mcp_loader import remote_cluster_tool_handler as remote_cluster_tool_handler
 from mcp_loader import vasp_remote_cluster_proxy_tools as vasp_remote_cluster_proxy_tools
+from mcp_local_runtime import (
+    local_get_tool as local_get_tool,
+)
+from mcp_local_runtime import (
+    local_list_tools as local_list_tools,
+)
+from mcp_local_runtime import (
+    local_run_python_env as local_run_python_env,
+)
+from mcp_local_runtime import (
+    local_run_tool as local_run_tool,
+)
+from mcp_local_runtime import (
+    local_runtime_tools as local_runtime_tools,
+)
 from mcp_md_collection import (
     _project_facade_collect_gromacs_artifacts as implementation__project_facade_collect_gromacs_artifacts,
 )
@@ -461,9 +515,7 @@ from mcp_operation_values import quote_linux_args as quote_linux_args
 from mcp_operation_values import remote_path_under as remote_path_under
 from mcp_paths import PROJECT_ROOT as PROJECT_ROOT
 from mcp_paths import RUNTIME_ROOT as RUNTIME_ROOT
-from mcp_process import resolve_remote_shell_path as implementation_resolve_remote_shell_path
 from mcp_process import run_process as run_process
-from mcp_process import run_remote_process as implementation_run_remote_process
 from mcp_profiles import _DIRECT_SLURM_SUBMIT_TOOLS as _DIRECT_SLURM_SUBMIT_TOOLS
 from mcp_profiles import _REQUEST_CONTEXT_BINDING_TOOLS as _REQUEST_CONTEXT_BINDING_TOOLS
 from mcp_profiles import DAILY_COMPUTE_TOOL_NAMES as DAILY_COMPUTE_TOOL_NAMES
@@ -593,27 +645,47 @@ from mcp_remote_admission import remote_policy_block as remote_policy_block
 from mcp_remote_admission import seconds_to_walltime as seconds_to_walltime
 from mcp_remote_admission import shell_requests_scheduler_submit as shell_requests_scheduler_submit
 from mcp_remote_admission import validate_remote_authorization as validate_remote_authorization
-from mcp_remote_catalog import remote_cluster_tools as catalog_remote_cluster_tools
-from mcp_remote_catalog import remote_transfer_tools as catalog_remote_transfer_tools
-from mcp_remote_commands import remote_run_command as implementation_remote_run_command
-from mcp_remote_commands import remote_run_shell as implementation_remote_run_shell
-from mcp_remote_commands import remote_run_with_modules as implementation_remote_run_with_modules
-from mcp_remote_commands import (
-    remote_submit_short_smoke_job as implementation_remote_submit_short_smoke_job,
-)
 from mcp_remote_layout import build_remote_task_layout_plan as build_remote_task_layout_plan
 from mcp_remote_layout import local_layout_inventory as local_layout_inventory
 from mcp_remote_layout import normalize_layout_slug as normalize_layout_slug
 from mcp_remote_layout import normalize_task_layout_engine as normalize_task_layout_engine
-from mcp_remote_layout import remote_layout_inventory as implementation_remote_layout_inventory
 from mcp_remote_layout import remote_task_engine_profiles as remote_task_engine_profiles
 from mcp_remote_layout import remote_task_layout_profile as remote_task_layout_profile
-from mcp_remote_layout import (
-    remote_task_materialize_dirs as implementation_remote_task_materialize_dirs,
-)
-from mcp_remote_layout import remote_task_path_audit as implementation_remote_task_path_audit
 from mcp_remote_layout import remote_task_path_plan as remote_task_path_plan
 from mcp_remote_layout import shared_remote_task_layout as shared_remote_task_layout
+from mcp_remote_operations import (
+    REMOTE_BACKEND_SELECTOR_TOOLS as REMOTE_BACKEND_SELECTOR_TOOLS,
+)
+from mcp_remote_operations import (
+    remote_cluster_backend_contract as remote_cluster_backend_contract,
+)
+from mcp_remote_operations import (
+    remote_cluster_tools as remote_cluster_tools,
+)
+from mcp_remote_operations import (
+    remote_layout_inventory as remote_layout_inventory,
+)
+from mcp_remote_operations import (
+    remote_run_command as remote_run_command,
+)
+from mcp_remote_operations import (
+    remote_run_shell as remote_run_shell,
+)
+from mcp_remote_operations import (
+    remote_run_with_modules as remote_run_with_modules,
+)
+from mcp_remote_operations import (
+    remote_submit_short_smoke_job as remote_submit_short_smoke_job,
+)
+from mcp_remote_operations import (
+    remote_tail_scheduler_logs as remote_tail_scheduler_logs,
+)
+from mcp_remote_operations import (
+    remote_task_materialize_dirs as remote_task_materialize_dirs,
+)
+from mcp_remote_operations import (
+    remote_task_path_audit as remote_task_path_audit,
+)
 from mcp_remote_profile import (
     remote_cluster_profile as remote_cluster_profile,
 )
@@ -650,9 +722,6 @@ from mcp_runtime_inventory import (
 )
 from mcp_scheduler import _remote_scheduler_sstat_job_id as _remote_scheduler_sstat_job_id
 from mcp_scheduler import _structure_sstat_result as _structure_sstat_result
-from mcp_scheduler import remote_scheduler as implementation_remote_scheduler
-from mcp_scheduler import remote_tail_file as implementation_remote_tail_file
-from mcp_scheduler import remote_tail_scheduler_logs as implementation_remote_tail_scheduler_logs
 from mcp_schemas import _mcp_discovery_detail as _mcp_discovery_detail
 from mcp_schemas import _mcp_discovery_schema_summary as _mcp_discovery_schema_summary
 from mcp_schemas import gaussian_submit_resources_schema as gaussian_submit_resources_schema
@@ -676,13 +745,32 @@ from mcp_schemas import (
     remote_collection_source_attestation_schema as remote_collection_source_attestation_schema,
 )
 from mcp_schemas import validate_mcp_arguments as validate_mcp_arguments
-from mcp_support_catalog import design_kb_tools as catalog_design_kb_tools
-from mcp_support_catalog import legacy_reuse_tools as catalog_legacy_reuse_tools
-from mcp_support_catalog import local_runtime_tools as catalog_local_runtime_tools
-from mcp_support_catalog import vaspkit_vtst_tools as catalog_vaspkit_vtst_tools
-from mcp_support_catalog import wsl_runtime_tools as catalog_wsl_runtime_tools
+from mcp_text_files import (
+    SKIP_DIR_NAMES as SKIP_DIR_NAMES,
+)
+from mcp_text_files import (
+    TEXT_SUFFIXES as TEXT_SUFFIXES,
+)
+from mcp_text_files import (
+    bounded_path as bounded_path,
+)
+from mcp_text_files import (
+    flatten_yaml_items as flatten_yaml_items,
+)
+from mcp_text_files import (
+    iter_text_files as iter_text_files,
+)
+from mcp_text_files import (
+    read_text_window as read_text_window,
+)
+from mcp_text_files import (
+    resolve_under_any_root as resolve_under_any_root,
+)
 from mcp_transfer import _copy_new_download_file as _copy_new_download_file
 from mcp_transfer import _local_vasp_structure_path as _local_vasp_structure_path
+from mcp_transfer_catalog import (
+    remote_transfer_tools as remote_transfer_tools,
+)
 from mcp_transfer_paths import _AuthorizedStageTransfer as _AuthorizedStageTransfer
 from mcp_transfer_paths import _RemoteTransferPutReceipt as _RemoteTransferPutReceipt
 from mcp_transfer_paths import (
@@ -819,6 +907,111 @@ from mcp_vaspkit_analysis import local_vaspkit_spin_output_names as local_vaspki
 from mcp_vaspkit_analysis import (
     validate_local_vaspkit_artifacts as validate_local_vaspkit_artifacts,
 )
+from mcp_vaspkit_backend import (
+    is_dangerous_remote_command as is_dangerous_remote_command,
+)
+from mcp_vaspkit_backend import (
+    run_backend_command_with_input as run_backend_command_with_input,
+)
+from mcp_vaspkit_parsing import (
+    parse_max_force_from_text as parse_max_force_from_text,
+)
+from mcp_vaspkit_parsing import (
+    parse_vaspkit_doscar as parse_vaspkit_doscar,
+)
+from mcp_vaspkit_parsing import (
+    parse_vaspkit_eigenval as parse_vaspkit_eigenval,
+)
+from mcp_vaspkit_parsing import (
+    parse_vtst_neb as parse_vtst_neb,
+)
+from mcp_vaspkit_profile import (
+    _LOCAL_VASPKIT_MENU_SECTIONS as _LOCAL_VASPKIT_MENU_SECTIONS,
+)
+from mcp_vaspkit_profile import (
+    _local_vaspkit_402_workdir_blocker as _local_vaspkit_402_workdir_blocker,
+)
+from mcp_vaspkit_profile import (
+    _local_vaspkit_profile as _local_vaspkit_profile,
+)
+from mcp_vaspkit_profile import (
+    local_vaspkit_default_outputs as local_vaspkit_default_outputs,
+)
+from mcp_vaspkit_profile import (
+    probe_local_vaspkit_menu_catalog as probe_local_vaspkit_menu_catalog,
+)
+from mcp_vaspkit_profile import (
+    vaspkit_vtst_profile as vaspkit_vtst_profile,
+)
+from mcp_vaspkit_tools import (
+    _run_verified_remote_vaspkit_analysis as _run_verified_remote_vaspkit_analysis,
+)
+from mcp_vaspkit_tools import (
+    _verify_vaspkit_generated_kpoints as _verify_vaspkit_generated_kpoints,
+)
+from mcp_vaspkit_tools import (
+    vaspkit_band_postprocess as vaspkit_band_postprocess,
+)
+from mcp_vaspkit_tools import (
+    vaspkit_dos_postprocess as vaspkit_dos_postprocess,
+)
+from mcp_vaspkit_tools import (
+    vaspkit_generate_kpoints as vaspkit_generate_kpoints,
+)
+from mcp_vaspkit_tools import (
+    vaspkit_neb_postprocess as vaspkit_neb_postprocess,
+)
+from mcp_vaspkit_tools import (
+    vaspkit_run_command as vaspkit_run_command,
+)
+from mcp_vaspkit_tools import (
+    vaspkit_run_task as vaspkit_run_task,
+)
+from mcp_vaspkit_tools import (
+    vaspkit_vtst_tools as vaspkit_vtst_tools,
+)
+from mcp_vaspkit_tools import (
+    verify_local_vaspkit_potcar as verify_local_vaspkit_potcar,
+)
+from mcp_vaspkit_tools import (
+    verify_local_vaspkit_preparation as verify_local_vaspkit_preparation,
+)
+from mcp_vaspkit_tools import (
+    vtst_neb_check as vtst_neb_check,
+)
+from mcp_vaspkit_tools import (
+    vtst_neb_summarize as vtst_neb_summarize,
+)
+from mcp_vaspkit_tools import (
+    vtst_run_script as vtst_run_script,
+)
+from mcp_wsl_runtime import (
+    wsl_command_line as wsl_command_line,
+)
+from mcp_wsl_runtime import (
+    wsl_command_registry as wsl_command_registry,
+)
+from mcp_wsl_runtime import (
+    wsl_executable as wsl_executable,
+)
+from mcp_wsl_runtime import (
+    wsl_list_commands as wsl_list_commands,
+)
+from mcp_wsl_runtime import (
+    wsl_run_command as wsl_run_command,
+)
+from mcp_wsl_runtime import (
+    wsl_run_python as wsl_run_python,
+)
+from mcp_wsl_runtime import (
+    wsl_run_registered_tool as wsl_run_registered_tool,
+)
+from mcp_wsl_runtime import (
+    wsl_run_shell as wsl_run_shell,
+)
+from mcp_wsl_runtime import (
+    wsl_runtime_tools as wsl_runtime_tools,
+)
 from project_background import (
     sdk_monitor_thread_binding,
 )
@@ -838,20 +1031,6 @@ from servers.authorization import (
 )
 
 from mcp import types as mcp_types
-
-DEFAULT_DESIGN_DB = DEFAULT_DESIGN_ROOT / ".kb" / "design_kb.sqlite"
-DEFAULT_LEGACY_ROOT = Path(
-    os.environ.get("CHEM_COMPUTE_LEGACY_ROOT") or PROJECT_ROOT / "legacy"
-).resolve()
-DEFAULT_PROVIDER = "siliconflow"
-DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
-TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json", ".toml", ".ps1", ".bat", ".cmd"}
-SKIP_DIR_NAMES = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache", ".ruff_cache"}
-
-
-
-
-
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -7680,708 +7859,6 @@ def chem_compute_side_effect_policy(_arguments: JsonDict) -> JsonDict:
 
 
 
-REMOTE_BACKEND_SELECTOR_TOOLS = {
-    "remote_project_tree",
-    "remote_vasp_progress",
-    "remote_task_path_audit",
-    "remote_task_materialize_dirs",
-    "remote_stage_vasp_input_bundle",
-    "remote_submit_short_smoke_job",
-    "remote_tail_scheduler_logs",
-    "remote_submit_gaussian_slurm",
-    "remote_submit_gaussian_pbs",
-    "remote_gaussian_tail_log",
-    "remote_collect_vasp_artifacts",
-}
-
-
-def remote_cluster_backend_contract(specs: list[ToolSpec]) -> list[ToolSpec]:
-    contracted: list[ToolSpec] = []
-    for spec in specs:
-        properties = spec.input_schema.get("properties")
-        if (
-            spec.name not in REMOTE_BACKEND_SELECTOR_TOOLS
-            or not isinstance(properties, dict)
-            or "backend" not in properties
-        ):
-            contracted.append(spec)
-            continue
-        schema = dict(spec.input_schema)
-        schema_properties = dict(properties)
-        backend_schema = dict(schema_properties["backend"])
-        backend_schema["enum"] = ["local", "remote"]
-        schema_properties["backend"] = backend_schema
-        schema["properties"] = schema_properties
-        handler = spec.handler
-
-        def strict_handler(arguments: JsonDict, *, selected_handler: ToolHandler = handler):
-            if "backend" in arguments and arguments.get("backend") not in {"local", "remote"}:
-                return {
-                    "status": "BLOCK",
-                    "failure_class": "backend_invalid",
-                    "blockers": ["backend_must_be_local_or_remote"],
-                    "backend": (
-                        arguments.get("backend")
-                        if isinstance(arguments.get("backend"), str)
-                        else None
-                    ),
-                    "side_effects_executed": False,
-                    "can_promote_to_success": False,
-                }
-            return selected_handler(arguments)
-
-        contracted.append(
-            ToolSpec(
-                name=spec.name,
-                description=spec.description,
-                input_schema=schema,
-                handler=strict_handler,
-                output_schema=spec.output_schema,
-                annotations=spec.annotations,
-                examples=spec.examples,
-            )
-        )
-    return contracted
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def design_kb_tools() -> list[ToolSpec]:
-    return catalog_design_kb_tools({
-        'design_kb_query': design_kb_query,
-        'design_kb_read_doc': design_kb_read_doc,
-        'design_kb_refresh': design_kb_refresh,
-        'design_kb_refresh_doc_index': design_kb_refresh_doc_index,
-        'design_kb_slice_gate': design_kb_slice_gate,
-        'design_kb_verify': design_kb_verify,
-    })
-
-
-
-def load_design_kb_module() -> Any:
-    path = first_existing_path(
-        [
-            RUNTIME_ROOT / "design_kb.py",
-            PROJECT_ROOT / "tools" / "design_kb.py",
-        ]
-    )
-    spec = importlib.util.spec_from_file_location("chem_compute_design_kb_runtime", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot load design KB module from {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def design_kb_verify(arguments: JsonDict) -> JsonDict:
-    module = load_design_kb_module()
-    try:
-        return module.verify_design_kb(
-            docs_root=Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT)),
-            db_path=Path(str(arguments.get("db") or DEFAULT_DESIGN_DB)),
-            expected_provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
-            expected_model=str(arguments.get("model") or DEFAULT_MODEL),
-        )
-    except sqlite3.DatabaseError as exc:
-        return {
-            "status": "failed",
-            "error_type": "sqlite_database_error",
-            "error": str(exc),
-            "db": str(arguments.get("db") or DEFAULT_DESIGN_DB),
-        }
-
-
-def design_kb_refresh_doc_index(arguments: JsonDict) -> JsonDict:
-    module = load_design_kb_module()
-    summary = module.refresh_doc_index(
-        docs_root=Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT))
-    )
-    summary["status"] = "ok"
-    summary["boundary"] = "DOC_INDEX refresh updates developer retrieval metadata only"
-    return summary
-
-
-def design_kb_refresh(arguments: JsonDict) -> JsonDict:
-    module = load_design_kb_module()
-    docs_root = Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT))
-    db_path = Path(str(arguments.get("db") or DEFAULT_DESIGN_DB))
-    doc_index_summary = module.refresh_doc_index(docs_root=docs_root)
-    if not bool(arguments.get("rebuild_vector_index")):
-        return {
-            "status": "doc_index_refreshed_vector_rebuild_skipped",
-            "doc_index": doc_index_summary,
-            "next_command": (
-                "call again with rebuild_vector_index=true or run tools\\design_kb.py refresh "
-                "to rebuild .kb/design_kb.sqlite"
-            ),
-            "boundary": "DOC_INDEX refresh alone does not update vector search results",
-        }
-    indexer = (
-        module.index_design_tree
-        if bool(arguments.get("full_rebuild"))
-        else module.incremental_index_design_tree
-    )
-    vector_summary = indexer(
-        docs_root=docs_root,
-        db_path=db_path,
-        provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
-        model=str(arguments.get("model") or DEFAULT_MODEL),
-        include_large_raw=bool(arguments.get("include_large_raw")),
-        include_priorities=module.DEFAULT_INDEX_PRIORITIES,
-        max_chunks=arguments.get("max_chunks"),
-        progress=False,
-    )
-    return {
-        "status": "ok",
-        "doc_index": doc_index_summary,
-        "vector_index": vector_summary,
-        "boundary": "refresh updates developer retrieval only; query hits still require reading original files",
-    }
-
-
-def design_kb_query(arguments: JsonDict) -> JsonDict:
-    module = load_design_kb_module()
-    query_mode = str(arguments.get("query_mode") or "lexical")
-    try:
-        results = module.query_design_kb(
-            db_path=Path(str(arguments.get("db") or DEFAULT_DESIGN_DB)),
-            query=str(arguments["query"]),
-            provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
-            model=str(arguments.get("model") or DEFAULT_MODEL),
-            top_k=int(arguments.get("top_k") or 8),
-            owner=optional_string(arguments.get("owner")),
-            slice_id=optional_string(arguments.get("slice_id")),
-            capability_id=optional_string(arguments.get("capability_id")),
-            query_mode=query_mode,
-        )
-    except sqlite3.DatabaseError as exc:
-        return {
-            "status": "failed",
-            "error_type": "sqlite_database_error",
-            "error": str(exc),
-            "db": str(arguments.get("db") or DEFAULT_DESIGN_DB),
-            "results": [],
-        }
-    return {
-        "status": "ok",
-        "query_mode": query_mode,
-        "results": [module.result_to_dict(result) for result in results],
-        "boundary": "query hits are must-read pointers only, not capability promotion or scientific evidence",
-    }
-
-
-def design_kb_slice_gate(arguments: JsonDict) -> JsonDict:
-    module = load_design_kb_module()
-    slice_id = str(arguments["slice_id"])
-    try:
-        report = module.build_slice_gate_report(
-            db_path=Path(str(arguments.get("db") or DEFAULT_DESIGN_DB)),
-            slice_id=slice_id,
-            provider=str(arguments.get("provider") or DEFAULT_PROVIDER),
-            model=str(arguments.get("model") or DEFAULT_MODEL),
-            top_k=int(arguments.get("top_k") or 5),
-            query_mode=str(arguments.get("query_mode") or "lexical"),
-        )
-    except Exception as exc:
-        # Keep the gate usable when the embedding provider or DB search path is slow/unavailable.
-        report = {
-            "status": "degraded",
-            "slice_id": slice_id,
-            "error": str(exc),
-            "must_read": [
-                str(DEFAULT_DESIGN_ROOT / "08_实施规格" / "04_SLICE_CARDS"),
-                str(DEFAULT_DESIGN_ROOT / "08_实施规格" / "IMPLEMENTATION_QUEUE.yaml"),
-            ],
-        }
-    report["boundary"] = (
-        "read returned original files before editing; this is not implementation approval"
-    )
-    return report
-
-
-def design_kb_read_doc(arguments: JsonDict) -> JsonDict:
-    docs_root = Path(str(arguments.get("docs_root") or DEFAULT_DESIGN_ROOT))
-    path = bounded_path(docs_root, str(arguments["path"]))
-    start_line = int(arguments.get("start_line") or 1)
-    max_lines = int(arguments.get("max_lines") or 160)
-    max_chars = int(arguments.get("max_chars") or 20000)
-    return read_text_window(
-        path=path, start_line=start_line, max_lines=max_lines, max_chars=max_chars
-    )
-
-
-def legacy_reuse_tools() -> list[ToolSpec]:
-    return catalog_legacy_reuse_tools({
-        'legacy_anchor_lookup': legacy_anchor_lookup,
-        'legacy_list_roots': legacy_list_roots,
-        'legacy_read_file': legacy_read_file,
-        'legacy_search': legacy_search,
-    })
-
-
-
-def legacy_roots(arguments: JsonDict | None = None) -> list[Path]:
-    roots = []
-    if arguments:
-        for raw in arguments.get("roots") or []:
-            roots.append(Path(str(raw)))
-    if not roots:
-        roots.append(DEFAULT_LEGACY_ROOT)
-    return [root for root in roots if root.exists()]
-
-
-def legacy_search(arguments: JsonDict) -> JsonDict:
-    query = str(arguments["query"])
-    pattern = query.lower()
-    max_results = int(arguments.get("max_results") or 30)
-    max_file_bytes = int(arguments.get("max_file_bytes") or 1_000_000)
-    results: list[JsonDict] = []
-    for root in legacy_roots(arguments):
-        rg = local_command_path("rg")
-        if rg != "rg" or shutil.which("rg"):
-            rg_result = subprocess.run(
-                [
-                    rg,
-                    "--fixed-strings",
-                    "--ignore-case",
-                    "--line-number",
-                    "--no-heading",
-                    "--max-filesize",
-                    str(max_file_bytes),
-                    query,
-                    str(root),
-                ],
-                cwd=str(PROJECT_ROOT),
-                text=True,
-                capture_output=True,
-                timeout=20,
-                check=False,
-            )
-            for line in rg_result.stdout.splitlines():
-                if len(results) >= max_results:
-                    break
-                try:
-                    raw_path, raw_line, preview = line.split(":", 2)
-                except ValueError:
-                    continue
-                results.append(
-                    {
-                        "path": raw_path,
-                        "root": str(root),
-                        "line": int(raw_line) if raw_line.isdigit() else raw_line,
-                        "preview": compact_text(preview),
-                    }
-                )
-            if len(results) >= max_results:
-                break
-            if rg_result.returncode in {0, 1}:
-                continue
-        for path in iter_text_files(root):
-            if len(results) >= max_results:
-                break
-            try:
-                if path.stat().st_size > max_file_bytes:
-                    continue
-                for line_number, line in enumerate(
-                    path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1
-                ):
-                    if pattern in line.lower():
-                        results.append(
-                            {
-                                "path": str(path),
-                                "root": str(root),
-                                "line": line_number,
-                                "preview": compact_text(line),
-                            }
-                        )
-                        break
-            except OSError:
-                continue
-        if len(results) >= max_results:
-            break
-    return {
-        "status": "ok",
-        "query": query,
-        "results": results,
-        "boundary": "legacy hits are behavior references; do not import legacy packages as production dependencies",
-    }
-
-
-def legacy_read_file(arguments: JsonDict) -> JsonDict:
-    allowed_roots = [*legacy_roots(), DEFAULT_DESIGN_ROOT]
-    path = resolve_under_any_root(str(arguments["path"]), allowed_roots)
-    return read_text_window(
-        path=path,
-        start_line=int(arguments.get("start_line") or 1),
-        max_lines=int(arguments.get("max_lines") or 200),
-        max_chars=int(arguments.get("max_chars") or 20000),
-    )
-
-
-def legacy_anchor_lookup(arguments: JsonDict) -> JsonDict:
-    anchor_path = DEFAULT_DESIGN_ROOT / "08_实施规格" / "05_LEGACY_CODE_ANCHOR_MAP.yaml"
-    if not anchor_path.exists():
-        return {"status": "not_ready", "error": f"missing anchor map: {anchor_path}"}
-    data = yaml.safe_load(anchor_path.read_text(encoding="utf-8")) or {}
-    text = yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
-    anchor_id = optional_string(arguments.get("anchor_id"))
-    query = optional_string(arguments.get("query"))
-    max_results = int(arguments.get("max_results") or 20)
-    matches: list[JsonDict] = []
-    for item in flatten_yaml_items(data):
-        rendered = yaml.safe_dump(item, allow_unicode=True, sort_keys=False)
-        if anchor_id and anchor_id not in rendered:
-            continue
-        if query and query.lower() not in rendered.lower():
-            continue
-        matches.append(item)
-        if len(matches) >= max_results:
-            break
-    if not anchor_id and not query:
-        matches = [{"summary": "provide anchor_id or query", "map_bytes": len(text.encode())}]
-    return {"status": "ok", "anchor_map": str(anchor_path), "results": matches}
-
-
-def legacy_list_roots() -> JsonDict:
-    return {
-        "status": "ok",
-        "roots": [
-            {"path": str(DEFAULT_LEGACY_ROOT), "exists": DEFAULT_LEGACY_ROOT.exists()},
-            {"path": str(DEFAULT_DESIGN_ROOT), "exists": DEFAULT_DESIGN_ROOT.exists()},
-        ],
-        "authority_hint": "Use legacy_search/read_file for old code and design_kb tools for target design.",
-    }
-
-
-def local_runtime_tools() -> list[ToolSpec]:
-    return catalog_local_runtime_tools({
-        'local_get_tool': local_get_tool,
-        'local_list_tools': local_list_tools,
-        'local_run_python_env': local_run_python_env,
-        'local_run_tool': local_run_tool,
-        'python_env_registry': python_env_registry,
-    })
-
-
-
-def wsl_runtime_tools() -> list[ToolSpec]:
-    return catalog_wsl_runtime_tools({
-        'wsl_list_commands': wsl_list_commands,
-        'wsl_run_command': wsl_run_command,
-        'wsl_run_python': wsl_run_python,
-        'wsl_run_registered_tool': wsl_run_registered_tool,
-        'wsl_run_shell': wsl_run_shell,
-    })
-
-
-
-def remote_cluster_tools() -> list[ToolSpec]:
-    return catalog_remote_cluster_tools({
-        'remote_cancel_own_gaussian_job': remote_cancel_own_gaussian_job,
-        'remote_cluster_backend_contract': remote_cluster_backend_contract,
-        'remote_cluster_profile': remote_cluster_profile,
-        'remote_cluster_tool_handler': remote_cluster_tool_handler,
-        'remote_collect_vasp_artifacts': remote_collect_vasp_artifacts,
-        'remote_gaussian_adapt_node_resume_package': remote_gaussian_adapt_node_resume_package,
-        'remote_gaussian_cleanup_scratch': remote_gaussian_cleanup_scratch,
-        'remote_gaussian_module_probe': remote_gaussian_module_probe,
-        'remote_gaussian_scratch_check': remote_gaussian_scratch_check,
-        'remote_gaussian_status': remote_gaussian_status,
-        'remote_gaussian_tail_log': remote_gaussian_tail_log,
-        'remote_rehome_own_pending_gaussian_job': remote_rehome_own_pending_gaussian_job,
-        'remote_run_command': remote_run_command,
-        'remote_run_shell': remote_run_shell,
-        'remote_run_with_modules': remote_run_with_modules,
-        'remote_scheduler': remote_scheduler,
-        'remote_stage_vasp_input_bundle': remote_stage_vasp_input_bundle,
-        'remote_submit_canonical_gaussian_task': remote_submit_canonical_gaussian_task,
-        'remote_submit_gaussian_pbs': remote_submit_gaussian_pbs,
-        'remote_submit_gaussian_slurm': remote_submit_gaussian_slurm,
-        'remote_submit_short_smoke_job': remote_submit_short_smoke_job,
-        'remote_tail_file': remote_tail_file,
-        'remote_tail_scheduler_logs': remote_tail_scheduler_logs,
-        'remote_task_layout_profile': remote_task_layout_profile,
-        'remote_task_materialize_dirs': remote_task_materialize_dirs,
-        'remote_task_path_audit': remote_task_path_audit,
-        'remote_task_path_plan': remote_task_path_plan,
-        'vasp_remote_cluster_proxy_tools': vasp_remote_cluster_proxy_tools,
-    })
-
-
-
-def remote_transfer_tools() -> list[ToolSpec]:
-    return catalog_remote_transfer_tools({
-        'remote_checksum': remote_checksum,
-        'remote_collect_gaussian_outputs': remote_collect_gaussian_outputs,
-        'remote_collect_vasp_artifacts': remote_collect_vasp_artifacts,
-        'remote_gaussian_hash_check': remote_gaussian_hash_check,
-        'remote_pack': remote_pack,
-        'remote_rclone': remote_rclone,
-        'remote_rsync': remote_rsync,
-        'remote_sftp_batch': remote_sftp_batch,
-        'remote_stage_gaussian_bundle': remote_stage_gaussian_bundle,
-        'remote_transfer_get': remote_transfer_get,
-        'remote_transfer_profile': remote_transfer_profile,
-        'remote_transfer_put': remote_transfer_put,
-        'transfer_collect_task_artifacts_with_hash': transfer_collect_task_artifacts_with_hash,
-    })
-
-
-
-def vaspkit_vtst_tools() -> list[ToolSpec]:
-    return catalog_vaspkit_vtst_tools({
-        'vaspkit_band_postprocess': vaspkit_band_postprocess,
-        'vaspkit_dos_postprocess': vaspkit_dos_postprocess,
-        'vaspkit_generate_kpoints': vaspkit_generate_kpoints,
-        'vaspkit_neb_postprocess': vaspkit_neb_postprocess,
-        'vaspkit_run_command': vaspkit_run_command,
-        'vaspkit_run_task': vaspkit_run_task,
-        'vaspkit_vtst_profile': vaspkit_vtst_profile,
-        'vtst_neb_check': vtst_neb_check,
-        'vtst_neb_summarize': vtst_neb_summarize,
-        'vtst_run_script': vtst_run_script,
-    })
-
-
-
-def local_list_tools(arguments: JsonDict) -> JsonDict:
-    registry = local_tool_registry()
-    filter_text = optional_string(arguments.get("filter"))
-    tools = []
-    for tool_id, entry in sorted(registry.items()):
-        rendered = json.dumps(entry, ensure_ascii=False).lower()
-        if (
-            filter_text
-            and filter_text.lower() not in rendered
-            and filter_text.lower() not in tool_id
-        ):
-            continue
-        tools.append({"tool_id": tool_id, **entry})
-    return {"status": "ok", "tools": tools}
-
-
-def local_get_tool(arguments: JsonDict) -> JsonDict:
-    tool_id = str(arguments["tool_id"])
-    registry = local_tool_registry()
-    if tool_id not in registry:
-        return {"status": "not_found", "tool_id": tool_id, "known_tool_count": len(registry)}
-    return {"status": "ok", "tool_id": tool_id, **registry[tool_id]}
-
-
-def local_run_tool(arguments: JsonDict) -> JsonDict:
-    tool_id = str(arguments["tool_id"])
-    registry = local_tool_registry()
-    if tool_id not in registry:
-        raise ValueError(f"unknown registered local tool: {tool_id}")
-    entry = registry[tool_id]
-    command = Path(str(entry["command"]))
-    if not command.exists() and not str(entry["command"]):
-        raise ValueError(f"tool has no resolved command path: {tool_id}")
-    args = [str(arg) for arg in arguments.get("args") or []]
-    return run_process(
-        command=[str(command), *args],
-        workdir=optional_string(arguments.get("workdir")),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
-        tool_id=tool_id,
-        env_id=str(entry.get("env_id") or "local"),
-        side_effect_level=str(entry.get("side_effect_level") or "P1_local_process"),
-    )
-
-
-def local_run_python_env(arguments: JsonDict) -> JsonDict:
-    env_id = str(arguments["env_id"])
-    registry = python_env_registry()
-    if env_id not in registry:
-        raise ValueError(f"unknown python env: {env_id}")
-    python_path = Path(str(registry[env_id]["python"]))
-    if not python_path.exists():
-        raise ValueError(f"python env executable does not exist: {python_path}")
-    code = optional_string(arguments.get("code"))
-    script = optional_string(arguments.get("script"))
-    module = optional_string(arguments.get("module"))
-    selected = [value for value in [code, script, module] if value]
-    if len(selected) != 1:
-        raise ValueError("provide exactly one of code, script, or module")
-    tail_args = [str(arg) for arg in arguments.get("args") or []]
-    if code:
-        command = [str(python_path), "-c", code, *tail_args]
-    elif module:
-        command = [str(python_path), "-m", module, *tail_args]
-    else:
-        command = [str(python_path), str(script), *tail_args]
-    return run_process(
-        command=command,
-        workdir=optional_string(arguments.get("workdir")),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
-        tool_id="python",
-        env_id=env_id,
-        side_effect_level="P1_local_process",
-    )
-
-
-def wsl_list_commands(arguments: JsonDict) -> JsonDict:
-    filter_text = optional_string(arguments.get("filter"))
-    commands = []
-    for tool_id, entry in sorted(wsl_command_registry().items()):
-        rendered = json.dumps(entry, ensure_ascii=False).lower()
-        if (
-            filter_text
-            and filter_text.lower() not in rendered
-            and filter_text.lower() not in tool_id
-        ):
-            continue
-        commands.append({"tool_id": tool_id, **entry})
-    return {
-        "status": "ok",
-        "commands": commands,
-        "boundary": "WSL audit entries and wrappers are developer runtime tools, not product capability promotion",
-    }
-
-
-def wsl_run_command(arguments: JsonDict) -> JsonDict:
-    executable = str(arguments["executable"])
-    args = [str(arg) for arg in arguments.get("args") or []]
-    command = wsl_command_line(
-        executable=executable,
-        args=args,
-        workdir=optional_string(arguments.get("workdir")),
-    )
-    return run_process(
-        command=command,
-        workdir=str(PROJECT_ROOT),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
-        tool_id=Path(executable).name,
-        env_id="wsl",
-        side_effect_level=classify_tool_side_effect(executable),
-        qualification_boundary="WSL runtime result only; not final scientific success",
-    )
-
-
-def wsl_run_shell(arguments: JsonDict) -> JsonDict:
-    shell_command = str(arguments["command"])
-    workdir = optional_string(arguments.get("workdir"))
-    if workdir:
-        shell_command = f"cd {quote_linux(workdir)} && {shell_command}"
-    return run_process(
-        command=[wsl_executable(), "--exec", "bash", "-lc", shell_command],
-        workdir=str(PROJECT_ROOT),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
-        tool_id="wsl-bash",
-        env_id="wsl",
-        side_effect_level="P2_local_wsl_shell",
-        qualification_boundary="WSL shell result only; not final scientific success",
-    )
-
-
-def wsl_run_python(arguments: JsonDict) -> JsonDict:
-    python_executable = str(arguments.get("python") or "python3")
-    code = optional_string(arguments.get("code"))
-    script = optional_string(arguments.get("script"))
-    module = optional_string(arguments.get("module"))
-    selected = [value for value in [code, script, module] if value]
-    if len(selected) != 1:
-        raise ValueError("provide exactly one of code, script, or module")
-    tail_args = [str(arg) for arg in arguments.get("args") or []]
-    if code:
-        command_args = ["-c", code, *tail_args]
-    elif module:
-        command_args = ["-m", module, *tail_args]
-    else:
-        command_args = [str(script), *tail_args]
-    return wsl_run_command(
-        {
-            "executable": python_executable,
-            "args": command_args,
-            "workdir": arguments.get("workdir"),
-            "timeout_seconds": arguments.get("timeout_seconds") or 120,
-            "expected_outputs": arguments.get("expected_outputs") or [],
-        }
-    )
-
-
-def wsl_run_registered_tool(arguments: JsonDict) -> JsonDict:
-    tool_id = str(arguments["tool_id"]).lower()
-    args = [str(arg) for arg in arguments.get("args") or []]
-    local_registry = local_tool_registry()
-    if tool_id in local_registry and str(local_registry[tool_id].get("env_id")) == "wsl":
-        return run_process(
-            command=[str(local_registry[tool_id]["command"]), *args],
-            workdir=optional_string(arguments.get("workdir")),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
-            tool_id=tool_id,
-            env_id="wsl-wrapper",
-            side_effect_level=classify_tool_side_effect(tool_id),
-            qualification_boundary="WSL-backed wrapper result only; not final scientific success",
-        )
-    wsl_registry = wsl_command_registry()
-    if tool_id in wsl_registry and wsl_registry[tool_id].get("command"):
-        return wsl_run_command(
-            {
-                "executable": str(wsl_registry[tool_id]["command"]),
-                "args": args,
-                "workdir": arguments.get("workdir"),
-                "timeout_seconds": arguments.get("timeout_seconds") or 120,
-                "expected_outputs": arguments.get("expected_outputs") or [],
-            }
-        )
-    raise ValueError(f"unknown audited WSL tool: {tool_id}")
-
-
-
-
-def remote_run_command(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_run_command(arguments, process_executor=run_process, remote_executor=run_remote_process)
-
-
-
-
-
-
-
-
-
-
-
-def remote_run_shell(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_run_shell(arguments, process_executor=run_process, remote_executor=run_remote_process)
-
-
-
-
-
-def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_run_with_modules(arguments, process_executor=run_process, remote_executor=run_remote_process)
-
-
-
-
-
-def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_submit_short_smoke_job(arguments, process_executor=run_process, remote_executor=run_remote_process)
-
-
-
-
 
 
 
@@ -8407,15 +7884,9 @@ def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_task_path_audit(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_task_path_audit(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
-def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_task_materialize_dirs(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
@@ -8431,11 +7902,6 @@ def remote_task_materialize_dirs(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_layout_inventory(
-    arguments: JsonDict, workdir: str, roles: list[str]
-) -> tuple[list[JsonDict], JsonDict]:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_layout_inventory(arguments, workdir, roles, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
@@ -8575,9 +8041,6 @@ def remote_layout_inventory(
 
 
 
-def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_tail_scheduler_logs(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
@@ -8585,9 +8048,6 @@ def remote_tail_scheduler_logs(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_scheduler(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_scheduler(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
@@ -8595,9 +8055,6 @@ def remote_scheduler(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_tail_file(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_tail_file(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
@@ -8717,752 +8174,47 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
 
 
 
-def _local_vaspkit_profile(arguments: JsonDict) -> JsonDict:
-    probe: JsonDict = {
-        "backend": "local-wrapper",
-        "path": None,
-        "available": False,
-        "version": None,
-        "pbe_library": local_vaspkit_pbe_library(),
-        "prepare_tasks": list(LOCAL_VASPKIT_PREPARE_TASKS),
-        "prepare_inputs": LOCAL_VASPKIT_PREPARE_INPUTS,
-        "interactive_tasks_local_pty_or_remote_tty": list(LOCAL_VASPKIT_INTERACTIVE_TASKS),
-        "interactive_modes": {
-            "402": {
-                "1": "Fix atoms by atomic indexes or labels",
-                "2": "Fix atoms by layers",
-                "3": "Fix atoms by heights",
-                "4": "Fix atoms from SELECTED_ATOMS_LIST",
-            }
-        },
-        "analysis_inputs": LOCAL_VASPKIT_ANALYSIS_INPUTS,
-        "analysis_outputs": LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
-        "spin_output_variants": LOCAL_VASPKIT_SPIN_OUTPUTS,
-        "summary_tasks": list(LOCAL_VASPKIT_SUMMARY_TASKS),
-        "analysis_max_total_input_bytes": LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
-        "structure_inputs": LOCAL_VASPKIT_STRUCTURE_INPUTS,
-        "structure_outputs": LOCAL_VASPKIT_STRUCTURE_OUTPUTS,
-        "unverified_local_tasks": LOCAL_VASPKIT_UNVERIFIED_TASKS,
-        "remote_interactive_tasks": {
-            "402": "The menu reads from /dev/tty. Local execution uses the PTY executor and remote execution uses the existing TTY route. Generated POSCAR markers must be read back and match the requested mask.",
-        },
-    }
-    try:
-        path = shutil.which(local_command_path("vaspkit"))
-    except ValueError as exc:
-        return {**probe, "probe_status": str(exc)}
-    if not path:
-        return {**probe, "probe_status": "executable_not_found"}
-    probe.update(path=path, available=True, probe_status="not_requested")
-    if arguments.get("probe_local") is not True:
-        return probe
-    try:
-        completed = subprocess.run(
-            [path, "-help"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=int(arguments.get("timeout_seconds") or 10),
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {**probe, "available": False, "probe_status": type(exc).__name__}
-    version = vaspkit_version_from_output(completed.stdout + completed.stderr)
-    result = {
-        **probe,
-        "available": completed.returncode == 0,
-        "version": version,
-        "exit_code": completed.returncode,
-        "probe_status": (
-            "failed" if completed.returncode else "observed" if version else "version_unrecognized"
-        ),
-    }
-    if arguments.get("include_local_menu_catalog") is True and completed.returncode == 0:
-        result["menu_catalog"] = probe_local_vaspkit_menu_catalog(
-            path, int(arguments.get("timeout_seconds") or 10)
-        )
-    return result
 
 
-_LOCAL_VASPKIT_MENU_SECTIONS = (
-    "1", "2", "3", "4", "5", "6", "7", "8", "11", "21", "23", "25",
-    "26", "28", "31", "42", "44", "51", "62", "65", "68", "71", "72",
-    "74", "78", "84", "91", "92", "95",
-)
 
 
-def probe_local_vaspkit_menu_catalog(executable: str, timeout_seconds: int) -> JsonDict:
-    sections = []
-    task_pattern = re.compile(r"^\s*(\d{3,4})\)\s+(.+?)\s{2,}.*$")
-    for section in _LOCAL_VASPKIT_MENU_SECTIONS:
-        try:
-            result = subprocess.run(
-                [executable],
-                input=f"{section}\n0\n",
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=timeout_seconds,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return {
-                "status": "incomplete",
-                "failed_section": section,
-                "reason": type(exc).__name__,
-                "sections": sections,
-            }
-        tasks = [
-            {"task_id": match[1], "name": match[2].strip()}
-            for line in result.stdout.splitlines()
-            if (match := task_pattern.match(line)) is not None
-            and len(match[1]) >= 3
-            and match[1].startswith(section.lstrip("0"))
-        ]
-        if result.returncode != 0:
-            return {
-                "status": "incomplete",
-                "failed_section": section,
-                "exit_code": result.returncode,
-                "sections": sections,
-            }
-        sections.append({"section_id": section, "tasks": tasks})
-    registered_ids = {
-        *LOCAL_VASPKIT_PREPARE_TASKS,
-        *LOCAL_VASPKIT_ANALYSIS_INPUTS,
-        *LOCAL_VASPKIT_SUMMARY_TASKS,
-        *LOCAL_VASPKIT_STRUCTURE_INPUTS,
-    }
-    total = sum(len(section["tasks"]) for section in sections)
-    for section in sections:
-        for task in section["tasks"]:
-            if task["task_id"] in registered_ids:
-                route = "bounded_validated"
-            elif task["task_id"] in LOCAL_VASPKIT_INTERACTIVE_TASKS:
-                route = "local_pty_runtime_unverified"
-            elif task["task_id"] in LOCAL_VASPKIT_UNVERIFIED_TASKS:
-                route = "runtime_output_invalid"
-            else:
-                route = "not_registered_locally"
-            if task["task_id"] in LOCAL_VASPKIT_UNVERIFIED_TASKS:
-                task["local_blocker"] = LOCAL_VASPKIT_UNVERIFIED_TASKS[task["task_id"]]
-            task["local_route"] = route
-            task["remote_route"] = "vaspkit_run_task"
-    return {
-        "status": "complete",
-        "section_count": len(sections),
-        "task_count": total,
-        "registered_local_task_count": sum(
-            task["task_id"] in registered_ids
-            for section in sections for task in section["tasks"]
-        ),
-        "sections": sections,
-    }
 
 
-def vaspkit_vtst_profile(arguments: JsonDict | None = None) -> JsonDict:
-    arguments = arguments or {}
-    requested_target = optional_string(arguments.get("target"))
-    effective_target = (
-        resolve_remote_target(requested_target)
-        if requested_target
-        else REMOTE_DEFAULT_TARGET or None
-    )
-    wsl_registry = wsl_command_registry()
-    audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
-    vtst_tools = [
-        "nebmake.pl",
-        "nebef.pl",
-        "nebbarrier.pl",
-        "nebmovie.pl",
-        "nebconverge.pl",
-        "chgsum.pl",
-    ]
-    probe: JsonDict = {
-        "requested": bool(arguments.get("probe_remote")),
-        "status": "not_requested",
-        "available": None,
-        "path": None,
-        "version": None,
-    }
-    if arguments.get("probe_remote"):
-        probe_script = "\n".join(
-            [
-                "set +e",
-                "vaspkit_path=$(command -v vaspkit 2>/dev/null || true)",
-                "vaspkit_version=",
-                'if [ -n "$vaspkit_path" ]; then',
-                '  vaspkit_version=$("$vaspkit_path" -help 2>&1 | '
-                r"sed -nE 's/.*VASPKIT[[:space:]]+Version:?[[:space:]]+([0-9][0-9.]+).*/\1/p' | head -n 1)",
-                "fi",
-                'printf \'__CHEM_VASPKIT_PROBE__|path=%s|version=%s\\n\' "$vaspkit_path" "$vaspkit_version"',
-            ]
-        )
-        execution = run_remote_process(
-            target=effective_target,
-            remote_command="bash -lc " + quote_linux(probe_script),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[],
-            tool_id="vaspkit-capability-probe",
-            side_effect_level="P3_remote_probe",
-        )
-        marker = next(
-            (
-                line.strip()
-                for line in str(execution.get("stdout") or "").splitlines()
-                if line.startswith("__CHEM_VASPKIT_PROBE__|")
-            ),
-            None,
-        )
-        fields = {
-            key: value
-            for key, value in (
-                item.split("=", 1) for item in (marker or "").split("|")[1:] if "=" in item
-            )
-        }
-        path = optional_string(fields.get("path"))
-        available = bool(path)
-        probe = {
-            "requested": True,
-            "status": "available" if available else "unavailable",
-            "available": available,
-            "path": path,
-            "version": optional_string(fields.get("version")),
-            "module_status": "default_path",
-            "execution": execution,
-        }
-        if execution.get("status") != "completed":
-            probe["status"] = "failed"
-            probe["available"] = None
-    audit_seen = "vaspkit" in audit_text
-    seen = probe["available"] if probe["requested"] else (True if audit_seen else None)
-    return {
-        "status": "ok",
-        "local": _local_vaspkit_profile(arguments),
-        "wsl": {
-            "vaspkit": wsl_registry.get("vaspkit"),
-            "ifermi": wsl_registry.get("ifermi"),
-            "btp2": wsl_registry.get("btp2") or wsl_registry.get("boltztrap2"),
-            "bader": wsl_registry.get("bader"),
-        },
-        "remote": {
-            "target": effective_target,
-            "vaspkit_seen": seen,
-            "vaspkit_availability": probe["status"],
-            "vaspkit_availability_source": "remote_probe"
-            if probe["requested"]
-            else "static_audit_or_unverified",
-            "vaspkit_probe": probe,
-            "vtst_tools_seen": [tool for tool in vtst_tools if tool in audit_text],
-            "module_hints": ["vtstscripts/1029"],
-        },
-        "legacy_refs": [
-            r"vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py",
-            r"vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py",
-            r"vasp_calculDFT\automation\services\bader_charge_postprocess_service.py",
-        ],
-        "boundary": "VASPKIT/VTST postprocessing and setup outputs are local/remote tool results; they are not VASP completion, NEB scientific proof, or final claims",
-    }
 
 
-def _local_vaspkit_402_workdir_blocker(
-    *, backend: str, task_id: str | None, task_lines: list[str], workdir_value: object
-) -> JsonDict | None:
-    if backend != "local-wrapper" or task_id != "402":
-        return None
-    workdir_text = optional_string(workdir_value)
-    if not workdir_text:
-        return {"status": "blocked", "blockers": ["vaspkit_402_workdir_required"]}
-    workdir = Path(workdir_text).expanduser()
-    if not workdir.is_absolute() or not workdir.is_dir() or workdir.is_symlink():
-        return {
-            "status": "blocked",
-            "blockers": ["vaspkit_402_workdir_invalid"],
-            "workdir": str(workdir),
-        }
-    filenames = local_vaspkit_402_filenames("\n".join(task_lines))
-    source_name = filenames[0] if filenames else "POSCAR"
-    source = workdir / source_name
-    if source.is_symlink() or not source.is_file() or source.stat().st_size == 0:
-        return {
-            "status": "blocked",
-            "blockers": [
-                "vaspkit_402_poscar_required"
-                if source_name == "POSCAR"
-                else "vaspkit_402_structure_required"
-            ],
-            "missing_inputs": [source_name],
-            "workdir": str(workdir),
-        }
-    return None
 
 
-def vaspkit_run_task(arguments: JsonDict) -> JsonDict:
-    task_lines = [str(line) for line in arguments["task_lines"]]
-    if not task_lines:
-        raise ValueError("task_lines must not be empty")
-    expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
-    backend = str(arguments["backend"]).lower()
-    task_id = next((line.strip() for line in task_lines if line.strip()), None)
-    if backend == "local-wrapper":
-        task_id = local_vaspkit_task_id([], "\n".join(task_lines)) or task_id
-        if blocker := _local_vaspkit_402_workdir_blocker(
-            backend=backend,
-            task_id=task_id,
-            task_lines=task_lines,
-            workdir_value=arguments.get("workdir"),
-        ):
-            return blocker
-    if arguments.get("verify_analysis"):
-        if backend != "remote" or len(task_lines) != 1 or task_id not in LOCAL_VASPKIT_ANALYSIS_INPUTS:
-            return {"status": "blocked", "blockers": ["remote_vaspkit_analysis_task_unsupported"]}
-        return _run_verified_remote_vaspkit_analysis(task_id, arguments)
-    direct_local_task = (
-        backend == "local-wrapper"
-        and task_id in {
-            *LOCAL_VASPKIT_ANALYSIS_INPUTS,
-            *LOCAL_VASPKIT_STRUCTURE_INPUTS,
-            *LOCAL_VASPKIT_SUMMARY_TASKS,
-        }
-        and len(task_lines) == 1
-    )
-    if direct_local_task:
-        args = ["-task", task_id]
-        stdin_text = None
-    else:
-        args = []
-        stdin_text = "\n".join(task_lines) + "\n"
-    if backend == "local-wrapper":
-        expected_outputs = local_vaspkit_default_outputs(
-            task_id,
-            expected_outputs,
-            workdir=optional_string(arguments.get("workdir")),
-            stdin_text=stdin_text,
-        )
-    result = run_backend_command_with_input(
-        backend=backend,
-        executable="vaspkit",
-        args=args,
-        stdin_text=stdin_text,
-        workdir=optional_string(arguments.get("workdir")),
-        target=optional_string(arguments.get("target")),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-        expected_outputs=expected_outputs,
-        tool_id="vaspkit",
-        tty=bool(arguments.get("tty")),
-    )
-    result = verify_local_vaspkit_preparation(task_id, arguments, result)
-    if backend == "local-wrapper" and task_id == "104" and result.get("status") == "completed":
-        result = verify_local_vaspkit_potcar(result, arguments)
-    return _verify_vaspkit_generated_kpoints(arguments, result)
 
 
-def _run_verified_remote_vaspkit_analysis(task_id: str, arguments: JsonDict) -> JsonDict:
-    from vaspkit_remote import analysis_script
 
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    configured_root, root_error = remote_project_root_for_target(target, fallback_root=REMOTE_PROJECT_ROOT)
-    root = optional_string(arguments.get("remote_root")) or configured_root
-    workdir = optional_string(arguments.get("workdir"))
-    if not root or not workdir:
-        return {
-            "status": "blocked",
-            "blockers": [root_error or "vaspkit_remote_workdir_and_root_required"],
-        }
-    blocker = remote_read_path_blocker(workdir, remote_root=root)
-    if blocker or posixpath.normpath(workdir) == posixpath.normpath(root):
-        return {"status": "blocked", "blockers": [blocker or "vaspkit_remote_workdir_required"]}
-    timeout = int(arguments.get("timeout_seconds") or 600)
-    inputs = list(LOCAL_VASPKIT_ANALYSIS_INPUTS[task_id])
-    if task_id == "116":
-        # 1.3.0 reads DOSCAR by element. Later releases also check PROCAR.
-        inputs.remove("PROCAR")
-    script = analysis_script(
-        root=posixpath.normpath(root), workdir=posixpath.normpath(workdir), task=task_id,
-        inputs=inputs, outputs=list(LOCAL_VASPKIT_ANALYSIS_OUTPUTS.get(task_id, ())),
-        timeout=timeout,
-        analysis_dir=arguments.get("analysis_dir") or str(PurePosixPath(root) / "analyses" / f"{PurePosixPath(workdir).name}_vaspkit_{task_id}_01"),
-    )
-    transport = run_remote_process(
-        target=target, remote_command="bash -lc " + quote_linux(script),
-        timeout_seconds=timeout + 10, expected_outputs=[], tool_id="vaspkit",
-        side_effect_level="P4_remote_write",
-    )
-    try:
-        result = json.loads(str(transport.get("stdout") or ""))
-    except ValueError:
-        result = None
-    transport_info = {
-        key: transport[key]
-        for key in ("target", "execution_location", "transport", "transport_receipt", "duration_seconds")
-        if key in transport
-    }
-    if transport.get("status") != "completed" or not isinstance(result, dict) or result.get("status") not in {"completed", "failed"}:
-        result = {
-            "status": "failed",
-            "blockers": [transport.get("failure_class") or "remote_vaspkit_analysis_receipt_invalid"],
-            "artifacts": [],
-        }
-    return {
-        **transport_info,
-        **result,
-        "task_id": task_id, "workdir": workdir, "required_inputs": inputs,
-        "execution_performed": transport.get("exit_code") is not None or transport.get("failure_class") == "timeout",
-    }
 
 
-def verify_local_vaspkit_preparation(
-    task_id: str | None, arguments: JsonDict, result: JsonDict
-) -> JsonDict:
-    if (
-        str(arguments.get("backend") or "").lower() != "local-wrapper"
-        or task_id not in {"101", "102", "402"}
-        or result.get("status") != "completed"
-    ):
-        return result
-    output_name = {"101": "INCAR", "102": "KPOINTS", "402": LOCAL_VASPKIT_FIXED_STRUCTURE}[task_id]
-    source_name = "POSCAR"
-    if task_id == "402":
-        menu_lines = arguments.get("task_lines") or arguments.get("stdin_lines") or []
-        filenames = local_vaspkit_402_filenames("\n".join(str(line) for line in menu_lines))
-        if filenames is not None:
-            source_name, output_name = filenames
-    path = Path(str(arguments.get("workdir") or "")) / output_name
-    try:
-        raw = path.read_bytes()
-        if not raw or len(raw) > LOCAL_VASPKIT_ANALYSIS_MAX_BYTES:
-            raise ValueError("vaspkit_output_empty_or_oversized")
-        if task_id == "402":
-            from servers.structure import parse_poscar
-            from servers.vasp import poscar_geometry_matches
 
-            source = parse_poscar(path.parent / source_name)
-            candidate = parse_poscar(path)
-            if not poscar_geometry_matches(source, candidate):
-                raise ValueError("vaspkit_constraint_geometry_changed")
-            flags = candidate["selective_flags"]
-            if not candidate["selective_dynamics"] or not any(not all(row) for row in flags):
-                raise ValueError("vaspkit_no_fixed_atoms_in_readback")
-            if source["selective_dynamics"] and any(
-                not before and after
-                for old_row, new_row in zip(source["selective_flags"], flags, strict=True)
-                for before, after in zip(old_row, new_row, strict=True)
-            ):
-                raise ValueError("vaspkit_existing_constraint_cleared")
-            result["vaspkit_output_verification"] = {
-                "status": "observed", "output": output_name,
-                "sha256": hashlib.sha256(raw).hexdigest(),
-                "fixed_atom_count": sum(not all(row) for row in flags),
-            }
-            return result
-        if task_id == "101":
-            from servers.vasp import parse_incar_text
 
-            settings = parse_incar_text(raw.decode("utf-8"))
-            if not settings:
-                raise ValueError("vaspkit_incar_output_not_parseable")
-            result["vaspkit_output_verification"] = {
-                "status": "verified",
-                "output": output_name,
-                "active_tag_count": len(settings),
-            }
-            return result
-        lines = raw.decode("utf-8").splitlines()
-        if len(lines) < 5:
-            raise ValueError("vaspkit_kpoints_output_not_parseable")
-        scheme = "Gamma" if lines[2].strip().lower().startswith("g") else "Monkhorst-Pack"
-        from servers.vasp import _vaspkit_grid_mesh
 
-        mesh = _vaspkit_grid_mesh(raw, scheme)
-        if not mesh:
-            raise ValueError("vaspkit_kpoints_output_not_parseable")
-        result["vaspkit_output_verification"] = {
-            "status": "verified",
-            "output": output_name,
-            "centering": scheme,
-            "mesh": mesh,
-            "shift": [0.0, 0.0, 0.0],
-        }
-        return result
-    except (OSError, UnicodeError, ValueError) as exc:
-        return {
-            **result,
-            "status": "failed",
-            "blockers": [str(exc)],
-            "vaspkit_output_verification": {"status": "failed", "output": output_name},
-        }
 
 
-def verify_local_vaspkit_potcar(result: JsonDict, arguments: JsonDict) -> JsonDict:
-    from servers.structure import parse_poscar
-    from servers.vasp import parse_potcar_metadata_bytes
 
-    workdir = Path(str(arguments.get("workdir") or "")).expanduser()
-    poscar_path = workdir / "POSCAR"
-    potcar_path = workdir / "POTCAR"
-    try:
-        if (
-            not workdir.is_absolute()
-            or not poscar_path.is_file()
-            or not potcar_path.is_file()
-            or potcar_path.is_symlink()
-            or potcar_path.stat().st_size > LOCAL_VASPKIT_ANALYSIS_MAX_BYTES
-        ):
-            raise ValueError("vaspkit_potcar_readback_unavailable")
-        structure = parse_poscar(poscar_path)
-        metadata = parse_potcar_metadata_bytes(potcar_path.read_bytes())
-    except (OSError, ValueError) as exc:
-        return {
-            **result,
-            "status": "failed",
-            "blockers": [str(exc) if str(exc).startswith("vaspkit_") else "vaspkit_potcar_readback_invalid"],
-        }
-    expected_symbols = structure.get("symbols") or []
-    if (
-        metadata.get("symbols") != expected_symbols
-        or metadata.get("dataset_end_count") != len(expected_symbols)
-        or not metadata.get("potential_family")
-    ):
-        return {
-            **result,
-            "status": "failed",
-            "blockers": ["vaspkit_potcar_element_order_or_metadata_mismatch"],
-        }
-    result["potcar_readback"] = {
-        "status": "verified",
-        "symbols": metadata["symbols"],
-        "dataset_end_count": metadata["dataset_end_count"],
-        "potential_family": metadata["potential_family"],
-        "potential_mapping": metadata["potential_mapping"],
-        "byte_size": metadata["byte_size"],
-        "sha256": metadata["sha256"],
-        "content_redacted": True,
-    }
-    return result
 
 
-def vaspkit_run_command(arguments: JsonDict) -> JsonDict:
-    stdin_lines = [str(line) for line in arguments.get("stdin_lines") or []]
-    executable = str(arguments.get("executable") or "vaspkit")
-    args = [str(arg) for arg in arguments.get("args") or []]
-    expected_outputs = [str(path) for path in arguments.get("expected_outputs") or []]
-    task_id = None
-    if str(arguments["backend"]).lower() == "local-wrapper" and Path(executable).name == "vaspkit":
-        task_id = local_vaspkit_task_id(args, "\n".join(stdin_lines) if stdin_lines else None)
-        if blocker := _local_vaspkit_402_workdir_blocker(
-            backend="local-wrapper",
-            task_id=task_id,
-            task_lines=stdin_lines,
-            workdir_value=arguments.get("workdir"),
-        ):
-            return blocker
-        expected_outputs = local_vaspkit_default_outputs(
-            task_id,
-            expected_outputs,
-            workdir=optional_string(arguments.get("workdir")),
-            stdin_text="\n".join(stdin_lines),
-        )
-    result = run_backend_command_with_input(
-        backend=str(arguments["backend"]),
-        executable=executable,
-        args=args,
-        stdin_text=("\n".join(stdin_lines) + "\n") if stdin_lines else None,
-        workdir=optional_string(arguments.get("workdir")),
-        target=optional_string(arguments.get("target")),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-        expected_outputs=expected_outputs,
-        tool_id="vaspkit" if str(arguments["backend"]).lower() == "local-wrapper" else Path(executable).name,
-        tty=bool(arguments.get("tty")),
-    )
-    result = verify_local_vaspkit_preparation(task_id, arguments, result)
-    if task_id == "104" and result.get("status") == "completed":
-        result = verify_local_vaspkit_potcar(result, arguments)
-    return _verify_vaspkit_generated_kpoints(arguments, result)
 
 
-def local_vaspkit_default_outputs(
-    task_id: str | None,
-    supplied: list[str],
-    *,
-    workdir: str | None = None,
-    stdin_text: str | None = None,
-) -> list[str]:
-    if supplied:
-        return supplied
-    if task_id == "101":
-        return ["INCAR"]
-    if task_id == "102":
-        return ["KPOINTS"]
-    if task_id == "104":
-        return ["POTCAR"]
-    if task_id in LOCAL_VASPKIT_INTERACTIVE_TASKS:
-        filenames = local_vaspkit_402_filenames(stdin_text)
-        if filenames is not None:
-            return [filenames[1]]
-        return [LOCAL_VASPKIT_FIXED_STRUCTURE]
-    if task_id in {"111"}:
-        return ["TDOS.dat", "ITDOS.dat"]
-    if task_id == "116":
-        return list(local_vaspkit_spin_output_names(task_id, Path(workdir or ".")))
-    if task_id in LOCAL_VASPKIT_ANALYSIS_OUTPUTS:
-        return list(LOCAL_VASPKIT_ANALYSIS_OUTPUTS[task_id])
-    return list(LOCAL_VASPKIT_STRUCTURE_OUTPUTS.get(task_id or "", ()))
 
 
-def _verify_vaspkit_generated_kpoints(arguments: JsonDict, result: JsonDict) -> JsonDict:
-    expected = arguments.get("expected_kpoints")
-    if expected is None or result.get("status") != "completed":
-        return result
-    try:
-        if str(arguments.get("backend")).lower() == "local-wrapper":
-            path = Path(str(arguments.get("workdir"))) / "KPOINTS"
-            if path.stat().st_size > 65536:
-                raise ValueError("kpoints_output_too_large")
-            content = path.read_text(encoding="utf-8")
-        elif str(arguments.get("backend")).lower() == "remote":
-            observation = remote_tail_file({
-                "target": arguments.get("target"),
-                "path": posixpath.join(str(arguments.get("workdir")), "KPOINTS"), "lines": 7,
-            })
-            if observation.get("status") != "completed" or observation.get("stdout_truncated"):
-                raise ValueError("kpoints_readback_unavailable")
-            content = str(observation.get("stdout") or "")
-        else:
-            raise ValueError("kpoints_readback_unavailable")
-        verification = load_server_module("vasp").verify_kpoints_expectation(
-            content, expected, provider="vaspkit"
-        )
-    except (OSError, ValueError) as exc:
-        verification = {"status": "failed", "provider": "vaspkit", "blockers": [str(exc)]}
-    result["kpoints_verification"] = verification
-    if verification["status"] != "ok":
-        result.update(status="failed", blockers=[*(result.get("blockers") or []), *verification["blockers"]])
-    return result
 
 
-def vtst_run_script(arguments: JsonDict) -> JsonDict:
-    script_name = str(arguments["script_name"])
-    allowed = {
-        "nebmake.pl",
-        "nebef.pl",
-        "nebbarrier.pl",
-        "nebmovie.pl",
-        "nebconverge.pl",
-        "chgsum.pl",
-        "vfin.pl",
-    }
-    if script_name not in allowed:
-        raise ValueError(f"unsupported VTST script: {script_name}")
-    return run_backend_command_with_input(
-        backend=str(arguments["backend"]),
-        executable=script_name,
-        args=[str(arg) for arg in arguments.get("args") or []],
-        stdin_text=None,
-        workdir=optional_string(arguments.get("workdir")),
-        target=optional_string(arguments.get("target")),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-        expected_outputs=[str(path) for path in arguments.get("expected_outputs") or []],
-        tool_id=script_name,
-    )
 
 
-def vaspkit_generate_kpoints(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    mode = str(arguments["mode"]).lower().replace("_", "-")
-    mesh = [int(value) for value in arguments.get("mesh") or [1, 1, 1]]
-    line_path = [
-        str(value)
-        for value in arguments.get("line_path")
-        or ["G 0 0 0", "X 0.5 0 0", "M 0.5 0.5 0", "G 0 0 0"]
-    ]
-    if mode in {"gamma", "gamma-only"}:
-        mesh = [1, 1, 1]
-        content = "Gamma\n0\nGamma\n1 1 1\n0 0 0\n"
-    elif mode in {"monkhorst", "monkhorst-pack", "mp"}:
-        content = f"Monkhorst-Pack\n0\nMonkhorst-Pack\n{mesh[0]} {mesh[1]} {mesh[2]}\n0 0 0\n"
-    elif mode in {"slab", "slab-2d", "2d"}:
-        mesh[2] = 1
-        content = f"Slab 2D\n0\nGamma\n{mesh[0]} {mesh[1]} 1\n0 0 0\n"
-    elif mode in {"line", "line-mode", "band"}:
-        content = (
-            "\n".join(["Line-mode band path", "20", "Line-mode", "reciprocal", *line_path]) + "\n"
-        )
-    else:
-        raise ValueError(f"unsupported KPOINTS mode: {mode}")
-    path = workdir / "KPOINTS"
-    if bool(arguments.get("write")):
-        workdir.mkdir(parents=True, exist_ok=True)
-        write_text_lf(path, content)
-    return {
-        "status": "ok",
-        "workdir": str(workdir),
-        "mode": mode,
-        "provider": "builtin",
-        "mesh": mesh,
-        "path": str(path),
-        "written": bool(arguments.get("write")),
-        "content": content,
-    }
 
 
-def vaspkit_dos_postprocess(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    summary = parse_vaspkit_doscar(workdir / "DOSCAR")
-    return {
-        "status": "ok" if summary["exists"] else "missing_input",
-        "workdir": str(workdir),
-        "summary": summary,
-        "planned_tools": ["vaspkit DOS menu"],
-    }
 
 
-def vaspkit_band_postprocess(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    summary = parse_vaspkit_eigenval(workdir / "EIGENVAL")
-    procar_exists = (workdir / "PROCAR").exists()
-    return {
-        "status": "ok" if summary["exists"] else "missing_input",
-        "workdir": str(workdir),
-        "summary": summary,
-        "procar_exists": procar_exists,
-        "planned_tools": ["vaspkit band menu"],
-    }
 
 
-def vaspkit_neb_postprocess(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    neb = parse_vtst_neb(workdir)
-    return {
-        "status": "ok" if neb["image_count"] else "missing_input",
-        **neb,
-        "planned_tools": ["nebresults.pl", "nebbarrier.pl", "vaspkit NEB menu"],
-    }
 
 
-def vtst_neb_check(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    neb = parse_vtst_neb(workdir)
-    blockers = []
-    if neb["image_count"] < 3:
-        blockers.append("neb_requires_at_least_three_images")
-    for image in neb["images"]:
-        if not image["has_poscar"]:
-            blockers.append(f"image_{image['image']}_missing_poscar")
-        if not image["has_outcar"]:
-            blockers.append(f"image_{image['image']}_missing_outcar")
-    return {
-        "status": "ok" if not blockers else "needs_attention",
-        "workdir": str(workdir),
-        "blockers": blockers,
-        "details": neb,
-    }
 
 
-def vtst_neb_summarize(arguments: JsonDict) -> JsonDict:
-    workdir = Path(str(arguments["workdir"])).resolve()
-    neb = parse_vtst_neb(workdir)
-    return {"status": "ok" if neb["barrier"] is not None else "missing_input", **neb}
 
 
 
@@ -9471,35 +8223,10 @@ def vtst_neb_summarize(arguments: JsonDict) -> JsonDict:
 
 
 
-def wsl_executable() -> str:
-    return local_command_path("wsl")
 
 
-def wsl_command_registry() -> dict[str, JsonDict]:
-    if not Path(wsl_executable()).is_file():
-        return {}
-    return {
-        name: {
-            "name": name,
-            "command": name,
-            "source": "wsl-path",
-            "env_id": "wsl",
-            "found": None,
-            "availability": "not_probed",
-            "side_effect_level": classify_tool_side_effect(name),
-        }
-        for name in ("bash", "python3", "vaspkit", "phonopy", "gmx", "lmp", "bader", "critic2")
-    }
 
 
-def wsl_command_line(*, executable: str, args: list[str], workdir: str | None) -> list[str]:
-    command = [wsl_executable(), "--exec"]
-    if workdir:
-        shell_command = (
-            "cd " + quote_linux(workdir) + " && " + quote_linux_args([executable, *args])
-        )
-        return [*command, "bash", "-lc", shell_command]
-    return [*command, executable, *args]
 
 
 
@@ -9508,27 +8235,110 @@ def wsl_command_line(*, executable: str, args: list[str], workdir: str | None) -
 
 
 
-def run_remote_process(
-    *,
-    target: str | None,
-    remote_command: str,
-    timeout_seconds: int,
-    expected_outputs: list[str],
-    tool_id: str,
-    side_effect_level: str,
-    stdin_text: str | None = None,
-    observed_at: datetime | None = None,
-) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_run_remote_process(target=target, remote_command=remote_command, timeout_seconds=timeout_seconds, expected_outputs=expected_outputs, tool_id=tool_id, side_effect_level=side_effect_level, stdin_text=stdin_text, observed_at=observed_at, process_executor=run_process)
 
 
 
-def resolve_remote_shell_path(
-    target: str | None, path: str, *, timeout_seconds: int = 120
-) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_resolve_remote_shell_path(target, path, timeout_seconds=timeout_seconds, process_executor=run_process, remote_executor=run_remote_process)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -9548,343 +8358,32 @@ def _project_reuse_collected_file(arguments, path, remote_path, name):
 
 
 
-def is_dangerous_remote_command(command: str) -> bool:
-    lowered = command.lower()
-    forbidden = [
-        "rm -rf",
-        "scancel",
-        "qdel",
-        "pkill",
-        "killall",
-        "shutdown",
-        "reboot",
-        "mkfs",
-        "dd ",
-    ]
-    return any(token in lowered for token in forbidden)
-
-
-def parse_vaspkit_doscar(path: Path) -> JsonDict:
-    if not path.exists():
-        return {"exists": False, "path": str(path), "point_count": 0, "fermi_energy": None}
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    header_values = parse_float_values(lines[5]) if len(lines) > 5 else []
-    point_count = int(header_values[2]) if len(header_values) >= 3 else max(0, len(lines) - 6)
-    fermi = header_values[3] if len(header_values) >= 4 else None
-    numeric_rows = [line for line in lines[6:] if len(parse_float_values(line)) >= 2]
-    return {
-        "exists": True,
-        "path": str(path),
-        "point_count": min(point_count, len(numeric_rows)) if point_count else len(numeric_rows),
-        "fermi_energy": fermi,
-    }
-
-
-def parse_vaspkit_eigenval(path: Path) -> JsonDict:
-    if not path.exists():
-        return {"exists": False, "path": str(path), "band_gap": None}
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    rows = [values for line in lines[6:] if len(values := parse_float_values(line)) >= 3]
-    occupied = [values[1] for values in rows if values[-1] > 0.5]
-    unoccupied = [values[1] for values in rows if values[-1] <= 0.5]
-    band_gap = min(unoccupied) - max(occupied) if occupied and unoccupied else None
-    return {"exists": True, "path": str(path), "row_count": len(rows), "band_gap": band_gap}
-
-
-def parse_vtst_neb(workdir: Path) -> JsonDict:
-    image_dirs = sorted(
-        path for path in workdir.iterdir() if path.is_dir() and re.fullmatch(r"\d{2}", path.name)
-    )
-    neb_path = workdir / "neb.dat"
-    if not neb_path.exists():
-        neb_path = workdir / "NEB.dat"
-    neb_points = []
-    if neb_path.exists():
-        for line in neb_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            values = parse_float_values(line)
-            if len(values) >= 2:
-                neb_points.append({"reaction_coordinate": values[0], "energy": values[1]})
-    energies = [point["energy"] for point in neb_points]
-    barrier = max(energies) - energies[0] if energies else None
-    images = []
-    for image_dir in image_dirs:
-        force = None
-        outcar = image_dir / "OUTCAR"
-        if outcar.exists():
-            force = parse_max_force_from_text(outcar.read_text(encoding="utf-8", errors="replace"))
-        images.append(
-            {
-                "image": image_dir.name,
-                "has_poscar": (image_dir / "POSCAR").exists(),
-                "has_oszicar": (image_dir / "OSZICAR").exists(),
-                "has_outcar": outcar.exists(),
-                "max_force": force,
-            }
-        )
-    return {
-        "workdir": str(workdir),
-        "image_count": len(image_dirs),
-        "images": images,
-        "neb_dat": {"path": str(neb_path), "exists": neb_path.exists(), "points": neb_points},
-        "barrier": barrier,
-    }
-
-
-def parse_max_force_from_text(text: str) -> float | None:
-    max_force = None
-    for line in text.splitlines():
-        values = parse_float_values(line)
-        if len(values) >= 6:
-            fx, fy, fz = values[-3:]
-            norm = (fx * fx + fy * fy + fz * fz) ** 0.5
-            max_force = norm if max_force is None else max(max_force, norm)
-    return max_force
 
 
 
 
-def run_backend_command_with_input(
-    *,
-    backend: str,
-    executable: str,
-    args: list[str],
-    stdin_text: str | None,
-    workdir: str | None,
-    target: str | None,
-    timeout_seconds: int,
-    expected_outputs: list[str],
-    tool_id: str,
-    tty: bool = False,
-) -> JsonDict:
-    normalized = backend.lower()
-    if tty and normalized != "remote" and (
-        normalized != "local-wrapper" or tool_id != "vaspkit"
-        or local_vaspkit_task_id(args, stdin_text) not in LOCAL_VASPKIT_INTERACTIVE_TASKS
-    ):
-        raise ValueError("tty requires remote execution or a local VASPKIT interactive task")
-    if normalized == "wsl":
-        command = wsl_command_line(executable=executable, args=args, workdir=workdir)
-        return run_process(
-            command=command,
-            workdir=str(PROJECT_ROOT),
-            timeout_seconds=timeout_seconds,
-            expected_outputs=expected_outputs,
-            tool_id=tool_id,
-            env_id="wsl",
-            side_effect_level=classify_tool_side_effect(tool_id),
-            stdin_text=stdin_text,
-            qualification_boundary="VASPKIT/VTST WSL result only; not VASP completion, NEB proof, or final scientific success",
-        )
-    if normalized == "remote":
-        lines = ["set -e"]
-        if workdir:
-            lines.append(f"cd {quote_linux(workdir)}")
-        command = quote_linux_args([executable, *args])
-        if tty:
-            command = quote_linux_args(
-                ["script", "-qefc", f"stty -echo && exec {command}", "/dev/null"]
-            )
-        output_marker = "__CHEM_REMOTE_EXPECTED_OUTPUTS__"
-        if expected_outputs:
-            # The SSH client runs in PROJECT_ROOT. Observe files before leaving the remote shell.
-            lines.extend(
-                [
-                    "run_status=0",
-                    f"{command} || run_status=$?",
-                    f'printf "\\n{output_marker}\\n%s\\n" "$PWD" >&2',
-                    f"for output in {quote_linux_args(expected_outputs)}; do",
-                    '  if [ -f "$output" ]; then',
-                    '    size=$(stat -Lc %s -- "$output" 2>/dev/null || '
-                    'stat -Lf %z -- "$output" 2>/dev/null) || size=present',
-                    '    digest=$(sha256sum -- "$output" 2>/dev/null | cut -d " " -f 1 || true)',
-                    '    printf "%s|%s\\n" "$size" "$digest" >&2',
-                    '  elif [ -e "$output" ]; then',
-                    '    printf "present\\n" >&2',
-                    "  else",
-                    '    printf "missing\\n" >&2',
-                    "  fi",
-                    "done",
-                    'exit "$run_status"',
-                ]
-            )
-        else:
-            lines.append(command)
-        remote_command = "bash -lc " + quote_linux("\n".join(lines))
-        result = run_remote_process(
-            target=target,
-            remote_command=remote_command,
-            timeout_seconds=timeout_seconds,
-            expected_outputs=[],
-            tool_id=tool_id,
-            side_effect_level=classify_tool_side_effect(tool_id),
-            stdin_text=stdin_text,
-        )
-        if expected_outputs:
-            stderr, separator, receipt = result["stderr"].rpartition(f"\n{output_marker}\n")
-            rows = receipt.splitlines()
-            if (
-                separator
-                and len(rows) == 1 + len(expected_outputs)
-                and posixpath.isabs(rows[0])
-                and all(
-                    value in {"missing", "present"}
-                    or (value.split("|", 1)[0].isascii() and value.split("|", 1)[0].isdigit())
-                    for value in rows[1:]
-                )
-            ):
-                remote_workdir, *observed = rows
-                result["stderr"] = stderr
-                result["artifacts"] = [
-                    {
-                        "path": posixpath.normpath(posixpath.join(remote_workdir, output)),
-                        "exists": value != "missing",
-                        "size": int(value.split("|", 1)[0])
-                        if value.split("|", 1)[0].isascii() and value.split("|", 1)[0].isdigit()
-                        else None,
-                        **(
-                            {"sha256": value.split("|", 1)[1]}
-                            if "|" in value and re.fullmatch(r"[a-f0-9]{64}", value.split("|", 1)[1])
-                            else {}
-                        ),
-                    }
-                    for output, value in zip(expected_outputs, observed, strict=True)
-                ]
-                result["artifact_check_status"] = (
-                    "missing" if "missing" in observed else "observed"
-                )
-            else:
-                result["artifact_check_status"] = "unavailable"
-        return result
-    if normalized == "local-wrapper":
-        if tool_id == "vaspkit":
-            task_id = local_vaspkit_task_id(args, stdin_text)
-            if (
-                task_id in LOCAL_VASPKIT_ANALYSIS_INPUTS
-                or task_id in LOCAL_VASPKIT_STRUCTURE_INPUTS
-                or task_id in LOCAL_VASPKIT_SUMMARY_TASKS
-            ):
-                source = Path(workdir or "").expanduser()
-                if source.is_absolute():
-                    source = source.resolve()
-                return _run_small_local_vaspkit_analysis(
-                    task_id=task_id,
-                    source=source,
-                    destination=source,
-                    args=args,
-                    timeout_seconds=timeout_seconds,
-                    expected_outputs=expected_outputs,
-                    stdin_text=stdin_text,
-                    executable=executable,
-                )
-            return run_local_vaspkit(
-                args=args,
-                workdir=workdir,
-                timeout_seconds=timeout_seconds,
-                expected_outputs=expected_outputs,
-                stdin_text=stdin_text,
-                executable=executable,
-            )
-        candidate = Path(executable).expanduser()
-        if candidate.name != executable:
-            command_path = str(candidate)
-        else:
-            wrapper_id = candidate.stem.lower()
-            command_path = str(local_tool_registry().get(wrapper_id, {}).get("command") or executable)
-        result = run_process(
-            command=[command_path, *args],
-            workdir=workdir,
-            timeout_seconds=timeout_seconds,
-            expected_outputs=expected_outputs,
-            tool_id=tool_id,
-            env_id="local-wrapper",
-            side_effect_level=classify_tool_side_effect(tool_id),
-            stdin_text=stdin_text,
-            qualification_boundary="local wrapper VASPKIT/VTST result only; not final scientific success",
-        )
-        if expected_outputs:
-            missing = [
-                artifact["path"]
-                for artifact in result["artifacts"]
-                if not artifact["exists"] or artifact["size"] == 0
-            ]
-            result["artifact_check_status"] = "missing" if missing else "observed"
-            if missing:
-                result.update(status="failed", blockers=["expected_outputs_missing_or_empty"])
-        return result
-    raise ValueError("backend must be one of: wsl, remote, local-wrapper")
 
 
 
 
-def iter_text_files(root: Path) -> Iterable[Path]:
-    for path in root.rglob("*"):
-        if any(part in SKIP_DIR_NAMES for part in path.parts):
-            continue
-        if path.is_file() and path.suffix.lower() in TEXT_SUFFIXES:
-            yield path
 
 
 
 
-def flatten_yaml_items(value: Any) -> Iterable[JsonDict]:
-    if isinstance(value, dict):
-        if any(str(key).endswith("id") or str(key) == "anchor_id" for key in value):
-            yield value
-        for child in value.values():
-            yield from flatten_yaml_items(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from flatten_yaml_items(child)
 
 
-def bounded_path(root: Path, raw_path: str) -> Path:
-    root_resolved = root.resolve()
-    candidate = Path(raw_path)
-    if not candidate.is_absolute():
-        candidate = root / raw_path
-    resolved = candidate.resolve()
-    try:
-        resolved.relative_to(root_resolved)
-    except ValueError as exc:
-        raise ValueError(f"path is outside allowed root: {raw_path}") from exc
-    if not resolved.exists():
-        raise FileNotFoundError(str(resolved))
-    return resolved
 
 
-def resolve_under_any_root(raw_path: str, roots: list[Path]) -> Path:
-    candidate = Path(raw_path)
-    if candidate.is_absolute() and candidate.exists():
-        resolved = candidate.resolve()
-        for root in roots:
-            try:
-                resolved.relative_to(root.resolve())
-                return resolved
-            except ValueError:
-                continue
-    for root in roots:
-        try:
-            return bounded_path(root, raw_path)
-        except (FileNotFoundError, ValueError):
-            continue
-    raise FileNotFoundError(raw_path)
 
 
-def read_text_window(*, path: Path, start_line: int, max_lines: int, max_chars: int) -> JsonDict:
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    start_index = max(0, start_line - 1)
-    selected = lines[start_index : start_index + max_lines]
-    content = "\n".join(selected)
-    if len(content) > max_chars:
-        content = content[: max_chars - 20] + "\n...[truncated]"
-    return {
-        "status": "ok",
-        "path": str(path),
-        "start_line": start_index + 1,
-        "end_line": start_index + len(selected),
-        "total_lines": len(lines),
-        "content": content,
-    }
+
+
+
+
+
+
+
+
 
 
 

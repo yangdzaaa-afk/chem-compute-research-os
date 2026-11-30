@@ -316,7 +316,7 @@ def test_remote_project_roots_are_resolved_per_target_for_profiles_and_reads(
             ),
         }
 
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_remote_process", fake_run_remote_process)
     tail = chem_mcp_server.remote_tail_file(
         {
             "target": "yzw-cluster",
@@ -412,14 +412,14 @@ def test_remote_read_probe_uses_the_selected_targets_project_root(
         "CHEM_REMOTE_PROJECT_ROOTS",
         json.dumps({"mapped-cluster": "/scratch/chem-project"}),
     )
-    monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(load_mcp_module("mcp_remote_admission"), "REMOTE_PROJECT_ROOT", "")
     calls: list[dict[str, Any]] = []
 
     def run_remote(**kwargs: Any) -> dict[str, Any]:
         calls.append(kwargs)
         return {"status": "completed"}
 
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", run_remote)
+    monkeypatch.setattr(load_mcp_module("mcp_remote_operations"), "run_remote_process", run_remote)
     result = chem_mcp_server.remote_run_command(
         {
             "target": "mapped-cluster",
@@ -489,16 +489,16 @@ def test_remote_run_command_allows_bounded_readonly_probe_without_ticket_or_root
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
-    monkeypatch.setattr(chem_mcp_server, "REMOTE_PROJECT_ROOT", "")
+    monkeypatch.setattr(load_mcp_module("mcp_remote_commands"), "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(chem_mcp_shared, "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(__import__("mcp_remote_commands"), "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(__import__("mcp_remote_admission"), "REMOTE_PROJECT_ROOT", "")
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_remote_admission"),
         "remote_read_path_blocker",
         lambda path: "remote_root_not_configured",
     )
@@ -582,7 +582,7 @@ def test_remote_run_command_calls_transport_with_supported_arguments(
         calls.append(kwargs)
         return {"status": "completed", "exit_code": 0, "stdout": "yzw-cluster\n"}
 
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_process", fake_run_process)
     payload = chem_mcp_server.remote_run_command(
         {"target": "yzw-cluster", "executable": "hostname"}
     )
@@ -677,7 +677,7 @@ def test_remote_short_smoke_requires_exact_file_ticket_before_remote_transport(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -856,7 +856,7 @@ def test_remote_run_shell_maps_default_target(monkeypatch: Any) -> None:
             "exit_code": 0,
         }
 
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_process", fake_run_process)
     monkeypatch.setattr(
         __import__("mcp_remote_commands"),
         "admit_remote_mutation",
@@ -901,9 +901,9 @@ def test_remote_run_shell_blocks_scheduler_submit_before_authorization(
             "side_effect_level": kwargs["side_effect_level"],
         }
 
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_process", fake_run_process)
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_remote_commands"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (None, {"status": "authorized"}),
     )
@@ -933,14 +933,14 @@ def test_remote_run_with_modules_blocks_scheduler_submit_before_authorization(
     calls: list[dict[str, Any]] = []
     authorization_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_remote_commands"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (
             authorization_calls.append(kwargs) or (None, {"status": "authorized"})
         ),
     )
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_remote_operations"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -996,8 +996,8 @@ def test_remote_run_shell_blocks_unsafe_bare_sbatch(monkeypatch: Any) -> None:
         calls.append(kwargs)
         return {"status": "completed"}
 
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_process", fake_run_process)
+    monkeypatch.setattr(load_mcp_module("mcp_remote_admission"), "remote_authorization_block", lambda *a, **k: None)
 
     payload = chem_mcp_server.remote_run_shell(
         {
@@ -1026,8 +1026,8 @@ def test_remote_run_shell_blocks_sbatch_after_semicolon_cd(monkeypatch: Any) -> 
         calls.append(kwargs)
         return {"status": "completed"}
 
-    monkeypatch.setattr(chem_mcp_server, "run_process", fake_run_process)
-    monkeypatch.setattr(chem_mcp_server, "remote_authorization_block", lambda *a, **k: None)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_process", fake_run_process)
+    monkeypatch.setattr(load_mcp_module("mcp_remote_admission"), "remote_authorization_block", lambda *a, **k: None)
 
     payload = chem_mcp_server.remote_run_shell(
         {
@@ -1053,12 +1053,12 @@ def test_remote_scheduler_requires_engine_specific_submit_for_new_jobs(
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_scheduler"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (None, {"status": "authorized"}),
     )
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1106,7 +1106,7 @@ def test_remote_scheduler_returns_structured_sstat_step_resource_metrics(
             "exit_code": 0,
         }
 
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_remote_process", fake_run_remote_process)
     result = chem_mcp_server.remote_scheduler(
         {
             "target": "yzw-cluster",
@@ -1140,7 +1140,7 @@ def test_remote_scheduler_sstat_preserves_missing_and_empty_metrics(
 
     outputs = iter(("44681.0||29568336K||\n", ""))
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: {"status": "completed", "stdout": next(outputs), "exit_code": 0},
     )
@@ -1170,7 +1170,7 @@ def test_remote_scheduler_sstat_and_unknown_command_return_structured_blocks(
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed", "stdout": ""},
     )
@@ -1227,11 +1227,11 @@ def test_remote_scheduler_blocks_sbatch_before_authorization_or_transport(
         return None, {"status": "authorized"}
 
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_scheduler"),
         "admit_remote_mutation",
         fake_admit_remote_mutation,
     )
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_remote_process", fake_run_remote_process)
 
     payload = chem_mcp_server.remote_scheduler(
         {
@@ -1285,11 +1285,11 @@ def test_remote_scheduler_blocks_sbatch_with_explicit_workdir_before_transport(
         }
 
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_scheduler"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (None, {"status": "authorized"}),
     )
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_remote_process", fake_run_remote_process)
 
     payload = chem_mcp_server.remote_scheduler(
         {
@@ -1424,7 +1424,7 @@ def test_remote_tail_file_rejects_sensitive_and_out_of_root_paths_before_transpo
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1452,7 +1452,7 @@ def test_remote_tail_file_uses_fixed_readlink_root_guard(monkeypatch: Any) -> No
             "stderr": remote_tail_probe_marker(status="observed", resolved_path=path),
         }
 
-    monkeypatch.setattr(chem_mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "run_remote_process", fake_run_remote_process)
 
     path = "/home/gengzi/yzw/vasp/projects/run/OUTCAR"
     payload = chem_mcp_server.remote_tail_file({"target": "yzw-cluster", "path": path, "lines": 10})
@@ -1515,7 +1515,7 @@ def test_remote_tail_file_distinguishes_required_and_report_missing(
     import chem_mcp_server
 
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **_kwargs: {
             "status": "completed",
@@ -1561,7 +1561,7 @@ def test_remote_tail_file_not_applicable_does_not_start_transport(monkeypatch: A
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1586,7 +1586,7 @@ def test_remote_tail_file_keeps_root_escape_distinct_from_missing(monkeypatch: A
     import chem_mcp_server
 
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **_kwargs: {
             "status": "failed",
@@ -1622,7 +1622,7 @@ def test_remote_tail_file_keeps_transport_failure_distinct_from_missing(monkeypa
     import chem_mcp_server
 
     monkeypatch.setattr(
-        chem_mcp_server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **_kwargs: {
             "status": "failed",
