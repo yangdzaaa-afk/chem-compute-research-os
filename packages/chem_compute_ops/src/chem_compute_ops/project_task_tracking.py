@@ -221,9 +221,9 @@ def _reuse_submission(action, arguments, hydrated, record, *, execute, mode):
             reused_status = (
                 card["stage"] if record.get("scheduler_terminal_confirmed") else "already_running"
             )
-            return _finish(action, 
+            return _finish(action,
                 hydrated,
-                _blocked_projection(action, 
+                _blocked_projection(action,
                     hydrated,
                     {
                         "status": reused_status,
@@ -243,9 +243,9 @@ def _reuse_submission(action, arguments, hydrated, record, *, execute, mode):
                     execution_mode=mode,
                 ),
             )
-        return _finish(action, 
+        return _finish(action,
             hydrated,
-            _blocked_projection(action, 
+            _blocked_projection(action,
                 hydrated,
                 {
                     "status": "uncertain" if record.get("submission_uncertain") else "blocked",
@@ -273,9 +273,9 @@ def _reserve_submission(hydrated, record, mode):
         with reservation.open("x", encoding="utf-8") as handle:
             handle.write("Submission reserved; reconcile before any retry.\n")
     except FileExistsError:
-        return _finish(action, 
+        return _finish(action,
             hydrated,
-            _blocked_projection(action, 
+            _blocked_projection(action,
                 hydrated,
                 {
                     "status": "uncertain",
@@ -541,7 +541,7 @@ def project_task_call(handler, *, action_name: str | None = None):
         try:
             result = handler(hydrated)
         except Exception:
-            _finish(action, 
+            _finish(action,
                 hydrated,
                 {"status": "blocked", "blockers": ["project_operation_interrupted"]},
             )
