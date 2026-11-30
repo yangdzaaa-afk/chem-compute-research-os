@@ -11,10 +11,15 @@ from chem_compute_core.contracts import scientific_decision_content_sha256
 
 def load_chem_mcp_server():
     """Load the canonical entry once; do not create a second host namespace."""
+    return load_mcp_module("chem_mcp_server")
+
+
+def load_mcp_module(name):
+    """Import a defining MCP module without loading the startup host."""
     tools_mcp_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
     if str(tools_mcp_root) not in sys.path:
         sys.path.insert(0, str(tools_mcp_root))
-    return importlib.import_module("chem_mcp_server")
+    return importlib.import_module(name)
 
 
 def router_stub_result(mcp_server, arguments, result):

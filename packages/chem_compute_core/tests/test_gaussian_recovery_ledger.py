@@ -10,8 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import ROOT
-from test_project_mcp_remote_mutation_security import import_mcp_server, write_ticket
+from _remote_mutation_cases import write_ticket
 
 
 @pytest.fixture
@@ -20,12 +21,16 @@ def server(monkeypatch, tmp_path):
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path))
     monkeypatch.setenv("CHEM_COMPUTE_AUTHORIZATION_TICKET_ROOT", str(tmp_path))
     monkeypatch.setenv("CHEM_COMPUTE_COMMAND_SSH", sys.executable)
-    module = import_mcp_server()
+    module = load_mcp_module("mcp_gaussian_submission")
     # Import shared modules under the suite configuration before scoping this
     # test, so their import-time defaults cannot leak a temporary remote root.
     monkeypatch.setenv("CHEM_REMOTE_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setattr(module, "REMOTE_PROJECT_ROOT", str(tmp_path))
+    monkeypatch.setattr(recovery(), "REMOTE_PROJECT_ROOT", str(tmp_path))
     return module
+
+
+def recovery():
+    return load_mcp_module("mcp_gaussian_recovery")
 
 
 def arguments(tmp_path, *, ledger_backend="local"):
@@ -126,7 +131,7 @@ def helper():
 
 
 def test_posix_local_record_never_contacts_remote(server, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
+    monkeypatch.setattr(recovery(), "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
     args = arguments(tmp_path)
     result = server.remote_submit_canonical_gaussian_task(args)
     assert result["status"] == "submitted", json.dumps(result)
@@ -187,7 +192,7 @@ def test_remote_uses_same_source_and_readonly_preflight(server, tmp_path, monkey
         )
         return {"status": "completed", "stdout": completed.stdout}
 
-    monkeypatch.setattr(server, "run_remote_process", transport)
+    monkeypatch.setattr(recovery(), "run_remote_process", transport)
     args = arguments(tmp_path, ledger_backend="remote")
     result = server.remote_submit_canonical_gaussian_task(args)
     assert result["status"] == "submitted", json.dumps(result)
@@ -205,11 +210,11 @@ def test_remote_uses_same_source_and_readonly_preflight(server, tmp_path, monkey
     ],
 )
 def test_location_semantics(server, tmp_path, monkeypatch, backend, location, path, expected):
-    monkeypatch.setattr(server, "remote_read_path_blocker", lambda *_, **__: None)
+    monkeypatch.setattr(recovery(), "remote_read_path_blocker", lambda *_, **__: None)
     args = {"local_or_remote_ledger_path": path}
     if location:
         args["ledger_backend"] = location
-    result = server.gaussian_recovery_ledger_destination(args, backend=backend)
+    result = recovery().gaussian_recovery_ledger_destination(args, backend=backend)
     assert result["backend"] == expected
     if expected == "local":
         assert Path(result["ledger_path"]).is_relative_to(tmp_path)
@@ -232,7 +237,7 @@ def test_invalid_destination_blocks_before_submit_or_remote_probe(
 ):
     args = arguments(tmp_path)
     args.update(change)
-    monkeypatch.setattr(server, "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
+    monkeypatch.setattr(recovery(), "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
     monkeypatch.setattr(
         server,
         "build_gaussian_submit_preflight",
@@ -254,9 +259,10 @@ def test_remote_authorization_scope_checked_before_ssh(server, tmp_path, monkeyp
             command="submit_canonical_slurm",
             scope=args["workdir"],
             target="fixture-cluster",
+            resource_budget="max_nodes=1 max_ntasks=8 max_mem=240GB max_walltime=00:10:00",
         )
     )
-    monkeypatch.setattr(server, "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
+    monkeypatch.setattr(recovery(), "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
     result = server.remote_submit_canonical_gaussian_task(args)
     assert result["status"] == "BLOCK"
     assert result["recovery_lineage"]["error"] == "recovery_ledger_outside_authorized_remote_scope"
@@ -265,7 +271,7 @@ def test_remote_authorization_scope_checked_before_ssh(server, tmp_path, monkeyp
 @pytest.mark.skipif(os.name == "nt", reason="POSIX host rejects Windows client paths")
 def test_legacy_windows_path_never_becomes_a_remote_mutation(server):
     with pytest.raises(ValueError, match="windows_path_on_posix"):
-        server.gaussian_recovery_ledger_destination(
+        recovery().gaussian_recovery_ledger_destination(
             {"local_or_remote_ledger_path": r"C:\records\ledger.json"}, backend="remote"
         )
 
@@ -309,7 +315,7 @@ def test_bad_existing_record_is_preserved_and_blocks_before_submit(
     else:
         with path.open("wb") as stream:
             stream.truncate(8 * 1024 * 1024 + 1)
-    monkeypatch.setattr(server, "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
+    monkeypatch.setattr(recovery(), "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
     monkeypatch.setattr(
         server,
         "build_gaussian_submit_preflight",
@@ -321,14 +327,14 @@ def test_bad_existing_record_is_preserved_and_blocks_before_submit(
 
 
 def test_write_failure_preserves_submitted_id_and_pending_entry(server, tmp_path, monkeypatch):
-    operation = server.recovery_ledger_operation
+    operation = recovery().recovery_ledger_operation
 
     def fail_write(path, scope, entry=None):
         if entry is not None:
             raise PermissionError("simulated disk failure")
         return operation(path, scope)
 
-    monkeypatch.setattr(server, "recovery_ledger_operation", fail_write)
+    monkeypatch.setattr(recovery(), "recovery_ledger_operation", fail_write)
     args = arguments(tmp_path)
     result = server.remote_submit_canonical_gaussian_task(args)
     assert result["status"] == "REVIEW", json.dumps(result)
@@ -337,7 +343,7 @@ def test_write_failure_preserves_submitted_id_and_pending_entry(server, tmp_path
     pending = result["recovery_lineage"]
     assert pending["entry"]["replacement_job_id"] == "900"
     assert pending["retry_submission_allowed"] is False
-    monkeypatch.setattr(server, "recovery_ledger_operation", operation)
+    monkeypatch.setattr(recovery(), "recovery_ledger_operation", operation)
     # Repair the record alone; neither submitting nor querying another job.
     saved = operation(pending["ledger_path"], str(tmp_path), pending["entry"])
     assert saved["appended"] is True
@@ -392,7 +398,7 @@ def test_remote_record_failure_keeps_submitted_job(server, tmp_path, monkeypatch
             return {"status": "completed", "stdout": "not JSON"}
         return {"status": "failed", "stderr": "unavailable"}
 
-    monkeypatch.setattr(server, "run_remote_process", transport)
+    monkeypatch.setattr(recovery(), "run_remote_process", transport)
     result = server.remote_submit_canonical_gaussian_task(
         arguments(tmp_path, ledger_backend="remote")
     )
@@ -418,7 +424,7 @@ def test_remote_symlink_blocks_during_readonly_preflight(server, tmp_path, monke
         )
         return {"status": "completed", "stdout": completed.stdout}
 
-    monkeypatch.setattr(server, "run_remote_process", transport)
+    monkeypatch.setattr(recovery(), "run_remote_process", transport)
     monkeypatch.setattr(
         server,
         "build_gaussian_submit_preflight",
@@ -431,7 +437,7 @@ def test_remote_symlink_blocks_during_readonly_preflight(server, tmp_path, monke
 
 
 def test_dry_run_does_not_write_requested_ledger(server, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
+    monkeypatch.setattr(recovery(), "run_remote_process", lambda **_: pytest.fail("unexpected SSH"))
     args = {**arguments(tmp_path), "dry_run": True}
     result = server.remote_submit_canonical_gaussian_task(args)
     assert result["status"] == "dry_run", json.dumps(result)
