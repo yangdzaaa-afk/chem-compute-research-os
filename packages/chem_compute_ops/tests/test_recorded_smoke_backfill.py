@@ -149,7 +149,8 @@ def test_recorded_smoke_backfill_rejects_misbound_artifact_receipt(
 
     written_paths = tuple(context.store_root.rglob("*")) if context.store_root.exists() else ()
     assert not any(
-        part in {"provenance", "evidence"} for path in written_paths for part in path.parts
+        part in {"provenance", "evidence"}
+        for path in written_paths for part in path.relative_to(context.store_root).parts
     )
 
 
@@ -175,7 +176,8 @@ def test_recorded_smoke_backfill_reads_back_each_artifact_before_provenance(
 
     written_paths = tuple(context.store_root.rglob("*"))
     assert not any(
-        part in {"provenance", "evidence"} for path in written_paths for part in path.parts
+        part in {"provenance", "evidence"}
+        for path in written_paths for part in path.relative_to(context.store_root).parts
     )
 
 
@@ -194,7 +196,7 @@ def test_recorded_smoke_backfill_stops_before_evidence_on_shared_provenance(
         context.service.backfill(context.request)
 
     written_paths = tuple(context.store_root.rglob("*"))
-    assert not any("evidence" in path.parts for path in written_paths)
+    assert not any("evidence" in path.relative_to(context.store_root).parts for path in written_paths)
 
 
 def test_recorded_smoke_backfill_stops_before_evidence_on_shared_provenance_read(
@@ -212,7 +214,7 @@ def test_recorded_smoke_backfill_stops_before_evidence_on_shared_provenance_read
         context.service.backfill(context.request)
 
     written_paths = tuple(context.store_root.rglob("*"))
-    assert not any("evidence" in path.parts for path in written_paths)
+    assert not any("evidence" in path.relative_to(context.store_root).parts for path in written_paths)
 
 
 def test_recorded_smoke_backfill_rejects_shared_evidence_write_receipt(
