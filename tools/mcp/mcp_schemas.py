@@ -504,6 +504,7 @@ def mcp_invocation_output_schema() -> JsonDict:
                 "enum": ["ok", "partial", "blocked", "failed", "unknown"],
             },
             "result": {"type": ["object", "null"]},
+            "background_monitor": {"type": "object"},
             "error": {"type": ["object", "null"]},
             "execution_mode": {"type": ["string", "null"]},
             "run_id": {"type": "string"},

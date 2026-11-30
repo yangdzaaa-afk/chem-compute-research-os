@@ -228,20 +228,28 @@ def test_nested_call_tool_direct_submit_registers_exact_batch_ids(monkeypatch, t
     registered = []
 
     def fake_invoke(server_name, requested_tool, tools, arguments, **kwargs):
-        return {
-            "call_status": "ok",
-            "result_status": "ok",
-            "payload": {
-                "contract_version": "chem.mcp.invocation.v1",
-                "status": "ok",
-                "result": {
+        envelope = load_mcp_module('mcp_results').mcp_invocation_envelope(
+            {
+                "requested_tool": "remote_submit_gaussian_batch_from_manifest",
+                "canonical_tool": "remote_submit_gaussian_batch_from_manifest",
+                "compatibility_alias_used": False,
+                "handler_executed": True,
+                "call_status": "ok",
+                "result_status": "ok",
+                "payload": {
                     "status": "ok",
                     "submissions": [
                         {"status": "submitted", "job_id": "701"},
                         {"status": "submitted", "job_id": "702"},
                     ],
                 },
-            },
+                "error": None,
+            }, server="gaussian", requested_server="gaussian",
+        )
+        return {
+            "call_status": "ok",
+            "result_status": "ok",
+            "payload": envelope,
         }
 
 
@@ -273,6 +281,10 @@ def test_nested_call_tool_direct_submit_registers_exact_batch_ids(monkeypatch, t
     assert monitor_arguments["codex_thread_id"] == "thread.nested-submit"
     assert submitted["job_ids"] == ["701", "702"]
     assert response.structuredContent["background_monitor"]["status"] == "registered"
+
+    from jsonschema import validate
+
+    validate(response.structuredContent, load_mcp_module('mcp_schemas').mcp_invocation_output_schema())
 
 
 def test_direct_submit_without_host_context_ignores_argument_and_environment_thread(
