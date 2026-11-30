@@ -19,6 +19,7 @@ from _mcp_router_helpers import (
     _persistent_router_decision_payloads,
     _router_authority_context,
     load_chem_mcp_server,
+    load_mcp_module,
     router_stub_result,
     router_vasp_snapshot_fixture,
 )
@@ -31,6 +32,7 @@ from _mcp_test_helpers import (
     write_completed_vasp_task,
 )
 from chem_compute_core.contracts import scientific_decision_content_sha256
+from chem_compute_core.execution_mode import execution_mode_scope
 from chem_compute_core.recovery_receipts import build_completion_output_receipt
 
 import chem_compute_core as core
@@ -156,7 +158,7 @@ def test_remote_gaussian_module_probe_classifies_module_utility_and_transport_fa
 
     for execution, expected_probe_status, expected_blocker in cases:
         monkeypatch.setattr(
-            mcp_server,
+            load_mcp_module("mcp_gaussian_observation"),
             "run_remote_process",
             lambda execution=execution, **kwargs: execution,
         )
@@ -189,7 +191,7 @@ def test_remote_gaussian_module_probe_success_preserves_defaults_alias_and_claim
         calls.append(kwargs)
         return execution
 
-    monkeypatch.setattr(mcp_server, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_gaussian_observation"), "run_remote_process", fake_run_remote_process)
     response = mcp_server.chem_compute_call_tool(
         {
             "server": "remote-cluster",
@@ -221,13 +223,12 @@ def test_remote_gaussian_module_probe_success_preserves_defaults_alias_and_claim
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="Bash is required for shell probe fixtures")
 def test_gaussian_module_probe_command_exit_markers_match_shell_outcomes(tmp_path: Path) -> None:
-    mcp_server = load_chem_mcp_server()
     bash = shutil.which("bash")
     assert bash is not None
     environment = {**os.environ, "PATH": str(tmp_path)}
 
     def run_probe(*, utilities, module_function=""):
-        command = mcp_server.gaussian_module_probe_command(
+        command = load_mcp_module("chem_mcp_shared").gaussian_module_probe_command(
             module="Gaussian/16.A03", utilities=utilities
         )
         return subprocess.run(
@@ -258,7 +259,7 @@ def test_gaussian_module_probe_command_exit_markers_match_shell_outcomes(tmp_pat
         utilities=["printf"], module_function="module() { export GAUSS_EXEDIR=/opt/gaussian/g16; }\n"
     )
     assert success.returncode == 0
-    parsed = mcp_server.parse_gaussian_module_probe(
+    parsed = load_mcp_module("chem_mcp_shared").parse_gaussian_module_probe(
         {"status": "completed", "exit_code": success.returncode, "stdout": success.stdout},
         utilities=["printf"],
     )
@@ -940,7 +941,7 @@ def test_source_entrypoint_keeps_partial_global_authority_configuration_fail_clo
         assert status["configured"] is False
         assert status["error"]["code"] == "authority_configuration_incomplete"
         assert status["evidence_root"] == str(evidence_root.resolve())
-        assert status["source_path"].endswith("chem_mcp_server.py")
+        assert status["source_path"].endswith("mcp_authority_runtime.py")
         assert status["python_executable"]
     finally:
         mcp_server.configure_decision_authority_resolver(None)
@@ -4273,7 +4274,7 @@ def test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket(
 
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
 
-    with mcp_server.execution_mode_scope("assist"):
+    with execution_mode_scope("assist"):
         result = mcp_server.chem_compute_project_submit(
             {
                 "project_root": str(project_root),
@@ -4718,7 +4719,7 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
 
     monkeypatch.setattr(mcp_server, "remote_transfer_get", fake_transfer)
 
-    with mcp_server.execution_mode_scope("controlled"):
+    with execution_mode_scope("controlled"):
         result = mcp_server.chem_compute_project_analyze(
             {
                 "project_root": str(project_root),
@@ -5405,7 +5406,7 @@ def test_compute_router_project_gaussian_controlled_analyze_keeps_authorized_arc
     )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
 
-    with mcp_server.execution_mode_scope("controlled"):
+    with execution_mode_scope("controlled"):
         result = mcp_server.chem_compute_project_analyze(
             {
                 "project_root": str(project_root),
@@ -6527,7 +6528,7 @@ def test_compute_router_project_vasp_controlled_analyze_keeps_authorized_archive
     )
     monkeypatch.setattr(mcp_server, "lifecycle_delegate_tool", fake_delegate)
 
-    with mcp_server.execution_mode_scope("controlled"):
+    with execution_mode_scope("controlled"):
         result = mcp_server.chem_compute_project_analyze(
             {
                 "project_root": str(project_root),
@@ -10829,7 +10830,7 @@ def test_project_vasp_submission_event_binds_original_signed_collection_source(
         },
     )
 
-    with mcp_server.execution_mode_scope("controlled"):
+    with execution_mode_scope("controlled"):
         submitted = mcp_server.chem_compute_project_submit(
             {
                 "project_root": str(project_root),

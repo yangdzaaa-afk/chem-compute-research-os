@@ -63,7 +63,8 @@ def submission_case(monkeypatch, tmp_path):
     prior_decision = server.configured_decision_authority_resolver()
     prior_task = server.configured_task_authority_resolver()
     monkeypatch.setattr(
-        server, "_PERSISTENT_AUTHORITY_STATUS", dict(server._PERSISTENT_AUTHORITY_STATUS)
+        __import__("mcp_authority_runtime"), "_PERSISTENT_AUTHORITY_STATUS",
+        dict(server._PERSISTENT_AUTHORITY_STATUS),
     )
     monkeypatch.setenv("CHEM_COMPUTE_AUTHORITY_DB", str(seed.database))
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(seed.directory))
