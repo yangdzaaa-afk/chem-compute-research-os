@@ -247,4 +247,3 @@ def _build_vasp_submission_output_source(
         state_database=database,
         evidence_root=Path(output_context["evidence_root"]),
     )
-
