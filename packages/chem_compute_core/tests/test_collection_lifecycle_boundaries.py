@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from chem_compute_core.execution_lifecycle import ExecutionActionKind
 from test_canonical_parser_mcp import (
     _collected_identities,
@@ -87,7 +88,7 @@ def test_collect_rejects_every_conflicting_identity_declaration(
     history_before = case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
 
     with pytest.raises(ValueError):
-        case.server._record_execution_lifecycle(state, payload=payload)
+        load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(state, payload=payload)
 
     assert (
         case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
@@ -103,7 +104,7 @@ def test_parse_cannot_add_missing_collection_facts_after_collection(canonical_ca
     history_before = case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
 
     with pytest.raises(ValueError, match="only be issued by collection"):
-        case.server._record_execution_lifecycle(state, payload=_collect_payload(case))
+        load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(state, payload=_collect_payload(case))
 
     assert (
         case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
