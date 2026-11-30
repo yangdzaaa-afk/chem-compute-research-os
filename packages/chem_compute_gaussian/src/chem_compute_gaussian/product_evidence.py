@@ -457,229 +457,14 @@ def assemble_gaussian_product_evidence(
     warnings: list[str] = []
 
     run_id = request.run_handle.run_id
-    # Validate checkpoint chain
-    if request.checkpoint_receipt_ref is None:
-        _add_blocker(blockers, "checkpoint_receipt_required")
-    elif request.checkpoint_receipt_ref.ref_type != "checkpoint_receipt":
-        _add_blocker(blockers, "checkpoint_receipt_ref_invalid")
+    _check_runner_chain(request, run_id=run_id, blockers=blockers)
 
-    # Validate runner lifecycle and identity chain. Runner models validate their
-    # local identities, but product evidence must also bind every stage to the
-    # request's task and the one selected run.
-    if not request.terminal_status.is_terminal:
-        _add_blocker(blockers, "run_must_be_terminal")
+    artifact_by_kind = _check_artifact_chain(request, run_id=run_id, blockers=blockers)
 
-    if (
-        request.terminal_status.state != RunnerQueueState.COMPLETED
-        or request.terminal_status.failure is not None
-    ):
-        _add_blocker(blockers, "runner_not_completed")
-    if request.submit_result.failure is not None:
-        _add_blocker(blockers, "runner_submission_failed")
-    if request.collection_result.failure is not None:
-        _add_blocker(blockers, "collection_failed")
-    if (
-        request.collection_result.queue_status.state != RunnerQueueState.COMPLETED
-        or request.collection_result.queue_status.failure is not None
-    ):
-        _add_blocker(blockers, "collection_status_not_completed")
-    if request.collection_result.queue_status.state != request.terminal_status.state:
-        _add_blocker(blockers, "collection_status_terminal_state_mismatch")
+    _check_parser_science_chain(request, artifact_by_kind=artifact_by_kind, blockers=blockers)
 
-    if request.run_handle.task_id != request.task_id:
-        _add_blocker(blockers, "run_handle_task_id_mismatch")
-    submitted_run = request.submit_result.run_handle
-    if submitted_run is None or submitted_run.run_id != run_id:
-        _add_blocker(blockers, "submit_run_id_mismatch")
-    elif submitted_run.task_id != request.task_id:
-        _add_blocker(blockers, "submit_run_task_id_mismatch")
-    if request.submit_result.queue_status.run_id != run_id:
-        _add_blocker(blockers, "submit_queue_status_run_id_mismatch")
-    if request.terminal_status.run_id != run_id:
-        _add_blocker(blockers, "terminal_status_run_id_mismatch")
-    if request.collection_result.artifact_bundle.run_id != run_id:
-        _add_blocker(blockers, "collection_run_id_mismatch")
-    if request.collection_result.queue_status.run_id != run_id:
-        _add_blocker(blockers, "collection_status_run_id_mismatch")
-
-    # Validate artifact chain
-    artifact_by_kind: dict[GaussianEvidenceArtifactKind, GaussianDurableArtifactEvidence] = {}
-    for artifact in request.artifact_evidence:
-        if artifact.kind in artifact_by_kind:
-            _add_blocker(blockers, f"duplicate_artifact:{artifact.kind.value}")
-            continue
-        artifact_by_kind[artifact.kind] = artifact
-        _validate_runtime_artifact(artifact, run_id=run_id, blockers=blockers)
-
-    missing_artifacts = _REQUIRED_ARTIFACT_KINDS - set(artifact_by_kind)
-    for kind in sorted(missing_artifacts, key=lambda k: k.value):
-        _add_blocker(blockers, f"missing_artifact_{kind.value}")
-
-    artifact_role_by_id: dict[str, ArtifactRole] = {}
-    for artifact in artifact_by_kind.values():
-        receipt = artifact.write_receipt.artifact_receipt
-        if receipt is None:
-            continue
-        expected_role = _EXPECTED_ARTIFACT_ROLES.get(artifact.kind)
-        if expected_role is None:
-            continue
-        previous_role = artifact_role_by_id.setdefault(receipt.artifact_id, expected_role)
-        if previous_role != expected_role:
-            _add_blocker(
-                blockers,
-                f"artifact_identity_role_collision:{receipt.artifact_id}",
-            )
-
-    # Collection must contain exactly one copy of each raw output and must
-    # agree with the durable write receipt on the content identity and role.
-    collected_artifacts = request.collection_result.artifact_bundle.artifacts
-    for kind in sorted(_RAW_OUTPUT_KINDS, key=lambda value: value.value):
-        artifact = artifact_by_kind.get(kind)
-        if artifact is None:
-            continue
-        receipt = artifact.write_receipt.artifact_receipt
-        if receipt is None:
-            _add_blocker(blockers, f"collected_artifact_missing:{kind.value}")
-            continue
-        matching_collected_artifacts = [
-            collected
-            for collected in collected_artifacts
-            if collected.artifact_id == receipt.artifact_id
-            and collected.sha256.lower() == receipt.sha256.lower()
-            and collected.byte_size == receipt.byte_size
-            and collected.media_type == receipt.media_type
-            and collected.role == receipt.role
-            and collected.producing_run_id == run_id
-        ]
-        same_id_artifacts = [
-            collected
-            for collected in collected_artifacts
-            if collected.artifact_id == receipt.artifact_id
-        ]
-        if not same_id_artifacts:
-            _add_blocker(blockers, f"collected_artifact_missing:{kind.value}")
-        elif len(matching_collected_artifacts) != 1:
-            _add_blocker(blockers, f"collected_artifact_mismatch:{kind.value}")
-
-    # Validate parser chain
-    if request.parsed_result is None:
-        _add_blocker(blockers, "parsed_result_required")
-    else:
-        if request.parsed_result.task_id != request.task_id:
-            _add_blocker(blockers, "parsed_result_task_id_mismatch")
-        if not request.parsed_result.data.get("normal_termination"):
-            _add_blocker(blockers, "gaussian_normal_termination_required")
-        known_artifact_ids = {
-            receipt.artifact_id
-            for artifact in artifact_by_kind.values()
-            if (receipt := artifact.write_receipt.artifact_receipt) is not None
-        }
-        for artifact_ref in request.parsed_result.artifact_refs:
-            if artifact_ref not in known_artifact_ids:
-                _add_blocker(
-                    blockers,
-                    f"parsed_result_artifact_ref_missing:{artifact_ref}",
-                )
-        if not request.parsed_result.artifact_refs:
-            _add_blocker(blockers, "parsed_result_artifact_refs_required")
-        log_artifact_ids = {
-            receipt.artifact_id
-            for kind, artifact in artifact_by_kind.items()
-            if kind == GaussianEvidenceArtifactKind.LOG_FILE
-            and (receipt := artifact.write_receipt.artifact_receipt) is not None
-        }
-        if log_artifact_ids and not log_artifact_ids.intersection(
-            request.parsed_result.artifact_refs
-        ):
-            _add_blocker(blockers, "parsed_result_log_artifact_ref_required")
-        if request.parser_version and request.parsed_result.parser_id != request.parser_version:
-            _add_blocker(blockers, "parser_version_mismatch")
-        if request.parsed_result_ref is not None and request.parsed_result_ref.ref_type != (
-            "parsed_result"
-        ):
-            _add_blocker(blockers, "parsed_result_ref_invalid")
-
-    if request.parsed_result_ref is not None and request.parsed_result is None:
-        _add_blocker(blockers, "parsed_result_ref_without_result")
-
-    if not request.parser_version or not request.parser_version.strip():
-        _add_blocker(blockers, "parser_version_required")
-
-    if request.parser_quality_gate is None:
-        _add_blocker(blockers, "parser_quality_gate_required")
-    elif request.parser_quality_gate.status != GateStatus.PASS:
-        _add_blocker(blockers, "parser_quality_gate_failed")
-
-    # Validate reference chain
-    if request.reference_state is None:
-        _add_blocker(blockers, "reference_state_required")
-
-    if request.method_profile_ref is None:
-        _add_blocker(blockers, "method_profile_required")
-    elif (
-        request.reference_state is not None
-        and request.method_profile_ref not in request.reference_state.method_profile_refs
-    ):
-        _add_blocker(blockers, "method_profile_reference_mismatch")
-
-    # Validate thermochemistry and frequency chains
-    if request.thermochemistry_gate is None:
-        _add_blocker(blockers, "thermochemistry_gate_required")
-    elif request.thermochemistry_gate.status != GateStatus.PASS:
-        _add_blocker(blockers, "thermochemistry_gate_failed")
-
-    if request.frequency_gate is None:
-        _add_blocker(blockers, "frequency_gate_required")
-    elif request.frequency_gate.status != GateStatus.PASS:
-        _add_blocker(blockers, "frequency_gate_failed")
-
-    if request.parsed_result_ref is not None:
-        for gate_name, gate in (
-            ("parser", request.parser_quality_gate),
-            ("thermochemistry", request.thermochemistry_gate),
-            ("frequency", request.frequency_gate),
-        ):
-            if gate is not None and request.parsed_result_ref.ref_id not in gate.evidence_refs:
-                _add_blocker(blockers, f"{gate_name}_gate_parsed_result_ref_missing")
-
-    # One authorization receipt must bind the submit, observation, collection,
-    # and durable object-store records. Optional lifecycle refs are allowed to be
-    # absent, but a present ref may not silently switch authorization scope.
-    submit_authorization_ref = request.submit_result.authorization_receipt_ref
-    if submit_authorization_ref is None:
-        _add_blocker(blockers, "authorization_receipt_required")
-    else:
-        if (
-            submit_authorization_ref.ref_type != "authorization_receipt"
-            or not submit_authorization_ref.ref_id.startswith(_AUTHORIZATION_RECEIPT_PREFIX)
-        ):
-            _add_blocker(blockers, "authorization_receipt_invalid")
-        lifecycle_refs = (
-            ("submit_queue", request.submit_result.queue_status.authorization_receipt_ref),
-            ("terminal", request.terminal_status.authorization_receipt_ref),
-            ("collection", request.collection_result.authorization_receipt_ref),
-            ("collection_queue", request.collection_result.queue_status.authorization_receipt_ref),
-        )
-        for label, ref in lifecycle_refs:
-            if ref is not None and ref != submit_authorization_ref:
-                _add_blocker(blockers, f"authorization_receipt_mismatch:{label}")
-        for artifact in artifact_by_kind.values():
-            write_ref = artifact.write_receipt.authorization_receipt_ref
-            read_ref = artifact.read_receipt.authorization_receipt_ref
-            if write_ref != read_ref:
-                _add_blocker(
-                    blockers,
-                    f"artifact_authorization_receipt_mismatch:{artifact.kind.value}",
-                )
-            for ref in (write_ref, read_ref):
-                if (
-                    ref.ref_type != "authorization_receipt"
-                    or not ref.ref_id.startswith(_AUTHORIZATION_RECEIPT_PREFIX)
-                ):
-                    _add_blocker(
-                        blockers,
-                        f"artifact_authorization_receipt_invalid:{artifact.kind.value}",
-                    )
+    submit_authorization_ref = _check_authorization_chain(
+        request, artifact_by_kind=artifact_by_kind, blockers=blockers)
 
     # Validate evidence level
     if request.evidence_level not in _AUTHORIZED_REAL_LEVELS:
@@ -820,6 +605,240 @@ def assemble_gaussian_product_evidence(
         blockers=tuple(blockers),
         warnings=tuple(warnings),
     )
+
+
+def _check_runner_chain(request, *, run_id, blockers):
+    # Validate checkpoint chain
+    if request.checkpoint_receipt_ref is None:
+        _add_blocker(blockers, "checkpoint_receipt_required")
+    elif request.checkpoint_receipt_ref.ref_type != "checkpoint_receipt":
+        _add_blocker(blockers, "checkpoint_receipt_ref_invalid")
+
+    # Validate runner lifecycle and identity chain. Runner models validate their
+    # local identities, but product evidence must also bind every stage to the
+    # request's task and the one selected run.
+    if not request.terminal_status.is_terminal:
+        _add_blocker(blockers, "run_must_be_terminal")
+
+    if (
+        request.terminal_status.state != RunnerQueueState.COMPLETED
+        or request.terminal_status.failure is not None
+    ):
+        _add_blocker(blockers, "runner_not_completed")
+    if request.submit_result.failure is not None:
+        _add_blocker(blockers, "runner_submission_failed")
+    if request.collection_result.failure is not None:
+        _add_blocker(blockers, "collection_failed")
+    if (
+        request.collection_result.queue_status.state != RunnerQueueState.COMPLETED
+        or request.collection_result.queue_status.failure is not None
+    ):
+        _add_blocker(blockers, "collection_status_not_completed")
+    if request.collection_result.queue_status.state != request.terminal_status.state:
+        _add_blocker(blockers, "collection_status_terminal_state_mismatch")
+
+    if request.run_handle.task_id != request.task_id:
+        _add_blocker(blockers, "run_handle_task_id_mismatch")
+    submitted_run = request.submit_result.run_handle
+    if submitted_run is None or submitted_run.run_id != run_id:
+        _add_blocker(blockers, "submit_run_id_mismatch")
+    elif submitted_run.task_id != request.task_id:
+        _add_blocker(blockers, "submit_run_task_id_mismatch")
+    if request.submit_result.queue_status.run_id != run_id:
+        _add_blocker(blockers, "submit_queue_status_run_id_mismatch")
+    if request.terminal_status.run_id != run_id:
+        _add_blocker(blockers, "terminal_status_run_id_mismatch")
+    if request.collection_result.artifact_bundle.run_id != run_id:
+        _add_blocker(blockers, "collection_run_id_mismatch")
+    if request.collection_result.queue_status.run_id != run_id:
+        _add_blocker(blockers, "collection_status_run_id_mismatch")
+
+
+def _check_artifact_chain(request, *, run_id, blockers):
+    # Validate artifact chain
+    artifact_by_kind: dict[GaussianEvidenceArtifactKind, GaussianDurableArtifactEvidence] = {}
+    for artifact in request.artifact_evidence:
+        if artifact.kind in artifact_by_kind:
+            _add_blocker(blockers, f"duplicate_artifact:{artifact.kind.value}")
+            continue
+        artifact_by_kind[artifact.kind] = artifact
+        _validate_runtime_artifact(artifact, run_id=run_id, blockers=blockers)
+
+    missing_artifacts = _REQUIRED_ARTIFACT_KINDS - set(artifact_by_kind)
+    for kind in sorted(missing_artifacts, key=lambda k: k.value):
+        _add_blocker(blockers, f"missing_artifact_{kind.value}")
+
+    artifact_role_by_id: dict[str, ArtifactRole] = {}
+    for artifact in artifact_by_kind.values():
+        receipt = artifact.write_receipt.artifact_receipt
+        if receipt is None:
+            continue
+        expected_role = _EXPECTED_ARTIFACT_ROLES.get(artifact.kind)
+        if expected_role is None:
+            continue
+        previous_role = artifact_role_by_id.setdefault(receipt.artifact_id, expected_role)
+        if previous_role != expected_role:
+            _add_blocker(
+                blockers,
+                f"artifact_identity_role_collision:{receipt.artifact_id}",
+            )
+
+    # Collection must contain exactly one copy of each raw output and must
+    # agree with the durable write receipt on the content identity and role.
+    collected_artifacts = request.collection_result.artifact_bundle.artifacts
+    for kind in sorted(_RAW_OUTPUT_KINDS, key=lambda value: value.value):
+        artifact = artifact_by_kind.get(kind)
+        if artifact is None:
+            continue
+        receipt = artifact.write_receipt.artifact_receipt
+        if receipt is None:
+            _add_blocker(blockers, f"collected_artifact_missing:{kind.value}")
+            continue
+        matching_collected_artifacts = [
+            collected
+            for collected in collected_artifacts
+            if collected.artifact_id == receipt.artifact_id
+            and collected.sha256.lower() == receipt.sha256.lower()
+            and collected.byte_size == receipt.byte_size
+            and collected.media_type == receipt.media_type
+            and collected.role == receipt.role
+            and collected.producing_run_id == run_id
+        ]
+        same_id_artifacts = [
+            collected
+            for collected in collected_artifacts
+            if collected.artifact_id == receipt.artifact_id
+        ]
+        if not same_id_artifacts:
+            _add_blocker(blockers, f"collected_artifact_missing:{kind.value}")
+        elif len(matching_collected_artifacts) != 1:
+            _add_blocker(blockers, f"collected_artifact_mismatch:{kind.value}")
+    return artifact_by_kind
+
+
+def _check_parser_science_chain(request, *, artifact_by_kind, blockers):
+    # Validate parser chain
+    if request.parsed_result is None:
+        _add_blocker(blockers, "parsed_result_required")
+    else:
+        if request.parsed_result.task_id != request.task_id:
+            _add_blocker(blockers, "parsed_result_task_id_mismatch")
+        if not request.parsed_result.data.get("normal_termination"):
+            _add_blocker(blockers, "gaussian_normal_termination_required")
+        known_artifact_ids = {
+            receipt.artifact_id
+            for artifact in artifact_by_kind.values()
+            if (receipt := artifact.write_receipt.artifact_receipt) is not None
+        }
+        for artifact_ref in request.parsed_result.artifact_refs:
+            if artifact_ref not in known_artifact_ids:
+                _add_blocker(
+                    blockers,
+                    f"parsed_result_artifact_ref_missing:{artifact_ref}",
+                )
+        if not request.parsed_result.artifact_refs:
+            _add_blocker(blockers, "parsed_result_artifact_refs_required")
+        log_artifact_ids = {
+            receipt.artifact_id
+            for kind, artifact in artifact_by_kind.items()
+            if kind == GaussianEvidenceArtifactKind.LOG_FILE
+            and (receipt := artifact.write_receipt.artifact_receipt) is not None
+        }
+        if log_artifact_ids and not log_artifact_ids.intersection(
+            request.parsed_result.artifact_refs
+        ):
+            _add_blocker(blockers, "parsed_result_log_artifact_ref_required")
+        if request.parser_version and request.parsed_result.parser_id != request.parser_version:
+            _add_blocker(blockers, "parser_version_mismatch")
+        if request.parsed_result_ref is not None and request.parsed_result_ref.ref_type != (
+            "parsed_result"
+        ):
+            _add_blocker(blockers, "parsed_result_ref_invalid")
+
+    if request.parsed_result_ref is not None and request.parsed_result is None:
+        _add_blocker(blockers, "parsed_result_ref_without_result")
+
+    if not request.parser_version or not request.parser_version.strip():
+        _add_blocker(blockers, "parser_version_required")
+
+    if request.parser_quality_gate is None:
+        _add_blocker(blockers, "parser_quality_gate_required")
+    elif request.parser_quality_gate.status != GateStatus.PASS:
+        _add_blocker(blockers, "parser_quality_gate_failed")
+
+    # Validate reference chain
+    if request.reference_state is None:
+        _add_blocker(blockers, "reference_state_required")
+
+    if request.method_profile_ref is None:
+        _add_blocker(blockers, "method_profile_required")
+    elif (
+        request.reference_state is not None
+        and request.method_profile_ref not in request.reference_state.method_profile_refs
+    ):
+        _add_blocker(blockers, "method_profile_reference_mismatch")
+
+    # Validate thermochemistry and frequency chains
+    if request.thermochemistry_gate is None:
+        _add_blocker(blockers, "thermochemistry_gate_required")
+    elif request.thermochemistry_gate.status != GateStatus.PASS:
+        _add_blocker(blockers, "thermochemistry_gate_failed")
+
+    if request.frequency_gate is None:
+        _add_blocker(blockers, "frequency_gate_required")
+    elif request.frequency_gate.status != GateStatus.PASS:
+        _add_blocker(blockers, "frequency_gate_failed")
+
+    if request.parsed_result_ref is not None:
+        for gate_name, gate in (
+            ("parser", request.parser_quality_gate),
+            ("thermochemistry", request.thermochemistry_gate),
+            ("frequency", request.frequency_gate),
+        ):
+            if gate is not None and request.parsed_result_ref.ref_id not in gate.evidence_refs:
+                _add_blocker(blockers, f"{gate_name}_gate_parsed_result_ref_missing")
+
+
+def _check_authorization_chain(request, *, artifact_by_kind, blockers):
+    # One authorization receipt must bind the submit, observation, collection,
+    # and durable object-store records. Optional lifecycle refs are allowed to be
+    # absent, but a present ref may not silently switch authorization scope.
+    submit_authorization_ref = request.submit_result.authorization_receipt_ref
+    if submit_authorization_ref is None:
+        _add_blocker(blockers, "authorization_receipt_required")
+    else:
+        if (
+            submit_authorization_ref.ref_type != "authorization_receipt"
+            or not submit_authorization_ref.ref_id.startswith(_AUTHORIZATION_RECEIPT_PREFIX)
+        ):
+            _add_blocker(blockers, "authorization_receipt_invalid")
+        lifecycle_refs = (
+            ("submit_queue", request.submit_result.queue_status.authorization_receipt_ref),
+            ("terminal", request.terminal_status.authorization_receipt_ref),
+            ("collection", request.collection_result.authorization_receipt_ref),
+            ("collection_queue", request.collection_result.queue_status.authorization_receipt_ref),
+        )
+        for label, ref in lifecycle_refs:
+            if ref is not None and ref != submit_authorization_ref:
+                _add_blocker(blockers, f"authorization_receipt_mismatch:{label}")
+        for artifact in artifact_by_kind.values():
+            write_ref = artifact.write_receipt.authorization_receipt_ref
+            read_ref = artifact.read_receipt.authorization_receipt_ref
+            if write_ref != read_ref:
+                _add_blocker(
+                    blockers,
+                    f"artifact_authorization_receipt_mismatch:{artifact.kind.value}",
+                )
+            for ref in (write_ref, read_ref):
+                if (
+                    ref.ref_type != "authorization_receipt"
+                    or not ref.ref_id.startswith(_AUTHORIZATION_RECEIPT_PREFIX)
+                ):
+                    _add_blocker(
+                        blockers,
+                        f"artifact_authorization_receipt_invalid:{artifact.kind.value}",
+                    )
+    return submit_authorization_ref
 
 
 def _collect_gates(request: GaussianProductEvidenceRequest) -> list[GateResult]:
