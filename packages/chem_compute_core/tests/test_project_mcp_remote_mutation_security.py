@@ -42,6 +42,7 @@ def write_ticket(
     target: str = "yzw-cluster",
     expected_artifacts: list[str] | None = None,
     expires_at: str = "2099-01-01T00:00:00Z",
+    resource_budget: str = "max_nodes=1 max_ntasks=8 max_walltime=00:10:00",
 ) -> Path:
     commands = [command] if isinstance(command, str) else command
     ticket_root = path.parent.resolve()
@@ -55,7 +56,7 @@ def write_ticket(
                 "purpose: fixture-only remote mutation admission test",
                 "operator: assistant",
                 f"target: {target}",
-                "resource_budget: max_nodes=1 max_ntasks=8 max_walltime=00:10:00",
+                f"resource_budget: {resource_budget}",
                 "walltime_budget: max_walltime=00:10:00",
                 "allowed_commands:",
                 *[f"- {json.dumps(item)}" for item in commands],

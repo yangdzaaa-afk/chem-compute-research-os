@@ -42,6 +42,7 @@ def arguments(tmp_path, *, ledger_backend="local"):
                 command="submit_canonical_slurm",
                 scope=str(tmp_path),
                 target="fixture-cluster",
+                resource_budget="max_nodes=1 max_ntasks=8 max_mem=240GB max_walltime=00:10:00",
             )
         ),
         "authorized_nodes": ["cn10"],
