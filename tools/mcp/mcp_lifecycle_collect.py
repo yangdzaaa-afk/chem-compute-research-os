@@ -40,51 +40,8 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
             "source_issuance_authenticated": False,
         }
     if arguments.get("collector") == "vasp_submission":
-        from servers.vasp_submission_outputs import vasp_submission_outputs
-
-        if engine != "vasp":
-            return {"status": "BLOCK", "blockers": ["original_vasp_submission_required"]}
-        if any(
-            arguments.get(name) is not None
-            for name in (
-                "target",
-                "backend",
-                "remote_workdir",
-                "local_dir",
-                "artifact_names",
-                "canonical_input",
-                "authorization_ticket",
-                "authorization_ticket_path",
-            )
-        ):
-            return {
-                "status": "BLOCK",
-                "blockers": ["original_submission_identity_override_forbidden"],
-            }
-        payload = arguments.get("submission_output")
-        if not isinstance(payload, dict):
-            return {"status": "BLOCK", "blockers": ["original_submission_output_request_required"]}
-        if payload.get("operation") == "parse":
-            return {"status": "BLOCK", "blockers": ["original_submission_parse_facade_required"]}
-        # The outer facade owns execution/preview intent; nested data cannot opt in.
-        response = vasp_submission_outputs(
-            {
-                **payload,
-                "execute": arguments.get("execute") is True,
-                "dry_run": arguments.get("dry_run") is True or payload.get("dry_run") is True,
-            }
-        )
-        if (
-            require_authenticated_source
-            and response.get("status") not in {"planned", "BLOCK"}
-            and response.get("source_issuance_authenticated") is not True
-        ):
-            return {
-                **response,
-                "status": "BLOCK",
-                "blockers": ["authenticated_source_issuance_missing"],
-            }
-        return response
+        return _collect_original_submission(arguments, engine=engine,
+                                            require_authenticated_source=require_authenticated_source)
     if arguments.get("collector") == "canonical_local":
         if require_authenticated_source:
             return {
@@ -138,26 +95,7 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
             },
         )
     authorization_action = "vasp_collect_outputs" if engine == "vasp" else tool
-    backend = str(arguments.get("backend") or "remote").lower()
-    target_args = {
-        "backend": backend,
-        "target": arguments.get("target"),
-        "remote_workdir": arguments.get("remote_workdir"),
-        "local_dir": arguments.get("local_dir"),
-        "artifact_names": arguments.get("artifact_names") or [],
-    }
-    if engine == "vasp":
-        target_args["dry_run"] = arguments.get("dry_run", arguments.get("execute") is not True)
-    for optional_key in ["recursive", "timeout_seconds", "resources"]:
-        if optional_key in arguments and arguments[optional_key] is not None:
-            target_args[optional_key] = arguments[optional_key]
-    for optional_key in ["authorization_ticket", "authorization_ticket_path"]:
-        if optional_key in arguments and arguments[optional_key] is not None:
-            target_args[optional_key] = arguments[optional_key]
-    for project_key in ("project_lease_path", "lease_id", "project_operation", "project_root", "project_engine"):
-        if arguments.get(project_key) is not None:
-            target_args[project_key] = arguments[project_key]
-    target_args = {key: value for key, value in target_args.items() if value is not None}
+    backend, target_args = _remote_collection_arguments(arguments, engine=engine)
     if arguments.get("dry_run") is True:
         return lifecycle_planned_response(
             engine=engine,
@@ -262,6 +200,85 @@ def chem_compute_real_run_collect(arguments: JsonDict) -> JsonDict:
                         "remote_artifact_transfer_executed": False,
                     },
                 )
+    return _execute_collection(arguments, engine=engine, tool=tool, target_args=target_args,
+        target_tool=target_tool, backend=backend, authorization_action=authorization_action,
+        project_authorization=project_authorization, internal_ticket=internal_ticket)
+
+
+def _collect_original_submission(arguments, *, engine, require_authenticated_source):
+    from servers.vasp_submission_outputs import vasp_submission_outputs
+
+    if engine != "vasp":
+        return {"status": "BLOCK", "blockers": ["original_vasp_submission_required"]}
+    if any(
+        arguments.get(name) is not None
+        for name in (
+            "target",
+            "backend",
+            "remote_workdir",
+            "local_dir",
+            "artifact_names",
+            "canonical_input",
+            "authorization_ticket",
+            "authorization_ticket_path",
+        )
+    ):
+        return {
+            "status": "BLOCK",
+            "blockers": ["original_submission_identity_override_forbidden"],
+        }
+    payload = arguments.get("submission_output")
+    if not isinstance(payload, dict):
+        return {"status": "BLOCK", "blockers": ["original_submission_output_request_required"]}
+    if payload.get("operation") == "parse":
+        return {"status": "BLOCK", "blockers": ["original_submission_parse_facade_required"]}
+    # The outer facade owns execution/preview intent; nested data cannot opt in.
+    response = vasp_submission_outputs(
+        {
+            **payload,
+            "execute": arguments.get("execute") is True,
+            "dry_run": arguments.get("dry_run") is True or payload.get("dry_run") is True,
+        }
+    )
+    if (
+        require_authenticated_source
+        and response.get("status") not in {"planned", "BLOCK"}
+        and response.get("source_issuance_authenticated") is not True
+    ):
+        return {
+            **response,
+            "status": "BLOCK",
+            "blockers": ["authenticated_source_issuance_missing"],
+        }
+    return response
+
+
+def _remote_collection_arguments(arguments, *, engine):
+    backend = str(arguments.get("backend") or "remote").lower()
+    target_args = {
+        "backend": backend,
+        "target": arguments.get("target"),
+        "remote_workdir": arguments.get("remote_workdir"),
+        "local_dir": arguments.get("local_dir"),
+        "artifact_names": arguments.get("artifact_names") or [],
+    }
+    if engine == "vasp":
+        target_args["dry_run"] = arguments.get("dry_run", arguments.get("execute") is not True)
+    for optional_key in ["recursive", "timeout_seconds", "resources"]:
+        if optional_key in arguments and arguments[optional_key] is not None:
+            target_args[optional_key] = arguments[optional_key]
+    for optional_key in ["authorization_ticket", "authorization_ticket_path"]:
+        if optional_key in arguments and arguments[optional_key] is not None:
+            target_args[optional_key] = arguments[optional_key]
+    for project_key in ("project_lease_path", "lease_id", "project_operation", "project_root", "project_engine"):
+        if arguments.get(project_key) is not None:
+            target_args[project_key] = arguments[project_key]
+    target_args = {key: value for key, value in target_args.items() if value is not None}
+    return backend, target_args
+
+
+def _execute_collection(arguments, *, engine, tool, target_args, target_tool,
+                        backend, authorization_action, project_authorization, internal_ticket):
     project_record_args: JsonDict | None = None
     if project_authorization is not None:
         project_record_args = {
