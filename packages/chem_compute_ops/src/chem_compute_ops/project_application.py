@@ -28,7 +28,6 @@ from chem_compute_ops.project_task_store import (
     hydrate_task,
     latest_task,
     project_task_call,
-    project_task_tools,
     read_task_authority_scope,
     read_task_record,
     task_integrations_scope,
@@ -113,7 +112,7 @@ class ProjectApplication:
                 return self.execute_action(tracked_action, values)
 
             invoke.__name__ = "project_application_" + tracked_action
-            return project_task_call(invoke)(request)
+            return project_task_call(invoke, action_name=tracked_action)(request)
 
     def execute_action(self, action: str, arguments: JsonDict) -> JsonDict:
         """Shared use case for hosts already inside the existing task wrapper.
@@ -296,14 +295,12 @@ class ProjectApplication:
         return port.call(action, arguments)
 
     def _task_action(self, action: str, arguments: JsonDict) -> JsonDict:
-        facade = {name: (lambda values, name=name: self.call(name, values))
-                  for name in ("prepare", "submit", "collect")}
-        tools = project_task_tools(self.executor, facade=facade)
-        name = "chem_compute_project_" + action
-        tool = next((item for item in tools if item.name == name), None)
-        if tool is None:
+        from chem_compute_ops.project_task_actions import project_task_actions
+
+        handler = project_task_actions(self.executor).get(action)
+        if handler is None:
             return {"status": "blocked", "blockers": ["project_action_not_supported"]}
-        return tool.handler(arguments)
+        return handler(arguments)
 
     def recover_geometry(self, arguments, source, record, executor=None):
         """Recover through the same native engine port used for preparation."""

@@ -101,11 +101,15 @@ def bind_mcp_task_integrations(handler):
     return call
 
 
-def project_task_call(handler):
-    return bind_mcp_task_integrations(project_task_store.project_task_call(handler))
+def project_task_call(handler, *, action_name=None):
+    return bind_mcp_task_integrations(
+        project_task_store.project_task_call(handler, action_name=action_name)
+    )
 
 
 def project_task_tools(executor, *, facade=None):
+    from chem_compute_ops.project_task_catalog import project_task_tools as catalog
+
     with project_task_store.task_integrations_scope(mcp_task_integrations()):
-        tools = project_task_store.project_task_tools(executor, facade=facade)
+        tools = catalog(executor, facade=facade)
     return [replace(tool, handler=bind_mcp_task_integrations(tool.handler)) for tool in tools]

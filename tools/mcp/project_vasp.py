@@ -677,7 +677,7 @@ def project_vasp_tools(executor, *, facade=None):
             result["_retained_vasp_collection_pin"] = binding
         return result
 
-    tracked_assess = project_task_call(assess)
+    tracked_assess = project_task_call(assess, action_name="assess")
 
     def assess_source(values, record, *, required_inputs=("INCAR", "POSCAR")):
         from chem_compute_vasp.daily_science import assess_directory
