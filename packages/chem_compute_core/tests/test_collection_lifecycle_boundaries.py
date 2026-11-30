@@ -104,7 +104,9 @@ def test_parse_cannot_add_missing_collection_facts_after_collection(canonical_ca
     history_before = case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
 
     with pytest.raises(ValueError, match="only be issued by collection"):
-        load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(state, payload=_collect_payload(case))
+        load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(
+            state, payload=_collect_payload(case)
+        )
 
     assert (
         case.authority.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
