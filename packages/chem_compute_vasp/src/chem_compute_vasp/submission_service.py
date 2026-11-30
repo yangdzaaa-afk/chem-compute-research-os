@@ -477,6 +477,62 @@ class VaspSubmissionService:
                 resolved=resolved,
                 record=previous_record,
             )
+        staged_inputs = self._stage_submission_inputs(checked_request, resolved, saga)
+        if isinstance(staged_inputs, VaspSubmissionResult):
+            return staged_inputs
+        local_readback, staged, staged_readback, expected_staged_manifest, approval_gate, saga = (
+            staged_inputs
+        )
+        admitted = self._admit_submission(
+            checked_request,
+            resolved,
+            saga,
+            local_readback,
+            staged,
+            staged_readback,
+            expected_staged_manifest,
+            approval_gate,
+        )
+        if isinstance(admitted, VaspSubmissionResult):
+            return admitted
+        saga, gate, runner_request = admitted
+        submitted = self._execute_submission(
+            checked_request,
+            resolved,
+            saga,
+            expected_staged_manifest,
+            gate,
+            runner_request,
+        )
+        if isinstance(submitted, VaspSubmissionResult):
+            return submitted
+        saga, runner_result, scheduler_job_id = submitted
+        return self._record_submission_evidence(
+            checked_request,
+            resolved,
+            saga,
+            expected_staged_manifest,
+            gate,
+            runner_result,
+            scheduler_job_id,
+        )
+
+    def _stage_submission_inputs(
+        self,
+        checked_request: VaspSubmissionLocatorRequest,
+        resolved: VaspResolvedSubmission,
+        saga: SubmissionSagaV3Projection,
+    ) -> (
+        VaspSubmissionResult
+        | tuple[
+            TrustedSubmissionReadback,
+            VaspStagingResult,
+            TrustedSubmissionReadback,
+            SubmissionInputManifest,
+            GateResult,
+            SubmissionSagaV3Projection,
+        ]
+    ):
         resolution_blockers = _resolution_blockers(checked_request, resolved)
         approval_gate = _validate_resolved_submission_approval(
             resolved,
@@ -578,6 +634,30 @@ class VaspSubmissionService:
                 saga=saga,
                 blockers=remote_execution_blockers,
             )
+        return (
+            local_readback,
+            staged,
+            staged_readback,
+            expected_staged_manifest,
+            approval_gate,
+            saga,
+        )
+
+    def _admit_submission(
+        self,
+        checked_request: VaspSubmissionLocatorRequest,
+        resolved: VaspResolvedSubmission,
+        saga: SubmissionSagaV3Projection,
+        local_readback: TrustedSubmissionReadback,
+        staged: VaspStagingResult,
+        staged_readback: TrustedSubmissionReadback,
+        expected_staged_manifest: SubmissionInputManifest,
+        approval_gate: GateResult,
+    ) -> (
+        VaspSubmissionResult
+        | tuple[SubmissionSagaV3Projection, SubmissionGateV3, RunnerSubmitRequest]
+    ):
+        submission_key = (resolved.campaign_id, resolved.task_key)
         requested_at = _utc_timestamp(self._clock())
         production_isolation_verification = self._verify_production_isolation(
             checked_request=checked_request,
@@ -684,6 +764,18 @@ class VaspSubmissionService:
             staged,
             admitted_at=gate.admitted_at,
         )
+        return saga, gate, runner_request
+
+    def _execute_submission(
+        self,
+        checked_request: VaspSubmissionLocatorRequest,
+        resolved: VaspResolvedSubmission,
+        saga: SubmissionSagaV3Projection,
+        expected_staged_manifest: SubmissionInputManifest,
+        gate: SubmissionGateV3,
+        runner_request: RunnerSubmitRequest,
+    ) -> VaspSubmissionResult | tuple[SubmissionSagaV3Projection, RunnerSubmitResult, str]:
+        submission_key = (resolved.campaign_id, resolved.task_key)
         try:
             raw_runner_result = self._runner.submit(runner_request)
         except Exception as exc:
@@ -859,7 +951,19 @@ class VaspSubmissionService:
             payload=runner_result,
             scheduler_job_id=scheduler_job_id,
         )
+        return saga, runner_result, scheduler_job_id
 
+    def _record_submission_evidence(
+        self,
+        checked_request: VaspSubmissionLocatorRequest,
+        resolved: VaspResolvedSubmission,
+        saga: SubmissionSagaV3Projection,
+        expected_staged_manifest: SubmissionInputManifest,
+        gate: SubmissionGateV3,
+        runner_result: RunnerSubmitResult,
+        scheduler_job_id: str,
+    ) -> VaspSubmissionResult:
+        submission_key = (resolved.campaign_id, resolved.task_key)
         evidence = VaspSubmissionEvidence(
             request_ref=checked_request.submission_ref,
             gate=gate,
