@@ -238,6 +238,92 @@ def _prepare_execution_lifecycle(
     canonical_tool: str,
     read_only: bool = False,
 ) -> tuple[dict[str, object] | None, JsonDict | None]:
+    prepared, error = _lifecycle_binding_values(
+        context, authority_receipt, binding, canonical_tool,
+    )
+    if error is not None:
+        return None, error
+    base, attempt_ref, action_kind = prepared
+    current = task_authority.read_execution_attempt(attempt_ref.ref_id)
+    history = task_authority.read_execution_attempt_history(attempt_ref.ref_id)
+    if current is None:
+        if read_only:
+            return None, {
+                "code": "execution_lifecycle_preview_attempt_required",
+                "message": "Canonical parser preview requires an existing execution attempt.",
+                "details": {"attempt_ref": attempt_ref.ref_id, "execution_record_created": False},
+            }
+        prepared = ExecutionAttemptRecord.issue(
+            **base,
+            action_kind=ExecutionActionKind.PREPARE,
+            action_name=f"{canonical_tool}:prepare",
+            stage=ExecutionLifecycleStage.PREPARED,
+        )
+        receipt = task_authority.write_execution_attempt(prepared, expected_revision=0)
+        if receipt.record is None:
+            raise ValueError("execution lifecycle prepare write returned no record")
+        current = prepared
+        history = (*history, prepared)
+    immutable_fields = (
+        "attempt_ref",
+        "attempt_number",
+        "task_graph_ref",
+        "task_node_ref",
+        "task_ref",
+        "decision_package_ref",
+        "authority_snapshot_ref",
+        "authority_snapshot_sha256",
+        "authorization_ref",
+        "input_refs",
+        "input_sha256",
+        "idempotency_key",
+    )
+    for field_name in immutable_fields:
+        if getattr(current, field_name) != base[field_name]:
+            return None, {
+                "code": "execution_lifecycle_binding_drift",
+                "message": "The execution binding does not match the persisted attempt identity.",
+                "details": {"field": field_name, "attempt_ref": attempt_ref.ref_id},
+            }
+    target_stage = {
+        ExecutionActionKind.PREPARE: ExecutionLifecycleStage.PREPARED,
+        ExecutionActionKind.SUBMIT: ExecutionLifecycleStage.SUBMITTED,
+        ExecutionActionKind.OBSERVE: ExecutionLifecycleStage.OBSERVED,
+        ExecutionActionKind.COLLECT: ExecutionLifecycleStage.COLLECTED,
+        ExecutionActionKind.PARSE: ExecutionLifecycleStage.PARSED,
+        ExecutionActionKind.QUALIFY: ExecutionLifecycleStage.QUALIFIED,
+        ExecutionActionKind.FAIL: ExecutionLifecycleStage.FAILED,
+        ExecutionActionKind.CANCEL: ExecutionLifecycleStage.CANCELLED,
+        ExecutionActionKind.BLOCK: ExecutionLifecycleStage.BLOCKED,
+    }[action_kind]
+    if (
+        not lifecycle_transition_allowed(current.stage, target_stage)
+        and current.stage != target_stage
+    ):
+        return None, {
+            "code": "execution_lifecycle_transition_invalid",
+            "message": "The MCP action is out of order for this execution attempt.",
+            "details": {
+                "current_stage": current.stage.value,
+                "requested_stage": target_stage.value,
+                "attempt_ref": attempt_ref.ref_id,
+            },
+        }
+    return {
+        "resolver": resolver,
+        "task_authority": task_authority,
+        "base": base,
+        "binding": binding,
+        "current": current,
+        "history_revision": len(history),
+        "action_kind": action_kind,
+        "target_stage": target_stage,
+        "canonical_tool": canonical_tool,
+        "read_only": read_only,
+    }, None
+
+
+def _lifecycle_binding_values(context, authority_receipt, binding, canonical_tool):
     if not isinstance(context, dict) or not isinstance(authority_receipt, dict):
         return None, {
             "code": "execution_lifecycle_authority_missing",
@@ -356,83 +442,7 @@ def _prepare_execution_lifecycle(
         "input_sha256": input_sha256,
         "idempotency_key": str(binding.get("idempotency_key") or attempt_ref.ref_id),
     }
-    current = task_authority.read_execution_attempt(attempt_ref.ref_id)
-    history = task_authority.read_execution_attempt_history(attempt_ref.ref_id)
-    if current is None:
-        if read_only:
-            return None, {
-                "code": "execution_lifecycle_preview_attempt_required",
-                "message": "Canonical parser preview requires an existing execution attempt.",
-                "details": {"attempt_ref": attempt_ref.ref_id, "execution_record_created": False},
-            }
-        prepared = ExecutionAttemptRecord.issue(
-            **base,
-            action_kind=ExecutionActionKind.PREPARE,
-            action_name=f"{canonical_tool}:prepare",
-            stage=ExecutionLifecycleStage.PREPARED,
-        )
-        receipt = task_authority.write_execution_attempt(prepared, expected_revision=0)
-        if receipt.record is None:
-            raise ValueError("execution lifecycle prepare write returned no record")
-        current = prepared
-        history = (*history, prepared)
-    immutable_fields = (
-        "attempt_ref",
-        "attempt_number",
-        "task_graph_ref",
-        "task_node_ref",
-        "task_ref",
-        "decision_package_ref",
-        "authority_snapshot_ref",
-        "authority_snapshot_sha256",
-        "authorization_ref",
-        "input_refs",
-        "input_sha256",
-        "idempotency_key",
-    )
-    for field_name in immutable_fields:
-        if getattr(current, field_name) != base[field_name]:
-            return None, {
-                "code": "execution_lifecycle_binding_drift",
-                "message": "The execution binding does not match the persisted attempt identity.",
-                "details": {"field": field_name, "attempt_ref": attempt_ref.ref_id},
-            }
-    target_stage = {
-        ExecutionActionKind.PREPARE: ExecutionLifecycleStage.PREPARED,
-        ExecutionActionKind.SUBMIT: ExecutionLifecycleStage.SUBMITTED,
-        ExecutionActionKind.OBSERVE: ExecutionLifecycleStage.OBSERVED,
-        ExecutionActionKind.COLLECT: ExecutionLifecycleStage.COLLECTED,
-        ExecutionActionKind.PARSE: ExecutionLifecycleStage.PARSED,
-        ExecutionActionKind.QUALIFY: ExecutionLifecycleStage.QUALIFIED,
-        ExecutionActionKind.FAIL: ExecutionLifecycleStage.FAILED,
-        ExecutionActionKind.CANCEL: ExecutionLifecycleStage.CANCELLED,
-        ExecutionActionKind.BLOCK: ExecutionLifecycleStage.BLOCKED,
-    }[action_kind]
-    if (
-        not lifecycle_transition_allowed(current.stage, target_stage)
-        and current.stage != target_stage
-    ):
-        return None, {
-            "code": "execution_lifecycle_transition_invalid",
-            "message": "The MCP action is out of order for this execution attempt.",
-            "details": {
-                "current_stage": current.stage.value,
-                "requested_stage": target_stage.value,
-                "attempt_ref": attempt_ref.ref_id,
-            },
-        }
-    return {
-        "resolver": resolver,
-        "task_authority": task_authority,
-        "base": base,
-        "binding": binding,
-        "current": current,
-        "history_revision": len(history),
-        "action_kind": action_kind,
-        "target_stage": target_stage,
-        "canonical_tool": canonical_tool,
-        "read_only": read_only,
-    }, None
+    return (base, attempt_ref, action_kind), None
 
 
 def _record_execution_lifecycle(
@@ -523,6 +533,53 @@ def _record_execution_lifecycle(
         artifact_refs = _lifecycle_payload_refs(
             payload, ("artifact_refs", "artifact_ids"), default_type="artifact"
         )
+    collected_artifacts, artifact_refs = _lifecycle_collection_facts(
+        current, binding, payload, actual_kind, artifact_refs,
+    )
+    parser_ref = _lifecycle_bound_stage_ref(
+        field_name="parser_receipt_ref",
+        default_type="parser_receipt",
+        current_ref=current.parser_receipt_ref,
+        binding=binding,
+        payload=payload,
+    )
+    qualification_ref = _lifecycle_bound_stage_ref(
+        field_name="qualification_result_ref",
+        default_type="qualification_result",
+        current_ref=current.qualification_result_ref,
+        binding=binding,
+        payload=payload,
+    )
+    canonical_chain, parser_ref, qualification_ref = _lifecycle_canonical_chain(
+        current, payload, parser_ref, qualification_ref,
+    )
+    _require_lifecycle_stage_refs(
+        target_stage, run_ref, artifact_refs, parser_ref, qualification_ref,
+    )
+    failure_ref, failure_text = _lifecycle_failure_fields(
+        binding, payload, failure_reason, actual_kind, result_status,
+    )
+    record_values: dict[str, object] = {
+        **state["base"],
+        "action_kind": actual_kind,
+        "action_name": str(state["canonical_tool"]),
+        "previous_stage": current.stage,
+        "stage": target_stage,
+        "run_ref": run_ref,
+        "scheduler_job_ref": scheduler_job_ref,
+        "artifact_refs": artifact_refs,
+        "collected_artifacts": collected_artifacts,
+        "canonical_execution_context": current.canonical_execution_context,
+        "parser_receipt_ref": parser_ref,
+        "qualification_result_ref": qualification_ref,
+        "canonical_execution_chain": canonical_chain,
+        "failure_ref": failure_ref,
+        "failure_reason": failure_text,
+    }
+    return _write_lifecycle_record(state, current, target_stage, record_values)
+
+
+def _lifecycle_collection_facts(current, binding, payload, actual_kind, artifact_refs):
     collected_artifacts = current.collected_artifacts
     if binding.get("collected_artifacts") is not None:
         raise ValueError("execution lifecycle collection facts cannot come from caller binding")
@@ -570,20 +627,10 @@ def _record_execution_lifecycle(
                         "execution lifecycle artifact refs conflict with collection facts"
                     )
         artifact_refs = collection_refs
-    parser_ref = _lifecycle_bound_stage_ref(
-        field_name="parser_receipt_ref",
-        default_type="parser_receipt",
-        current_ref=current.parser_receipt_ref,
-        binding=binding,
-        payload=payload,
-    )
-    qualification_ref = _lifecycle_bound_stage_ref(
-        field_name="qualification_result_ref",
-        default_type="qualification_result",
-        current_ref=current.qualification_result_ref,
-        binding=binding,
-        payload=payload,
-    )
+    return collected_artifacts, artifact_refs
+
+
+def _lifecycle_canonical_chain(current, payload, parser_ref, qualification_ref):
     supplied_chain = _lifecycle_payload_execution_chain(payload)
     current_chain = current.canonical_execution_chain
     if supplied_chain is not None:
@@ -618,6 +665,10 @@ def _record_execution_lifecycle(
         )
     else:
         canonical_chain = None
+    return canonical_chain, parser_ref, qualification_ref
+
+
+def _require_lifecycle_stage_refs(target_stage, run_ref, artifact_refs, parser_ref, qualification_ref):
     if (
         target_stage
         in {
@@ -647,6 +698,9 @@ def _record_execution_lifecycle(
         raise ValueError("execution lifecycle result did not provide a parser receipt reference")
     if target_stage == ExecutionLifecycleStage.QUALIFIED and qualification_ref is None:
         raise ValueError("execution lifecycle result did not provide a qualification reference")
+
+
+def _lifecycle_failure_fields(binding, payload, failure_reason, actual_kind, result_status):
     failure_ref = _lifecycle_ref(binding.get("failure_ref"), default_type="failure_event")
     failure_text = failure_reason or str(binding.get("failure_reason") or "").strip() or None
     if failure_text is None and actual_kind in {
@@ -671,23 +725,10 @@ def _record_execution_lifecycle(
         failure_text = "; ".join(dict.fromkeys(reasons)) or (
             f"MCP handler reported a {result_status} result."
         )
-    record_values: dict[str, object] = {
-        **state["base"],
-        "action_kind": actual_kind,
-        "action_name": str(state["canonical_tool"]),
-        "previous_stage": current.stage,
-        "stage": target_stage,
-        "run_ref": run_ref,
-        "scheduler_job_ref": scheduler_job_ref,
-        "artifact_refs": artifact_refs,
-        "collected_artifacts": collected_artifacts,
-        "canonical_execution_context": current.canonical_execution_context,
-        "parser_receipt_ref": parser_ref,
-        "qualification_result_ref": qualification_ref,
-        "canonical_execution_chain": canonical_chain,
-        "failure_ref": failure_ref,
-        "failure_reason": failure_text,
-    }
+    return failure_ref, failure_text
+
+
+def _write_lifecycle_record(state, current, target_stage, record_values):
     if current.stage == target_stage:
         record_values["contract_version"] = current.contract_version
         record_values["previous_stage"] = current.previous_stage
