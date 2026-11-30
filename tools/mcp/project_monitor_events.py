@@ -183,29 +183,7 @@ def _progress_marker(item: JsonDict) -> str:
     return hashlib.sha256(_json_bytes(payload)).hexdigest()
 
 
-def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str) -> list[JsonDict]:
-    monitor_id = str(state["monitor_id"])
-    observed_at = str(snapshot.get("observed_at") or _utc_now())
-    summary = _snapshot_summary(snapshot)
-    candidates: list[JsonDict] = []
-
-    def add(event_type: str, severity: str, key: str, details: JsonDict) -> None:
-        dedupe_key = hashlib.sha256(f"{monitor_id}|{event_type}|{key}".encode()).hexdigest()
-        candidates.append(
-            {
-                "event_id": uuid.uuid4().hex,
-                "monitor_id": monitor_id,
-                "event_type": event_type,
-                "severity": severity,
-                "observed_at": observed_at,
-                "dedupe_key": dedupe_key,
-                "snapshot_sha256": snapshot_sha256,
-                "snapshot_path": "latest_snapshot.json",
-                "details": details,
-                "handled": False,
-            }
-        )
-
+def _progress_events(state, snapshot, summary, add):
     previous_progress = {
         item["job_id"]: item for item in (state.get("last_summary") or {}).get("scientific_progress", [])
     }
@@ -248,6 +226,8 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                  "consecutive_observations": count},
             )
 
+
+def _source_failure_events(state, snapshot, summary, add):
     status = str(snapshot.get("status") or "unknown")
     if status in {"failed", "partial", "blocked"}:
         source_failures = summary["source_failures"]
@@ -278,7 +258,10 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
     query = queue.get("query") if isinstance(queue.get("query"), dict) else {}
     if int(query.get("raw_match_count") or 0) > 0 and int(query.get("parsed_job_count") or 0) == 0:
         add("parse_empty", "error", "queue_parse_empty", {"queue_query": query, "parse_failures": queue.get("parse_failures") or []})
+    return queue, status
 
+
+def _scheduler_events(state, snapshot, summary, queue, status, add):
     jobs = snapshot.get("jobs") if isinstance(snapshot.get("jobs"), dict) else {}
     lookup = jobs.get("lookup_by_job") if isinstance(jobs.get("lookup_by_job"), dict) else {}
     missing_counts = state.setdefault("job_miss_counts", {})
@@ -381,7 +364,10 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                     f"{job_id}:{failure}",
                     {"job_id": job_id, "failure_class": failure},
                 )
+    return ended_workdirs
 
+
+def _fatal_and_walltime_events(state, summary, ended_workdirs, add):
     fatal_markers = summary.get("fatal_markers") or []
     for marker in fatal_markers:
         name = str(marker.get("marker") or "unknown")
@@ -418,6 +404,8 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
             },
         )
 
+
+def _identity_events(state, snapshot, add):
     science = snapshot.get("scientific_classification")
     if isinstance(science, dict):
         trigger = science.get("trigger")
@@ -463,6 +451,9 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                 },
             )
 
+
+def _stall_events(state, snapshot, snapshot_sha256, observed_at, ended_workdirs, add):
+    monitor_id = str(state["monitor_id"])
     from chem_compute_core.monitor_trend import (
         ObservationSample,
         SnapshotHistoryWindow,
@@ -553,4 +544,34 @@ def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str)
                     "evidence_sha256": decision.evidence_sha256,
                 },
             )
+
+
+def _candidate_events(state: JsonDict, snapshot: JsonDict, snapshot_sha256: str) -> list[JsonDict]:
+    monitor_id = str(state["monitor_id"])
+    observed_at = str(snapshot.get("observed_at") or _utc_now())
+    summary = _snapshot_summary(snapshot)
+    candidates: list[JsonDict] = []
+
+    def add(event_type: str, severity: str, key: str, details: JsonDict) -> None:
+        dedupe_key = hashlib.sha256(f"{monitor_id}|{event_type}|{key}".encode()).hexdigest()
+        candidates.append(
+            {
+                "event_id": uuid.uuid4().hex,
+                "monitor_id": monitor_id,
+                "event_type": event_type,
+                "severity": severity,
+                "observed_at": observed_at,
+                "dedupe_key": dedupe_key,
+                "snapshot_sha256": snapshot_sha256,
+                "snapshot_path": "latest_snapshot.json",
+                "details": details,
+                "handled": False,
+            }
+        )
+    _progress_events(state, snapshot, summary, add)
+    queue, status = _source_failure_events(state, snapshot, summary, add)
+    ended_workdirs = _scheduler_events(state, snapshot, summary, queue, status, add)
+    _fatal_and_walltime_events(state, summary, ended_workdirs, add)
+    _identity_events(state, snapshot, add)
+    _stall_events(state, snapshot, snapshot_sha256, observed_at, ended_workdirs, add)
     return candidates
