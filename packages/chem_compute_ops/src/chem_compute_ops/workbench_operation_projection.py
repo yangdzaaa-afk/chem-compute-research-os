@@ -1,4 +1,5 @@
 """Build one operation projection in memory; persistence owns locking and writes."""
+
 # ruff: noqa: RUF001 -- preserve existing Chinese result notes.
 from __future__ import annotations
 
@@ -57,78 +58,19 @@ from chem_compute_ops.workbench_result_notes import (
 )
 
 
-def _operation_projection_update(
+def _operation_note(
+    result,
     *,
-    current: ResearchWorkbenchProjection,
-    task_id: str,
-    engine: str,
-    action: str,
-    result: Mapping[str, Any],
-) -> ResearchWorkbenchProjection:
-    safe_engine = _safe_text(engine, fallback="unknown-engine")
-    safe_task = _safe_text(task_id, fallback="unknown-task")
-    safe_action = _safe_text(action, fallback="operation")
-    task_key = f"{_identifier(safe_engine)}:{_identifier(safe_task)}"
-    stage_key = (
-        f"stage.{_identifier(safe_engine)}.{_identifier(safe_task)}.{_identifier(safe_action)}"
-    )
-    status = _operation_status(result, action=safe_action)
-    if safe_action == "assess" and _trusted_engineering_assessment(
-        result, engine=safe_engine
-    ):
-        status = "completed"
-    stage_projection = stage_response_from_payload(
-        result,
-        default_source_mode="workbench.projection",
-    )
-    simulated_source = bool(result.get("simulation_only")) or stage_projection["source_mode"] in {
-        "fixture",
-        "mock",
-        "local.fake",
-        "local.fake_runner",
-    }
-    warnings = _safe_messages(
-        _as_list(result.get("warnings"))
-        + _as_list(result.get("scientific_warnings"))
-        + _analysis_warnings(result.get("analysis_result"))
-    )
-    intermediate = safe_action == "status" and result.get("intermediate_observation") is True
-    intermediate_notice = "计算运行中: 能量和结构仅为临时观察, 不代表最终收敛或自由能结果"
-    if intermediate and intermediate_notice not in warnings:
-        warnings.append(intermediate_notice)
-    blockers = _safe_messages(_as_list(result.get("blockers")))
-    if simulated_source:
-        blockers = _safe_messages([*blockers, "simulation_only_local_fake"])
-    task_blockers = _safe_messages(_as_list(result.get("task_blockers")))
-    task_warnings = _safe_messages(_as_list(result.get("task_warnings")))
-    scheduler_rows = (
-        _scheduler_result_rows(result, task_id=safe_task, engine=safe_engine)
-        if safe_action == "status"
-        else []
-    )
-    if any(row["status"] == "failed" or row["value"] == "已取消" for row in scheduler_rows):
-        warnings.append("scheduler_branch_requires_review")
-    if status in {"blocked", "failed"} and not blockers:
-        blockers = [f"project_operation_{status}"]
-    source_id = _source_id(result, safe_engine, safe_task, safe_action)
-    calculation_id = result.get("calculation_id")
-    if not isinstance(calculation_id, str) or not re.fullmatch(
-        r"calculation\.[a-f0-9]{64}", calculation_id
-    ):
-        calculation_id = None
-    binding = _output_binding(result)
-    identity_drift = safe_action == "analyze" and _identity_binding_drift(
-        current.raw_results, calculation_id, binding
-    )
-    if identity_drift:
-        warnings.append(_IDENTITY_DRIFT_WARNING)
-    structures = _operation_structures(
-        result=result, action=safe_action, task_key=task_key, calculation_id=calculation_id
-    )
-    if result.get("visualization_structures") and not structures:
-        warnings.append("结构数据不完整或缺少文件来源, 暂时无法显示; 其他结果继续保留")
-    if result.get("structure_preview_unavailable") is True:
-        warnings.append("尚未提取到完整结构; 请查看解析器诊断, 其他结果继续保留")
+    safe_engine,
+    safe_action,
+    status,
+    warnings,
+    blockers,
+    source_id,
+    calculation_id,
+    intermediate,
+    intermediate_notice,
+):
     recorded_at = _utc_now()
     result_note = (
         build_result_note(
@@ -172,11 +114,18 @@ def _operation_projection_update(
             origin_labels = {"collected": "集群结果收集", "local_import": "本地导入"}
             origin = origin_labels.get(result.get("output_origin"), "来源未声明")
             identity = result.get("output_identity")
-            file_names = sorted(
-                name for name in identity
-                if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
-            ) if isinstance(identity, Mapping) else []
-            result_note.findings.insert(0, f"来源：{origin}；已绑定输出文件：{len(file_names)} 个。")
+            file_names = (
+                sorted(
+                    name
+                    for name in identity
+                    if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name)
+                )
+                if isinstance(identity, Mapping)
+                else []
+            )
+            result_note.findings.insert(
+                0, f"来源：{origin}；已绑定输出文件：{len(file_names)} 个。"
+            )
             parser_contract = result.get("parser_contract")
             if result.get("output_parsed") is True and isinstance(parser_contract, str):
                 result_note.findings.insert(1, f"解析：成功（{parser_contract}）。")
@@ -188,32 +137,56 @@ def _operation_projection_update(
             outcar = outcar if isinstance(outcar, Mapping) else {}
             if type(outcar.get("reached_required_accuracy")) is bool:
                 result_note.findings.append(
-                    "OUTCAR 几何精度标志：已出现。" if outcar["reached_required_accuracy"]
+                    "OUTCAR 几何精度标志：已出现。"
+                    if outcar["reached_required_accuracy"]
                     else "OUTCAR 几何精度标志：未出现。"
                 )
             if type(outcar.get("nelm_reached")) is bool:
                 result_note.findings.append(
-                    "电子自洽：达到 NELM 上限。" if outcar["nelm_reached"]
+                    "电子自洽：达到 NELM 上限。"
+                    if outcar["nelm_reached"]
                     else "电子自洽：未观察到达到 NELM 上限。"
                 )
             forces = analysis.get("force_summary")
             forces = forces if isinstance(forces, Mapping) else outcar
-            all_atom = forces.get("max_force_ev_per_ang", forces.get("selected_max_force_ev_per_ang"))
+            all_atom = forces.get(
+                "max_force_ev_per_ang", forces.get("selected_max_force_ev_per_ang")
+            )
             active = forces.get("active_max_force_ev_per_ang")
-            if isinstance(all_atom, (int, float)) and not isinstance(all_atom, bool) and math.isfinite(all_atom):
+            if (
+                isinstance(all_atom, (int, float))
+                and not isinstance(all_atom, bool)
+                and math.isfinite(all_atom)
+            ):
                 result_note.findings.append(f"全原子最大力（含固定原子）：{all_atom:.8g} eV/Å。")
-            if isinstance(active, (int, float)) and not isinstance(active, bool) and math.isfinite(active):
-                result_note.findings.append(f"活动自由度最大力（几何收敛核查用）：{active:.8g} eV/Å。")
-    stage = WorkbenchStage(
-        stage_id=stage_key,
-        label=_action_label(safe_action),
-        status=_stage_status(status),
-        completed=1 if status in {"ok", "completed", "collected", "submitted", "analyzed"} else 0,
-        total=1,
-        blockers=blockers,
-        warnings=warnings,
-        result_note=result_note,
-    )
+            if (
+                isinstance(active, (int, float))
+                and not isinstance(active, bool)
+                and math.isfinite(active)
+            ):
+                result_note.findings.append(
+                    f"活动自由度最大力（几何收敛核查用）：{active:.8g} eV/Å。"
+                )
+    return result_note
+
+
+def _operation_task(
+    current,
+    result,
+    stage,
+    *,
+    safe_engine,
+    safe_task,
+    task_key,
+    stage_key,
+    status,
+    source_id,
+    calculation_id,
+    task_blockers,
+    task_warnings,
+    intermediate,
+    intermediate_notice,
+):
     prior_task = next((item for item in current.tasks if item.task_id == task_key), None)
     current_calculation_id = (
         result.get("current_calculation_id")
@@ -316,6 +289,24 @@ def _operation_projection_update(
         result_history=history[-32:],
         stages=stages,
     )
+    return task
+
+
+def _operation_rows(
+    result,
+    *,
+    safe_engine,
+    safe_task,
+    safe_action,
+    status,
+    source_id,
+    warnings,
+    blockers,
+    scheduler_rows,
+    task_key,
+    calculation_id,
+    intermediate,
+):
     raw_results: list[dict[str, Any]] = [
         {
             "result_id": _stable_id(f"operation:{safe_engine}:{safe_task}:{safe_action}"),
@@ -362,6 +353,23 @@ def _operation_projection_update(
         row["task_ids"] = [task_key]
         row["calculation_id"] = calculation_id
         row.update(_output_binding(result) if safe_action == "analyze" or intermediate else {})
+    return raw_results
+
+
+def _operation_visuals(
+    current,
+    result,
+    raw_results,
+    structures,
+    *,
+    safe_engine,
+    safe_task,
+    safe_action,
+    source_id,
+    task_key,
+    calculation_id,
+    intermediate,
+):
     figures = _numeric_figures(
         engine=safe_engine,
         task_id=safe_task,
@@ -400,6 +408,144 @@ def _operation_projection_update(
                 row["structure_ref"] = reference.model_dump()
         for energy_point in energy_path:
             energy_point.structure_ref = reference
+    return figures, energy_path
+
+
+def _operation_projection_update(
+    *,
+    current: ResearchWorkbenchProjection,
+    task_id: str,
+    engine: str,
+    action: str,
+    result: Mapping[str, Any],
+) -> ResearchWorkbenchProjection:
+    safe_engine = _safe_text(engine, fallback="unknown-engine")
+    safe_task = _safe_text(task_id, fallback="unknown-task")
+    safe_action = _safe_text(action, fallback="operation")
+    task_key = f"{_identifier(safe_engine)}:{_identifier(safe_task)}"
+    stage_key = (
+        f"stage.{_identifier(safe_engine)}.{_identifier(safe_task)}.{_identifier(safe_action)}"
+    )
+    status = _operation_status(result, action=safe_action)
+    if safe_action == "assess" and _trusted_engineering_assessment(result, engine=safe_engine):
+        status = "completed"
+    stage_projection = stage_response_from_payload(
+        result,
+        default_source_mode="workbench.projection",
+    )
+    simulated_source = bool(result.get("simulation_only")) or stage_projection["source_mode"] in {
+        "fixture",
+        "mock",
+        "local.fake",
+        "local.fake_runner",
+    }
+    warnings = _safe_messages(
+        _as_list(result.get("warnings"))
+        + _as_list(result.get("scientific_warnings"))
+        + _analysis_warnings(result.get("analysis_result"))
+    )
+    intermediate = safe_action == "status" and result.get("intermediate_observation") is True
+    intermediate_notice = "计算运行中: 能量和结构仅为临时观察, 不代表最终收敛或自由能结果"
+    if intermediate and intermediate_notice not in warnings:
+        warnings.append(intermediate_notice)
+    blockers = _safe_messages(_as_list(result.get("blockers")))
+    if simulated_source:
+        blockers = _safe_messages([*blockers, "simulation_only_local_fake"])
+    task_blockers = _safe_messages(_as_list(result.get("task_blockers")))
+    task_warnings = _safe_messages(_as_list(result.get("task_warnings")))
+    scheduler_rows = (
+        _scheduler_result_rows(result, task_id=safe_task, engine=safe_engine)
+        if safe_action == "status"
+        else []
+    )
+    if any(row["status"] == "failed" or row["value"] == "已取消" for row in scheduler_rows):
+        warnings.append("scheduler_branch_requires_review")
+    if status in {"blocked", "failed"} and not blockers:
+        blockers = [f"project_operation_{status}"]
+    source_id = _source_id(result, safe_engine, safe_task, safe_action)
+    calculation_id = result.get("calculation_id")
+    if not isinstance(calculation_id, str) or not re.fullmatch(
+        r"calculation\.[a-f0-9]{64}", calculation_id
+    ):
+        calculation_id = None
+    binding = _output_binding(result)
+    identity_drift = safe_action == "analyze" and _identity_binding_drift(
+        current.raw_results, calculation_id, binding
+    )
+    if identity_drift:
+        warnings.append(_IDENTITY_DRIFT_WARNING)
+    structures = _operation_structures(
+        result=result, action=safe_action, task_key=task_key, calculation_id=calculation_id
+    )
+    if result.get("visualization_structures") and not structures:
+        warnings.append("结构数据不完整或缺少文件来源, 暂时无法显示; 其他结果继续保留")
+    if result.get("structure_preview_unavailable") is True:
+        warnings.append("尚未提取到完整结构; 请查看解析器诊断, 其他结果继续保留")
+    result_note = _operation_note(
+        result,
+        safe_engine=safe_engine,
+        safe_action=safe_action,
+        status=status,
+        warnings=warnings,
+        blockers=blockers,
+        source_id=source_id,
+        calculation_id=calculation_id,
+        intermediate=intermediate,
+        intermediate_notice=intermediate_notice,
+    )
+    stage = WorkbenchStage(
+        stage_id=stage_key,
+        label=_action_label(safe_action),
+        status=_stage_status(status),
+        completed=1 if status in {"ok", "completed", "collected", "submitted", "analyzed"} else 0,
+        total=1,
+        blockers=blockers,
+        warnings=warnings,
+        result_note=result_note,
+    )
+    task = _operation_task(
+        current,
+        result,
+        stage,
+        safe_engine=safe_engine,
+        safe_task=safe_task,
+        task_key=task_key,
+        stage_key=stage_key,
+        status=status,
+        source_id=source_id,
+        calculation_id=calculation_id,
+        task_blockers=task_blockers,
+        task_warnings=task_warnings,
+        intermediate=intermediate,
+        intermediate_notice=intermediate_notice,
+    )
+    raw_results = _operation_rows(
+        result,
+        safe_engine=safe_engine,
+        safe_task=safe_task,
+        safe_action=safe_action,
+        status=status,
+        source_id=source_id,
+        warnings=warnings,
+        blockers=blockers,
+        scheduler_rows=scheduler_rows,
+        task_key=task_key,
+        calculation_id=calculation_id,
+        intermediate=intermediate,
+    )
+    figures, energy_path = _operation_visuals(
+        current,
+        result,
+        raw_results,
+        structures,
+        safe_engine=safe_engine,
+        safe_task=safe_task,
+        safe_action=safe_action,
+        source_id=source_id,
+        task_key=task_key,
+        calculation_id=calculation_id,
+        intermediate=intermediate,
+    )
     refs: list[WorkbenchReference] = []
     if not simulated_source:
         if source_id:
