@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from chem_compute_campaign.project_workbench import build_project_engines
+from chem_compute_core.stage_response import stage_response_from_payload
 from chem_compute_ops.project_application import ProjectApplication
 from chem_compute_ops.project_authorization import authorization_create_project_lease
 from chem_compute_ops.project_execution import (
@@ -50,6 +51,9 @@ def test_native_prepare_snapshot_history_and_stale_check(application):
     app, _runtime, root, _ = application
     result = prepare_gaussian(app)
     assert result["status"] == "prepared", result
+    stage = stage_response_from_payload(result)
+    assert stage["source_mode"] == "real.remote"
+    assert stage["files_written"] and not stage["scheduler_accepted"]
     assert result["can_submit"] is True
     record = app.task("water")
     bundle = Path(record["preparation_plan"]["local_bundle_dir"])
@@ -469,6 +473,9 @@ def test_submit_uses_existing_stage_and_daily_reservation_once(application):
     first = app.call("submit", {"task_id": "water", "execute": True})
     assert first["status"] == "submitted", json.dumps(first, ensure_ascii=False, indent=2)
     assert first["job_id"] == "123"
+    stage = stage_response_from_payload(first)
+    assert stage["source_mode"] == "real.remote" and stage["scheduler_accepted"]
+    assert not stage["execution_completed"] and not stage["scientific_qualification_passed"]
     second = app.call("submit", {"task_id": "water", "execute": True})
     assert second["submission_reused"] is True, second
     assert calls.count("sbatch") == 1
@@ -707,12 +714,20 @@ def test_native_collect_parse_and_new_run_preserve_parent(application, engine, r
     runtime.executor, runtime.transfer = executor, transfer
     collected = app.call("collect", {"task_id": "native", "execute": True})
     assert collected["status"] == "collected", collected
+    stage = stage_response_from_payload(collected)
+    assert stage["source_mode"] == "real.remote"
+    assert stage["output_collected"] and stage["integrity_passed"]
+    assert stage["files_written"] and not stage["scientific_qualification_passed"]
     assert set(collected["output_identity"]) == set(outputs)
     assert not collected["remote_collection_observation"]["source_issuance_authenticated"]
     second = app.call("collect", {"task_id": "native", "execute": True})
     assert second["status"] == "collected" and all(item["reused"] for item in second["artifacts"])
+    assert not stage_response_from_payload(second)["files_written"]
     analyzed = app.call("analyze", {"task_id": "native", "execute": True})
     assert analyzed["status"] == "analyzed", analyzed
+    stage = stage_response_from_payload(analyzed)
+    assert stage["output_parsed"] and stage["output_collected"] and stage["integrity_passed"]
+    assert not stage["scientific_qualification_passed"]
     assert analyzed["output_parsed"] is True
     assert analyzed["analysis_id"].startswith("analysis.")
     assert analyzed["scientific_qualification_passed"] is False

@@ -219,6 +219,7 @@ class ProjectExecutionRuntime:
                 return {**checks, "status": "planned", "can_submit": False,
                         "input_identity": identity, "source_input_identity": source_identity,
                         "preparation_plan": plan, "prepare_executed": False}
+            files_written = False
             if workdir.exists():
                 if not workdir.is_dir() or workdir.is_symlink() or (
                     {path.name for path in workdir.iterdir()} != set(contents)
@@ -240,6 +241,7 @@ class ProjectExecutionRuntime:
                     if workdir.exists():
                         return _blocked("run_directory_created_during_prepare")
                     os.rename(staging, workdir)
+                    files_written = True
                 finally:
                     if staging.exists():
                         shutil.rmtree(staging)
@@ -249,6 +251,7 @@ class ProjectExecutionRuntime:
                     "workdir": str(workdir), "input_file": checks.get("input_file"),
                     "input_identity": identity, "source_input_identity": source_identity,
                     "check_id": check_id, "preparation_plan": plan,
+                    "files_written": files_written,
                     "prepare_executed": True, "prepare_stages": {
                         "local_inputs_ready": True, "readback_verified": True,
                         "remote_inputs_staged": False,
@@ -329,6 +332,7 @@ class ProjectExecutionRuntime:
             "status": result["status"], "job_id": result.get("job_id")})
         scheduler_identity = self.capture_scheduler_identity(arguments, result.get("job_id"), owner=owner)
         return {**result, "submit_executed": result.get("submission_performed", False),
+                "scheduler_accepted": bool(result.get("job_id") and result.get("submission_performed")),
                 "input_identity": record["input_identity"], "staging": staged,
                 "execution_record": finished, "scheduler_identity": scheduler_identity,
                 "scientific_qualification_passed": False}
@@ -492,6 +496,7 @@ class ProjectExecutionRuntime:
                 return _blocked("collected_outputs_missing")
             identity = {name: file_identity(workdir / name) for name in present}
             return {"status": "collected", "output_identity": identity, "output_origin": "local_import",
+                    "output_collected": True, "integrity_passed": True, "files_written": False,
                     "collect_executed": True, "artifacts": [{"name": name, "local_path": str(workdir / name),
                     **identity[name]} for name in present]}
         remote = str(arguments["remote_workdir"])
@@ -543,6 +548,8 @@ class ProjectExecutionRuntime:
                 if not item["reused"]:
                     write_new_bytes(Path(item["local_path"]), (Path(temporary) / item["name"]).read_bytes())
         return {"status": "collected", "output_identity": identity, "output_origin": "collected",
+                "output_collected": True, "integrity_passed": True,
+                "files_written": any(not item["reused"] for item in artifacts),
                 "collection_status": "completed", "collect_executed": True,
                 "artifacts": artifacts, "collection": {"collection_status": "completed", "artifacts": artifacts},
                 "scheduler_terminal_confirmed": bool(require_terminal), "scientific_qualification_passed": False,
@@ -583,6 +590,7 @@ class ProjectExecutionRuntime:
                 return _blocked("output_changed_during_analysis:" + name)
         parser_contract = result.get("parser_contract") or "project-engine-analysis.v1"
         return {**result, "output_identity": identity, "output_origin": record.get("output_origin"),
+                "output_collected": True, "integrity_passed": True,
                 "parser_contract": parser_contract,
                 "analysis_id": "analysis." + _signature({"outputs": identity, "parser": parser_contract}),
                 "scientific_qualification_passed": False, "publication_ready": False}

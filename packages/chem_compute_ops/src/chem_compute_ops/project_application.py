@@ -126,6 +126,8 @@ class ProjectApplication:
         return {"contract_version": "chem.mcp.project-facade.v1", "action": action,
             "project_root": str(self.project_root), "task_id": arguments.get("task_id"),
             "engine": arguments.get("engine", ""), "backend": arguments.get("backend"),
+            "source_mode": ("preview" if arguments.get("execute") is not True or arguments.get("dry_run") is True
+                            else "real.local" if arguments.get("backend") == "local" else "real.remote"),
             "execution_mode": mode.value, "run_id": str(arguments.get("run_id") or "project." + uuid.uuid4().hex),
             "execution_allowed": not bool(outcome.get("blockers")),
             "execute_requested": arguments.get("execute") is True,
