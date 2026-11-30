@@ -25,13 +25,15 @@ from chem_compute_vasp.incar_annotations import (
 )
 from chem_compute_vasp.incar_catalog import DEFAULT_VASP_VERSION, TAG_CATALOG_SOURCE
 from chem_compute_vasp.text_output import parse_poscar_summary_text
-from chem_mcp_shared import (
+from chem_compute_vasp.vaspkit_runtime import (
     LOCAL_VASPKIT_FIXED_STRUCTURE,
+    local_vaspkit_pbe_library,
+    run_local_vaspkit,
+)
+from chem_mcp_shared import (
     JsonDict,
     local_command_path,
-    local_vaspkit_pbe_library,
     optional_string,
-    run_local_vaspkit,
 )
 
 from servers.authorization import AuthorizationTicketRootPolicyError, assert_no_reparse_path

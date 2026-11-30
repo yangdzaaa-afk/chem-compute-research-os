@@ -10,7 +10,12 @@ from chem_compute_core.execution_mode import (
     configured_execution_mode,
     normalize_execution_mode,
 )
-from chem_mcp_shared import JsonDict, local_vaspkit_pbe_library
+from chem_compute_vasp.vaspkit_runtime import (
+    local_vaspkit_pbe_library,
+)
+from chem_mcp_shared import (
+    JsonDict,
+)
 from mcp_operation_values import optional_string as optional_string
 from mcp_project_context import (
     _project_facade_delegated_blocked as _project_facade_delegated_blocked,

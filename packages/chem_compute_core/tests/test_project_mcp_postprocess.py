@@ -249,8 +249,8 @@ def test_local_vaspkit_blocks_large_analysis_before_starting(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_compute_vasp.vaspkit_runtime as shared
     import chem_mcp_server as server
-    import chem_mcp_shared as shared
 
     def unexpected_process(**_kwargs: Any) -> None:
         pytest.fail("The native process must not read oversized or unsupported inputs")
@@ -275,8 +275,8 @@ def test_local_vaspkit_402_menu_uses_poscar_fix_readback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, parent_menu: str, expected_output: str | None
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_compute_vasp.vaspkit_runtime as shared
     import chem_mcp_server as server
-    import chem_mcp_shared as shared
 
     workdir = tmp_path / "structure"
     workdir.mkdir()
@@ -373,7 +373,7 @@ def test_local_vaspkit_402_resolves_native_structure_output_names(
     selection: list[str], source: str, output: str
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
-    from chem_mcp_shared import local_vaspkit_402_filenames
+    from chem_compute_vasp.vaspkit_runtime import local_vaspkit_402_filenames
 
     assert local_vaspkit_402_filenames("\n".join(selection)) == (source, output)
 
@@ -507,8 +507,8 @@ def test_local_vaspkit_task_104_verifies_potcar_order_and_redacts_content(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    import chem_compute_vasp.vaspkit_runtime as shared
     import chem_mcp_server as server
-    import chem_mcp_shared as shared
 
     workdir = tmp_path / "potcar-input"
     workdir.mkdir()

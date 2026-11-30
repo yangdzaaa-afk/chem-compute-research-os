@@ -14,12 +14,14 @@ from pathlib import Path
 
 from chem_compute_vasp.daily_science import _read_single_vasp, compare_geometry_text, incar_values
 from chem_compute_vasp.force_metrics import poscar_mask_text
-from chem_mcp_shared import (
+from chem_compute_vasp.vaspkit_runtime import (
     VASPKIT_FIXED_STRUCTURE,
-    quote_linux,
-    remote_python_functions,
     vaspkit_task_error,
     vaspkit_version_from_output,
+)
+from chem_mcp_shared import (
+    quote_linux,
+    remote_python_functions,
 )
 from servers import structure, vasp
 from servers.structure import parse_poscar, resolve_selective_dynamics_policy

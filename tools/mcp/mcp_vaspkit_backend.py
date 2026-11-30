@@ -5,14 +5,16 @@ import posixpath
 import re
 from pathlib import Path
 
-from chem_mcp_shared import (
+from chem_compute_vasp.vaspkit_runtime import (
     LOCAL_VASPKIT_ANALYSIS_INPUTS,
     LOCAL_VASPKIT_INTERACTIVE_TASKS,
     LOCAL_VASPKIT_STRUCTURE_INPUTS,
     LOCAL_VASPKIT_SUMMARY_TASKS,
-    JsonDict,
     local_vaspkit_task_id,
     run_local_vaspkit,
+)
+from chem_mcp_shared import (
+    JsonDict,
 )
 from mcp_execution_ports import run_remote_process
 from mcp_operation_values import classify_tool_side_effect as classify_tool_side_effect

@@ -6,7 +6,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from chem_mcp_shared import (
+from chem_compute_vasp.vaspkit_runtime import (
     LOCAL_VASPKIT_ANALYSIS_INPUTS,
     LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
     LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
@@ -14,10 +14,12 @@ from chem_mcp_shared import (
     LOCAL_VASPKIT_STRUCTURE_INPUTS,
     LOCAL_VASPKIT_STRUCTURE_OUTPUTS,
     LOCAL_VASPKIT_SUMMARY_TASKS,
+    run_local_vaspkit,
+)
+from chem_mcp_shared import (
     JsonDict,
     remote_project_root_for_target,
     remote_read_path_blocker,
-    run_local_vaspkit,
 )
 from mcp_operation_values import normalize_remote_target as normalize_remote_target
 from mcp_operation_values import optional_string as optional_string

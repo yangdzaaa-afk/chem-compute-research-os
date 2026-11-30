@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from chem_mcp_shared import (
+from chem_compute_vasp.vaspkit_runtime import (
     LOCAL_VASPKIT_ANALYSIS_INPUTS,
     LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
     LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
@@ -19,11 +19,13 @@ from chem_mcp_shared import (
     LOCAL_VASPKIT_STRUCTURE_OUTPUTS,
     LOCAL_VASPKIT_SUMMARY_TASKS,
     LOCAL_VASPKIT_UNVERIFIED_TASKS,
-    REMOTE_DEFAULT_TARGET,
-    JsonDict,
     local_vaspkit_402_filenames,
     local_vaspkit_pbe_library,
     vaspkit_version_from_output,
+)
+from chem_mcp_shared import (
+    REMOTE_DEFAULT_TARGET,
+    JsonDict,
 )
 from chem_mcp_shared import normalize_remote_target as resolve_remote_target
 from mcp_execution_ports import run_remote_process

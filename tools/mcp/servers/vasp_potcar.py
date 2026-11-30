@@ -9,11 +9,13 @@ from pathlib import Path, PurePosixPath
 from chem_compute_vasp.daily_inputs import (
     parse_potcar_metadata_bytes as parse_potcar_metadata_bytes,
 )
+from chem_compute_vasp.vaspkit_runtime import (
+    local_vaspkit_pbe_library,
+)
 from chem_mcp_shared import (
     REMOTE_DEFAULT_TARGET,
     REMOTE_PROJECT_ROOT,
     JsonDict,
-    local_vaspkit_pbe_library,
     normalize_remote_target,
     optional_string,
     quote_linux,

@@ -7,18 +7,20 @@ import posixpath
 from pathlib import Path, PurePosixPath
 
 from chem_compute_core.text_hygiene import write_text_lf
-from chem_mcp_shared import (
+from chem_compute_vasp.vaspkit_runtime import (
     LOCAL_VASPKIT_ANALYSIS_INPUTS,
     LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
     LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
     LOCAL_VASPKIT_FIXED_STRUCTURE,
     LOCAL_VASPKIT_STRUCTURE_INPUTS,
     LOCAL_VASPKIT_SUMMARY_TASKS,
+    local_vaspkit_402_filenames,
+    local_vaspkit_task_id,
+)
+from chem_mcp_shared import (
     REMOTE_PROJECT_ROOT,
     JsonDict,
     ToolSpec,
-    local_vaspkit_402_filenames,
-    local_vaspkit_task_id,
     remote_project_root_for_target,
     remote_read_path_blocker,
 )
