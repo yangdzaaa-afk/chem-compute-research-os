@@ -6,8 +6,12 @@ for multi-instance campaign orchestration.
 
 from __future__ import annotations
 
+import os
 import time
+import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from urllib.parse import urlunsplit
 
 import pytest
 from chem_compute_campaign.distributed_coordination import (
@@ -27,13 +31,34 @@ from chem_compute_core.metadata_store import (
 
 # Test fixtures
 @pytest.fixture
-def test_profile() -> MetadataStoreProfile:
-    """Create test PostgreSQL profile."""
-    return MetadataStoreProfile(
+def test_profile(monkeypatch: pytest.MonkeyPatch) -> Iterator[MetadataStoreProfile]:
+    """Use the configured local database and an isolated schema when available."""
+    dsn = os.environ.get("CHEM_COMPUTE_TEST_DURABLE_STATE_DSN", "").strip()
+    database_uri = "postgresql://localhost:5432/chem_compute_test"
+    schema_name = "public"
+    connection = None
+    if dsn:
+        import psycopg
+        from psycopg import sql
+        from psycopg.conninfo import conninfo_to_dict
+
+        parameters = conninfo_to_dict(dsn)
+        host = parameters.get("host", "localhost")
+        authority = f"[{host}]" if ":" in host else host
+        authority += ":" + parameters.get("port", "5432")
+        database_uri = urlunsplit(
+            ("postgresql", authority, "/" + parameters["dbname"], "", "")
+        )
+        if parameters.get("user"):
+            monkeypatch.setenv("CHEM_COMPUTE_TEST_DB_USER", parameters["user"])
+        schema_name = "test_coord_" + uuid.uuid4().hex[:12]
+        connection = psycopg.connect(dsn, autocommit=True)
+        connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema_name)))
+    profile = MetadataStoreProfile(
         profile_id="test.postgresql.distributed",
         backend=MetadataStoreBackend.POSTGRESQL,
-        database_uri="postgresql://localhost:5432/chem_compute_test",
-        schema_name="public",
+        database_uri=database_uri,
+        schema_name=schema_name,
         authorization_ref="test.auth.distributed",
         username_secret_ref=SecretRef(
             secret_id="test.db.username",
@@ -49,6 +74,16 @@ def test_profile() -> MetadataStoreProfile:
         requested_side_effect_level=SideEffectLevel.P4,
         local_only=False,
     )
+    try:
+        yield profile
+    finally:
+        if connection is not None:
+            try:
+                connection.execute(
+                    sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema_name))
+                )
+            finally:
+                connection.close()
 
 
 # Task Sharding Tests
