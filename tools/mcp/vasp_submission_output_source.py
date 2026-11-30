@@ -1,98 +1,43 @@
 """Verified VASP submission output source reconstruction."""
-# ruff: noqa: F821 -- runtime symbols are resolved from the loaded factory.
 from __future__ import annotations
 
-import os
+from datetime import UTC
 from pathlib import Path, PurePosixPath
 
 from chem_compute_core.durable_state import durable_state_payload_sha256
-from chem_compute_vasp.submission_service import read_vasp_submission_result
-
-try:
-    import vasp_submission_factory as _implementation
-except ImportError:  # Source-package tests import the factory through tools.mcp.
-    from tools.mcp import vasp_submission_factory as _implementation
-try:
-    from servers.authorization import (
-        assert_outside_runtime_roots,
-        configured_authorization_context,
-    )
-except ImportError:  # Source-package tests import the server package through tools.mcp.
-    from tools.mcp.servers.authorization import (
-        assert_outside_runtime_roots,
-        configured_authorization_context,
-    )
-
-_FACTORY_SYMBOLS = (
-    "CONFIG_PATH_ENV",
-    "DEFAULT_CONFIG_PATH",
-    "OpenSshRemoteCommandExecutor",
-    "Path",
-    "PurePosixPath",
-    "SqliteDurableStateStore",
-    "SshSlurmRunner",
-    "VaspSubmissionBootstrapError",
-    "VaspSubmissionEvidence",
-    "VaspSubmissionLocatorRequest",
-    "VaspSubmissionOutputSource",
-    "_EVIDENCE_SCHEMA_VERSION",
-    "_NoOutputTransport",
-    "_catalog_authority_store",
-    "_load_structure_review_runtime",
-    "_load_structure_review_runtime_for_read",
-    "_resolve_project_submission_authority",
-    "_select_project_submission_runtime",
-    "_staged_manifest",
-    "_utc",
-    "_validate_installed_runtime",
-    "_validate_materialized_runtime",
-    "assert_no_reparse_path",
-    "assert_outside_runtime_roots",
-    "configured_authorization_context",
-    "durable_state_payload_sha256",
-    "load_signed_runtime_config",
-    "read_vasp_submission_result",
+from chem_compute_vasp.submission_service import (
+    VaspSubmissionEvidence,
+    VaspSubmissionLocatorRequest,
+    read_vasp_submission_result,
 )
 
+from chem_compute_core import SubmissionInputManifest
+from chem_compute_ops import SqliteDurableStateStore, SshSlurmRunner
 
-def _bind_factory_namespace(factory_module):
-    """Use the factory module that owns the active compatibility entry point.
-
-    Source tests and the portable loader can import the factory under different
-    module names. Binding at call time keeps monkeypatches and class identity in
-    the selected factory namespace instead of copying one import-time snapshot.
-    """
-
-    global _implementation
-    _implementation = factory_module
-    for name in _FACTORY_SYMBOLS:
-        if hasattr(factory_module, name):
-            globals()[name] = getattr(factory_module, name)
-
-
-_bind_factory_namespace(_implementation)
-
-def build_vasp_submission_output_source(
-    request: VaspSubmissionLocatorRequest, *, writable: bool = False
-) -> VaspSubmissionOutputSource:
-    """Recover signed original acceptance; never construct staging/S3 or submit.
-
-    A writable store is only for an explicit first collection. Historical source
-    recovery and byte reads use SQLite mode=ro, including their constructors.
-    Current runtime/profile validity remains required; no authority is renewed.
-    """
-    return _build_vasp_submission_output_source(request, writable=writable)
-
-
-def build_vasp_materialized_output_source(
-    request: VaspSubmissionLocatorRequest,
-) -> VaspSubmissionOutputSource:
-    """Recover retained signed history for local parsing, with transport disabled.
-
-    Original signed configuration and identity must still be available. This
-    reader cannot renew execution authority or reconstruct a lost configuration.
-    """
-    return _build_vasp_submission_output_source(request, materialized_only=True)
+try:
+    from .servers.authorization import (
+        assert_no_reparse_path,
+        assert_outside_runtime_roots,
+        configured_authorization_context,
+    )
+except ImportError:  # Installed MCP imports from its runtime root.
+    from servers.authorization import (
+        assert_no_reparse_path,
+        assert_outside_runtime_roots,
+        configured_authorization_context,
+    )
+try:
+    from tools.mcp.vasp_submission_output_models import (
+        NoOutputTransport,
+        VaspSubmissionBootstrapError,
+        VaspSubmissionOutputSource,
+    )
+except ModuleNotFoundError:  # Standalone runtime directory without a package root.
+    from vasp_submission_output_models import (
+        NoOutputTransport,
+        VaspSubmissionBootstrapError,
+        VaspSubmissionOutputSource,
+    )
 
 
 def _build_vasp_submission_output_source(
@@ -100,22 +45,23 @@ def _build_vasp_submission_output_source(
     *,
     writable: bool = False,
     materialized_only: bool = False,
+    load_runtime,
+    resolve_authority,
+    select_runtime,
+    validate_history,
+    executor_factory,
 ) -> VaspSubmissionOutputSource:
+    """Recover original signed acceptance through explicit bootstrap ports.
+
+    Every call owns its configuration, authority and runtime selection. No
+    factory module or dependency is retained between calls.
+    """
     if materialized_only and writable:
         raise VaspSubmissionBootstrapError("vasp_materialized_source_write_forbidden")
     request = VaspSubmissionLocatorRequest.model_validate_json(request.model_dump_json())
-    review_settings, identity = (
-        _load_structure_review_runtime_for_read()
-        if materialized_only
-        else _load_structure_review_runtime()
-    )
-    document = load_signed_runtime_config(
-        Path(os.environ.get(CONFIG_PATH_ENV, str(DEFAULT_CONFIG_PATH))), identity
-    )
+    document, review_settings, identity = load_runtime(materialized_only=materialized_only)
     settings = document.settings
-    if not materialized_only:
-        _validate_installed_runtime(settings, review_settings=review_settings)
-    authority = _resolve_project_submission_authority(
+    authority = resolve_authority(
         request, review_settings=review_settings, review_identity=identity
     )
     database = authority.project_root / ".chem-compute" / "vasp-submission" / "state.sqlite3"
@@ -138,7 +84,7 @@ def _build_vasp_submission_output_source(
     if evidence_ref is None or evidence_ref.ref_id != submission.evidence_ref:
         raise VaspSubmissionBootstrapError("vasp_submission_original_evidence_missing")
     envelope = authority.store.resolve(
-        evidence_ref, "vasp_submission_evidence", _EVIDENCE_SCHEMA_VERSION
+        evidence_ref, "vasp_submission_evidence", "1.0.0"
     )
     evidence = VaspSubmissionEvidence.model_validate(envelope.content.model_dump(mode="python"))
     if (
@@ -166,9 +112,9 @@ def _build_vasp_submission_output_source(
         # Only the original verified signed evidence may supply this clock.
         # Store read receipts and current project/evidence scope remain current.
         historical_time = evidence.recorded_at
-        if _utc(historical_time) < _utc(evidence.gate.request.requested_at):
+        if historical_time.astimezone(UTC) < evidence.gate.request.requested_at.astimezone(UTC):
             raise VaspSubmissionBootstrapError("vasp_materialized_source_time_before_submission")
-        _validate_materialized_runtime(
+        validate_history(
             settings, review_settings=review_settings, recorded_at=historical_time
         )
     selection = dict(
@@ -176,18 +122,17 @@ def _build_vasp_submission_output_source(
         settings=settings,
         authority=authority,
         review_identity=identity,
-        catalog_authority=None if materialized_only else _catalog_authority_store(settings),
-        verify_catalog_authority=not materialized_only,
+        materialized_only=materialized_only,
     )
     if materialized_only:
         selection["now"] = historical_time
-    _select_project_submission_runtime(**selection)
+    select_runtime(**selection)
     runner = SshSlurmRunner(
         transport_profile=settings.transport_profile,
         executor=(
-            _NoOutputTransport(settings.transport_profile)
+            NoOutputTransport(settings.transport_profile)
             if materialized_only
-            else OpenSshRemoteCommandExecutor(settings.transport_profile)
+            else executor_factory(settings.transport_profile)
         ),
         state_store=readonly,
         state_namespace="vasp_submission",
@@ -196,8 +141,13 @@ def _build_vasp_submission_output_source(
     assert native is not None and native.run_handle is not None
     binding = native.run_handle.remote_execution_binding
     resolved = authority.resolved
-    expected_staged = _staged_manifest(
-        resolved.expected_local_manifest, namespace=resolved.remote_namespace
+    local = resolved.expected_local_manifest
+    expected_staged = SubmissionInputManifest.issue(
+        namespace=resolved.remote_namespace,
+        files=local.files,
+        structure_sha256=local.structure_sha256,
+        script_sha256=local.script_sha256,
+        restart_sha256=local.restart_sha256,
     )
     gate = submission.gate
     if (

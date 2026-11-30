@@ -7,7 +7,6 @@ import os
 import re
 import sqlite3
 import stat
-import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -42,7 +41,6 @@ from chem_compute_vasp.neb_continuation_submission import (
 )
 from chem_compute_vasp.neb_execution_input_approval import VaspNebExecutionInputApprovalV1
 from chem_compute_vasp.submission_service import (
-    VaspSubmissionResult,
     read_vasp_submission_result,  # noqa: F401
 )
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -106,6 +104,16 @@ except ImportError:  # Installed MCP imports this module from its runtime root.
         configured_authorization_context,  # noqa: F401
         resolve_bound_ticket,
     )
+try:
+    from tools.mcp.vasp_submission_output_models import (
+        VaspSubmissionBootstrapError,
+        VaspSubmissionOutputSource,
+    )
+except ModuleNotFoundError:  # Standalone runtime directory without a package root.
+    from vasp_submission_output_models import (
+        VaspSubmissionBootstrapError,
+        VaspSubmissionOutputSource,
+    )
 
 _SETTINGS_VERSION = "chem_compute_mcp.vasp_submission_runtime_settings.v2"
 _SIGNED_CONFIG_VERSION = "chem_compute_mcp.signed_vasp_submission_runtime_config.v1"
@@ -145,12 +153,6 @@ _RUNTIME_PROFILE_SUBMISSION_REF_TYPES = frozenset(
 )
 _RUNTIME_PROFILE_CATALOG_LOCK_TIMEOUT_SECONDS = 10.0
 _RUNTIME_PROFILE_CATALOG_INITIALIZATION_LOCK = threading.Lock()
-
-
-class VaspSubmissionBootstrapError(RuntimeError):
-    def __init__(self, blocker: str) -> None:
-        super().__init__(blocker)
-        self.blocker = blocker
 
 
 class ProtectedS3ServiceCredentialRecord(BaseModel):
@@ -1871,17 +1873,6 @@ def build_vasp_submission_service(
     )
 
 
-@dataclass(frozen=True)
-class VaspSubmissionOutputSource:
-    submission: VaspSubmissionResult
-    authorization: ComputeAuthorization
-    runner: SshSlurmRunner
-    source_sha256: str
-    project_root: Path | None = None
-    state_database: Path | None = None
-    evidence_root: Path | None = None
-
-
 def build_vasp_submission_output_source(
     request: VaspSubmissionLocatorRequest, *, writable: bool = False
 ) -> VaspSubmissionOutputSource:
@@ -1892,8 +1883,7 @@ def build_vasp_submission_output_source(
     Current runtime/profile validity remains required; no authority is renewed.
     """
 
-    implementation = _load_vasp_submission_output_source_module()
-    return implementation.build_vasp_submission_output_source(request, writable=writable)
+    return _build_vasp_submission_output_source(request, writable=writable)
 
 
 def build_vasp_materialized_output_source(
@@ -1905,16 +1895,7 @@ def build_vasp_materialized_output_source(
     reader cannot renew execution authority or reconstruct a lost configuration.
     """
 
-    implementation = _load_vasp_submission_output_source_module()
-    return implementation.build_vasp_materialized_output_source(request)
-
-
-@dataclass(frozen=True)
-class _NoOutputTransport:
-    transport_profile: SshSlurmTransportProfile
-
-    def run(self, *args: object, **kwargs: object) -> None:
-        raise VaspSubmissionBootstrapError("vasp_materialized_source_transport_forbidden")
+    return _build_vasp_submission_output_source(request, materialized_only=True)
 
 
 def _build_vasp_submission_output_source(
@@ -1925,17 +1906,47 @@ def _build_vasp_submission_output_source(
 ) -> VaspSubmissionOutputSource:
     implementation = _load_vasp_submission_output_source_module()
     return implementation._build_vasp_submission_output_source(
-        request, writable=writable, materialized_only=materialized_only
+        request,
+        writable=writable,
+        materialized_only=materialized_only,
+        load_runtime=_load_output_source_runtime,
+        resolve_authority=_resolve_project_submission_authority,
+        select_runtime=_select_output_source_runtime,
+        validate_history=_validate_materialized_runtime,
+        executor_factory=OpenSshRemoteCommandExecutor,
+    )
+
+
+def _load_output_source_runtime(*, materialized_only: bool):
+    review_settings, identity = (
+        _load_structure_review_runtime_for_read()
+        if materialized_only
+        else _load_structure_review_runtime()
+    )
+    document = load_signed_runtime_config(
+        Path(os.environ.get(CONFIG_PATH_ENV, str(DEFAULT_CONFIG_PATH))), identity
+    )
+    if not materialized_only:
+        _validate_installed_runtime(document.settings, review_settings=review_settings)
+    return document, review_settings, identity
+
+
+def _select_output_source_runtime(*, materialized_only: bool, **selection):
+    return _select_project_submission_runtime(
+        **selection,
+        catalog_authority=None
+        if materialized_only
+        else _catalog_authority_store(selection["settings"]),
+        verify_catalog_authority=not materialized_only,
     )
 
 
 def _load_vasp_submission_output_source_module():
     try:
-        import vasp_submission_output_source as implementation
-    except ImportError:  # Source-package tests import the factory through tools.mcp.
         from tools.mcp import vasp_submission_output_source as implementation
+    except ImportError:  # Installed MCP imports from its runtime root.
+        import vasp_submission_output_source as implementation
 
-    implementation._bind_factory_namespace(sys.modules[__name__])
     return implementation
 
 
