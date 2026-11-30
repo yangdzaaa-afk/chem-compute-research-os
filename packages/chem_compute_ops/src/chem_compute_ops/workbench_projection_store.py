@@ -1,5 +1,5 @@
 """Persistent read/write and authority reconstruction for workbench projections."""
-# ruff: noqa: F821, RUF001 -- aliases resolve from the loaded module; text is user-facing Chinese.
+# ruff: noqa: RUF001 -- text is user-facing Chinese.
 from __future__ import annotations
 
 import hashlib
@@ -15,19 +15,66 @@ from typing import Any
 
 from chem_compute_core.stage_response import stage_response_from_payload
 
-from chem_compute_ops import workbench_projection as _implementation
+from chem_compute_core import QueueTaskState
 from chem_compute_ops._file_lock import project_file_lock as _projection_lock
 from chem_compute_ops.workbench_gaussian_geometry import gaussian_geometry_findings
+from chem_compute_ops.workbench_projection_values import (
+    _IDENTITY_DRIFT_REASON,
+    _IDENTITY_DRIFT_WARNING,
+    _MAX_LIST_ITEMS,
+    WORKBENCH_PROJECTION_RELATIVE_PATH,
+    ResearchWorkbenchProjection,
+    WorkbenchReference,
+    WorkbenchStage,
+    WorkbenchTask,
+    _action_label,
+    _analysis_warnings,
+    _as_list,
+    _ceiling_rank,
+    _derive_result_explanation,
+    _derive_result_state,
+    _free_energy_points,
+    _identifier,
+    _identity_binding_drift,
+    _merge_action_handoffs,
+    _merge_messages,
+    _merge_refs,
+    _next_actions,
+    _numeric_figures,
+    _numeric_result_rows,
+    _observation_identifier,
+    _observation_reference,
+    _operation_status,
+    _operation_structures,
+    _output_binding,
+    _project_status,
+    _projection_result_state,
+    _qualification_ceiling,
+    _real_evidence_reference,
+    _replace_by_id,
+    _result_scheduler_details,
+    _result_status,
+    _safe_action_handoffs,
+    _safe_messages,
+    _safe_reference,
+    _safe_text,
+    _scheduler_result_rows,
+    _source_id,
+    _stable_id,
+    _stage_status,
+    _status_label,
+    _trusted_engineering_assessment,
+    _utc_now,
+    coerce_workbench_projection,
+    merge_workbench_projection,
+)
 from chem_compute_ops.workbench_result_notes import (
+    WorkbenchResultNote,
     build_result_note,
     build_status_note,
     diagnostic_needs_attention,
 )
 
-for _name in ['Any', 'FileExistsError', 'FileNotFoundError', 'Mapping', 'OSError', 'Path', 'ResearchWorkbenchProjection', 'Sequence', 'UnicodeError', 'ValueError', 'WORKBENCH_PROJECTION_RELATIVE_PATH', 'WorkbenchReference', 'WorkbenchResultNote', 'WorkbenchStage', 'WorkbenchTask', '_IDENTITY_DRIFT_REASON', '_IDENTITY_DRIFT_WARNING', '_MAX_LIST_ITEMS', '_action_label', '_analysis_warnings', '_as_list', '_atomic_write_projection', '_ceiling_rank', '_derive_result_explanation', '_derive_result_state', '_ensure_projection_parent', '_free_energy_points', '_identifier', '_identity_binding_drift', '_merge_action_handoffs', '_merge_messages', '_merge_refs', '_next_actions', '_numeric_figures', '_numeric_result_rows', '_operation_projection_update', '_operation_status', '_operation_structures', '_output_binding', '_project_status', '_projection_lock', '_projection_result_state', '_qualification_ceiling', '_read_projection_or_default', '_real_evidence_reference', '_replace_by_id', '_result_scheduler_details', '_result_status', '_safe_action_handoffs', '_safe_messages', '_safe_reference', '_safe_text', '_scheduler_result_rows', '_source_id', '_stable_id', '_stage_status', '_status_label', '_trusted_engineering_assessment', '_utc_now', '_validate_projection_location', 'any', 'bool', 'build_result_note', 'build_status_note', 'coerce_workbench_projection', 'diagnostic_needs_attention', 'dict', 'exc', 'float', 'gaussian_geometry_findings', 'getattr', 'hashlib', 'int', 'isinstance', 'json', 'len', 'list', 'math', 'merge_workbench_projection', 'next', 'os', 're', 'setattr', 'sorted', 'stage_response_from_payload', 'str', 'sum', 'suppress', 'tempfile', 'type', 'workbench_projection_path']:
-    if _name not in globals() and hasattr(_implementation, _name):
-        globals()[_name] = getattr(_implementation, _name)
-del _name
 
 def workbench_projection_path(project_root: str | Path) -> Path:
     """Return the project-local projection path without consulting global state."""
@@ -789,4 +836,88 @@ def _atomic_write_projection(path: Path, projection: ResearchWorkbenchProjection
         if temporary:
             with suppress(FileNotFoundError):
                 os.unlink(temporary)
+
+
+
+def build_campaign_workbench_observer(
+    project_root: str | Path,
+    *,
+    title: str = "科研工作区",
+) -> Any:
+    """Build a fail-closed sink for versioned campaign queue observations."""
+
+    def observe(payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping) or payload.get("schema_version") != (
+            "chem_compute.campaign_queue_observation.v1"
+        ):
+            raise ValueError("queue_observation_schema_invalid")
+        campaign_id = payload.get("campaign_id")
+        graph_id = payload.get("graph_id")
+        if not _observation_identifier(campaign_id) or not _observation_identifier(graph_id):
+            raise ValueError("queue_observation_identity_invalid")
+        tasks = payload.get("tasks")
+        if not isinstance(tasks, list) or len(tasks) > 10_000:
+            raise ValueError("queue_observation_tasks_invalid")
+        records: list[dict[str, Any]] = []
+        allowed_states = {item.value for item in QueueTaskState}
+        for task in tasks:
+            if not isinstance(task, Mapping):
+                raise ValueError("queue_observation_task_invalid")
+            task_id = task.get("task_id")
+            node_id = task.get("node_id")
+            state = task.get("state")
+            if state not in allowed_states:
+                raise ValueError("queue_observation_state_invalid")
+            if not _observation_identifier(task_id) or not _observation_identifier(node_id):
+                raise ValueError("queue_observation_identity_invalid")
+            if task.get("campaign_id") != campaign_id or task.get("graph_id") != graph_id:
+                raise ValueError("queue_observation_identity_invalid")
+            evidence_refs = task.get("produced_evidence_refs", [])
+            if not isinstance(evidence_refs, list) or len(evidence_refs) > _MAX_LIST_ITEMS:
+                raise ValueError("queue_observation_reference_invalid")
+            if any(not _observation_reference(ref) for ref in evidence_refs):
+                raise ValueError("queue_observation_reference_invalid")
+            blockers = task.get("blockers", [])
+            warnings = task.get("warnings", [])
+            next_actions = task.get("next_actions", [])
+            if (
+                not isinstance(blockers, list)
+                or not isinstance(warnings, list)
+                or not isinstance(next_actions, list)
+            ):
+                raise ValueError("queue_observation_message_invalid")
+            if not all(
+                isinstance(item, str) and _safe_text(item)
+                for item in [*blockers, *warnings, *next_actions]
+            ):
+                raise ValueError("queue_observation_message_invalid")
+            run_id = task.get("run_id")
+            records.append(
+                {
+                    "task_id": task_id,
+                    "engine": task.get("engine_family") or "unknown",
+                    "action": "status",
+                    "current_status": state,
+                    "status": state,
+                    "run_id": run_id,
+                    "job_ids": [run_id] if isinstance(run_id, str) else [],
+                    "scheduler_terminal_confirmed": state in {"completed", "failed", "cancelled"},
+                    "task_blockers": list(blockers)[:_MAX_LIST_ITEMS],
+                    "task_warnings": list(warnings)[:_MAX_LIST_ITEMS],
+                    "next_actions": list(next_actions)[:_MAX_LIST_ITEMS],
+                    "evidence_refs": list(evidence_refs),
+                    "qualification_ceiling": "engineering_validation",
+                    "event_recorded_at_ns": 0,
+                    "source_mode": "campaign_queue_observation",
+                    "engineering_only_observation": True,
+                }
+            )
+        path = rebuild_project_projection_from_authority(
+            project_root=project_root,
+            authority_records=records,
+            title=title,
+        )
+        return {"status": "written", "path": str(path), "task_count": len(records)}
+
+    return observe
 
