@@ -4,6 +4,7 @@ import base64
 import importlib
 import inspect
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -173,8 +174,9 @@ def test_vasp_submission_approval_rejects_nonstructure_input_drift(
     assert "vasp_final_input_approval_v2_manifest_mismatch" in gate.blockers
 
 
-@lru_cache(maxsize=4)
 def _manifest(namespace: str) -> core.SubmissionInputManifest:
+    # The approval is an explicit test port and may change within a process.
+    # Caching only by namespace retains hashes from a restored monkeypatch.
     poscar_sha = next(
         item.sha256
         for item in _approval_v2().expected_input_bindings
@@ -195,6 +197,26 @@ def _manifest(namespace: str) -> core.SubmissionInputManifest:
         structure_sha256=poscar_sha,
         script_sha256="d" * 64,
     )
+
+
+def test_fixture_manifest_follows_approval_and_restores_original_hash(monkeypatch):
+    namespace = "local/restored-approval.fixture"
+    original = _manifest(namespace)
+    approval = _approval_v2()
+    changed = approval.model_copy(
+        update={
+            "expected_input_bindings": tuple(
+                item.model_copy(update={"sha256": "e" * 64})
+                if item.logical_path == "POSCAR"
+                else item
+                for item in approval.expected_input_bindings
+            )
+        }
+    )
+    with monkeypatch.context() as temporary:
+        temporary.setattr(sys.modules[__name__], "_approval_v2", lambda: changed)
+        assert _manifest(namespace).structure_sha256 == "e" * 64
+    assert _manifest(namespace) == original
 
 
 def _readback(
