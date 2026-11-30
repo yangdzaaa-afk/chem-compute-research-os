@@ -435,6 +435,13 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
         tool_id="generate-potcar-default",
         side_effect_level="P4_remote_write",
     )
+    return _verified_remote_potcar_result(arguments, target=target, profile=profile,
+        workdir=workdir, authorization=authorization, remote_root_value=remote_root_value,
+        command=command, execution=execution, verify_order=vasp_potcar_verify_order)
+
+
+def _verified_remote_potcar_result(arguments, *, target, profile, workdir, authorization,
+                                   remote_root_value, command, execution, verify_order):
     marker = next(
         (
             line.strip()
@@ -523,7 +530,7 @@ def generate_remote_potcar_default(arguments: JsonDict) -> JsonDict:
             "potcar_written": artifact_exists,
             "can_promote_to_success": False,
         }
-    verification = vasp_potcar_verify_order(
+    verification = verify_order(
         {
             "poscar_path": f"{workdir}/POSCAR",
             "potcar_path": f"{workdir}/POTCAR",
