@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -190,7 +191,7 @@ def chem_compute_project_structure_screen(arguments: JsonDict) -> JsonDict:
     }
 
 
-@project_task_call
+@partial(project_task_call, action_name="prepare")
 def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
     """Prepare one project task through the existing engine preflight facade."""
 

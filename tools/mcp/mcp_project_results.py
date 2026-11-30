@@ -1,6 +1,7 @@
 """Project collection and analysis actions over retained original sources."""
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 from chem_mcp_shared import JsonDict
@@ -48,14 +49,14 @@ def chem_compute_project_collect(arguments: JsonDict) -> JsonDict:
 
 
 @project_authorization_call
-@project_task_call
+@partial(project_task_call, action_name="collect")
 def _project_facade_collect(arguments: JsonDict) -> JsonDict:
     # Compatibility port binding until the public host exports are assembled in R12.
     return implementation__project_facade_collect(arguments, engine_call=_project_facade_engine_call, native_application=_shared_project_application_result, legacy_collect=chem_compute_real_run_collect, checksum_tool=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)
 
 
 @project_authorization_call
-@project_task_call
+@partial(project_task_call, action_name="analyze")
 def chem_compute_project_analyze(arguments: JsonDict) -> JsonDict:
     # Compatibility port binding until the public host exports are assembled in R12.
     return implementation_chem_compute_project_analyze(arguments, engine_call=_project_facade_engine_call, native_application=_shared_project_application_result, delegate=lifecycle_delegate_tool, checksum_tool=remote_checksum, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source)

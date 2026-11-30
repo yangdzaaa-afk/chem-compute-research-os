@@ -4,6 +4,7 @@ from __future__ import annotations
 import posixpath
 import tempfile
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from chem_compute_core.execution_mode import (
@@ -45,7 +46,7 @@ def chem_compute_project_status(arguments: JsonDict) -> JsonDict:
 
 
 @project_authorization_call
-@project_task_call
+@partial(project_task_call, action_name="status")
 def _tracked_project_status(arguments: JsonDict) -> JsonDict:
     if shared := _shared_project_application_result("status", arguments):
         return shared

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from functools import partial
 from pathlib import Path
 
 from chem_compute_core.execution_mode import (
@@ -71,7 +72,7 @@ def _project_facade_prepare_and_submit_gaussian(
 
 
 @project_authorization_call
-@project_task_call
+@partial(project_task_call, action_name="submit")
 def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
     """Submit a project task without exposing internal ticket/binding fields."""
 
