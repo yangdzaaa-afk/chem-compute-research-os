@@ -21,7 +21,7 @@ monitor_context = background_fixtures.monitor_context
 def quiet_state(**options):
     state = monitor_state(stall_after=3)
     state["settings"].update(
-        background.notification_settings({"notification_profile": "quiet_science", **options})
+        __import__("monitor_notifications").notification_settings({"notification_profile": "quiet_science", **options})
     )
     state["codex_wakeup"] = {
         "enabled": True, "thread_id": "thread.test", "cli_path": "/usr/bin/codex",
@@ -38,7 +38,7 @@ def queue_calls(monkeypatch):
         calls.append(command)
         return SimpleNamespace(returncode=0, stdout="queued", stderr="")
 
-    monkeypatch.setattr(background.subprocess, "run", queue)
+    monkeypatch.setattr(__import__('subprocess'), "run", queue)
     return calls
 
 
@@ -100,7 +100,7 @@ def test_terminal_message_explains_unknown_convergence_in_chinese(tmp_path, queu
     ("slurm", "queue", "queue_watch"),
 ])
 def test_agent_auto_selection_is_explicit_and_persistable(kind, intent, expected):
-    settings = background.notification_settings({"monitoring_intent": intent}, monitor_kind=kind)
+    settings = __import__("monitor_notifications").notification_settings({"monitoring_intent": intent}, monitor_kind=kind)
     assert settings["notification_profile"] == "auto"
     assert settings["effective_notification_profile"] == expected
     assert settings["notification_reason"]
@@ -142,7 +142,7 @@ def test_threshold_notification_snapshot_is_the_confirming_observation(
             "dedupe_key": "same-abnormal-episode", "snapshot_sha256": digest,
             "details": {"marker": "BRMIX", "source_ref": "progress:run:OUTCAR"}, "handled": False,
         }
-        background.apply_notification_policy(state, [event], now=float(sample_number))
+        __import__("monitor_notifications").apply_notification_policy(state, [event], now=float(sample_number))
         background._append_event(directory, event, observed)
 
     events = background._load_events(directory)
@@ -208,8 +208,9 @@ def test_suppressed_event_count_includes_acknowledged_events(monitor_context):
 
 def test_update_keeps_identity_deadline_snapshot_and_delivery_state(monitor_context, monkeypatch):
     project, evidence = monitor_context
-    monkeypatch.setattr(background, "_spawn_worker", lambda _: 99999)
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _: 99999)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _: 99999)
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
     started = background.background_monitor_control(start_arguments(project, codex_thread_id="thread.test"))
     directory = evidence / "background-monitors" / started["monitor_id"]
     original = background._read_state(directory)
@@ -241,7 +242,8 @@ def test_update_keeps_identity_deadline_snapshot_and_delivery_state(monitor_cont
 
 def test_mode_update_does_not_extend_deadline(monitor_context, monkeypatch):
     project, evidence = monitor_context
-    monkeypatch.setattr(background, "_spawn_worker", lambda _: 99999)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _: 99999)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _: 99999)
     started = background.background_monitor_control(start_arguments(project))
     directory = evidence / "background-monitors" / started["monitor_id"]
     deadline = background._read_state(directory)["deadline"]
@@ -302,7 +304,7 @@ def test_completed_scheduler_alone_and_stale_allocation_cannot_prove_convergence
 def test_failed_delivery_remains_retryable_under_notification_policy(tmp_path, monkeypatch):
     state = quiet_state(abnormal_min_consecutive=1)
     codes = iter([1, 0])
-    monkeypatch.setattr(background.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=next(codes), stdout="", stderr=""))
+    monkeypatch.setattr(__import__('subprocess'), "run", lambda *args, **kwargs: SimpleNamespace(returncode=next(codes), stdout="", stderr=""))
     value = snapshot(fatal_markers=[{"marker": "BRMIX"}])
     background.monitor_tick(tmp_path, state, lambda _args: value)
     assert state["wake_count"] == 0
@@ -366,9 +368,12 @@ def test_convergence_transport_batches_remain_bounded():
 
 def test_concurrent_updates_merge_and_keep_handled_events(monitor_context, monkeypatch, queue_calls):
     project, evidence = monitor_context
-    monkeypatch.setattr(background, "_spawn_worker", lambda _: 99999)
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _: True)
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _: 99999)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _: 99999)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", lambda _: True)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", lambda _: True)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", lambda _: True)
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
     started = background.background_monitor_control(start_arguments(project, codex_thread_id="thread.test"))
     directory = evidence / "background-monitors" / started["monitor_id"]
     state = background._read_state(directory)

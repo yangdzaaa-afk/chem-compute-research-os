@@ -25,7 +25,7 @@ def submit_context(project, monkeypatch):
         calls.append((dict(monitor_arguments), dict(result)))
         return {"status": "registered", "monitor_id": "monitor.test"}
 
-    monkeypatch.setattr(project_background, "register_submission_monitor", register)
+    monkeypatch.setattr(__import__("project_background"), "register_submission_monitor", register)
     return project_tasks, arguments, calls, actual_register
 
 
@@ -118,10 +118,9 @@ def test_reused_monitor_is_saved_and_recoverable(submit_context, monkeypatch):
     from project_host import project_task_call
 
     project_tasks, arguments, _calls, _actual_register = submit_context
-    import project_background
 
     monkeypatch.setattr(
-        project_background,
+        __import__("project_background"),
         "register_submission_monitor",
         lambda *_: {
             "status": "already_registered",
@@ -163,10 +162,9 @@ def test_monitor_registration_failure_is_durable_without_repeating_submission(
     from project_host import project_task_call
 
     project_tasks, arguments, _calls, _actual_register = submit_context
-    import project_background
 
     monkeypatch.setattr(
-        project_background,
+        __import__("project_background"),
         "register_submission_monitor",
         lambda *_: {
             "status": "failed",
@@ -285,9 +283,8 @@ def test_failed_submit_is_not_retried_or_registered(submit_context, monkeypatch)
     from project_host import project_task_call
 
     _project_tasks, arguments, calls, actual_register = submit_context
-    import project_background
 
-    monkeypatch.setattr(project_background, "register_submission_monitor", actual_register)
+    monkeypatch.setattr(__import__("project_background"), "register_submission_monitor", actual_register)
     seen = []
     handler = project_task_call(
         _submit_handler(

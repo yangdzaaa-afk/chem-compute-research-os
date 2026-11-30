@@ -27,14 +27,22 @@ def monitor_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     project_root.mkdir()
     evidence_root.mkdir()
     monkeypatch.setattr(
-        background,
+        __import__('project_monitor_config'),
         "configured_authorization_context",
         lambda _arguments: {
             "project_root": str(project_root),
             "evidence_root": str(evidence_root),
         },
     )
-    monkeypatch.setattr(background, "assert_no_reparse_path", lambda *_args: None)
+    monkeypatch.setattr(
+        __import__('project_monitor_registration'),
+        "configured_authorization_context",
+        lambda _arguments: {
+            "project_root": str(project_root),
+            "evidence_root": str(evidence_root),
+        },
+    )
+    monkeypatch.setattr(__import__('project_monitor_config'), "assert_no_reparse_path", lambda *_args: None)
     monkeypatch.setattr("chem_mcp_shared.normalize_remote_target", lambda _target: "yzw-cluster")
     return project_root, evidence_root
 
@@ -79,7 +87,9 @@ def test_controls_keep_already_running_legacy_worker_signals(monitor_context, mo
     (directory / "state.json").write_text(json.dumps(state))
     event = {"event_id": "legacy-event", "observed_at": "2026-11-26", "handled": False}
     (directory / "events.jsonl").write_text(json.dumps(event) + "\n")
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _: True)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", lambda _: True)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", lambda _: True)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", lambda _: True)
     base = {"project_root": str(project), "monitor_id": "monitor.test"}
     background.background_monitor_control({
         **base, "action": "acknowledge", "event_ids": ["legacy-event"],
@@ -129,8 +139,8 @@ def test_start_binds_calling_thread_for_event_driven_wakeup(
 ):
     project_root, evidence_root = monitor_context
     child = SimpleNamespace(pid=4242)
-    monkeypatch.setattr(background.subprocess, "Popen", lambda *args, **kwargs: child)
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('subprocess'), "Popen", lambda *args, **kwargs: child)
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
 
     result = background.background_monitor_control(
         start_arguments(
@@ -176,7 +186,7 @@ def test_sampling_is_silent_and_terminal_event_queues_once(
         calls.append((arguments, kwargs))
         return SimpleNamespace(returncode=0, stdout="queued", stderr="")
 
-    monkeypatch.setattr(background.subprocess, "run", queue)
+    monkeypatch.setattr(__import__('subprocess'), "run", queue)
 
     running = snapshot(job_state="RUNNING")
     background.monitor_tick(directory, state, lambda _arguments: running)
@@ -237,7 +247,7 @@ def test_failed_queue_delivery_retries_but_uncertain_delivery_does_not(
         calls.append(arguments)
         return next(responses)
 
-    monkeypatch.setattr(background.subprocess, "run", queue)
+    monkeypatch.setattr(__import__('subprocess'), "run", queue)
 
     assert background._dispatch_pending_wakeups(directory, state)["status"] == "failed"
     assert background._dispatch_pending_wakeups(directory, state)["status"] == "queued"
@@ -283,7 +293,7 @@ def test_terminal_delivery_counts_three_failures_and_stops_remote_observation(
         calls.append(command)
         return SimpleNamespace(returncode=1, stdout="", stderr="queue failed")
 
-    monkeypatch.setattr(background.subprocess, "run", queue)
+    monkeypatch.setattr(__import__('subprocess'), "run", queue)
 
     for attempt in (1, 2, 3):
         state = background.monitor_tick(
@@ -320,7 +330,7 @@ def test_wake_on_filters_events_without_disabling_event_recording(
     state["project_root"] = "/tmp/project"
     calls = []
     monkeypatch.setattr(
-        background.subprocess,
+        __import__('subprocess'),
         "run",
         lambda command, **_kwargs: calls.append(command)
         or SimpleNamespace(returncode=0, stdout="queued", stderr=""),
@@ -363,7 +373,7 @@ def test_empty_wake_on_records_event_without_automatic_wakeup(
         "cli_path": "/usr/bin/codex",
     }
     calls = []
-    monkeypatch.setattr(background.subprocess, "run", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(__import__('subprocess'), "run", lambda *args, **kwargs: calls.append(args))
 
     terminal = {
         "event_id": "event.terminal",
@@ -405,7 +415,7 @@ def test_intact_adsorbate_profile_requires_explicit_task_and_evidence(
     monitor_context, monkeypatch: pytest.MonkeyPatch
 ):
     project_root, _evidence_root = monitor_context
-    monkeypatch.setattr(background.subprocess, "Popen", lambda *args, **kwargs: SimpleNamespace(pid=1234))
+    monkeypatch.setattr(__import__('subprocess'), "Popen", lambda *args, **kwargs: SimpleNamespace(pid=1234))
     profile = {
         "profile_id": "vasp.intact-adsorbate-identity",
         "profile_version": "1.0.0",
@@ -507,7 +517,7 @@ def test_slurm_monitor_schema_and_runtime_select_slurm_defaults(
     Draft202012Validator(schema).validate(arguments)
     assert "default" not in schema["properties"]["stall_after"]
     assert "default" not in schema["properties"]["walltime_minimum_loops"]
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
     arguments["codex_thread_id"] = "thread.test"
 
     settings = background._validated_start(arguments)
@@ -528,7 +538,7 @@ def test_slurm_monitor_does_not_treat_unverified_session_id_as_thread(
     }
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
     monkeypatch.setenv("CODEX_SESSION_ID", "session.unverified")
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
 
     with pytest.raises(ValueError, match="monitor_current_codex_thread_required"):
         background._validated_start(arguments)
@@ -546,7 +556,7 @@ def test_slurm_monitor_ignores_shared_process_thread_environment(
         "job_ids": ["41544"],
     }
     monkeypatch.setenv("CODEX_THREAD_ID", "current-chat-from-parent-process")
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
 
     with pytest.raises(ValueError, match="monitor_current_codex_thread_required"):
         background._validated_start(arguments)
@@ -557,7 +567,8 @@ def test_unbound_slurm_submission_never_starts_worker_from_process_environment(
 ):
     project_root, evidence_root = monitor_context
     monkeypatch.setenv("CODEX_THREAD_ID", "thread.shared-process")
-    monkeypatch.setattr(background, "_spawn_worker", lambda *_: pytest.fail("unbound monitor spawned"))
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda *_: pytest.fail("unbound monitor spawned"))
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda *_: pytest.fail("unbound monitor spawned"))
 
     result = background.register_submission_monitor(
         {
@@ -583,8 +594,9 @@ def test_unbound_slurm_submission_never_starts_worker_from_process_environment(
 def test_vasp_submission_registers_scientific_monitor_at_bound_workdir(monitor_context, monkeypatch):
     project_root, evidence_root = monitor_context
     calls = []
-    monkeypatch.setattr(background, "_spawn_worker", lambda directory: calls.append(directory) or 42)
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda directory: calls.append(directory) or 42)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda directory: calls.append(directory) or 42)
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
     remote_root = "/scratch/project"
     arguments = {
         "project_root": str(project_root), "target": "yzw-cluster", "execute": True,
@@ -668,7 +680,7 @@ def test_slurm_monitor_preserves_all_task_refs_for_array_wakeup(
     monitor_context, monkeypatch: pytest.MonkeyPatch
 ):
     project_root, _evidence_root = monitor_context
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
     arguments = {
         "action": "start",
         "monitor_kind": "slurm",
@@ -708,7 +720,8 @@ def test_array_submission_registration_passes_all_task_record_paths(
         starts.append(dict(arguments))
         return {"status": "started", "monitor_id": "slurm.array"}
 
-    monkeypatch.setattr(background, "_start", fake_start)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_start", fake_start)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_start", fake_start)
     task_refs = ["/project/tasks/array-0.json", "/project/tasks/array-1.json"]
     result = background.register_submission_monitor(
         {
@@ -736,7 +749,7 @@ def test_slurm_monitor_rejects_duplicate_or_oversized_task_refs(
     monitor_context, monkeypatch: pytest.MonkeyPatch
 ):
     project_root, _evidence_root = monitor_context
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
     base = {
         "action": "start",
         "monitor_kind": "slurm",
@@ -761,7 +774,7 @@ def test_slurm_monitor_accepts_full_native_array_child_id_bound(
     monitor_context, monkeypatch: pytest.MonkeyPatch
 ):
     project_root, _evidence_root = monitor_context
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/usr/bin/codex")
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/usr/bin/codex")
     settings = background._validated_start(
         {
             "action": "start",
@@ -854,7 +867,7 @@ Direct
     state["project_root"] = "/tmp/project"
     queued = []
     monkeypatch.setattr(
-        background.subprocess,
+        __import__('subprocess'),
         "run",
         lambda command, **_kwargs: queued.append(command)
         or SimpleNamespace(returncode=0, stdout="queued", stderr=""),
@@ -893,7 +906,7 @@ def test_unbound_monitor_records_events_without_queueing(
     directory.mkdir()
     state = monitor_state()
     calls = []
-    monkeypatch.setattr(background.subprocess, "run", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(__import__('subprocess'), "run", lambda *a, **k: calls.append(a))
 
     background.monitor_tick(directory, state, lambda _arguments: snapshot(job_state="COMPLETED"))
 
@@ -957,7 +970,7 @@ def test_status_marks_exited_worker_failed_and_emits_event(monitor_context, monk
     def exited(_pid, _signal):
         raise ProcessLookupError
 
-    monkeypatch.setattr(background.os, "kill", exited)
+    monkeypatch.setattr(__import__('os'), "kill", exited)
     result = background.background_monitor_control(
         {
             "action": "status",
@@ -980,7 +993,9 @@ def test_status_marks_exited_running_worker_failed(monitor_context, monkeypatch)
         {**monitor_state(), "monitor_id": "monitor.running-exited", "status": "running"},
     )
     background._atomic_json(directory / "process.json", {"pid": 4242})
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", lambda _directory: False)
 
     result = background.background_monitor_control(
         {
@@ -1007,8 +1022,11 @@ def test_startup_recovery_restarts_dead_active_worker(monitor_context, monkeypat
     }
     background._atomic_json(directory / "state.json", state)
     background._atomic_json(directory / "process.json", {"pid": 4242})
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
-    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _directory: 5151)
 
     result = background.recover_background_monitors(evidence_root)
 
@@ -1018,7 +1036,7 @@ def test_startup_recovery_restarts_dead_active_worker(monitor_context, monkeypat
     recovered = background._read_state(directory)
     assert recovered["status"] == "starting"
     assert recovered["recovery_count"] == 1
-    assert directory in background.monitor_storage.registered_directories(evidence_root)
+    assert directory in __import__("monitor_storage").registered_directories(evidence_root)
 
 
 def test_startup_recovery_restarts_active_state_without_process_receipt(
@@ -1035,7 +1053,8 @@ def test_startup_recovery_restarts_active_state_without_process_receipt(
     }
     background._atomic_json(directory / "state.json", state)
     spawned = []
-    monkeypatch.setattr(background, "_spawn_worker", lambda path: spawned.append(path) or 5151)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda path: spawned.append(path) or 5151)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda path: spawned.append(path) or 5151)
 
     result = background.recover_background_monitors(evidence_root)
 
@@ -1053,9 +1072,11 @@ def test_host_bound_monitor_resumes_with_compatible_updated_source(
 ):
     project_root, _ = monitor_context
     thread_id = "01234567-89ab-cdef-abcd-0123456789ab"
-    monkeypatch.setattr(background, "_codex_cli_path", lambda: "/test/codex")
-    monkeypatch.setattr(background, "_source_fingerprint", lambda: "old-source")
-    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_config'), "_codex_cli_path", lambda: "/test/codex")
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_source_fingerprint", lambda: "old-source")
+    monkeypatch.setattr(__import__('project_monitor_worker'), "_source_fingerprint", lambda: "old-source")
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _directory: 5151)
     arguments = start_arguments(project_root)
     if monitor_kind == "slurm":
         arguments.pop("workdirs")
@@ -1070,8 +1091,11 @@ def test_host_bound_monitor_resumes_with_compatible_updated_source(
     previous = background._read_state(directory)
     previous.update(status="delivery_pending", poll_count=4, last_event_id="old-event")
     background._atomic_json(directory / "state.json", previous)
-    monkeypatch.setattr(background, "_source_fingerprint", lambda: "new-source")
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_source_fingerprint", lambda: "new-source")
+    monkeypatch.setattr(__import__('project_monitor_worker'), "_source_fingerprint", lambda: "new-source")
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", lambda _directory: False)
 
     def finish(_directory, state, _provider):
         assert state["status"] == "delivery_pending"
@@ -1081,7 +1105,7 @@ def test_host_bound_monitor_resumes_with_compatible_updated_source(
         assert state["codex_wakeup"]["thread_id"] == thread_id
         return {**state, "status": "completed"}
 
-    monkeypatch.setattr(background, "monitor_tick", finish)
+    monkeypatch.setattr(__import__('project_monitor_worker'), "monitor_tick", finish)
     result = background.background_monitor_control({
         "action": "recover",
         "project_root": str(project_root),
@@ -1108,8 +1132,11 @@ def test_startup_recovery_preserves_terminal_state_written_during_pid_probe(
         background._atomic_json(path / "state.json", {**state, "status": "completed"})
         return False
 
-    monkeypatch.setattr(background, "_worker_is_alive", worker_just_finished)
-    monkeypatch.setattr(background, "_spawn_worker", lambda _: pytest.fail("restarted completed worker"))
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", worker_just_finished)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", worker_just_finished)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", worker_just_finished)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _: pytest.fail("restarted completed worker"))
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _: pytest.fail("restarted completed worker"))
 
     assert background.recover_background_monitors(evidence_root)["restarted"] == 0
     assert background._read_state(directory)["status"] == "completed"
@@ -1127,10 +1154,12 @@ def test_changed_worker_blocks_incompatible_or_untrusted_records(tmp_path, monke
             "thread_id": "not-the-same-thread" if binding_kind == "wrong_thread" else thread_id,
         }
     background._atomic_json(tmp_path / "state.json", state)
-    monkeypatch.setattr(background, "_source_fingerprint", lambda: "new-source")
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_source_fingerprint", lambda: "new-source")
+    monkeypatch.setattr(__import__('project_monitor_worker'), "_source_fingerprint", lambda: "new-source")
     deliveries = []
-    monkeypatch.setattr(background, "_dispatch_pending_wakeups", lambda *_args: deliveries.append(True))
-    monkeypatch.setattr(background, "monitor_tick", lambda *_args: pytest.fail("monitor resumed"))
+    monkeypatch.setattr(__import__('project_monitor_process'), "_dispatch_pending_wakeups", lambda *_args: deliveries.append(True))
+    monkeypatch.setattr(__import__('project_monitor_worker'), "_dispatch_pending_wakeups", lambda *_args: deliveries.append(True))
+    monkeypatch.setattr(__import__('project_monitor_worker'), "monitor_tick", lambda *_args: pytest.fail("monitor resumed"))
 
     background.run_worker(tmp_path)
 
@@ -1151,8 +1180,11 @@ def test_startup_recovery_scans_project_scoped_monitor_roots(monitor_context, mo
     }
     background._atomic_json(directory / "state.json", state)
     background._atomic_json(directory / "process.json", {"pid": 4242})
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
-    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _directory: 5151)
 
     result = background.recover_background_monitors(evidence_root)
 
@@ -1173,9 +1205,9 @@ def test_worker_probe_rejects_reused_pid_with_wrong_command(tmp_path, monkeypatc
             "directory": str(directory),
         },
     )
-    monkeypatch.setattr(background.os, "kill", lambda _pid, _signal: None)
+    monkeypatch.setattr(__import__('os'), "kill", lambda _pid, _signal: None)
     monkeypatch.setattr(
-        background.subprocess,
+        __import__('subprocess'),
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -1196,8 +1228,11 @@ def test_recover_action_restarts_before_marking_dead_worker_failed(monitor_conte
         {**monitor_state(), "monitor_id": "monitor.recover-action"},
     )
     background._atomic_json(directory / "process.json", {"pid": 4242})
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _directory: False)
-    monkeypatch.setattr(background, "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_process'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_worker_is_alive", lambda _directory: False)
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _directory: 5151)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _directory: 5151)
 
     result = background.background_monitor_control({
         "action": "recover",
@@ -1224,7 +1259,7 @@ def test_slurm_deadline_delivery_preserves_expired_status(tmp_path: Path, monkey
         "cli_path": "/usr/bin/codex",
     }
     monkeypatch.setattr(
-        background.subprocess,
+        __import__('subprocess'),
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="queued", stderr=""),
     )
@@ -1248,7 +1283,7 @@ def test_windows_worker_probe_uses_read_only_tasklist(monkeypatch):
         calls.append((arguments, kwargs))
         return SimpleNamespace(returncode=0, stdout='"python.exe","4242","Console","1","10,000 K"\r\n')
 
-    monkeypatch.setattr(background.subprocess, "run", tasklist)
+    monkeypatch.setattr(__import__('subprocess'), "run", tasklist)
 
     assert background._windows_pid_is_alive(4242) is True
     assert calls[0][0] == ["tasklist", "/FI", "PID eq 4242", "/FO", "CSV", "/NH"]
@@ -1455,7 +1490,7 @@ def test_walltime_risk_emits_actionable_event_without_stopping_worker(
     }
     calls = []
     monkeypatch.setattr(
-        background.subprocess,
+        __import__('subprocess'),
         "run",
         lambda command, **kwargs: calls.append(command)
         or SimpleNamespace(returncode=0, stdout="queued", stderr=""),
@@ -1478,7 +1513,7 @@ def test_walltime_risk_emits_actionable_event_without_stopping_worker(
 
     events = background._load_events(directory)
     assert [event["event_type"] for event in events] == ["walltime_budget_risk"]
-    assert "walltime_budget_risk" in background.WAKEUP_EVENT_TYPES
+    assert "walltime_budget_risk" in __import__("monitor_notifications").WAKEUP_EVENT_TYPES
     assert events[0]["details"]["rule_id"] == "vasp.loop-walltime-budget"
     assert events[0]["details"]["rule_version"] == "1.0.0"
     assert events[0]["details"]["automatic_remote_action"] == "none"

@@ -186,9 +186,8 @@ def test_direct_submit_sdk_call_registers_only_returned_job_ids(monkeypatch, tmp
     registered = []
 
     def fake_invoke(server_name, requested_tool, tools, arguments, **kwargs):
-        import project_background
-
-        captured["thread"] = project_background.current_sdk_monitor_thread()
+        import project_monitor_values
+        captured["thread"] = project_monitor_values.current_sdk_monitor_thread()
         return {
             "call_status": "ok",
             "result_status": "submitted",
@@ -199,11 +198,10 @@ def test_direct_submit_sdk_call_registers_only_returned_job_ids(monkeypatch, tmp
             },
         }
 
-    import project_background
 
     monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     monkeypatch.setattr(
-        project_background,
+        __import__("project_background"),
         "register_submission_monitor",
         lambda arguments, result: registered.append((dict(arguments), dict(result)))
         or {"status": "registered", "monitor_id": "monitor.direct"},
@@ -246,11 +244,10 @@ def test_nested_call_tool_direct_submit_registers_exact_batch_ids(monkeypatch, t
             },
         }
 
-    import project_background
 
     monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     monkeypatch.setattr(
-        project_background,
+        __import__("project_background"),
         "register_submission_monitor",
         lambda arguments, result: registered.append((dict(arguments), dict(result)))
         or {"status": "registered", "monitor_id": "monitor.nested"},
@@ -291,12 +288,11 @@ def test_direct_submit_without_host_context_ignores_argument_and_environment_thr
             "payload": {"status": "submitted", "job_id": "12345"},
         }
 
-    import project_background
 
     monkeypatch.setenv("CODEX_THREAD_ID", "thread.environment")
     monkeypatch.setattr(load_mcp_module('mcp_sdk_requests'), "invoke_mcp_tool", fake_invoke)
     monkeypatch.setattr(
-        project_background,
+        __import__("project_background"),
         "register_submission_monitor",
         lambda arguments, result: registered.append(dict(arguments))
         or {"status": "registered"},

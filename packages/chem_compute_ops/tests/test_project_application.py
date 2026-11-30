@@ -521,7 +521,6 @@ def test_mcp_native_submit_reuses_service_without_creating_codex_worker(applicat
     prepared = prepare_gaussian(app)
     assert prepared["status"] == "prepared"
     import chem_mcp_server
-    import project_background
 
     record = app.task("water")
     identity = record["input_identity"]
@@ -540,7 +539,7 @@ def test_mcp_native_submit_reuses_service_without_creating_codex_worker(applicat
     import mcp_project_adapters
 
     monkeypatch.setattr(mcp_project_adapters, "run_remote_process", executor)
-    monkeypatch.setattr(project_background, "register_submission_monitor",
+    monkeypatch.setattr(__import__("project_background"), "register_submission_monitor",
         lambda *args, **kwargs: pytest.fail("native workbench task must not create a Codex worker"))
     submitted = chem_mcp_server.chem_compute_project_submit({"project_root": str(root), "task_id": "water", "execute": True})
     assert submitted["status"] == "submitted", submitted
