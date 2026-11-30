@@ -194,7 +194,7 @@ def test_gaussian_remote_version_smoke_compatibility_handler_fails_closed_on_mis
             "stderr": "",
         }
 
-    monkeypatch.setattr(gaussian, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr("servers.gaussian_smoke_tools.run_remote_process", fake_run_remote_process)
     payload = gaussian.gaussian_remote_version_smoke({})
 
     assert payload["status"] == "BLOCK"

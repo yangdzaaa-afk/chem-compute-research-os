@@ -1123,7 +1123,7 @@ def test_gaussian_remote_file_write_requires_authorization(monkeypatch: Any) -> 
         called.append(kwargs)
         return {"status": "completed", "stdout": "", "stderr": ""}
 
-    monkeypatch.setattr(gaussian, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr("servers.gaussian_checkpoint_tools.run_remote_process", fake_run_remote_process)
 
     payload = gaussian.gaussian_formchk(
         {
@@ -1157,7 +1157,7 @@ def test_gaussian_remote_file_write_accepts_file_authorization(
         called.append(kwargs)
         return {"status": "completed", "stdout": "", "stderr": ""}
 
-    monkeypatch.setattr(gaussian, "run_remote_process", fake_run_remote_process)
+    monkeypatch.setattr("servers.gaussian_checkpoint_tools.run_remote_process", fake_run_remote_process)
 
     payload = gaussian.gaussian_formchk(
         {
