@@ -180,194 +180,240 @@ def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
                 blocker="remote_temp_dir_override_forbidden",
                 remote_workdir=remote_workdir,
             )
-    if backend != "local" and not bool(arguments.get("dry_run")):
-        capability = arguments.get("_authorization_capability")
-        capability_authorization = arguments.get("_authorization_receipt")
-        project_lease_authorization = arguments.get("_project_lease_authorization")
-        if (
-            capability is _PROJECT_LEASE_AUTHORIZATION_CAPABILITY
-            and isinstance(project_lease_authorization, dict)
-        ):
-            authorization = dict(project_lease_authorization)
-            authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
-            authorization["artifact_request"] = artifact_names
-        elif optional_string(arguments.get("project_lease_path")) and optional_string(
-            arguments.get("project_operation")
-        ):
-            authorization = validate_project_lease_scope(
-                arguments,
-                target=optional_string(arguments.get("target")),
-                engine=optional_string(arguments.get("project_engine")) or "vasp",
-                operation=str(arguments["project_operation"]),
-                remote_paths=[remote_workdir],
-                resources=dict(arguments.get("resources") or {}),
-                expected_artifacts=artifact_names,
-            )
-            authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
-            authorization["artifact_request"] = artifact_names
-        elif capability is _VASP_COLLECT_AUTHORIZATION_CAPABILITY and isinstance(
-            capability_authorization, dict
-        ):
-            authorization = dict(capability_authorization)
-            requested_paths = [
-                normalize_remote_path_text(str(path))
-                for path in authorization.get("requested_paths") or []
-            ]
-            artifact_request = [str(name) for name in authorization.get("artifact_request") or []]
-            capability_valid = (
-                authorization.get("status") == "authorized"
-                and normalize_remote_path_text(remote_workdir) in requested_paths
-                and all(name in artifact_request for name in artifact_names)
-                and normalize_remote_target(optional_string(authorization.get("target")))
-                == normalize_remote_target(optional_string(arguments.get("target")))
-            )
-            if not capability_valid:
-                authorization = {
-                    **authorization,
-                    "status": "denied",
-                    "blockers": ["authorization_capability_scope_mismatch"],
-                }
-        else:
-            authorization = validate_remote_authorization(
-                arguments, action="collect_vasp_artifacts"
-            )
-        if authorization.get("status") != "authorized":
-            blockers = list(authorization.get("blockers") or [])
-            if not blockers:
-                blockers.append("authorization_ticket_required")
-            return {
-                "status": "BLOCK",
-                "backend": backend,
-                "remote_workdir": remote_workdir,
-                "local_dir": str(local_dir),
-                "blockers": blockers,
-                "authorization": authorization,
-                "side_effect_level": "P4_remote_file_write",
-                "can_promote_to_success": False,
-            }
-        workdir_result = resolve_remote_transfer_source(
-            optional_string(arguments.get("target")),
-            remote_workdir,
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            scan_descendants=False,
+    authorization = None
+    path_scopes = []
+    if backend != "local" and not arguments.get("dry_run"):
+        admitted = _authorize_vasp_archive_source(
+            arguments, backend=backend, remote_workdir=remote_workdir,
+            local_dir=local_dir, artifact_names=artifact_names,
         )
-        if workdir_result.get("status") != "completed" or not workdir_result.get("path"):
-            return remote_policy_block(
-                failure_class="remote_read_policy",
-                blocker="remote_workdir_resolution_failed",
-                requested_remote_path=remote_workdir,
-                resolve_result=workdir_result,
-            )
-        resolved_workdir = str(workdir_result["path"])
-        path_scopes = [str(scope) for scope in authorization.get("path_scopes") or []]
-        if not any(path_in_scope(resolved_workdir, scope) for scope in path_scopes):
-            return remote_policy_block(
-                failure_class="authorization_required",
-                blocker="authorization_remote_path_out_of_scope",
-                requested_remote_path=remote_workdir,
-                resolved_remote_path=resolved_workdir,
-                authorization=authorization,
-            )
-        authorization = {
-            **authorization,
-            "resolved_paths": [resolved_workdir],
-            "resolved_scope_validation": "authorized",
-        }
-        remote_workdir = resolved_workdir
+        if isinstance(admitted, dict):
+            return admitted
+        remote_workdir, authorization, path_scopes = admitted
     local_dir.mkdir(parents=True, exist_ok=True)
     if backend == "local":
-        source = Path(remote_workdir).resolve()
-        artifacts = []
-        present: dict[str, bool] = {}
-        try:
-            for name in artifact_names:
-                assert_no_reparse_path(source, source / name)
-                present[name] = (source / name).exists()
-            _copy_local_collection_entries(
-                (
-                    (
-                        source / name,
-                        _local_vasp_structure_path(local_dir / name)
-                        if (source / name).is_file()
-                        else local_dir / name,
-                    )
-                    for name in artifact_names
-                    if present[name]
-                ),
-                source_root=source,
-                destination_root=local_dir,
-                rename_vasp_structures=True,
-            )
-        except (OSError, ValueError) as exc:
-            return {
-                "status": "failed",
-                "backend": backend,
-                "blockers": [
-                    "local_destination_exists"
-                    if isinstance(exc, FileExistsError)
-                    else "local_collection_failed"
-                ],
-                "collection_error": type(exc).__name__,
-                "remote_workdir": str(source),
-                "local_dir": str(local_dir),
-                "artifacts": [],
-            }
-        for name in artifact_names:
-            src = source / name
-            dst = (
-                _local_vasp_structure_path(local_dir / name)
-                if present[name] and src.is_file()
-                else local_dir / name
-            )
-            exists = present[name] and dst.exists()
-            artifacts.append(
-                {
-                    "name": name,
-                    "source": str(src),
-                    "path": str(dst),
-                    "exists": exists,
-                    "sha256": file_sha256(dst) if exists and dst.is_file() else None,
-                }
-            )
-        return {
-            "status": "ok" if any(present.values()) else "failed",
-            "backend": backend,
-            "remote_workdir": str(source),
-            "local_dir": str(local_dir),
-            "artifacts": artifacts,
-            "blockers": [] if any(present.values()) else ["missing_outputs"],
-        }
+        return _collect_local_vasp_artifacts(backend, remote_workdir, local_dir, artifact_names)
     archive = local_dir / "remote_vasp_artifacts.tgz"
-    remote_temp_dir = remote_workdir
-    archive_template = remote_temp_dir.rstrip("/") + "/.chem_compute_vasp_artifacts.XXXXXX"
-    if bool(arguments.get("dry_run")):
-        requested_artifacts = [name for name in artifact_names]
-        remote_paths_preview = " ".join(quote_linux(name) for name in requested_artifacts)
-        pack_command_preview = "\n".join(
-            [
-                "set -e",
-                f"archive=$(mktemp {quote_linux(archive_template)})",
-                f"cd {quote_linux(remote_workdir)}",
-                f'tar -czf "$archive" {remote_paths_preview}',
-                'printf "%s\\n" "$archive"',
-            ]
+    archive_template = remote_workdir.rstrip("/") + "/.chem_compute_vasp_artifacts.XXXXXX"
+    if arguments.get("dry_run"):
+        return _preview_vasp_archive_collection(
+            backend, remote_workdir, local_dir, artifact_names, archive_template,
         )
+    listed = _list_vasp_archive_sources(
+        arguments, backend=backend, remote_workdir=remote_workdir, local_dir=local_dir,
+        artifact_names=artifact_names, authorization=authorization, path_scopes=path_scopes,
+    )
+    if isinstance(listed, dict):
+        return listed
+    list_result, existing_remote_artifacts, resolved_artifact_paths = listed
+    packed = _pack_vasp_artifact_archive(
+        arguments, remote_workdir=remote_workdir, archive_template=archive_template,
+        existing_remote_artifacts=existing_remote_artifacts,
+        resolved_artifact_paths=resolved_artifact_paths, artifact_names=artifact_names,
+    )
+    if isinstance(packed, dict):
+        return packed
+    pack_result, remote_archive, remote_paths = packed
+    return _download_vasp_artifact_archive(
+        arguments, backend=backend, local_dir=local_dir, archive=archive,
+        existing_remote_artifacts=existing_remote_artifacts,
+        list_result=list_result, pack_result=pack_result,
+        remote_archive=remote_archive, remote_paths=remote_paths,
+    )
+
+
+def _authorize_vasp_archive_source(arguments, *, backend, remote_workdir, local_dir, artifact_names):
+    capability = arguments.get("_authorization_capability")
+    capability_authorization = arguments.get("_authorization_receipt")
+    project_lease_authorization = arguments.get("_project_lease_authorization")
+    if (
+        capability is _PROJECT_LEASE_AUTHORIZATION_CAPABILITY
+        and isinstance(project_lease_authorization, dict)
+    ):
+        authorization = dict(project_lease_authorization)
+        authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
+        authorization["artifact_request"] = artifact_names
+    elif optional_string(arguments.get("project_lease_path")) and optional_string(
+        arguments.get("project_operation")
+    ):
+        authorization = validate_project_lease_scope(
+            arguments,
+            target=optional_string(arguments.get("target")),
+            engine=optional_string(arguments.get("project_engine")) or "vasp",
+            operation=str(arguments["project_operation"]),
+            remote_paths=[remote_workdir],
+            resources=dict(arguments.get("resources") or {}),
+            expected_artifacts=artifact_names,
+        )
+        authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
+        authorization["artifact_request"] = artifact_names
+    elif capability is _VASP_COLLECT_AUTHORIZATION_CAPABILITY and isinstance(
+        capability_authorization, dict
+    ):
+        authorization = dict(capability_authorization)
+        requested_paths = [
+            normalize_remote_path_text(str(path))
+            for path in authorization.get("requested_paths") or []
+        ]
+        artifact_request = [str(name) for name in authorization.get("artifact_request") or []]
+        capability_valid = (
+            authorization.get("status") == "authorized"
+            and normalize_remote_path_text(remote_workdir) in requested_paths
+            and all(name in artifact_request for name in artifact_names)
+            and normalize_remote_target(optional_string(authorization.get("target")))
+            == normalize_remote_target(optional_string(arguments.get("target")))
+        )
+        if not capability_valid:
+            authorization = {
+                **authorization,
+                "status": "denied",
+                "blockers": ["authorization_capability_scope_mismatch"],
+            }
+    else:
+        authorization = validate_remote_authorization(
+            arguments, action="collect_vasp_artifacts"
+        )
+    if authorization.get("status") != "authorized":
+        blockers = list(authorization.get("blockers") or [])
+        if not blockers:
+            blockers.append("authorization_ticket_required")
         return {
-            "status": "dry_run",
+            "status": "BLOCK",
             "backend": backend,
             "remote_workdir": remote_workdir,
             "local_dir": str(local_dir),
-            "artifacts": [
-                {"name": name, "source": f"{remote_workdir.rstrip('/')}/{name}"}
-                for name in requested_artifacts
-            ],
-            "remote_archive_strategy": "mktemp_cleanup",
-            "remote_archive_template": archive_template,
-            "would_cleanup_remote_archive": True,
-            "would_write_workdir_archive": remote_path_under(remote_temp_dir, remote_workdir),
-            "list_command_preview": None,
-            "pack_command_preview": "bash -lc " + quote_linux(pack_command_preview),
+            "blockers": blockers,
+            "authorization": authorization,
+            "side_effect_level": "P4_remote_file_write",
+            "can_promote_to_success": False,
         }
+    workdir_result = resolve_remote_transfer_source(
+        optional_string(arguments.get("target")),
+        remote_workdir,
+        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
+        scan_descendants=False,
+    )
+    if workdir_result.get("status") != "completed" or not workdir_result.get("path"):
+        return remote_policy_block(
+            failure_class="remote_read_policy",
+            blocker="remote_workdir_resolution_failed",
+            requested_remote_path=remote_workdir,
+            resolve_result=workdir_result,
+        )
+    resolved_workdir = str(workdir_result["path"])
+    path_scopes = [str(scope) for scope in authorization.get("path_scopes") or []]
+    if not any(path_in_scope(resolved_workdir, scope) for scope in path_scopes):
+        return remote_policy_block(
+            failure_class="authorization_required",
+            blocker="authorization_remote_path_out_of_scope",
+            requested_remote_path=remote_workdir,
+            resolved_remote_path=resolved_workdir,
+            authorization=authorization,
+        )
+    authorization = {
+        **authorization,
+        "resolved_paths": [resolved_workdir],
+        "resolved_scope_validation": "authorized",
+    }
+    remote_workdir = resolved_workdir
+    return remote_workdir, authorization, path_scopes
+
+
+def _collect_local_vasp_artifacts(backend, remote_workdir, local_dir, artifact_names):
+    source = Path(remote_workdir).resolve()
+    artifacts = []
+    present: dict[str, bool] = {}
+    try:
+        for name in artifact_names:
+            assert_no_reparse_path(source, source / name)
+            present[name] = (source / name).exists()
+        _copy_local_collection_entries(
+            (
+                (
+                    source / name,
+                    _local_vasp_structure_path(local_dir / name)
+                    if (source / name).is_file()
+                    else local_dir / name,
+                )
+                for name in artifact_names
+                if present[name]
+            ),
+            source_root=source,
+            destination_root=local_dir,
+            rename_vasp_structures=True,
+        )
+    except (OSError, ValueError) as exc:
+        return {
+            "status": "failed",
+            "backend": backend,
+            "blockers": [
+                "local_destination_exists"
+                if isinstance(exc, FileExistsError)
+                else "local_collection_failed"
+            ],
+            "collection_error": type(exc).__name__,
+            "remote_workdir": str(source),
+            "local_dir": str(local_dir),
+            "artifacts": [],
+        }
+    for name in artifact_names:
+        src = source / name
+        dst = (
+            _local_vasp_structure_path(local_dir / name)
+            if present[name] and src.is_file()
+            else local_dir / name
+        )
+        exists = present[name] and dst.exists()
+        artifacts.append(
+            {
+                "name": name,
+                "source": str(src),
+                "path": str(dst),
+                "exists": exists,
+                "sha256": file_sha256(dst) if exists and dst.is_file() else None,
+            }
+        )
+    return {
+        "status": "ok" if any(present.values()) else "failed",
+        "backend": backend,
+        "remote_workdir": str(source),
+        "local_dir": str(local_dir),
+        "artifacts": artifacts,
+        "blockers": [] if any(present.values()) else ["missing_outputs"],
+    }
+
+
+def _preview_vasp_archive_collection(backend, remote_workdir, local_dir, artifact_names, archive_template):
+    requested_artifacts = [name for name in artifact_names]
+    remote_paths_preview = " ".join(quote_linux(name) for name in requested_artifacts)
+    pack_command_preview = "\n".join(
+        [
+            "set -e",
+            f"archive=$(mktemp {quote_linux(archive_template)})",
+            f"cd {quote_linux(remote_workdir)}",
+            f'tar -czf "$archive" {remote_paths_preview}',
+            'printf "%s\\n" "$archive"',
+        ]
+    )
+    return {
+        "status": "dry_run",
+        "backend": backend,
+        "remote_workdir": remote_workdir,
+        "local_dir": str(local_dir),
+        "artifacts": [
+            {"name": name, "source": f"{remote_workdir.rstrip('/')}/{name}"}
+            for name in requested_artifacts
+        ],
+        "remote_archive_strategy": "mktemp_cleanup",
+        "remote_archive_template": archive_template,
+        "would_cleanup_remote_archive": True,
+        "would_write_workdir_archive": remote_path_under(remote_workdir, remote_workdir),
+        "list_command_preview": None,
+        "pack_command_preview": "bash -lc " + quote_linux(pack_command_preview),
+    }
+
+
+def _list_vasp_archive_sources(arguments, *, backend, remote_workdir, local_dir, artifact_names, authorization, path_scopes):
     list_command = "\n".join(
         [
             "set -e",
@@ -448,10 +494,10 @@ def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
                 authorization=authorization,
             )
         resolved_artifact_paths.append(resolved_artifact_path)
-    authorization = {
-        **authorization,
-        "resolved_paths": [remote_workdir, *resolved_artifact_paths],
-    }
+    return list_result, existing_remote_artifacts, resolved_artifact_paths
+
+
+def _pack_vasp_artifact_archive(arguments, *, remote_workdir, archive_template, existing_remote_artifacts, resolved_artifact_paths, artifact_names):
     remote_paths = " ".join(quote_linux(name) for name in existing_remote_artifacts)
     pack_command = "\n".join(
         [
@@ -558,6 +604,10 @@ def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
             remote_workdir=remote_workdir,
         )
     remote_archive = resolved_remote_archive
+    return pack_result, remote_archive, remote_paths
+
+
+def _download_vasp_artifact_archive(arguments, *, backend, local_dir, archive, existing_remote_artifacts, list_result, pack_result, remote_archive, remote_paths):
     get_result = remote_transfer_get(
         {
             "target": arguments.get("target"),

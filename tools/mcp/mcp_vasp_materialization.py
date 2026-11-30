@@ -248,105 +248,73 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
     }
 
     if backend == "local":
-        destination_input = Path(requested_workdir).expanduser()
-        destination = destination_input.resolve()
-        if destination_input.is_symlink():
+        return _materialize_local_vasp_inputs(
+            arguments, source=source, requested_workdir=requested_workdir,
+            manifest_path=manifest_path, expected_files=expected_files, refs=refs,
+        )
+    return _materialize_remote_vasp_inputs(
+        arguments, source=source, requested_workdir=requested_workdir,
+        manifest_path=manifest_path, expected_files=expected_files, refs=refs,
+        backend=backend, timeout_seconds=timeout_seconds,
+    )
+
+
+def _materialize_local_vasp_inputs(
+    arguments, *, source, requested_workdir, manifest_path, expected_files, refs,
+):
+    backend = "local"
+    destination_input = Path(requested_workdir).expanduser()
+    destination = destination_input.resolve()
+    if destination_input.is_symlink():
+        return remote_policy_block(
+            failure_class="vasp_materialization_destination_policy",
+            blocker="vasp_materialization_destination_exists",
+            remote_workdir=str(destination),
+            side_effect_level="P2_local_file_write",
+        )
+    if destination.exists():
+        if not destination.is_dir() or destination.is_symlink():
             return remote_policy_block(
                 failure_class="vasp_materialization_destination_policy",
                 blocker="vasp_materialization_destination_exists",
                 remote_workdir=str(destination),
                 side_effect_level="P2_local_file_write",
             )
-        if destination.exists():
-            if not destination.is_dir() or destination.is_symlink():
-                return remote_policy_block(
-                    failure_class="vasp_materialization_destination_policy",
-                    blocker="vasp_materialization_destination_exists",
-                    remote_workdir=str(destination),
-                    side_effect_level="P2_local_file_write",
-                )
-            existing_names = {item.name for item in destination.iterdir()}
-            expected_names = {str(item["relative_path"]) for item in expected_files}
-            readback_files, readback_blockers = _vasp_materialization_local_readback(
-                destination, expected_files
-            )
-            unsafe_entries = [
-                item.name
-                for item in destination.iterdir()
-                if item.is_symlink() or not item.is_file()
-            ]
-            if existing_names != expected_names or unsafe_entries or readback_blockers:
-                return remote_policy_block(
-                    failure_class="vasp_materialization_destination_policy",
-                    blocker="vasp_materialization_existing_content_conflict",
-                    remote_workdir=str(destination),
-                    conflicting_entries=sorted(unsafe_entries),
-                    readback_blockers=readback_blockers,
-                    side_effect_level="P2_local_file_write",
-                )
-            manifest = {
-                "contract_version": "chem_compute_vasp.remote_materialization.v1",
-                "backend": backend,
-                "source": str(source),
-                "remote_workdir": str(destination),
-                "files": readback_files,
-                "readback_verified": True,
-                "input_bundle_refs": refs,
-                "materialization_performed": False,
-                "reused_existing_inputs": True,
-                "transfer_summary": {
-                    "planned_files": len(expected_files),
-                    "transferred_files": 0,
-                    "transferred_bytes": 0,
-                    "reused_files": len(expected_files),
-                    "temporary_cleanup": "not_needed",
-                },
-            }
-            if arguments.get("record_manifest", True):
-                manifest_path.parent.mkdir(parents=True, exist_ok=True)
-                write_text_lf(manifest_path, json.dumps(manifest, indent=2))
-            return {
-                **manifest,
-                "status": "ok",
-                **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
-                "blockers": [],
-                "side_effect_level": "P2_local_file_write",
-                "can_promote_to_success": False,
-            }
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        staging = Path(
-            tempfile.mkdtemp(prefix=".vasp-materialization.", dir=str(destination.parent))
-        )
-        try:
-            for item in expected_files:
-                shutil.copy2(
-                    source / str(item["relative_path"]), staging / str(item["relative_path"])
-                )
-            os.replace(staging, destination)
-            staging = None
-        finally:
-            if staging is not None:
-                shutil.rmtree(staging, ignore_errors=True)
+        existing_names = {item.name for item in destination.iterdir()}
+        expected_names = {str(item["relative_path"]) for item in expected_files}
         readback_files, readback_blockers = _vasp_materialization_local_readback(
             destination, expected_files
         )
+        unsafe_entries = [
+            item.name
+            for item in destination.iterdir()
+            if item.is_symlink() or not item.is_file()
+        ]
+        if existing_names != expected_names or unsafe_entries or readback_blockers:
+            return remote_policy_block(
+                failure_class="vasp_materialization_destination_policy",
+                blocker="vasp_materialization_existing_content_conflict",
+                remote_workdir=str(destination),
+                conflicting_entries=sorted(unsafe_entries),
+                readback_blockers=readback_blockers,
+                side_effect_level="P2_local_file_write",
+            )
         manifest = {
             "contract_version": "chem_compute_vasp.remote_materialization.v1",
             "backend": backend,
             "source": str(source),
             "remote_workdir": str(destination),
             "files": readback_files,
-            "readback_verified": not readback_blockers,
+            "readback_verified": True,
             "input_bundle_refs": refs,
-            "materialization_performed": not readback_blockers,
-            "reused_existing_inputs": False,
+            "materialization_performed": False,
+            "reused_existing_inputs": True,
             "transfer_summary": {
                 "planned_files": len(expected_files),
                 "transferred_files": 0,
                 "transferred_bytes": 0,
-                "local_copied_files": len(expected_files),
-                "reused_files": 0,
-                "temporary_cleanup": "removed",
+                "reused_files": len(expected_files),
+                "temporary_cleanup": "not_needed",
             },
         }
         if arguments.get("record_manifest", True):
@@ -354,13 +322,65 @@ def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
             write_text_lf(manifest_path, json.dumps(manifest, indent=2))
         return {
             **manifest,
-            "status": "ok" if not readback_blockers else "BLOCK",
+            "status": "ok",
             **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
-            "blockers": readback_blockers,
+            "blockers": [],
             "side_effect_level": "P2_local_file_write",
             "can_promote_to_success": False,
         }
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(
+        tempfile.mkdtemp(prefix=".vasp-materialization.", dir=str(destination.parent))
+    )
+    try:
+        for item in expected_files:
+            shutil.copy2(
+                source / str(item["relative_path"]), staging / str(item["relative_path"])
+            )
+        os.replace(staging, destination)
+        staging = None
+    finally:
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+    readback_files, readback_blockers = _vasp_materialization_local_readback(
+        destination, expected_files
+    )
+    manifest = {
+        "contract_version": "chem_compute_vasp.remote_materialization.v1",
+        "backend": backend,
+        "source": str(source),
+        "remote_workdir": str(destination),
+        "files": readback_files,
+        "readback_verified": not readback_blockers,
+        "input_bundle_refs": refs,
+        "materialization_performed": not readback_blockers,
+        "reused_existing_inputs": False,
+        "transfer_summary": {
+            "planned_files": len(expected_files),
+            "transferred_files": 0,
+            "transferred_bytes": 0,
+            "local_copied_files": len(expected_files),
+            "reused_files": 0,
+            "temporary_cleanup": "removed",
+        },
+    }
+    if arguments.get("record_manifest", True):
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
+    return {
+        **manifest,
+        "status": "ok" if not readback_blockers else "BLOCK",
+        **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
+        "blockers": readback_blockers,
+        "side_effect_level": "P2_local_file_write",
+        "can_promote_to_success": False,
+    }
 
+
+def _materialize_remote_vasp_inputs(
+    arguments, *, source, requested_workdir, manifest_path, expected_files, refs,
+    backend, timeout_seconds,
+):
     target = normalize_remote_target(optional_string(arguments.get("target")))
     ticket_path = optional_string(arguments.get("authorization_ticket_path"))
     authorization = (
