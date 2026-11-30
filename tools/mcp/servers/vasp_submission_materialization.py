@@ -663,319 +663,339 @@ def _confirm_publication(
     )
 
 
-def vasp_submission_materialization(arguments):
-    mode = active_execution_mode() or configured_execution_mode()
-    state = {
-        "artifact_read_attempted": False,
-        "object_write_attempted": False,
-        "database_write_attempted": False,
-        "internal_ticket_issue_attempted": False,
-        "materialization_call_attempted": False,
-        "publication_confirmation_attempted": False,
-        "staging_cleanup_call_attempted": False,
-    }
-    latest = materializer = materialization_id = None
-    base = {
-        "schema_version": "chem.compute.vasp-submission-materialization.v1",
-        "engine": "vasp",
-        "execution_mode": mode.value,
-        "submission_performed": False,
-        "collection_write_attempted": False,
-        "local_file_verified": False,
-        "local_files_materialized": False,
-        "reconciliation_confirmed": False,
-        "staging_cleanup_verified": False,
-        "cleanup_complete": False,
-        "unlink_attempted": False,
-        "unlink_returned": False,
-        "unlink_may_have_occurred": False,
-        "artifact_promotion_performed": False,
-        "can_promote_to_success": False,
-        "can_release_claim": False,
-        "qualification_ceiling": "engineering_validation_only",
-    }
+class _SubmissionMaterialization:
+    """Own one original archive request and its durable publication observation."""
 
-    def result(**values):
+    def __init__(self):
+        self.mode = active_execution_mode() or configured_execution_mode()
+        self.state = {
+            "artifact_read_attempted": False,
+            "object_write_attempted": False,
+            "database_write_attempted": False,
+            "internal_ticket_issue_attempted": False,
+            "materialization_call_attempted": False,
+            "publication_confirmation_attempted": False,
+            "staging_cleanup_call_attempted": False,
+        }
+        self.latest = self.materializer = self.materialization_id = None
+        self.base = {
+            "schema_version": "chem.compute.vasp-submission-materialization.v1",
+            "engine": "vasp",
+            "execution_mode": self.mode.value,
+            "submission_performed": False,
+            "collection_write_attempted": False,
+            "local_file_verified": False,
+            "local_files_materialized": False,
+            "reconciliation_confirmed": False,
+            "staging_cleanup_verified": False,
+            "cleanup_complete": False,
+            "unlink_attempted": False,
+            "unlink_returned": False,
+            "unlink_may_have_occurred": False,
+            "artifact_promotion_performed": False,
+            "can_promote_to_success": False,
+            "can_release_claim": False,
+            "qualification_ceiling": "engineering_validation_only",
+        }
+
+    def result(self, **values):
         return {
-            **base,
-            **state,
-            "side_effects_executed": None if any(state.values()) else False,
+            **self.base,
+            **self.state,
+            "side_effects_executed": None if any(self.state.values()) else False,
             **values,
         }
 
-    try:
-        if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
-            raise ValueError("original materialization requires daily execution mode")
-        request = SubmissionMaterializationRequest.model_validate(arguments)
-        if not request.execute or request.dry_run:
-            return result(status="planned")
-        source = build_vasp_submission_output_source(request.submission)
-        if source.source_sha256 != request.expected_source_sha256:
+    def run(self, arguments):
+        try:
+            if self.mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
+                raise ValueError("original materialization requires daily execution mode")
+            self.request = SubmissionMaterializationRequest.model_validate(arguments)
+            if not self.request.execute or self.request.dry_run:
+                return self.result(status="planned")
+            self.load_source()
+            self.runner = _OriginalRunner(self.source.runner, self.source_guard, self.state)
+            self.store = _ScopedStore(self.checkpoint.request.destination.profile, self.evidence, self.source_guard, self.state)
+            self.materializer = DurableArtifactMaterializer(store=self.journal, state_namespace="vasp_submission")
+            if self.request.operation == "materialize":
+                self.directory = _directory(self.request.destination_directory, self.evidence, self.store_root)
+                self.materialize_request = ArtifactMaterializationRequest(
+                    checkpoint=self.checkpoint,
+                    collection_request=self.collection,
+                    destination_directory=str(self.directory),
+                    max_bytes=self.request.max_bytes,
+                    operator=self.request.operator,
+                    purpose=self.request.purpose,
+                )
+                self.materialization_id = self.materializer.materialization_id_for(self.materialize_request)
+            else:
+                self.materialization_id = self.request.materialization_id
+            self.latest = self.materializer.read(self.materialization_id)
+            if self.latest is not None:
+                inspection = self.inspect_latest()
+                if inspection is not None:
+                    return inspection
+            elif self.request.operation in {"inspect", "reconcile", "cleanup_staging", "inspect_cleanup"}:
+                raise ValueError("original durable materialization missing")
+            return self.publish()
+        except Exception as error:
+            return self.failure(error)
+
+    def load_source(self):
+        self.source = build_vasp_submission_output_source(self.request.submission)
+        if self.source.source_sha256 != self.request.expected_source_sha256:
             raise ValueError("original materialization source digest mismatch")
         if any(
             value is None
-            for value in (source.project_root, source.state_database, source.evidence_root)
+            for value in (self.source.project_root, self.source.state_database, self.source.evidence_root)
         ):
             raise ValueError("original materialization trusted project/database/evidence missing")
-        evidence = source.evidence_root
-        if source.state_database != (
-            source.project_root / ".chem-compute" / "vasp-submission" / "state.sqlite3"
+        self.evidence = self.source.evidence_root
+        if self.source.state_database != (
+            self.source.project_root / ".chem-compute" / "vasp-submission" / "state.sqlite3"
         ):
             raise ValueError("original materialization database is not the fixed source database")
-        collection = _collection(source, request)
-        saved = source.runner.read_artifact_collection(collection)
+        self.collection = _collection(self.source, self.request)
+        self.saved = self.source.runner.read_artifact_collection(self.collection)
         if (
-            saved is None
-            or digest(saved.model_dump(mode="json")) != request.expected_collection_sha256
+            self.saved is None
+            or digest(self.saved.model_dump(mode="json")) != self.request.expected_collection_sha256
         ):
             raise ValueError("original materialization requires the pinned saved collection")
-        artifact = saved.artifact_bundle.artifacts[request.artifact_names.index(request.filename)]
-        if artifact.byte_size > request.max_bytes:
+        self.artifact = self.saved.artifact_bundle.artifacts[self.request.artifact_names.index(self.request.filename)]
+        if self.artifact.byte_size > self.request.max_bytes:
             raise ValueError("original materialization file exceeds caller byte budget")
 
-        journal = SqliteDurableStateStore(database_path=source.state_database, read_only=True)
-        archiver = DurableArtifactArchiver(store=journal, state_namespace="vasp_submission")
-        archive_record = archiver.read(request.archive_id)
-        if archive_record is None:
+        self.journal = SqliteDurableStateStore(database_path=self.source.state_database, read_only=True)
+        self.archiver = DurableArtifactArchiver(store=self.journal, state_namespace="vasp_submission")
+        self.archive_record = self.archiver.read(self.request.archive_id)
+        if self.archive_record is None:
             raise ValueError("original materialization archive missing")
-        checkpoint = _checkpoint(archive_record)
+        self.checkpoint = _checkpoint(self.archive_record)
         if (
-            checkpoint is None
-            or not checkpoint.complete
-            or checkpoint.pending_write is not None
-            or archive_record.payload["active"]
-            or archive_record.payload["source_sha256"] != source.source_sha256
-            or archive_record.payload["collection_sha256"] != request.expected_collection_sha256
-            or digest(checkpoint.model_dump(mode="json"))
-            != request.expected_archive_checkpoint_sha256
-            or checkpoint.request.filename != request.filename
-            or checkpoint.request.collection_request.collection_package
-            != collection.collection_package
-            or checkpoint.request.collection_request.run_handle != collection.run_handle
+            self.checkpoint is None
+            or not self.checkpoint.complete
+            or self.checkpoint.pending_write is not None
+            or self.archive_record.payload["active"]
+            or self.archive_record.payload["source_sha256"] != self.source.source_sha256
+            or self.archive_record.payload["collection_sha256"] != self.request.expected_collection_sha256
+            or digest(self.checkpoint.model_dump(mode="json"))
+            != self.request.expected_archive_checkpoint_sha256
+            or self.checkpoint.request.filename != self.request.filename
+            or self.checkpoint.request.collection_request.collection_package
+            != self.collection.collection_package
+            or self.checkpoint.request.collection_request.run_handle != self.collection.run_handle
         ):
             raise ValueError("original materialization archive source or checkpoint mismatch")
-        _, store_root = archive_destination(checkpoint.request.destination, evidence)
+        _, self.store_root = archive_destination(self.checkpoint.request.destination, self.evidence)
 
-        def source_guard():
-            current_source = build_vasp_submission_output_source(request.submission)
-            if (
-                current_source.source_sha256 != source.source_sha256
-                or current_source.project_root != source.project_root
-                or current_source.state_database != source.state_database
-                or current_source.evidence_root != evidence
-                or current_source.runner.read_artifact_collection(collection) != saved
-                or archiver.read(request.archive_id) != archive_record
-            ):
-                raise ValueError("original materialization source, collection or archive changed")
+    def source_guard(self):
+        current_source = build_vasp_submission_output_source(self.request.submission)
+        if (
+            current_source.source_sha256 != self.source.source_sha256
+            or current_source.project_root != self.source.project_root
+            or current_source.state_database != self.source.state_database
+            or current_source.evidence_root != self.evidence
+            or current_source.runner.read_artifact_collection(self.collection) != self.saved
+            or self.archiver.read(self.request.archive_id) != self.archive_record
+        ):
+            raise ValueError("original materialization source, collection or archive changed")
 
-        runner = _OriginalRunner(source.runner, source_guard, state)
-        store = _ScopedStore(checkpoint.request.destination.profile, evidence, source_guard, state)
-        materializer = DurableArtifactMaterializer(store=journal, state_namespace="vasp_submission")
-        if request.operation == "materialize":
-            directory = _directory(request.destination_directory, evidence, store_root)
-            materialize_request = ArtifactMaterializationRequest(
-                checkpoint=checkpoint,
-                collection_request=collection,
-                destination_directory=str(directory),
-                max_bytes=request.max_bytes,
-                operator=request.operator,
-                purpose=request.purpose,
+    def inspect_latest(self):
+        retained = ArtifactMaterializationRequest.model_validate(self.latest.payload["request"])
+        if (
+            self.latest.payload["source_sha256"] != self.source.source_sha256
+            or self.latest.payload["collection_sha256"] != self.request.expected_collection_sha256
+            or retained.checkpoint != self.checkpoint
+            or retained.collection_request != self.collection
+            or retained.checkpoint.request.filename != self.request.filename
+        ):
+            raise ValueError("original materialization latest source binding mismatch")
+        _directory(retained.destination_directory, self.evidence, self.store_root)
+        if (
+            self.request.operation in {"reconcile", "cleanup_staging", "inspect_cleanup"}
+            and digest(self.latest.model_dump(mode="json")) != self.request.expected_record_sha256
+        ):
+            raise ValueError("original confirmation requires the exact latest record pin")
+        if self.request.operation in {"cleanup_staging", "inspect_cleanup"}:
+            return _staging_cleanup(
+                self.request,
+                source=self.source,
+                collection=self.collection,
+                latest=self.latest,
+                runner=self.runner,
+                store=self.store,
+                source_guard=self.source_guard,
+                state=self.state,
+                evidence=self.evidence,
+                store_root=self.store_root,
+                materializer=self.materializer,
+                result=self.result,
             )
-            materialization_id = materializer.materialization_id_for(materialize_request)
-        else:
-            materialization_id = request.materialization_id
-        latest = materializer.read(materialization_id)
-        if latest is not None:
-            retained = ArtifactMaterializationRequest.model_validate(latest.payload["request"])
-            if (
-                latest.payload["source_sha256"] != source.source_sha256
-                or latest.payload["collection_sha256"] != request.expected_collection_sha256
-                or retained.checkpoint != checkpoint
-                or retained.collection_request != collection
-                or retained.checkpoint.request.filename != request.filename
-            ):
-                raise ValueError("original materialization latest source binding mismatch")
-            _directory(retained.destination_directory, evidence, store_root)
-            if (
-                request.operation in {"reconcile", "cleanup_staging", "inspect_cleanup"}
-                and digest(latest.model_dump(mode="json")) != request.expected_record_sha256
-            ):
-                raise ValueError("original confirmation requires the exact latest record pin")
-            if request.operation in {"cleanup_staging", "inspect_cleanup"}:
-                return _staging_cleanup(
-                    request,
-                    source=source,
-                    collection=collection,
-                    latest=latest,
-                    runner=runner,
-                    store=store,
-                    source_guard=source_guard,
-                    state=state,
-                    evidence=evidence,
-                    store_root=store_root,
-                    materializer=materializer,
-                    result=result,
+        receipt = _receipt(self.latest)
+        complete = receipt is not None and not self.latest.payload["active"]
+        if (
+            self.request.operation == "reconcile"
+            and complete
+            and len(_canonical(self.latest.payload)) > self.request.max_total_record_bytes
+        ):
+            raise ValueError("completed confirmation exceeds caller record budget")
+        if self.request.operation == "inspect" or complete:
+            if complete:
+                read_materialized_artifact(
+                    receipt,
+                    runner=self.runner,
+                    artifact_store=self.store,
+                    collection_request=self.collection,
                 )
-            receipt = _receipt(latest)
-            complete = receipt is not None and not latest.payload["active"]
-            if (
-                request.operation == "reconcile"
-                and complete
-                and len(_canonical(latest.payload)) > request.max_total_record_bytes
-            ):
-                raise ValueError("completed confirmation exceeds caller record budget")
-            if request.operation == "inspect" or complete:
-                if complete:
-                    read_materialized_artifact(
-                        receipt,
-                        runner=runner,
-                        artifact_store=store,
-                        collection_request=collection,
-                    )
-                source_guard()
-                if materializer.read(materialization_id) != latest:
-                    raise ValueError(
-                        "original materialization latest state changed during inspection"
-                    )
-                return result(
-                    status="inspected"
-                    if request.operation == "inspect"
-                    else "reconciled"
-                    if request.operation == "reconcile"
-                    else "materialized",
-                    source_sha256=source.source_sha256,
-                    collection_sha256=request.expected_collection_sha256,
-                    archive_id=request.archive_id,
-                    local_file_verified=complete,
-                    side_effects_executed=False,
-                    reconciliation_confirmed=complete and request.operation == "reconcile",
-                    **_summary(latest),
-                )
-            if request.operation == "reconcile":
-                if not latest.payload["preparation"] or not latest.payload["publication_pending"]:
-                    raise ValueError(
-                        "original confirmation requires the retained pending preparation"
-                    )
-                return _confirm_publication(
-                    request,
-                    source=source,
-                    collection=collection,
-                    latest=latest,
-                    runner=runner,
-                    store=store,
-                    source_guard=source_guard,
-                    state=state,
-                    evidence=evidence,
-                    store_root=store_root,
-                    result=result,
-                )
-            if latest.payload["active"] or latest.payload["publication_pending"]:
+            self.source_guard()
+            if self.materializer.read(self.materialization_id) != self.latest:
                 raise ValueError(
-                    "original materialization unknown state requires explicit reconciliation"
+                    "original materialization latest state changed during inspection"
                 )
-        elif request.operation in {"inspect", "reconcile", "cleanup_staging", "inspect_cleanup"}:
-            raise ValueError("original durable materialization missing")
+            return self.result(
+                status="inspected"
+                if self.request.operation == "inspect"
+                else "reconciled"
+                if self.request.operation == "reconcile"
+                else "materialized",
+                source_sha256=self.source.source_sha256,
+                collection_sha256=self.request.expected_collection_sha256,
+                archive_id=self.request.archive_id,
+                local_file_verified=complete,
+                side_effects_executed=False,
+                reconciliation_confirmed=complete and self.request.operation == "reconcile",
+                **_summary(self.latest),
+            )
+        if self.request.operation == "reconcile":
+            if not self.latest.payload["preparation"] or not self.latest.payload["publication_pending"]:
+                raise ValueError(
+                    "original confirmation requires the retained pending preparation"
+                )
+            return _confirm_publication(
+                self.request,
+                source=self.source,
+                collection=self.collection,
+                latest=self.latest,
+                runner=self.runner,
+                store=self.store,
+                source_guard=self.source_guard,
+                state=self.state,
+                evidence=self.evidence,
+                store_root=self.store_root,
+                result=self.result,
+            )
+        if self.latest.payload["active"] or self.latest.payload["publication_pending"]:
+            raise ValueError(
+                "original materialization unknown state requires explicit reconciliation"
+            )
 
+    def publish(self):
         # Existing filenames are never adopted, including matching bytes or links.
-        if os.path.lexists(directory / request.filename):
+        if os.path.lexists(self.directory / self.request.filename):
             raise ValueError("original materialization target filename already exists")
-        context = {"project_root": str(source.project_root)}
+        context = {"project_root": str(self.source.project_root)}
         if not os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT"):
             raise ValueError("materialization explicit environment evidence root required")
-        with auth.project_authorization_scope(str(source.project_root), read_only=True):
+        with auth.project_authorization_scope(str(self.source.project_root), read_only=True):
             checked = auth.configured_authorization_context(context, create_directories=False)
-        if Path(checked["evidence_root"]) != evidence:
+        if Path(checked["evidence_root"]) != self.evidence:
             raise ValueError("materialization current evidence root differs from original scope")
-        command = artifact_materialization_command(directory, artifact, filename=request.filename)
-        source_guard()
-        with auth.project_authorization_scope(str(source.project_root)):
-            state["internal_ticket_issue_attempted"] = True
+        command = artifact_materialization_command(self.directory, self.artifact, filename=self.request.filename)
+        self.source_guard()
+        with auth.project_authorization_scope(str(self.source.project_root)):
+            self.state["internal_ticket_issue_attempted"] = True
             issued = auth.issue_project_operation_ticket(
-                {**context, "project_lease_path": request.materialization_project_lease_path},
+                {**context, "project_lease_path": self.request.materialization_project_lease_path},
                 action="artifact.materialize",
                 engine="vasp",
                 operation="materialize",
                 target="local",
                 remote_paths=[],
-                expected_artifacts=[request.filename],
+                expected_artifacts=[self.request.filename],
                 command_candidates=[command],
             )
         if issued.get("status") != "authorized" or not issued.get("ticket_path"):
             raise ValueError("current local materialization project authority denied")
 
         def current():
-            with auth.project_authorization_scope(str(source.project_root), read_only=True):
+            with auth.project_authorization_scope(str(self.source.project_root), read_only=True):
                 return current_local_artifact_authority(
                     context,
                     issued["ticket_path"],
                     action="artifact.materialize",
                     operation="materialize",
                     profile_id=ARTIFACT_MATERIALIZATION_PROFILE,
-                    files=[request.filename],
+                    files=[self.request.filename],
                     command=command,
                 )
 
         ticket, budget = current()
-        if artifact.byte_size > budget:
+        if self.artifact.byte_size > budget:
             raise ValueError("original materialization exceeds current storage budget")
 
         def guard():
-            source_guard()
-            _directory(str(directory), evidence, store_root)
+            self.source_guard()
+            _directory(str(self.directory), self.evidence, self.store_root)
             if current()[0] != ticket:
                 raise ValueError("original materialization current local authority changed")
 
-        materialize_request = materialize_request.model_copy(
+        self.materialize_request = self.materialize_request.model_copy(
             update={"authorization_ticket": ticket}
         )
         guard()
-        materializer = DurableArtifactMaterializer(
+        self.materializer = DurableArtifactMaterializer(
             store=_ObservedJournal(
-                SqliteDurableStateStore(database_path=source.state_database, initialize=False),
-                state,
+                SqliteDurableStateStore(database_path=self.source.state_database, initialize=False),
+                self.state,
             ),
             state_namespace="vasp_submission",
         )
-        state["materialization_call_attempted"] = True
-        outcome = materializer.execute(
-            materialize_request,
-            runner=runner,
-            artifact_store=store,
-            source_sha256=source.source_sha256,
-            expected_collection_sha256=request.expected_collection_sha256,
+        self.state["materialization_call_attempted"] = True
+        outcome = self.materializer.execute(
+            self.materialize_request,
+            runner=self.runner,
+            artifact_store=self.store,
+            source_sha256=self.source.source_sha256,
+            expected_collection_sha256=self.request.expected_collection_sha256,
             guard=guard,
         )
-        latest = outcome.record
+        self.latest = outcome.record
         guard()
-        if materializer.read(materialization_id) != latest:
+        if self.materializer.read(self.materialization_id) != self.latest:
             raise ValueError("original materialization latest state changed before return")
-        return result(
+        return self.result(
             status="materialized",
-            source_sha256=source.source_sha256,
-            collection_sha256=request.expected_collection_sha256,
-            archive_id=request.archive_id,
+            source_sha256=self.source.source_sha256,
+            collection_sha256=self.request.expected_collection_sha256,
+            archive_id=self.request.archive_id,
             materialization_ticket_path=issued["ticket_path"],
             local_file_verified=True,
             local_files_materialized=True,
             side_effects_executed=True,
-            **_summary(latest),
+            **_summary(self.latest),
         )
-    except Exception as error:
+
+    def failure(self, error):
         if isinstance(error, DurableArtifactMaterializationError):
-            latest = error.latest_record
+            self.latest = error.latest_record
         failure = {}
-        if materializer is not None and materialization_id is not None:
+        if self.materializer is not None and self.materialization_id is not None:
             try:
-                latest = materializer.read(materialization_id)
+                self.latest = self.materializer.read(self.materialization_id)
             except Exception:
-                latest = None
+                self.latest = None
                 failure["latest_state_read_failed"] = True
-        if latest is not None:
-            failure.update(_summary(latest))
-        return result(
+        if self.latest is not None:
+            failure.update(_summary(self.latest))
+        return self.result(
             status="BLOCK",
             blockers=["original_submission_materialization_unavailable"],
             reason="original output materialization refused or failed",
             exception_type=type(error).__name__,
             **failure,
         )
+
+
+def vasp_submission_materialization(arguments):
+    return _SubmissionMaterialization().run(arguments)
