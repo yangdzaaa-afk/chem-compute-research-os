@@ -34,7 +34,7 @@ from chem_compute_vasp.neb_continuation_submission import (
 from chem_compute_vasp.neb_execution_input_approval import VaspNebExecutionInputApprovalV1
 from chem_compute_vasp.scientific_gates import VaspMethodProfileBinding
 from chem_compute_vasp.submission_service import VaspResolvedSubmission
-from tools.mcp import vasp_submission_factory
+from tools.mcp import vasp_neb_submission_factory, vasp_submission_factory
 
 
 def _ref(ref_id: str, ref_type: str) -> DomainRef:
@@ -362,22 +362,22 @@ def test_factory_prepares_then_issues_from_root_bound_formal_authority(
     monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(approved_root))
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project_root))
     monkeypatch.setattr(
-        vasp_submission_factory,
+        vasp_neb_submission_factory,
         "_load_structure_review_runtime",
         lambda: (SimpleNamespace(), SimpleNamespace()),
     )
     monkeypatch.setattr(
-        vasp_submission_factory,
+        vasp_neb_submission_factory,
         "load_signed_runtime_config",
         lambda *_args: SimpleNamespace(settings=settings),
     )
     monkeypatch.setattr(
-        vasp_submission_factory,
+        vasp_neb_submission_factory,
         "_validate_installed_runtime",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        vasp_submission_factory.structure_review_factory,
+        vasp_neb_submission_factory.structure_review_factory,
         "build_structure_review_store",
         lambda *_args, **_kwargs: store,
     )

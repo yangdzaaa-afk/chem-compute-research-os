@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib
-import sys
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -889,7 +888,6 @@ def test_neb_project_qualification_mcp_projection_uses_task_ref_only(
 ) -> None:
     root = Path(__file__).resolve().parents[3]
     monkeypatch.syspath_prepend(str(root / "tools" / "mcp"))
-    sys.modules.pop("servers.vasp", None)
     mcp_vasp = importlib.import_module("servers.vasp")
     project_root = tmp_path / "calculation-project"
     neb_root = _write_project(project_root)
@@ -901,7 +899,7 @@ def test_neb_project_qualification_mcp_projection_uses_task_ref_only(
     )
     runtime = SimpleNamespace(qualify_neb_project=service.qualify)
     monkeypatch.setattr(
-        mcp_vasp,
+        importlib.import_module("servers.vasp_neb_observation"),
         "_neb_project_qualification_runtime_factory",
         lambda resolved_root: (
             runtime
