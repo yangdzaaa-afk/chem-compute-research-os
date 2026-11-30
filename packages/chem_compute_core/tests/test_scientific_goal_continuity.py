@@ -6,7 +6,9 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 
+import anyio
 import pytest
 from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_ops.research_plan_store import (
@@ -480,11 +482,22 @@ def test_replanning_scope_keeps_objective_and_plan_lineage(tmp_path):
 
 
 def test_compact_retains_captured_goal_before_any_task(project):
-    from project_background import sdk_monitor_thread_binding
-
     server, args, _ = project
-    with sdk_monitor_thread_binding("goal-only.session"):
-        first = capture(args["project_root"])
+    app = SimpleNamespace(request_context=SimpleNamespace(meta={"threadId": "goal-only.session"}))
+    first = anyio.run(
+        load_mcp_module("mcp_sdk_requests")._handle_sdk_call_tool,
+        app,
+        "compute",
+        server.build_tools("compute"),
+        "chem_compute_research_orchestrate",
+        {
+            "project_root": args["project_root"],
+            "research_question": GOAL_A,
+            "available_resources": {"project_root": args["project_root"]},
+            "scope_manifest": manifest_a(),
+            "execute": False,
+        },
+    ).structuredContent
     tool = server.build_tools("compute")["chem_compute_project_tasks"]
     response = tool.handler(
         {"project_root": args["project_root"], "view": "compact", "session_id": "goal-only.session"}

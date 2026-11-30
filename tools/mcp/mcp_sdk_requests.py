@@ -102,7 +102,7 @@ def _sdk_request_thread_binding(
     """Resolve a wakeup target from this request, never from shared process state."""
     if (
         canonical_tool not in _REQUEST_CONTEXT_BINDING_TOOLS | _DIRECT_SLURM_SUBMIT_TOOLS
-        and canonical_tool != "chem_compute_project_prepare"
+        and canonical_tool not in {"chem_compute_project_prepare", "chem_compute_research_orchestrate"}
     ):
         return None, None
     identifiers = _request_context_thread_identifiers(app)
