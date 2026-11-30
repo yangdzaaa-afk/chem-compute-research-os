@@ -4,7 +4,7 @@ Public exports retain their original import path and refer to the defining objec
 Private implementation details are tested through their own dependency ports.
 """
 # These imports preserve explicit public Python compatibility paths.
-# ruff: noqa: F401
+# ruff: noqa: F401, I001
 from __future__ import annotations
 
 import argparse
@@ -14,7 +14,12 @@ from pathlib import Path
 
 import anyio
 from chem_mcp_shared import (
+    REMOTE_PROJECT_ROOT,
     ToolSpec,
+)
+from mcp_gaussian_staging import (
+    _build_gaussian_stage_directory_command,
+    _parse_gaussian_stage_readback,
 )
 from execution_authority import (
     configure_decision_authority_resolver,

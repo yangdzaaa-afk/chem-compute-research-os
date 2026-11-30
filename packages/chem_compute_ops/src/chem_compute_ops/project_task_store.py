@@ -826,8 +826,32 @@ def latest_task(arguments: JsonDict) -> JsonDict | None:
             filename = f"{timestamp:020d}-{event_id}.json"
             path = directory / filename
             if not path.exists() and not path.is_symlink():
-                raise ValueError("task_authority_event_missing")
-            record = _read_task_record(path, project, expected_sha256=digest or None)
+                # Older compact authority rows did not always retain the
+                # external event file.  The durable authority history is the
+                # existing migration source for those rows; reconstructing it
+                # here keeps a status correction or SSH receipt attachable
+                # without creating a second record store.
+                reconstructed: JsonDict = {}
+                for history in _task_authority_store(arguments, read_only=True).read_history(
+                    _task_authority_key(arguments)
+                ):
+                    historical = history.payload
+                    if isinstance(historical.get("record"), dict):
+                        reconstructed = deepcopy(historical["record"])
+                    elif historical.get("version") == EVENT_SCHEMA and isinstance(
+                        historical.get("changes"), list
+                    ):
+                        reconstructed = apply_record_changes(
+                            reconstructed, historical["changes"]
+                        )
+                    if reconstructed.get("event_id") == event_id:
+                        break
+                if reconstructed.get("event_id") == event_id:
+                    record = _task_record_for_project(reconstructed, project)
+                else:
+                    raise ValueError("task_authority_event_missing")
+            else:
+                record = _read_task_record(path, project, expected_sha256=digest or None)
         if not digest and record.get("authority_schema"):
             raise ValueError("task_authority_event_integrity")
         if (

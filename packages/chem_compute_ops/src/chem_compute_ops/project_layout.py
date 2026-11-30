@@ -335,7 +335,31 @@ def bind_project_paths(arguments, *, action, record=None, persist=True, read_aut
     if args.get("workdir") and args.get("local_bundle_dir") and args["workdir"] != args["local_bundle_dir"]:
         raise ValueError("one_run_directory_required")
     if args.get("remote_root") and args.get("remote_workdir") and args.get("backend") != "local":
-        run_path(args["remote_root"], args["remote_workdir"], remote=True)
+        try:
+            run_path(args["remote_root"], args["remote_workdir"], remote=True)
+        except ValueError as exc:
+            # SSH fallback and older project records may legitimately point at
+            # a deeper or differently named directory.  Keep the strict
+            # shallow layout for new allocations, but allow an explicitly
+            # selected historical path when it remains below this call's
+            # remote root.  Root containment is the safety boundary; the
+            # remote workdir itself is never accepted outside that boundary.
+            from chem_compute_core.runtime_support import remote_read_path_blocker
+
+            if str(exc) == "layout_path_outside_project":
+                blocker = remote_read_path_blocker(
+                    str(args["remote_workdir"]), remote_root=str(args["remote_root"])
+                )
+                if blocker:
+                    raise ValueError(blocker) from exc
+            if str(exc) not in {
+                "layout_directory_depth_exceeded",
+                "layout_directory_role_invalid",
+                "readable_sibling_run_name_required",
+            } or remote_read_path_blocker(
+                str(args["remote_workdir"]), remote_root=str(args["remote_root"])
+            ):
+                raise
     revise_remote = bool(
         action == "prepare" and args.get("input_revision_reason") and existing
         and not existing.get("job_ids") and not existing.get("submission_uncertain")
@@ -350,7 +374,25 @@ def bind_project_paths(arguments, *, action, record=None, persist=True, read_aut
             args[key] = binding["local"]
     if args.get("remote_root") and args.get("backend") != "local":
         if args.get("remote_workdir"):
-            run_path(args["remote_root"], args["remote_workdir"], remote=True)
+            try:
+                run_path(args["remote_root"], args["remote_workdir"], remote=True)
+            except ValueError as exc:
+                from chem_compute_core.runtime_support import remote_read_path_blocker
+
+                if str(exc) == "layout_path_outside_project":
+                    blocker = remote_read_path_blocker(
+                        str(args["remote_workdir"]), remote_root=str(args["remote_root"])
+                    )
+                    if blocker:
+                        raise ValueError(blocker) from exc
+                if str(exc) not in {
+                    "layout_directory_depth_exceeded",
+                    "layout_directory_role_invalid",
+                    "readable_sibling_run_name_required",
+                } or remote_read_path_blocker(
+                    str(args["remote_workdir"]), remote_root=str(args["remote_root"])
+                ):
+                    raise
         elif binding.get("remote_name"):
             args["remote_workdir"] = str(PurePosixPath(args["remote_root"]) / "calculations" / binding["remote_name"])
         else:

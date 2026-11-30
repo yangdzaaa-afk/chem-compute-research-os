@@ -170,6 +170,74 @@ def test_compute_router_forwards_ssh_fallback_record_and_accepts_dry_run_receipt
     assert captured[0]["arguments"]["dry_run"] is True
 
 
+def test_compute_router_attaches_a_running_ssh_submit_receipt_to_task(
+    monkeypatch, tmp_path: Path
+) -> None:
+    module = load_mcp_module("mcp_lifecycle_record")
+    lease_path = tmp_path / "lease.json"
+    lease_path.write_text("{}", encoding="utf-8")
+    task_record = {
+        "task_id": "task-1",
+        "project_root": str(tmp_path),
+        "event_id": "a" * 32,
+        "job_ids": [],
+        "status": "prepared",
+        "qualification_ceiling": "not_qualified",
+    }
+    binding = {
+        "input_hashes": {"POSCAR": "b" * 64},
+        "scheduler_terminal_confirmed": False,
+        "job_identity": {"job_id": "12345", "owner": "runner"},
+    }
+    monkeypatch.setattr(module, "_ssh_fallback_task_binding", lambda *_args: (task_record, binding))
+    monkeypatch.setattr(
+        module,
+        "lifecycle_delegate_tool",
+        lambda **_kwargs: {
+            "call_status": "ok",
+            "result": {
+                "status": "ok",
+                "record_path": str(tmp_path / "record.jsonl"),
+                "record": {"recorded_at": "2026-12-01T00:00:00+00:00"},
+            },
+        },
+    )
+    monkeypatch.setattr(module, "latest_task", lambda _args: task_record)
+    monkeypatch.setattr(
+        load_mcp_module("project_tasks"),
+        "save_task_event",
+        lambda *_args, **_kwargs: "chem-task://task-1/event",
+    )
+
+    result = module.chem_compute_real_run_record(
+        {
+            "engine": "vasp",
+            "project_root": str(tmp_path),
+            "task_id": "task-1",
+            "project_lease_path": str(lease_path),
+            "run_id": "ssh-running-receipt",
+            "command": "ssh yzw-cluster sbatch vasp.slurm",
+            "command_sha256": hashlib.sha256(b"ssh yzw-cluster sbatch vasp.slurm").hexdigest(),
+            "status": "submitted",
+            "target": "yzw-cluster",
+            "execution_source": "ssh_fallback",
+            "remote_workdir": "/scratch/project/task-1",
+            "resources": {"nodes": 1},
+            "dry_run": False,
+            "job_id": "12345",
+            "return_code": 0,
+            "job_receipt": {
+                "status": "running",
+                "return_code": 0,
+                "job_id": "12345",
+            },
+            "execute": True,
+        }
+    )
+    assert result["status"] == "ok", result
+    assert result["task_record_attached"] is True
+
+
 def test_compute_router_real_run_record_requires_job_artifact_and_outcome_before_write(
     tmp_path: Path,
 ) -> None:

@@ -104,6 +104,31 @@ def test_run_revision_keeps_submitted_uncertain_and_unexplained_paths_bound(proj
     assert allocate_run(args)["remote_workdir"] == original["remote_workdir"]
 
 
+def test_historical_remote_directory_below_explicit_root_is_compatible_but_escape_is_blocked(project):
+    _, arguments, _ = project
+    from project_layout import bind_project_paths
+
+    historical = arguments["remote_root"] + "/site/Cu/continuation-2026-11-30"
+    bound = bind_project_paths(
+        {
+            **clean_arguments(arguments),
+            "task_id": "historical-layout-task",
+            "display_name": "Cu111_历史续算",
+            "remote_workdir": historical,
+        },
+        action="prepare",
+    )
+    assert bound["remote_workdir"] == historical
+    with pytest.raises(ValueError, match="remote_path_outside_configured_root"):
+        bind_project_paths(
+            {
+                **clean_arguments(arguments),
+                "task_id": "historical-layout-escape",
+                "display_name": "Cu111_越界续算",
+                "remote_workdir": "/scratch/other-project/site/Cu/run",
+            },
+            action="prepare",
+        )
 def test_parallel_allocations_and_retries_survive_restart(project):
     _, arguments, _ = project
     from project_layout import allocate_run, ensure_project

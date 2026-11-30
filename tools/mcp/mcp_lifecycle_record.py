@@ -224,11 +224,30 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     task_binding = None
     if arguments.get("task_id"):
         try:
-            if (
-                not fallback
-                or target_args.get("dry_run") is not False
-                or target_args.get("status") != "completed"
-            ):
+            receipt = target_args.get("job_receipt") or {}
+            receipt_status = str(receipt.get("status") or "").strip().lower()
+            receipt_return_code = receipt.get("return_code", target_args.get("return_code"))
+            receipt_job_ids = [
+                str(value) for value in receipt.get("job_ids") or []
+                if value is not None
+            ]
+            if receipt.get("job_id") is not None:
+                receipt_job_ids.append(str(receipt["job_id"]))
+            receipt_job_ids.extend(
+                str(value) for value in target_args.get("job_ids") or []
+                if value is not None
+            )
+            if target_args.get("job_id") is not None:
+                receipt_job_ids.append(str(target_args["job_id"]))
+            successful_submit_receipt = (
+                fallback
+                and target_args.get("dry_run") is False
+                and type(receipt_return_code) is int
+                and receipt_return_code == 0
+                and bool(receipt_job_ids)
+                and receipt_status not in {"", "failed", "error", "blocked", "denied", "cancelled"}
+            )
+            if not successful_submit_receipt:
                 raise ValueError("ssh_fallback_successful_submit_receipt_required")
             task_record, task_binding = _ssh_fallback_task_binding(
                 {**arguments, "engine": engine}, job_ids

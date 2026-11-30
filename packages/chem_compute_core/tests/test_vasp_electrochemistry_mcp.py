@@ -22,6 +22,15 @@ PREFIX = "vasp_electrochemistry_"
 OPERATIONS = ("source_context", "bind_state", "restore_state", "derive_label")
 
 
+def test_fixed_charge_work_function_series_keeps_modeling_export_compatible():
+    from chem_compute_vasp.modeling import fixed_charge_work_function_series
+    from chem_compute_vasp.modeling.electrochemistry import (
+        fixed_charge_work_function_series as implementation,
+    )
+
+    assert fixed_charge_work_function_series is implementation
+
+
 def _call(project, operation, payload, mode="assist"):
     return load_chem_mcp_server().chem_compute_call_tool(
         {

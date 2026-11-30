@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 from chem_compute_core.execution_mode import active_execution_mode, configured_execution_mode
-from chem_mcp_shared import JsonDict
+from chem_mcp_shared import JsonDict, remote_project_root_for_target
 from mcp_operation_values import optional_string as optional_string
 from mcp_profiles import PROJECT_FACADE_CONTRACT_VERSION as PROJECT_FACADE_CONTRACT_VERSION
 from servers.authorization import (
@@ -493,6 +493,14 @@ def _project_facade_compose_arguments(
     composed["backend"] = backend
     composed["task_id"] = task_id
     composed["logical_task_id"] = optional_string(normalized.get("logical_task_id")) or task_id
+    if backend != "local" and not optional_string(composed.get("remote_root")):
+        configured_root, _root_error = remote_project_root_for_target(
+            optional_string(composed.get("target")),
+        )
+        if configured_root:
+            # Keep a caller-supplied root authoritative.  This fallback only
+            # fills the per-call context when a target mapping supplies one.
+            composed["remote_root"] = configured_root
     if nested_key:
         nested_values = _project_facade_nested_arguments(
             normalized,

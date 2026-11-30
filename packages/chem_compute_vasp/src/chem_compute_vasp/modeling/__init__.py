@@ -35,6 +35,7 @@ from chem_compute_vasp.modeling.electrochemistry import (
     ElectrochemicalReactionRequest,
     QualifiedEnergyState,
     derive_electrochemical_reaction_label,
+    fixed_charge_work_function_series,
 )
 from chem_compute_vasp.modeling.formation_energy import (
     DefectFormationEnergyRequest,
@@ -192,6 +193,7 @@ __all__ = [
     "enumerate_adsorption_sites",
     "enumerate_defect_candidates",
     "enumerate_slab_candidates",
+    "fixed_charge_work_function_series",
     "generate_crystal_candidates",
     "interpolate_neb_candidates",
     "issue_adsorbate_candidate_manifest",

@@ -29,7 +29,20 @@ from project_monitor_values import RECOVERY_ACTIVE_STATES, _json_bytes, _recover
 
 
 def _update_monitor(directory: Path, arguments: JsonDict) -> JsonDict:
-    allowed = {*NOTIFICATION_FIELDS, "wake_on", "poll_seconds", "scientific_profile", "stall_after", "walltime_minimum_loops"}
+    allowed = {
+        *NOTIFICATION_FIELDS,
+        "wake_on",
+        "poll_seconds",
+        "scientific_profile",
+        "stall_after",
+        "walltime_minimum_loops",
+        # Job membership can be reconciled in place.  The monitor identity,
+        # thread binding and deadline stay attached to this worker.
+        "job_ids",
+        "workdirs",
+        "queue_workdir_prefix",
+        "remote_root",
+    }
     unexpected = set(arguments) - allowed - {"action", "monitor_id", "project_root", "evidence_root"}
     if unexpected:
         raise ValueError("monitor_update_immutable_fields:" + ",".join(sorted(unexpected)))
@@ -40,6 +53,10 @@ def _update_monitor(directory: Path, arguments: JsonDict) -> JsonDict:
                     "reason": "正在运行的旧版进程不支持热更新; 保留其控制与读取, 升级工作进程后可使用同一监视器 ID。"}
         changes = {key: value for key, value in arguments.items() if key in allowed}
         merged = {**state["settings"], **changes}
+        for field in ("job_ids", "workdirs"):
+            values = merged.get(field)
+            if isinstance(values, list):
+                merged[field] = list(dict.fromkeys(str(value).strip() for value in values))
         # Re-select profile defaults only when policy selection changes, never replay old events.
         if {"notification_profile", "monitoring_intent"} & changes.keys() and "wake_on" not in changes:
             merged.pop("wake_on", None)
@@ -58,7 +75,23 @@ def _update_monitor(directory: Path, arguments: JsonDict) -> JsonDict:
         _atomic_json(directory / "settings.json", {
             "revision": revision, "settings": settings, "updated_at": _utc_now(),
         })
+        # Preserve observations for jobs that remain watched, while dropping
+        # stale terminal entries so newly attached jobs must be observed from
+        # the current scheduler snapshot.
+        requested = set(settings.get("job_ids") or [])
+        terminal_jobs = state.get("terminal_jobs")
+        if isinstance(terminal_jobs, dict):
+            state["terminal_jobs"] = {
+                str(job_id): value
+                for job_id, value in terminal_jobs.items()
+                if str(job_id) in requested
+            }
+        state["settings"] = settings
+        state["settings_revision"] = revision
+        state["updated_at"] = _utc_now()
+        _atomic_json(directory / "state.json", state)
         _reload_monitor_settings(directory, state)
+        _append_registry_event(directory, action="updated")
         return {
             "status": "updated", "monitor_id": state["monitor_id"], "settings_revision": revision,
             "deadline": datetime.fromtimestamp(state["deadline"], UTC).isoformat(),

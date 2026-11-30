@@ -240,6 +240,35 @@ def test_update_keeps_identity_deadline_snapshot_and_delivery_state(monitor_cont
     assert [path.name for path in evidence.joinpath("background-monitors").iterdir() if path.is_dir()] == [started["monitor_id"]]
 
 
+def test_update_reconciles_job_membership_in_place_and_keeps_binding(monitor_context, monkeypatch):
+    project, evidence = monitor_context
+    monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _: 99999)
+    monkeypatch.setattr(__import__('project_monitor_registration'), "_spawn_worker", lambda _: 99999)
+    started = background.background_monitor_control(start_arguments(project))
+    directory = evidence / "background-monitors" / started["monitor_id"]
+    original = background._read_state(directory)
+    original["terminal_jobs"] = {"41544": "COMPLETED"}
+    background._atomic_json(directory / "state.json", original)
+
+    result = background.background_monitor_control({
+        "action": "update",
+        "project_root": str(project),
+        "monitor_id": started["monitor_id"],
+        "job_ids": ["41544", "41545", "41545"],
+        "workdirs": ["/home/gengzi/yzw/zzh/relax", "/home/gengzi/yzw/zzh/relax-2"],
+    })
+    updated = background._read_state(directory)
+    assert result["status"] == "updated"
+    assert updated["monitor_id"] == original["monitor_id"]
+    assert updated["deadline"] == original["deadline"]
+    assert updated["settings"]["job_ids"] == ["41544", "41545"]
+    assert updated["settings"]["workdirs"] == [
+        "/home/gengzi/yzw/zzh/relax", "/home/gengzi/yzw/zzh/relax-2"
+    ]
+    assert updated["terminal_jobs"] == {"41544": "COMPLETED"}
+    assert [path.name for path in evidence.joinpath("background-monitors").iterdir() if path.is_dir()] == [started["monitor_id"]]
+
+
 def test_mode_update_does_not_extend_deadline(monitor_context, monkeypatch):
     project, evidence = monitor_context
     monkeypatch.setattr(__import__('project_monitor_control'), "_spawn_worker", lambda _: 99999)
