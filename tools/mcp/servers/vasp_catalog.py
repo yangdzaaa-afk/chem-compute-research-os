@@ -101,6 +101,18 @@ def vasp_neb_parser_schema_properties(_handlers: dict[str, Any]) -> JsonDict:
 
 def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
     return [
+        *specialized_tools(_handlers),
+        *readiness_and_summary_tools(_handlers),
+        *neb_tools(_handlers),
+        *family_gate_tools(_handlers),
+        *output_tools(_handlers),
+        *settings_and_input_tools(_handlers),
+        *execution_tools(_handlers),
+    ]
+
+
+def specialized_tools(_handlers) -> list[ToolSpec]:
+    return [
         *vasp_daily_publication_tools(),
         *vasp_electrochemistry_tools(),
         *vasp_modeling_tools(),
@@ -117,6 +129,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
         ),
         *vasp_submission_archive_tools(),
         *vasp_submission_materialization_tools(),
+    ]
+
+
+def readiness_and_summary_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="vasp_profile",
             description="Return audited VASP, parser, and helper-tool availability.",
@@ -283,6 +300,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers["vasp_task_family_check"],
         ),
+    ]
+
+
+def neb_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="vasp_neb_input_consistency_gate",
             description="Check NEB endpoint POSCAR consistency and key INCAR/IMAGES settings before VASP NEB submit.",
@@ -478,6 +500,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers["vasp_neb_qualify_project"],
         ),
+    ]
+
+
+def family_gate_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="vasp_dos_band_check",
             description="Check DOS/band prerequisites and output artifacts such as DOSCAR, EIGENVAL, PROCAR, and vasprun.xml.",
@@ -687,6 +714,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
                 Path(str(arguments["workdir"])).resolve(), "restart", "acceptance"
             ),
         ),
+    ]
+
+
+def output_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="vasp_parse_neb",
             description="Parse bounded local or remote NEB image observations; barrier, MEP, TS, and scientific success are not qualified.",
@@ -817,6 +849,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
                 Path(str(arguments["workdir"])).resolve()
             ),
         ),
+    ]
+
+
+def settings_and_input_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="vasp_validate_incar_profile",
             description="Validate INCAR settings against method profiles: static, relax, slab, adsorption, neb, dos, band, aimd, soc, or hse.",
@@ -1141,6 +1178,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers["vasp_acceptance_by_family"],
         ),
+    ]
+
+
+def execution_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="vasp_real_adsorption_qualify",
             description=(

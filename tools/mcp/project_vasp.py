@@ -15,7 +15,9 @@ from chem_compute_vasp.incar_annotations import (
     render_annotated_incar,
 )
 from chem_mcp_shared import ToolSpec, object_schema, quote_linux
+from project_host import project_task_call
 from project_remote_inputs import mutation, scoped_paths
+from project_tasks import hydrate_task, latest_task, save_task_event, task_directory
 from servers.authorization import (
     assert_no_reparse_path,
     configured_authorization_context,
@@ -596,21 +598,23 @@ def verify_project_scheduler_job(
     }
 
 
-def project_vasp_tools(executor, *, facade=None):
-    from project_host import project_task_call
-    from project_tasks import hydrate_task, latest_task, save_task_event, task_directory
+def guarded(handler):
+    @wraps(handler)
+    def call(arguments):
+        try:
+            return handler(arguments)
+        except (ValueError, OSError, KeyError, ImportError) as exc:
+            return {"status": "blocked", "blockers": [str(exc)]}
 
-    def guarded(handler):
-        @wraps(handler)
-        def call(arguments):
-            try:
-                return handler(arguments)
-            except (ValueError, OSError, KeyError, ImportError) as exc:
-                return {"status": "blocked", "blockers": [str(exc)]}
+    return call
 
-        return call
 
-    def adopt(arguments):
+class _ProjectVaspActions:
+    def __init__(self, executor, *, facade=None):
+        self.executor = executor
+        self.facade = facade
+
+    def adopt(self, arguments):
         engine = arguments.get("engine") or "vasp"
         if engine not in {"vasp", "gaussian", "md", "ml"}:
             raise ValueError("unsupported_engine")
@@ -619,7 +623,7 @@ def project_vasp_tools(executor, *, facade=None):
             raise ValueError("task_record_already_exists")
         result = verify_project_scheduler_job(
             arguments,
-            executor,
+            self.executor,
             project=project,
             scheduler_workdir=arguments.get("scheduler_workdir"),
         )
@@ -640,7 +644,7 @@ def project_vasp_tools(executor, *, facade=None):
         )
         return result
 
-    def route(arguments):
+    def route(self, arguments):
         return {
             "status": "ok",
             "execution_mode": "assist",
@@ -665,10 +669,9 @@ def project_vasp_tools(executor, *, facade=None):
             "array_policy": "Independent task directories via project_batch; aggregate node budget applies across sessions.",
         }
 
-    @guarded
-    def assess(arguments):
+    def assess(self, arguments):
         values, record = hydrate_task(arguments)
-        result, _, _, binding, _ = assess_source(values, record)
+        result, _, _, binding, _ = self.assess_source(values, record)
         result["scientific_qualification_passed"] = (
             binding is not None and result.get("status") == "accepted"
         )
@@ -677,9 +680,7 @@ def project_vasp_tools(executor, *, facade=None):
             result["_retained_vasp_collection_pin"] = binding
         return result
 
-    tracked_assess = project_task_call(assess, action_name="assess")
-
-    def assess_source(values, record, *, required_inputs=("INCAR", "POSCAR")):
+    def assess_source(self, values, record, *, required_inputs=("INCAR", "POSCAR")):
         from chem_compute_vasp.daily_science import assess_directory
         from chem_compute_vasp.model_identity import (
             MODEL_REQUIRED_INPUT_NAMES,
@@ -759,7 +760,7 @@ def project_vasp_tools(executor, *, facade=None):
         result["stage"] = stage
         return result, directory, input_directory, binding, stage
 
-    def advance(arguments):
+    def advance(self, arguments):
         from chem_compute_core.file_output import write_new_bytes
         from chem_compute_vasp.daily_science import incar_values, render_incar_stage
         from vasp_science_source import original_input_digest, revalidate_science_source
@@ -767,7 +768,7 @@ def project_vasp_tools(executor, *, facade=None):
         values, record = hydrate_task(arguments)
         if not record:
             raise ValueError("task_record_missing")
-        assessment, source, input_directory, binding, previous_stage = assess_source(
+        assessment, source, input_directory, binding, previous_stage = self.assess_source(
             values, record, required_inputs=("INCAR", "POSCAR", "KPOINTS")
         )
         next_stage = {"relax": "static", "static": "frequency"}.get(previous_stage)
@@ -962,14 +963,14 @@ def project_vasp_tools(executor, *, facade=None):
             "submission_performed": False,
         }
         if values.get("submit_next") is True:
-            if not facade:
+            if not self.facade:
                 raise ValueError("project_facade_not_available")
-            preparation = facade["prepare"](next_values)
+            preparation = self.facade["prepare"](next_values)
             result["preparation"] = preparation
             if preparation.get("status", "").lower() in {"blocked", "block", "failed", "error"}:
                 result["status"] = "blocked"
                 return result
-            submission = facade["submit"](next_values)
+            submission = self.facade["submit"](next_values)
             result.update(
                 status=submission.get("status"),
                 submission=submission,
@@ -977,13 +978,13 @@ def project_vasp_tools(executor, *, facade=None):
             )
         return result
 
-    def batch(arguments):
+    def batch(self, arguments):
         if arguments.get("submission_mode") == "array":
             from project_array import submit_project_array
 
-            return submit_project_array(arguments, executor, facade)
+            return submit_project_array(arguments, self.executor, self.facade)
         tasks = arguments.get("tasks") or []
-        if not facade or not 1 <= len(tasks) <= 100:
+        if not self.facade or not 1 <= len(tasks) <= 100:
             raise ValueError("bounded_task_batch_required")
         ids, paths = set(), set()
         for task in tasks:
@@ -1005,12 +1006,12 @@ def project_vasp_tools(executor, *, facade=None):
                 "engine": "vasp",
             }
             values.pop("tasks", None)
-            preparation = facade["prepare"](values)
+            preparation = self.facade["prepare"](values)
             outcome = {"task_id": task["task_id"], "preparation": preparation}
             outcomes.append(outcome)
             if preparation.get("status", "").lower() in {"blocked", "block", "failed", "error"}:
                 break
-            outcome["submission"] = facade["submit"](values)
+            outcome["submission"] = self.facade["submit"](values)
             if outcome["submission"].get("status", "").lower() in {
                 "blocked",
                 "block",
@@ -1031,7 +1032,7 @@ def project_vasp_tools(executor, *, facade=None):
             "batch_is_native_slurm_array": False,
         }
 
-    def free_energy(arguments):
+    def free_energy(self, arguments):
         from chem_compute_vasp.daily_science import free_energy_components
 
         return free_energy_components(
@@ -1041,11 +1042,19 @@ def project_vasp_tools(executor, *, facade=None):
             temperature_k=float(arguments["temperature_k"]),
         )
 
-    def workflow(arguments):
+    def workflow(self, arguments):
         from project_worker import workflow_control
 
         return workflow_control(arguments)
 
+
+def project_vasp_tools(executor, *, facade=None):
+    actions = _ProjectVaspActions(executor, facade=facade)
+    return _project_vasp_action_tools(actions)
+
+
+def _project_vasp_action_tools(actions):
+    tracked_assess = project_task_call(guarded(actions.assess), action_name="assess")
     common = {
         key: {"type": "string"}
         for key in (
@@ -1096,13 +1105,13 @@ def project_vasp_tools(executor, *, facade=None):
                 },
                 required=["workflow_id"],
             ),
-            guarded(workflow),
+            guarded(actions.workflow),
         ),
         ToolSpec(
             "chem_compute_project_route",
             "Shortest daily calculation route and reusable project context.",
             object_schema({}),
-            guarded(route),
+            guarded(actions.route),
         ),
         ToolSpec(
             "chem_compute_project_adopt",
@@ -1114,7 +1123,7 @@ def project_vasp_tools(executor, *, facade=None):
                 },
                 required=["task_id", "job_id", "target", "remote_root", "remote_workdir"],
             ),
-            guarded(adopt),
+            guarded(actions.adopt),
         ),
         ToolSpec(
             "chem_compute_project_vasp_assess",
@@ -1150,7 +1159,7 @@ def project_vasp_tools(executor, *, facade=None):
                 },
                 required=["task_id", "new_task_id"],
             ),
-            guarded(advance),
+            guarded(actions.advance),
         ),
         ToolSpec(
             "chem_compute_project_batch",
@@ -1170,7 +1179,7 @@ def project_vasp_tools(executor, *, facade=None):
                 },
                 required=["tasks"],
             ),
-            guarded(batch),
+            guarded(actions.batch),
         ),
         ToolSpec(
             "chem_compute_project_free_energy",
@@ -1184,6 +1193,6 @@ def project_vasp_tools(executor, *, facade=None):
                 },
                 required=["states", "reference_stoichiometry", "method_profile", "temperature_k"],
             ),
-            guarded(free_energy),
+            guarded(actions.free_energy),
         ),
     ]

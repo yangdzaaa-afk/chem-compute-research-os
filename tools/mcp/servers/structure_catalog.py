@@ -49,6 +49,14 @@ def _structure_review_request_input_schema(_handlers: dict[str, Any]) -> JsonDic
 
 def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
     return [
+        *source_tools(_handlers),
+        *geometry_tools(_handlers),
+        *molecule_tools(_handlers),
+    ]
+
+
+def source_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="structure_profile",
             description="Return available structure preparation commands and Python libraries.",
@@ -214,6 +222,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers["structure_review_finalize_vasp"],
         ),
+    ]
+
+
+def geometry_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="structure_convert_with_ase",
             description="Convert structures, select one frame, or concatenate trajectories using ASE.",
@@ -542,6 +555,11 @@ def tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers["structure_scientific_preflight_by_task_family"],
         ),
+    ]
+
+
+def molecule_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="structure_from_smiles",
             description="Build an initial molecule from SMILES with RDKit. Writes XYZ/MOL/SDF; embed_3d=false produces a 2D layout, not an optimized 3D geometry.",

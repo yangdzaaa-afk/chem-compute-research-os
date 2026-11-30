@@ -150,6 +150,18 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
     source_attestation_schema = remote_collection_source_attestation_schema()
     source_attestation_definitions = source_attestation_schema.pop("$defs", {})
     return [
+        *router_discovery_tools(_handlers),
+        *project_prepare_tools(_handlers, StructureScreeningWorkflowRequest),
+        *project_action_tools(_handlers, native_output_definitions, native_output_schema, project_source_attestation_definitions, project_source_attestation_schema),
+        *real_run_tools(_handlers, native_output_definitions, native_output_schema, source_attestation_definitions, source_attestation_schema),
+        *campaign_tools(_handlers),
+        *research_tools(_handlers),
+        *advice_tools(_handlers),
+    ]
+
+
+def router_discovery_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="chem_compute_list_servers",
             description=(
@@ -329,6 +341,11 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             },
         ),
         *background_monitor_tools(),
+    ]
+
+
+def project_prepare_tools(_handlers, StructureScreeningWorkflowRequest) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="chem_compute_project_prepare",
             description=(
@@ -457,6 +474,11 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
                 "openWorldHint": False,
             },
         ),
+    ]
+
+
+def project_action_tools(_handlers, native_output_definitions, native_output_schema, project_source_attestation_definitions, project_source_attestation_schema) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="chem_compute_project_status",
             description=(
@@ -779,6 +801,11 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
                 "openWorldHint": True,
             },
         ),
+    ]
+
+
+def real_run_tools(_handlers, native_output_definitions, native_output_schema, source_attestation_definitions, source_attestation_schema) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="chem_compute_real_run_plan",
             description=(
@@ -1130,6 +1157,11 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers['chem_compute_real_run_cancel'],
         ),
+    ]
+
+
+def campaign_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="chem_compute_campaign_validate_ledger",
             description="Validate an engine-neutral campaign task ledger and classify ready/blocked tasks.",
@@ -1242,6 +1274,11 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers['chem_compute_campaign_plan_candidate_structures'],
         ),
+    ]
+
+
+def research_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="chem_compute_research_list_plans",
             description=(
@@ -1429,6 +1466,11 @@ def compute_router_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
                 "openWorldHint": False,
             },
         ),
+    ]
+
+
+def advice_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="chem_compute_text_input_hygiene",
             description=(

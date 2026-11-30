@@ -13,6 +13,16 @@ from servers.remote_monitor_snapshot import MONITOR_MAX_JOB_IDS, MONITOR_MAX_WOR
 
 def remote_cluster_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
     specs = [
+        *cluster_and_command_tools(_handlers),
+        *scheduler_observation_tools(_handlers),
+        *gaussian_execution_tools(_handlers),
+        *engine_collection_tools(_handlers),
+    ]
+    return _handlers['remote_cluster_backend_contract'](specs)
+
+
+def cluster_and_command_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="remote_jobsub",
             description="Use the cluster's live jobsub command for its full software/version catalog, help, native menu batch answers, script preview, generation, and Slurm submission. Software and variant IDs are discovered at runtime. generate and submit reuse project authorization and preserve the generated .slurm, do.pbs and jobsub.log. submit requires input_hashes and returns the Slurm job ID.",
@@ -107,6 +117,11 @@ def remote_cluster_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers['remote_scheduler'],
         ),
+    ]
+
+
+def scheduler_observation_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="remote_slurm_queue",
             description="Return a stable parsed Slurm queue view for project/user filtering.",
@@ -417,6 +432,11 @@ def remote_cluster_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers['remote_tail_scheduler_logs'],
         ),
+    ]
+
+
+def gaussian_execution_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="remote_submit_gaussian_slurm",
             description="Submit a Gaussian job through Slurm after authorization ticket validation.",
@@ -664,6 +684,11 @@ def remote_cluster_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
             ),
             handler=_handlers['remote_rehome_own_pending_gaussian_job'],
         ),
+    ]
+
+
+def engine_collection_tools(_handlers) -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="remote_collect_vasp_artifacts",
             description=(
@@ -692,7 +717,6 @@ def remote_cluster_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:
         ),
         *_handlers['vasp_remote_cluster_proxy_tools'](),
     ]
-    return _handlers['remote_cluster_backend_contract'](specs)
 
 
 def remote_transfer_tools(_handlers: dict[str, Any]) -> list[ToolSpec]:

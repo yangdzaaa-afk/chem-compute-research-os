@@ -174,7 +174,17 @@ GAUSSIAN_FAMILY_REASON_FIELDS = {
 
 
 def tools() -> list[ToolSpec]:
-    specs: list[ToolSpec] = [
+    return [
+        *basic_tools(),
+        *remote_execution_tools(),
+        *renderer_and_parser_tools(),
+        *recovery_and_checkpoint_tools(),
+        *cube_and_conformer_tools(),
+    ]
+
+
+def basic_tools() -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="gaussian_profile",
             description="Return audited Gaussian, parser, checkpoint, and cube utility availability.",
@@ -226,6 +236,11 @@ def tools() -> list[ToolSpec]:
             input_schema=parse_schema(),
             handler=parse_handler("summary"),
         ),
+    ]
+
+
+def remote_execution_tools() -> list[ToolSpec]:
+    return [
         ToolSpec(
             name="gaussian_remote_version_smoke",
             description="Run a short remote Gaussian executable availability smoke.",
@@ -438,6 +453,10 @@ def tools() -> list[ToolSpec]:
             handler=remote_rehome_own_pending_gaussian_job,
         ),
     ]
+
+
+def renderer_and_parser_tools() -> list[ToolSpec]:
+    specs: list[ToolSpec] = []
     specs.extend(
         ToolSpec(
             name=name,
@@ -490,6 +509,11 @@ def tools() -> list[ToolSpec]:
         )
         for name, kind in GATE_TOOLS.items()
     )
+    return specs
+
+
+def recovery_and_checkpoint_tools() -> list[ToolSpec]:
+    specs: list[ToolSpec] = []
     specs.extend(
         [
             ToolSpec(
@@ -587,6 +611,11 @@ def tools() -> list[ToolSpec]:
             ),
         ]
     )
+    return specs
+
+
+def cube_and_conformer_tools() -> list[ToolSpec]:
+    specs: list[ToolSpec] = []
     specs.extend(
         ToolSpec(
             name=name,
@@ -605,7 +634,6 @@ def tools() -> list[ToolSpec]:
         for name, cube_kind in CUBE_TOOLS.items()
     )
     from chem_compute_gaussian.conformers import tools as conformer_tools
-
     specs.extend(conformer_tools())
     return specs
 

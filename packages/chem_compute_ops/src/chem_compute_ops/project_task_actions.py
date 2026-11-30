@@ -7,9 +7,18 @@ import re
 import uuid
 from pathlib import Path
 
+from chem_compute_core.file_output import write_new_bytes
+from chem_compute_core.runtime_support import quote_linux
+
 from chem_compute_ops import project_task_store as _store
 from chem_compute_ops.project_authorization import (
+    authorization_record_execution,
     configured_authorization_context,
+    issue_project_operation_ticket,
+    project_authorization_scope,
+    record_project_execution,
+    validate_authorization_ticket_scope,
+    validate_project_lease_scope,
 )
 from chem_compute_ops.project_task_store import (
     CONTEXT_FIELDS,
@@ -34,24 +43,25 @@ def task_integrations():
     return _store.task_integrations()
 
 
-def project_task_actions(executor):
-    from chem_compute_core.file_output import write_new_bytes
-    from chem_compute_core.runtime_support import quote_linux
+def guarded(handler):
+    def call(arguments):
+        try:
+            return handler(arguments)
+        except (ValueError, OSError, KeyError) as exc:
+            return {"status": "blocked", "blockers": [str(exc)], "retry_permitted": False}
 
-    from chem_compute_ops.project_authorization import (
-        authorization_record_execution,
-        issue_project_operation_ticket,
-        project_authorization_scope,
-        record_project_execution,
-        validate_authorization_ticket_scope,
-        validate_project_lease_scope,
-    )
+    return call
 
-    def blocked(code):
+
+class _ProjectTaskActions:
+    def __init__(self, executor):
+        self.executor = executor
+
+    def blocked(self, code):
         return {"status": "blocked", "blockers": [code], "retry_permitted": False}
 
-    def missing_task(arguments, *, action):
-        result = blocked("task_record_missing")
+    def missing_task(self, arguments, *, action):
+        result = self.blocked("task_record_missing")
         fields = ["project_root", "task_id", "job_id", "target", "remote_root", "remote_workdir"]
         if all(arguments.get(key) for key in fields):
             result["next_action"] = {
@@ -67,7 +77,7 @@ def project_task_actions(executor):
         result["resume_tool"] = "chem_compute_project_" + action
         return result
 
-    def historical_owner_guard(record):
+    def historical_owner_guard(self, record):
         owner = (record.get("historical_job") or {}).get("owner")
         if not owner:
             return []
@@ -76,7 +86,7 @@ def project_task_actions(executor):
             '|| { echo HISTORICAL_JOB_OWNER_MISMATCH >&2; exit 65; }',
         ]
 
-    def listing(arguments):
+    def listing(self, arguments):
         if arguments.get("view") in {"layout", "organize"}:
             inventory, organize_project = task_integrations().layout_operations()
 
@@ -91,9 +101,9 @@ def project_task_actions(executor):
                 return {"status": "ok", "inventory": inventory(arguments["project_root"]),
                         "local_directories": list(LOCAL_DIRECTORIES), "remote_directories": list(REMOTE_DIRECTORIES),
                         "max_directory_depth": 3, "bindings": current.payload if current else {}}
-            return organize_project(arguments, executor=executor)
+            return organize_project(arguments, executor=self.executor)
         if arguments.get("view") == "compact":
-            return compact_context(arguments)
+            return self.compact_context(arguments)
         if arguments.get("record_ref"):
             if arguments["record_ref"].startswith("chem-file://"):
                 from chem_compute_ops.task_record_migration import read_imported_document
@@ -119,11 +129,11 @@ def project_task_actions(executor):
                 if arguments.get("record_ref") else latest_task(arguments)
             )
             if not record:
-                return blocked("task_record_missing")
+                return self.blocked("task_record_missing")
             if arguments.get("view") == "annotate":
                 note = str(arguments.get("note") or "").strip()
                 if not note:
-                    return blocked("task_note_required")
+                    return self.blocked("task_note_required")
                 reference = save_task_event(arguments, action="supplement", result={
                     "status": record["status"], "note": note,
                     "evidence_refs": arguments.get("evidence_refs") or [],
@@ -132,7 +142,7 @@ def project_task_actions(executor):
             if arguments.get("view") == "export":
                 path = Path(arguments.get("export_path") or "")
                 if not path.is_absolute():
-                    return blocked("task_export_absolute_path_required")
+                    return self.blocked("task_export_absolute_path_required")
                 write_new_bytes(path, json.dumps(record, ensure_ascii=False, indent=2).encode())
                 return {"status": "exported", "task_id": record["task_id"], "task_record_path": str(path)}
             if arguments.get("view") == "history":
@@ -165,7 +175,7 @@ def project_task_actions(executor):
         root = Path(context["evidence_root"]) / "daily-tasks"
         limit = min(int(arguments.get("limit", 20)), 100)
         if limit < 1:
-            return blocked("limit_invalid")
+            return self.blocked("limit_invalid")
         records = []
         if _task_authority_available(arguments):
             for entry in read_task_authority_scope(arguments, read_only=True):
@@ -178,7 +188,7 @@ def project_task_actions(executor):
         if root.exists():
             for directory in root.iterdir():
                 if len(records) >= 1000:
-                    return blocked("task_index_scan_limit_exceeded")
+                    return self.blocked("task_index_scan_limit_exceeded")
                 if directory.is_dir() and not directory.is_symlink() and directory.name not in seen:
                     record = latest_task({**arguments, "task_id": directory.name})
                     if record:
@@ -191,7 +201,7 @@ def project_task_actions(executor):
             "history_is_authorization": False,
         }
 
-    def compact_context(arguments):
+    def compact_context(self, arguments):
         session_id = arguments.get("session_id") or ""
         if not isinstance(session_id, str) or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", session_id
@@ -233,17 +243,17 @@ def project_task_actions(executor):
             }
         }
 
-    def reconcile(arguments):
+    def reconcile(self, arguments):
         arguments, record = hydrate_task(arguments)
         if not record:
-            return missing_task(arguments, action="reconcile")
+            return self.missing_task(arguments, action="reconcile")
         workdir = str(arguments.get("remote_workdir") or "")
         if not workdir.startswith("/") or ".." in Path(workdir).parts:
-            return blocked("remote_workdir_invalid")
+            return self.blocked("remote_workdir_invalid")
         scheduler_workdir = record.get("context", {}).get("scheduler_workdir") or workdir
         array_index = record.get("context", {}).get("array_task_index")
         if array_index is not None and (type(array_index) is not int or not 0 <= array_index < 100):
-            return blocked("array_task_index_invalid")
+            return self.blocked("array_task_index_invalid")
         lock_name = ".chem-compute-gromacs-submit.lock" if (
             (record.get("preparation_plan") or {}).get("engine_adapter_version") == "chem.compute.md.prepared-tpr.v1"
         ) else ".chem-compute-daily-submit.lock"
@@ -251,7 +261,7 @@ def project_task_actions(executor):
         command = "\n".join(
             [
                 "set -euo pipefail",
-                *historical_owner_guard(record),
+                *self.historical_owner_guard(record),
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'test -d "$path"',
                 'printf "WORKDIR=%s\\n" "$path"',
@@ -292,7 +302,7 @@ def project_task_actions(executor):
             )
         if arguments.get("execute") is not True:
             return {"status": "planned", "remote_command": command, "retry_permitted": False}
-        execution = executor(
+        execution = self.executor(
             target=arguments.get("target"),
             remote_command="bash -lc " + quote_linux(command),
             timeout_seconds=30,
@@ -327,9 +337,9 @@ def project_task_actions(executor):
                 if "HISTORICAL_JOB_OWNER_MISMATCH" in str(execution.get("stderr") or "")
                 else "scheduler_reconciliation_failed"
             )
-            return {**blocked(reason), "execution": execution}
+            return {**self.blocked(reason), "execution": execution}
         if actual != workdir:
-            return {**blocked("scheduler_reconciliation_workdir_mismatch"), "execution": execution}
+            return {**self.blocked("scheduler_reconciliation_workdir_mismatch"), "execution": execution}
         for job, scheduler_path in queue_rows:
             if scheduler_path != scheduler_workdir or not re.fullmatch(r"\d+(?:_\d+)?", job):
                 continue
@@ -369,23 +379,23 @@ def project_task_actions(executor):
             save_task_event(arguments, action="reconcile", result=result, expected_record=record)
         return result
 
-    def cancel(arguments):
+    def cancel(self, arguments):
         arguments, record = hydrate_task(arguments)
         if not record:
-            return missing_task(arguments, action="cancel")
+            return self.missing_task(arguments, action="cancel")
         jobs = record.get("job_ids") or []
         requested = str(arguments.get("job_id") or (jobs[0] if len(jobs) == 1 else ""))
         if requested not in jobs or not re.fullmatch(r"\d+(?:_\d+)?", requested):
-            return blocked("indexed_job_id_required")
+            return self.blocked("indexed_job_id_required")
         workdir = str(arguments.get("remote_workdir") or "")
         remote_root = str(arguments.get("remote_root") or "")
         scheduler_workdir = str(record.get("context", {}).get("scheduler_workdir") or workdir)
         if not workdir.startswith("/") or not remote_root.startswith("/") or workdir == remote_root:
-            return blocked("remote_project_scope_required")
+            return self.blocked("remote_project_scope_required")
         command = "\n".join(
             [
                 "set -euo pipefail",
-                *historical_owner_guard(record),
+                *self.historical_owner_guard(record),
                 f"root=$(readlink -f -- {quote_linux(remote_root)})",
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'case "$path" in "$root"/*) ;; *) exit 64;; esac',
@@ -464,7 +474,7 @@ def project_task_actions(executor):
                 started = authorization_record_execution({**record_args, "status": "started"})
             if started.get("status") != "ok":
                 return started
-            execution = executor(
+            execution = self.executor(
                 target=arguments.get("target"),
                 remote_command="bash -lc " + quote_linux(command),
                 timeout_seconds=30,
@@ -503,10 +513,10 @@ def project_task_actions(executor):
             save_task_event(arguments, action="cancel", result=result)
             return result
 
-    def adjust_queue(arguments):
+    def adjust_queue(self, arguments):
         arguments, record = hydrate_task(arguments)
         if not record:
-            return missing_task(arguments, action="adjust_queue")
+            return self.missing_task(arguments, action="adjust_queue")
         context = record.get("context", {})
         target = context.get("target")
         engine = context.get("engine")
@@ -516,28 +526,28 @@ def project_task_actions(executor):
         if not target or not engine or not all(
             path.startswith("/") for path in (remote_root, workdir, scheduler_workdir)
         ):
-            return blocked("indexed_remote_task_scope_required")
+            return self.blocked("indexed_remote_task_scope_required")
         jobs = record.get("job_ids") or []
         job_id = str(arguments.get("job_id") or (jobs[0] if len(jobs) == 1 else ""))
         if job_id not in jobs or not re.fullmatch(r"[0-9]+(?:_[0-9]+)?", job_id):
-            return blocked("indexed_job_id_required")
+            return self.blocked("indexed_job_id_required")
 
         priority = arguments.get("priority")
         nice = arguments.get("nice")
         partition = arguments.get("partition")
         if priority is None and nice is None and partition is None:
-            return blocked("queue_setting_required")
+            return self.blocked("queue_setting_required")
         if priority is not None and nice is not None:
-            return blocked("priority_and_nice_are_mutually_exclusive")
+            return self.blocked("priority_and_nice_are_mutually_exclusive")
         if priority is not None and (type(priority) is not int or not 1 <= priority <= 4294967293):
-            return blocked("invalid_slurm_priority")
+            return self.blocked("invalid_slurm_priority")
         if nice is not None and (type(nice) is not int or not 0 <= nice <= 2147483645):
-            return blocked("invalid_slurm_nice")
+            return self.blocked("invalid_slurm_nice")
         if partition is not None and (
             not isinstance(partition, str)
             or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", partition)
         ):
-            return blocked("invalid_slurm_partition")
+            return self.blocked("invalid_slurm_partition")
         settings = {
             key: value
             for key, value in (("Priority", priority), ("Nice", nice), ("Partition", partition))
@@ -559,7 +569,7 @@ def project_task_actions(executor):
         command = "\n".join(
             [
                 "set -euo pipefail",
-                *historical_owner_guard(record),
+                *self.historical_owner_guard(record),
                 f"root=$(readlink -f -- {quote_linux(remote_root)})",
                 f"path=$(readlink -f -- {quote_linux(workdir)})",
                 'case "$path" in "$root"/*) ;; *) exit 64;; esac',
@@ -591,7 +601,7 @@ def project_task_actions(executor):
             started = record_project_execution({**operation, "event": "started"})
             if started.get("status") != "ok":
                 return started
-            execution = executor(
+            execution = self.executor(
                 target=target,
                 remote_command="bash -lc " + quote_linux(command),
                 timeout_seconds=30,
@@ -618,20 +628,20 @@ def project_task_actions(executor):
             "side_effects_executed": True if updated else None,
         }
 
-    def recover(arguments):
+    def recover(self, arguments):
         source, record = hydrate_task(arguments)
         if not record:
-            return blocked("task_record_missing")
+            return self.blocked("task_record_missing")
         from chem_compute_ops.project_layout import recovery_paths
 
         paths = recovery_paths(source, arguments)
         arguments = {**arguments, "new_remote_workdir": paths.get("remote_workdir"),
                      "_recovery_workdir": paths["workdir"]}
         if arguments.get("recovery_mode", "original") != "original":
-            return task_integrations().recover_geometry(arguments, source, record, executor)
+            return task_integrations().recover_geometry(arguments, source, record, self.executor)
         new_id = str(arguments.get("new_task_id") or "")
         if new_id == record["task_id"]:
-            return blocked("new_task_identity_required")
+            return self.blocked("new_task_identity_required")
         # Validate task id and project before creating anything.
         _, project = task_directory({**source, "task_id": new_id})
         destination = Path(paths["workdir"])
@@ -644,13 +654,13 @@ def project_task_actions(executor):
             or ".." in Path(remote).parts
             or remote == old_remote
         ):
-            return blocked("new_remote_workdir_in_project_required")
+            return self.blocked("new_remote_workdir_in_project_required")
         plan = record.get("preparation_plan") or {}
         original = Path(
             plan.get("local_bundle_dir") or source.get("workdir") or project / record["task_id"]
         ).resolve()
         if not original.is_relative_to(project):
-            return blocked("recovery_source_outside_project")
+            return self.blocked("recovery_source_outside_project")
         names = list(record.get("input_identity") or {})
         inputs = []
         for name in names:
@@ -663,21 +673,21 @@ def project_task_actions(executor):
                 allowed_root = Path(configured_authorization_context(source)["evidence_root"])
                 path = Path(snapshot)
             if path.is_symlink() or not path.resolve().is_relative_to(allowed_root):
-                return blocked("recovery_input_symlink_forbidden")
+                return self.blocked("recovery_input_symlink_forbidden")
             if path.is_file():
                 if (
                     path.stat().st_size > 128_000_000
                     or sum(len(data) for _, data in inputs) + path.stat().st_size > 256_000_000
                 ):
-                    return blocked("recovery_input_copy_budget_exceeded")
+                    return self.blocked("recovery_input_copy_budget_exceeded")
                 data = path.read_bytes()
                 if hashlib.sha256(data).hexdigest() != record["input_identity"][name]["sha256"]:
-                    return blocked("recovery_input_identity_changed")
+                    return self.blocked("recovery_input_identity_changed")
                 inputs.append((name, data))
             else:
-                return blocked("recovery_original_input_missing:" + name)
+                return self.blocked("recovery_original_input_missing:" + name)
         if not inputs:
-            return blocked("recovery_original_inputs_missing")
+            return self.blocked("recovery_original_inputs_missing")
         next_args = {
             **{
                 key: source[key]
@@ -715,10 +725,10 @@ def project_task_actions(executor):
                 or lineage.get("recovery_mode", "original") != "original"
                 or context.get("workdir") != str(destination) or context.get("remote_workdir") != remote
                 or _safe_input_identity(existing_child) != recovered_identity):
-                return blocked("recovery_child_task_already_exists")
+                return self.blocked("recovery_child_task_already_exists")
             if any((destination / name).is_symlink() or not (destination / name).is_file()
                    or (destination / name).read_bytes() != data for name, data in inputs):
-                return blocked("recovery_destination_content_mismatch")
+                return self.blocked("recovery_destination_content_mismatch")
             # An identical retry returns the existing child without appending
             # an event or reverting a child that has since advanced.
             return {"status": "inputs_recovered", "task_id": new_id, "workdir": str(destination),
@@ -737,7 +747,7 @@ def project_task_actions(executor):
             path = destination / name
             if path.exists():
                 if path.is_symlink() or path.read_bytes() != data:
-                    return blocked("recovery_destination_content_mismatch")
+                    return self.blocked("recovery_destination_content_mismatch")
             else:
                 write_new_bytes(path, data)
         receipt = save_task_event(
@@ -761,10 +771,10 @@ def project_task_actions(executor):
             "message": "已在新目录恢复原始输入。提交时仍会重新检查许可、资源和远端输入。",
         }
 
-    def rebuild_projection(arguments):
+    def rebuild_projection(self, arguments):
         project_root = arguments.get("project_root")
         if not isinstance(project_root, str) or not project_root.strip():
-            return blocked("project_root_required")
+            return self.blocked("project_root_required")
         records = read_task_authority_scope(arguments, limit=int(arguments.get("limit", 1000)))
         from chem_compute_ops.workbench_projection import (
             rebuild_project_projection_from_authority,
@@ -783,21 +793,15 @@ def project_task_actions(executor):
             "projection_is_derived": True,
         }
 
-    def guarded(handler):
-        def call(arguments):
-            try:
-                return handler(arguments)
-            except (ValueError, OSError, KeyError) as exc:
-                return blocked(str(exc))
 
-        return call
-
+def project_task_actions(executor):
+    actions = _ProjectTaskActions(executor)
     return {
-        "tasks": guarded(listing),
-        "rebuild_projection": guarded(rebuild_projection),
-        "reconcile": guarded(reconcile),
-        "cancel": guarded(cancel),
-        "adjust_queue": guarded(adjust_queue),
-        "recover": guarded(recover),
+        "tasks": guarded(actions.listing),
+        "rebuild_projection": guarded(actions.rebuild_projection),
+        "reconcile": guarded(actions.reconcile),
+        "cancel": guarded(actions.cancel),
+        "adjust_queue": guarded(actions.adjust_queue),
+        "recover": guarded(actions.recover),
     }
 
