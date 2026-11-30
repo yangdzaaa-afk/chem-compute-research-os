@@ -49,7 +49,7 @@ def setup(monkeypatch, tmp_path):
 
 def test_molecular_prepare_preview_does_not_write_or_contact_remote(setup, monkeypatch):
     server, args = setup
-    monkeypatch.setattr(server, "run_remote_process", lambda **k: pytest.fail("remote"))
+    monkeypatch.setattr("mcp_project_adapters.run_remote_process", lambda **k: pytest.fail("remote"))
     result = server.chem_compute_project_prepare({**args, "execute": False})
     assert result["status"] == "planned", result
     assert result["details"]["preparation"]["execution_order"][0] == "molecular_geometry"
@@ -141,7 +141,7 @@ def test_project_submit_can_prepare_and_stage_molecular_input(
         assert case in executing_cases, "remote contact requires complete executing inputs"
         return linux_executor(**kwargs)
 
-    monkeypatch.setattr(server, "run_remote_process", execute)
+    monkeypatch.setattr("mcp_project_adapters.run_remote_process", execute)
     monkeypatch.setattr(gaussian_daily, "daily_gaussian_submit", run_daily)
     outcome = server.invoke_mcp_tool(
         "compute", "chem_compute_project_submit", server.build_tools("compute"), args
@@ -195,8 +195,8 @@ def test_project_submit_can_prepare_and_stage_molecular_input(
                 }],
             }
 
-        monkeypatch.setattr(server, "chem_compute_real_run_status", observe)
-        monkeypatch.setattr(server, "_project_facade_collect_vasp_read_only_outputs", collect)
+        monkeypatch.setattr("mcp_project_observation.chem_compute_real_run_status", observe)
+        monkeypatch.setattr("mcp_project_collection._project_facade_collect_vasp_read_only_outputs", collect)
         restored = {"project_root": args["project_root"], "task_id": args["task_id"]}
         status = server.chem_compute_project_status(restored)
         assert status["status"] == "running", status
@@ -242,7 +242,7 @@ def test_smiles_prepares_real_geometry_and_verified_gaussian_input(
         lambda values: execution_events.append(dict(values)) or {"status": "ok"},
     )
 
-    monkeypatch.setattr(server, "run_remote_process", linux_executor)
+    monkeypatch.setattr("mcp_project_adapters.run_remote_process", linux_executor)
     monkeypatch.setattr(
         gaussian_daily,
         "daily_gaussian_submit",
@@ -309,7 +309,7 @@ def test_smiles_prepares_real_geometry_and_verified_gaussian_input(
 def test_molecular_prepare_requires_explicit_scientific_settings(setup, field, monkeypatch):
     server, args = setup
     args["scientific_spec"].pop(field)
-    monkeypatch.setattr(server, "run_remote_process", lambda **k: pytest.fail("remote"))
+    monkeypatch.setattr("mcp_project_adapters.run_remote_process", lambda **k: pytest.fail("remote"))
     result = server.chem_compute_project_prepare(args)
     assert result["blockers"], result
     assert not list(Path(args["project_root"]).rglob("*.gjf"))
@@ -318,7 +318,7 @@ def test_molecular_prepare_requires_explicit_scientific_settings(setup, field, m
 def test_nested_structure_source_cannot_escape_project(setup, monkeypatch):
     server, args = setup
     args["input_bundle_arguments"] = {"structure_path": "../other.xyz"}
-    monkeypatch.setattr(server, "run_remote_process", lambda **k: pytest.fail("remote"))
+    monkeypatch.setattr("mcp_project_adapters.run_remote_process", lambda **k: pytest.fail("remote"))
     result = server.chem_compute_project_prepare(args)
     assert "structure_path_parent_traversal_forbidden" in result["blockers"], result
 
@@ -336,7 +336,7 @@ def test_invalid_geometry_or_spin_cannot_be_staged(setup, monkeypatch, xyz):
     path = Path(args["project_root"]) / "geometry.xyz"
     path.write_text(xyz)
     args["input_bundle_arguments"] = {"structure_path": str(path)}
-    monkeypatch.setattr(server, "run_remote_process", lambda **k: pytest.fail("remote"))
+    monkeypatch.setattr("mcp_project_adapters.run_remote_process", lambda **k: pytest.fail("remote"))
     result = server.chem_compute_project_prepare(args)
     assert result["blockers"], result
     assert not list(Path(args["project_root"]).rglob("*.gjf"))
@@ -683,7 +683,7 @@ def test_gaussian_prepare_denied_lease_does_not_write_local_bundle(setup, monkey
             "blockers": ["lease_scope_denied"],
         },
     )
-    monkeypatch.setattr(server, "run_remote_process", lambda **kwargs: pytest.fail("remote"))
+    monkeypatch.setattr("mcp_project_adapters.run_remote_process", lambda **kwargs: pytest.fail("remote"))
     result = server.chem_compute_project_prepare(args)
     assert "lease_scope_denied" in result["blockers"], result
     assert not local.exists()
