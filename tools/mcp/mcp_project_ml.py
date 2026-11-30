@@ -9,9 +9,18 @@ def _project_facade_ml_call(*, action, arguments, delegate, filter_arguments):
     if str(arguments.get("backend") or "").lower() == "local":
         parameters = dict(arguments.get("parameters") or {})
         if action in {"prepare", "status"}:
+            call_arguments = (
+                filter_arguments(
+                    server="mlip", tool="mlip_runtime_profile", arguments=arguments,
+                    nested_key="preflight_arguments",
+                )
+                if action == "prepare"
+                else {}
+            )
+            call_arguments["execution_site"] = "local"
             return delegate(
                 server="mlip", tool="mlip_runtime_profile",
-                arguments={"execution_site": "local"},
+                arguments=call_arguments,
             )
         if action == "submit":
             operation = parameters.pop("operation", "score")
