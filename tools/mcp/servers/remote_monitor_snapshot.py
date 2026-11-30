@@ -601,6 +601,19 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             }
         )
         receipt_status = TransportReceiptStatus.PARTIAL
+    return _project_monitor_snapshot(
+        cluster=cluster, target=target, observed_at=observed_at, frames=frames,
+        execution=execution, receipt_status=receipt_status, blockers=blockers,
+        job_ids=job_ids, is_fixture=is_fixture, queue_workdir_prefix=queue_workdir_prefix,
+        walltime_minimum_loops=walltime_minimum_loops,
+        include_convergence_evidence=include_convergence_evidence,
+    )
+
+
+def _project_monitor_snapshot(*, cluster, target, observed_at, frames, execution,
+                              receipt_status, blockers, job_ids, is_fixture,
+                              queue_workdir_prefix, walltime_minimum_loops,
+                              include_convergence_evidence):
     topology: dict[str, list[str]] = {}
     queue_raw_jobs: list[JsonDict] = []
     queue_parse_failures: list[str] = []
