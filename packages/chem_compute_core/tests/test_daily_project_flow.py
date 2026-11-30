@@ -794,7 +794,9 @@ def test_daily_collection_reuses_read_only_transfers_without_tickets(
             },
         }
 
-    monkeypatch.setattr(server, "_project_facade_collect_vasp_read_only_outputs", collect)
+    import mcp_project_collection
+
+    monkeypatch.setattr(mcp_project_collection, "_project_facade_collect_vasp_read_only_outputs", collect)
     monkeypatch.setattr(
         server,
         "issue_project_operation_ticket",
