@@ -527,6 +527,7 @@ class ProjectExecutionRuntime:
                     staged = Path(temporary) / name
                     copied = self.transfer(command=["scp", "--", f"{arguments['target']}:{remote}/{name}", str(staged)],
                         timeout_seconds=int(arguments.get("timeout_seconds") or 300), workdir=temporary,
+                        expected_outputs=[str(staged)],
                         tool_id="scp", env_id="remote:" + arguments["target"], side_effect_level="P2_local_file_write")
                     if copied.get("status") != "completed" or copied.get("exit_code") != 0 or not staged.is_file():
                         return _blocked("artifact_transfer_failed:" + name, execution=copied)

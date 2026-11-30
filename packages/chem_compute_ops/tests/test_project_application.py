@@ -612,10 +612,10 @@ def test_native_mlip_manifest_binds_remote_inputs_and_reuses_completed_batch(app
 
 def test_prepared_tpr_uses_existing_gromacs_route_and_bound_resources(application, monkeypatch):
     app, runtime, root, _ = application
-    from chem_compute_md import daily_runtime
+    from chem_compute_md import gromacs_request_plan
 
     (root / "inputs/run.tpr").write_bytes(b"prepared-tpr-fixture\0")
-    monkeypatch.setattr(daily_runtime, "_declared_ssh_hosts", lambda: {"fixture"})
+    monkeypatch.setattr(gromacs_request_plan, "_declared_ssh_hosts", lambda: {"fixture"})
     lease = authorization_create_project_lease({**app.configuration, "lease_id": "lease.test.native-md",
         "ttl_seconds": 3600, "resource_budget": "nodes<=1; ntasks<=1; memory<=1GB", "walltime_budget": "00:01:00"})
     app.configuration["project_lease_path"] = lease["lease_path"]
@@ -698,7 +698,8 @@ def test_native_collect_parse_and_new_run_preserve_parent(application, engine, r
             raise AssertionError(tool)
         return {"status": "completed", "exit_code": 0, "stdout": stdout, "stderr": ""}
 
-    def transfer(**values):
+    def transfer(*, expected_outputs, **values):
+        assert expected_outputs == [values["command"][-1]]
         name = values["command"][-2].rsplit("/", 1)[-1]
         Path(values["command"][-1]).write_bytes(outputs[name])
         return {"status": "completed", "exit_code": 0}
