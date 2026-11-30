@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 
 pytest_plugins = ["test_daily_project_flow", "test_vasp_daily"]
 
@@ -183,7 +184,7 @@ def test_historical_job_continues_through_adopt_reconcile_and_cancel(project, mo
             "stdout": f"WORKDIR={workdir}\n999|{workdir}\n{next(accounting_rows)}\n",
         }
 
-    monkeypatch.setattr(server, "run_remote_process", executor)
+    monkeypatch.setattr(load_mcp_module("mcp_router_catalog"), "run_remote_process", executor)
     tools = server.build_tools("compute")
 
     def invoke(action, values):
@@ -470,7 +471,7 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
         return {"status": "planned", "can_submit": True, "blockers": []}
 
     monkeypatch.setattr(project_vasp, "stage_remote_inputs", stage)
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr("mcp_project_preparation.lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", preflight)
 
     result = server.invoke_mcp_tool(
@@ -595,7 +596,7 @@ def test_public_prepare_stops_after_remote_potcar_generation_failure(project, mo
             }
         raise AssertionError(f"unexpected delegated VASP tool: {tool}")
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr("mcp_project_preparation.lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(
         vasp_daily, "daily_vasp_submit",
         lambda values, plan_only=False: {"status": "planned"} if plan_only else calls.append("preflight"),
@@ -636,7 +637,7 @@ def test_public_prepare_preview_cannot_write_local_inputs_or_remote_potcar(proje
     )
     local_bundle = calculation_bundle(args)
     calls = []
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr("mcp_vasp_staging._project_facade_remote_lease_block", lambda *a, **k: None)
     monkeypatch.setattr(
         server,
         "issue_project_operation_ticket",
@@ -652,7 +653,7 @@ def test_public_prepare_preview_cannot_write_local_inputs_or_remote_potcar(proje
             return {"call_status": "ok", "result": {"status": "preview"}}
         raise AssertionError(f"unexpected delegated VASP tool: {tool}")
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", delegate)
+    monkeypatch.setattr("mcp_project_preparation.lifecycle_delegate_tool", delegate)
     monkeypatch.setattr(
         project_vasp,
         "stage_remote_inputs",
@@ -937,11 +938,11 @@ def test_project_remote_vaspkit_dos_verifies_derived_tables(project, tmp_path, m
         digest = hashlib.sha256(Path(values["path"]).read_bytes()).hexdigest()
         return {"status": "completed", "stdout": f"{digest}  {values['path']}\n"}
 
-    monkeypatch.setattr(server, "run_remote_process", fake_ssh)
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", resolve_source)
-    monkeypatch.setattr(server, "remote_transfer_get", transfer_output)
-    monkeypatch.setattr(server, "remote_checksum", checksum_output)
-    monkeypatch.setattr(server, "_project_facade_remote_lease_block", lambda *a, **k: None)
+    monkeypatch.setattr("mcp_vaspkit_tools.run_remote_process", fake_ssh)
+    monkeypatch.setattr("mcp_project_results.resolve_remote_transfer_source", resolve_source)
+    monkeypatch.setattr("mcp_project_results.remote_transfer_get", transfer_output)
+    monkeypatch.setattr("mcp_project_results.remote_checksum", checksum_output)
+    monkeypatch.setattr("mcp_vaspkit_analysis._project_facade_remote_lease_block", lambda *a, **k: None)
     result = server.invoke_mcp_tool(
         "compute", "chem_compute_project_analyze", server.build_tools("compute"),
         {
@@ -953,7 +954,7 @@ def test_project_remote_vaspkit_dos_verifies_derived_tables(project, tmp_path, m
         execution_mode="assist",
     )["payload"]
     assert sum(call["tool_id"] == "vaspkit" for call in remote_calls) == 1
-    assert len(transferred_outputs) == (2 if shape == "valid" else 0)
+    assert len(transferred_outputs) == (2 if shape == "valid" else 0), result.get("blockers")
     assert raw.stat().st_size == 40 * 1024 * 1024
     assert not (Path(args["project_root"]) / args["task_id"]).exists()
     if shape == "valid":

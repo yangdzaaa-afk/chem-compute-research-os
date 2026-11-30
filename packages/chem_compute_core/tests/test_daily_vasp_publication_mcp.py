@@ -170,7 +170,7 @@ def test_interrupted_publication_resumes_without_rewriting(
     publication_case, monkeypatch, position, after_link
 ):
     load_chem_mcp_server()
-    vasp = importlib.import_module("servers.vasp")
+    vasp = importlib.import_module("servers.vasp_input_compiler")
     publish = vasp.publish_new_bytes
     count = 0
 
@@ -336,7 +336,7 @@ def test_all_paths_admitted_before_source_reads(
 @pytest.mark.parametrize("same", [True, False])
 def test_publication_race_never_truncates_winner(publication_case, monkeypatch, same):
     load_chem_mcp_server()
-    vasp = importlib.import_module("servers.vasp")
+    vasp = importlib.import_module("servers.vasp_input_compiler")
     publish = vasp.publish_new_bytes
     captured = []
 
@@ -426,7 +426,7 @@ def test_candidate_preparation_publishes_each_state_without_executing(
     from test_ml_vasp_preparation_mcp import prepare
 
     load_chem_mcp_server()
-    vasp = importlib.import_module("servers.vasp")
+    vasp = importlib.import_module("mcp_execution_ports")
     for module, names in ((vasp, ["run_remote_process"]), (subprocess, ["Popen", "run"])):
         for name in names:
             monkeypatch.setattr(module, name, lambda *a, **kw: pytest.fail("execution launched"))
