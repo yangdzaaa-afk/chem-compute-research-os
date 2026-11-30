@@ -11,11 +11,11 @@ from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
 
+import _vasp_submission_output_cases as output_cases
+import _vasp_submission_parser_cases as parser_cases
 import pytest
 import test_vasp_submission_archive as archive_cases
 import test_vasp_submission_materialization as materialization_cases
-import test_vasp_submission_output_parse as parser_cases
-import test_vasp_submission_outputs as output_cases
 from chem_compute_core.durable_state import (
     DurableStateRecord,
     DurableStateWriteRequest,

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import _vasp_submission_output_cases as output_cases
 import pytest
-import test_vasp_submission_outputs as output_cases
 from jsonschema import Draft202012Validator
 
 original_submission_case = output_cases.original_submission_case

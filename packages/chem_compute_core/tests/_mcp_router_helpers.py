@@ -1,32 +1,20 @@
 """Shared router loader and deterministic fixtures; importing tests is unnecessary."""
+
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import sys
 from pathlib import Path
 
 from chem_compute_core.contracts import scientific_decision_content_sha256
 
-_CHEM_MCP_SERVER = None
-
 
 def load_chem_mcp_server():
-    global _CHEM_MCP_SERVER
-    if _CHEM_MCP_SERVER is not None:
-        return _CHEM_MCP_SERVER
+    """Load the canonical entry once; do not create a second host namespace."""
     tools_mcp_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
-    sys.path.insert(0, str(tools_mcp_root))
-    spec = importlib.util.spec_from_file_location(
-        "test_chem_mcp_server", tools_mcp_root / "chem_mcp_server.py"
-    )
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    _CHEM_MCP_SERVER = module
-    return module
-
+    if str(tools_mcp_root) not in sys.path:
+        sys.path.insert(0, str(tools_mcp_root))
+    return importlib.import_module("chem_mcp_server")
 
 
 def router_stub_result(mcp_server, arguments, result):
@@ -48,7 +36,6 @@ def router_stub_result(mcp_server, arguments, result):
         requested_server=server,
         server_alias_used=None,
     )
-
 
 
 def router_monitor_frame(
@@ -77,7 +64,6 @@ def router_monitor_frame(
         + payload
         + "\n"
     )
-
 
 
 def router_vasp_snapshot_fixture(*, job_id: str, workdir: str, state: str) -> str:
@@ -127,7 +113,6 @@ def router_vasp_snapshot_fixture(*, job_id: str, workdir: str, state: str) -> st
     )
 
 
-
 def _persistent_router_decision_payloads() -> dict[str, dict[str, object]]:
     return {
         "research_decision_package": {
@@ -151,7 +136,6 @@ def _persistent_router_decision_payloads() -> dict[str, dict[str, object]]:
             "domain": "md",
         },
     }
-
 
 
 def _router_authority_context() -> dict[str, object]:

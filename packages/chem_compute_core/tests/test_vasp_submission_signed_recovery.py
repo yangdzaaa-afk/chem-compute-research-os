@@ -12,13 +12,13 @@ from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
+import _vasp_submission_output_cases as output_cases
+import _vasp_submission_parser_cases as parser_cases
+import _vasp_submission_runtime_cases as runtime_cases
 import pytest
 import test_structure_review_factory as review_cases
-import test_vasp_submission_factory as runtime_cases
 import test_vasp_submission_local_parse as local_cases
 import test_vasp_submission_offline_source as offline_cases
-import test_vasp_submission_output_parse as parser_cases
-import test_vasp_submission_outputs as output_cases
 from chem_compute_core.execution_mode import execution_mode_scope
 from chem_compute_ops.structure_review_store import Ed25519SigningIdentity
 from tools.mcp import structure_review_factory as review_factory

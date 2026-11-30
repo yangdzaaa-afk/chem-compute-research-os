@@ -14,9 +14,9 @@ from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
+import _vasp_submission_parser_cases as parser_cases
 import pytest
 import test_vasp_submission_archive as archive_cases
-import test_vasp_submission_output_parse as parser_cases
 import yaml
 from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import DurableStateWriteRequest

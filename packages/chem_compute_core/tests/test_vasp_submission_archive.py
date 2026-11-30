@@ -15,8 +15,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote, urlsplit
 
+import _vasp_submission_output_cases as output_cases
 import pytest
-import test_vasp_submission_outputs as output_cases
 import yaml
 from _mcp_router_helpers import load_chem_mcp_server
 from chem_compute_core.durable_state import durable_state_payload_sha256

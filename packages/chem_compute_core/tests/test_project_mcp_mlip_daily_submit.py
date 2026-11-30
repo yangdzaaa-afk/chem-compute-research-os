@@ -1,33 +1,13 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
+from _mcp_router_helpers import load_chem_mcp_server as _load_chem_mcp_server
 from _mcp_test_helpers import ROOT
 from chem_compute_core.execution_mode import execution_mode_scope
-
-_CHEM_MCP_SERVER = None
-
-
-def _load_chem_mcp_server():
-    global _CHEM_MCP_SERVER
-    if _CHEM_MCP_SERVER is not None:
-        return _CHEM_MCP_SERVER
-    tools_mcp_root = ROOT / "tools" / "mcp"
-    sys.path.insert(0, str(tools_mcp_root))
-    spec = importlib.util.spec_from_file_location(
-        "test_chem_mcp_server_mlip_daily_submit", tools_mcp_root / "chem_mcp_server.py"
-    )
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    _CHEM_MCP_SERVER = module
-    return module
 
 
 def _configure_mlip_project(monkeypatch: Any, tmp_path: Path, *, create_lease: bool = True):

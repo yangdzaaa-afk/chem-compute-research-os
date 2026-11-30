@@ -7,10 +7,10 @@ import shutil
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
+import _vasp_submission_output_cases as output_fixtures
+import _vasp_submission_runtime_cases as runtime_fixtures
 import pytest
 import test_structure_review_factory as review_fixtures
-import test_vasp_submission_factory as runtime_fixtures
-import test_vasp_submission_outputs as output_fixtures
 from chem_compute_ops.structure_review_store import Ed25519SigningIdentity
 from tools.mcp import structure_review_factory as review_factory
 from tools.mcp import vasp_submission_factory as factory

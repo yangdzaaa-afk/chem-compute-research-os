@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 from importlib import import_module
 from types import SimpleNamespace
 
+import _vasp_submission_parser_cases as parser_cases
 import pytest
-import test_vasp_submission_output_parse as parser_cases
 from chem_compute_core.durable_state import (
     DurableStateWriteRequest,
 )
