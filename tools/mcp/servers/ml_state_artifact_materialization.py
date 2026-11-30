@@ -289,28 +289,31 @@ def _summary(receipt):
     }
 
 
-def _operation(arguments, *, inspect=False, reconcile=False, persist=False):
-    mode = active_execution_mode() or configured_execution_mode()
-    state = {
-        "runtime_store_open_attempted": False,
-        "internal_ticket_issue_attempted": False,
-        "operation_directory_claimed": False,
-        "materialization_call_attempted": False,
-        "record_write_attempted": False,
-    }
-    records = observed = saved = prepared = None
-    may_publish = False
-    record_may_publish = False
+class _MaterializationOperation:
+    """Own one request, its observed publication state and recovery records."""
 
-    def result(**values):
+    def __init__(self):
+        self.mode = active_execution_mode() or configured_execution_mode()
+        self.state = {
+            "runtime_store_open_attempted": False,
+            "internal_ticket_issue_attempted": False,
+            "operation_directory_claimed": False,
+            "materialization_call_attempted": False,
+            "record_write_attempted": False,
+        }
+        self.records = self.observed = self.saved = self.prepared = None
+        self.may_publish = False
+        self.record_may_publish = False
+
+    def result(self, **values):
         return {
             "schema_version": "chem.compute.ml.state-artifact-materialization-operation.v1",
             "status": "BLOCK",
-            "execution_mode": mode.value,
-            **state,
-            "side_effects_executed": None if any(state.values()) else False,
-            "publication_may_have_occurred": may_publish,
-            "record_publication_may_have_occurred": record_may_publish,
+            "execution_mode": self.mode.value,
+            **self.state,
+            "side_effects_executed": None if any(self.state.values()) else False,
+            "publication_may_have_occurred": self.may_publish,
+            "record_publication_may_have_occurred": self.record_may_publish,
             "local_file_verified": False,
             "artifact_read_attempted": False,
             "object_write_attempted": False,
@@ -318,296 +321,309 @@ def _operation(arguments, *, inspect=False, reconcile=False, persist=False):
             "runner_submission_permitted": False,
             "training_executed": False,
             "qualification_ceiling": "engineering_validation_only",
-            "records": records.saved if records else [],
-            "record_attempts": records.attempts if records else [],
-            "receipt": saved,
-            "preparation": prepared,
+            "records": self.records.saved if self.records else [],
+            "record_attempts": self.records.attempts if self.records else [],
+            "receipt": self.saved,
+            "preparation": self.prepared,
             **values,
         }
 
-    if mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
-        return result(blockers=["state_materialization_daily_mode_required"])
-    try:
-        payload = json.loads(json.dumps(arguments, allow_nan=False))
-        if (
-            not Draft202012Validator(
-                _schema(inspect=inspect, reconcile=reconcile, persist=persist)
-            ).is_valid(payload)
-            or type(payload["max_bytes"]) is not int
-        ):
-            raise ValueError("materialization request schema invalid")
-        if persist and (
-            type(payload["max_total_record_bytes"]) is not int
-            or not payload["operator"].strip()
-            or not payload["purpose"].strip()
-        ):
-            raise ValueError("materialization record budget or operator invalid")
-        runtime, source, evidence = _load(payload, mode, state)
-        checkpoint = _checkpoint(
-            payload,
-            evidence,
-            {"path": payload["checkpoint_path"], "sha256": payload["checkpoint_sha256"]},
-        )
-        if not checkpoint.complete:
-            raise ValueError("materialization requires a confirmed complete archive")
-        runner = _OriginalRunner(source, state)
-        destination, store_root = _destination(
-            checkpoint.request.destination.model_dump(mode="json"), evidence
-        )
-        store = _scoped_store(destination.profile, evidence)
-        if reconcile:
-            pinned = {
-                "path": payload["preparation_path"],
-                "sha256": payload["preparation_sha256"],
-            }
-            preparation = _record(
-                payload,
-                evidence,
-                pinned,
-                checkpoint,
-                {PREPARATION_VERSION: ("preparation", ArtifactMaterializationPreparation)},
-            )
-            prepared = pinned
-            reconciled = reconcile_materialized_artifact(
-                preparation, runner=runner, artifact_store=store, collection_request=source[7]
-            )
-            source[9]()
-            document = _record_value(payload, RECONCILIATION_VERSION, "reconciliation", reconciled)
-            raw = _canonical(document)
-            if len(raw) > MAX_RECORD_BYTES:
-                raise ValueError("materialization reconciliation record budget exceeded")
-            digest = sha256(raw).hexdigest()
-            if persist:
-                may_publish = True  # Historical payload is verified; it is never republished here.
-                if payload.get("expected_reconciliation_sha256", digest) != digest:
-                    raise ValueError("reconciliation differs from the selected first observation")
-                if len(raw) > payload["max_total_record_bytes"]:
-                    raise ValueError("reconciliation exceeds caller record budget")
-                configured = _evidence(os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT"))
-                with auth.project_authorization_scope(payload["project_root"], read_only=True):
-                    current_root = auth.configured_authorization_context(
-                        {**runtime.authorization_context, "evidence_root": str(configured)},
-                        create_directories=False,
-                    )["evidence_root"]
-                if current_root != evidence:
-                    raise ValueError("record environment differs from original evidence scope")
-                operation = _path([evidence], payload["operation_dir"])
-                directory = _path([evidence], preparation.request.destination_directory)
-                preparation_directory = _path([evidence], prepared["path"]).parent
-                if (
-                    str(operation) != payload["operation_dir"]
-                    or operation == evidence
-                    or operation.exists()
-                    or not operation.parent.is_dir()
-                    or any(
-                        operation.is_relative_to(p) or p.is_relative_to(operation)
-                        for p in (directory, store_root, preparation_directory)
-                    )
-                ):
-                    raise ValueError("reconciliation record requires a fresh separate attempt")
-                command = _canonical(
-                    {
-                        "operation": RECORD_ACTION,
-                        "operation_dir": str(operation),
-                        "record_filename": RECONCILIATION_FILENAME,
-                        "source_sha256": _source_key(payload),
-                        "preparation": prepared,
-                        "preparation_id": preparation.preparation_id,
-                        "reconciliation_id": reconciled.reconciliation_id,
-                        "reconciliation_sha256": digest,
-                        "reconciliation_byte_size": len(raw),
-                        "original_artifact": preparation.original_artifact.model_dump(mode="json"),
-                        "destination_directory": str(directory),
-                        "max_total_record_bytes": payload["max_total_record_bytes"],
-                        "operator": payload["operator"],
-                        "purpose": payload["purpose"],
-                    }
-                ).decode("ascii")
-                source[9]()
-                with auth.project_authorization_scope(payload["project_root"]):
-                    state["internal_ticket_issue_attempted"] = True
-                    issued = auth.issue_project_operation_ticket(
-                        {
-                            **runtime.authorization_context,
-                            "project_lease_path": payload["materialization_project_lease_path"],
-                        },
-                        action=RECORD_ACTION,
-                        operation="materialize",
-                        engine="vasp",
-                        target="local",
-                        remote_paths=[],
-                        expected_artifacts=[payload["filename"]],
-                        command_candidates=[command],
-                    )
-                if issued.get("status") != "authorized" or not issued.get("ticket_path"):
-                    raise ValueError("current materialization record authority denied")
-
-                def current_record_authority():
-                    return _local_authority(
-                        runtime.authorization_context,
-                        issued["ticket_path"],
-                        action=RECORD_ACTION,
-                        operation="materialize",
-                        profile_id=ARTIFACT_MATERIALIZATION_PROFILE,
-                        files=[payload["filename"]],
-                        command=command,
-                    )
-
-                ticket, budget = current_record_authority()
-                intent = {
-                    "schema_version": "chem.compute.ml.materialization-reconciliation-record-intent.v1",
-                    "source_sha256": _source_key(payload),
-                    "command": command,
-                    "authorization_ticket": ticket.model_dump(mode="json"),
-                    "authorization_ticket_path": issued["ticket_path"],
-                }
-                record_bytes = len(_canonical(intent)) + len(raw)
-                if record_bytes > min(budget, payload["max_total_record_bytes"]):
-                    raise ValueError("total reconciliation records exceed storage budget")
-
-                def revalidate_record(record_directory=None):
-                    if record_directory is not None:
-                        record_directory.verify()
-                    source[9]()
-                    _checkpoint(
-                        payload,
-                        evidence,
-                        {
-                            "path": payload["checkpoint_path"],
-                            "sha256": payload["checkpoint_sha256"],
-                        },
-                    )
-                    _record(
-                        payload,
-                        evidence,
-                        prepared,
-                        checkpoint,
-                        {PREPARATION_VERSION: ("preparation", ArtifactMaterializationPreparation)},
-                    )
-                    _path([evidence], str(operation))
-                    read_materialization_reconciliation(
-                        reconciled,
-                        runner=runner,
-                        artifact_store=store,
-                        collection_request=source[7],
-                    )
-                    if sha(current_record_authority()[0].model_dump(mode="json")) != sha(
-                        ticket.model_dump(mode="json")
-                    ):
-                        raise ValueError("record authority changed")
-
-                revalidate_record()
-                operation.mkdir(exist_ok=False)
-                state["operation_directory_claimed"] = True
-                with PinnedOutputDirectory(operation) as record_directory:
-                    records = _Records(
-                        operation,
-                        [evidence],
-                        _source_key(payload),
-                        pinned_directory=record_directory,
-                    )
-                    revalidate_record(record_directory)
-                    state["record_write_attempted"] = True
-                    records.save("reconciliation-intent.json", intent)
-                    revalidate_record(record_directory)
-                    record_may_publish = None
-                    saved = records.save(RECONCILIATION_FILENAME, document)
-                    record_may_publish = True
-                    revalidate_record(record_directory)
-                return result(
-                    status="ok",
-                    blockers=[],
-                    side_effects_executed=True,
-                    local_file_verified=True,
-                    reconciliation_sha256=digest,
-                    record_bytes=record_bytes,
-                    authorization_ticket_path=issued["ticket_path"],
-                    **_summary(reconciled.receipt),
-                )
-
-            return result(
-                status="ok",
-                blockers=[],
-                side_effects_executed=False,
-                publication_may_have_occurred=True,
-                local_file_verified=True,
-                reconciliation_document=document,
-                reconciliation_sha256=digest,
-                **_summary(reconciled.receipt),
-            )
-        if inspect or payload.get("resume_from"):
-            pinned = (
-                {"path": payload["receipt_path"], "sha256": payload["receipt_sha256"]}
-                if inspect
-                else payload["resume_from"]
-            )
-            document = _receipt(payload, evidence, pinned, checkpoint)
-            receipt = _ordinary_receipt(document)
+    def run(self, arguments, *, inspect=False, reconcile=False, persist=False):
+        if self.mode not in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}:
+            return self.result(blockers=["state_materialization_daily_mode_required"])
+        try:
+            self.payload = json.loads(json.dumps(arguments, allow_nan=False))
             if (
-                not inspect
-                and receipt.request.destination_directory != payload["destination_directory"]
+                not Draft202012Validator(
+                    _schema(inspect=inspect, reconcile=reconcile, persist=persist)
+                ).is_valid(self.payload)
+                or type(self.payload["max_bytes"]) is not int
             ):
-                raise ValueError("materialization replay destination mismatch")
-            _read_receipt(
-                document, runner=runner, artifact_store=store, collection_request=source[7]
+                raise ValueError("materialization request schema invalid")
+            if persist and (
+                type(self.payload["max_total_record_bytes"]) is not int
+                or not self.payload["operator"].strip()
+                or not self.payload["purpose"].strip()
+            ):
+                raise ValueError("materialization record budget or operator invalid")
+            self.runtime, self.source, self.evidence = _load(self.payload, self.mode, self.state)
+            self.checkpoint = _checkpoint(
+                self.payload,
+                self.evidence,
+                {"path": self.payload["checkpoint_path"], "sha256": self.payload["checkpoint_sha256"]},
             )
-            source[9]()
-            return result(
-                status="ok",
-                blockers=[],
-                side_effects_executed=False,
-                local_file_verified=True,
-                receipt=pinned,
-                **_summary(receipt),
+            if not self.checkpoint.complete:
+                raise ValueError("materialization requires a confirmed complete archive")
+            self.runner = _OriginalRunner(self.source, self.state)
+            destination, self.store_root = _destination(
+                self.checkpoint.request.destination.model_dump(mode="json"), self.evidence
             )
+            self.store = _scoped_store(destination.profile, self.evidence)
+            if reconcile:
+                return self.reconcile(persist=persist)
+            if inspect or self.payload.get("resume_from"):
+                return self.inspect(inspect=inspect)
+            return self.materialize()
+        except Exception as error:
+            return self.failure(error, persist=persist)
 
+    def reconcile(self, *, persist):
+        pinned = {
+            "path": self.payload["preparation_path"],
+            "sha256": self.payload["preparation_sha256"],
+        }
+        preparation = _record(
+            self.payload,
+            self.evidence,
+            pinned,
+            self.checkpoint,
+            {PREPARATION_VERSION: ("preparation", ArtifactMaterializationPreparation)},
+        )
+        self.prepared = pinned
+        reconciled = reconcile_materialized_artifact(
+            preparation, runner=self.runner, artifact_store=self.store, collection_request=self.source[7]
+        )
+        self.source[9]()
+        document = _record_value(self.payload, RECONCILIATION_VERSION, "reconciliation", reconciled)
+        raw = _canonical(document)
+        if len(raw) > MAX_RECORD_BYTES:
+            raise ValueError("materialization reconciliation record budget exceeded")
+        digest = sha256(raw).hexdigest()
+        if persist:
+            return self.persist_reconciliation(preparation, reconciled, document, raw, digest)
+        return self.result(
+            status="ok",
+            blockers=[],
+            side_effects_executed=False,
+            publication_may_have_occurred=True,
+            local_file_verified=True,
+            reconciliation_document=document,
+            reconciliation_sha256=digest,
+            **_summary(reconciled.receipt),
+        )
+
+    def persist_reconciliation(self, preparation, reconciled, document, raw, digest):
+        self.may_publish = True  # Historical payload is verified; it is never republished here.
+        if self.payload.get("expected_reconciliation_sha256", digest) != digest:
+            raise ValueError("reconciliation differs from the selected first observation")
+        if len(raw) > self.payload["max_total_record_bytes"]:
+            raise ValueError("reconciliation exceeds caller record budget")
         configured = _evidence(os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT"))
-        with auth.project_authorization_scope(payload["project_root"], read_only=True):
+        with auth.project_authorization_scope(self.payload["project_root"], read_only=True):
             current_root = auth.configured_authorization_context(
-                {**runtime.authorization_context, "evidence_root": str(configured)},
+                {**self.runtime.authorization_context, "evidence_root": str(configured)},
                 create_directories=False,
             )["evidence_root"]
-        if current_root != evidence:
-            raise ValueError("materialization environment evidence differs from accepted runtime")
-        directory = _path([evidence], payload["destination_directory"])
-        operation = _path([evidence], payload["operation_dir"])
+        if current_root != self.evidence:
+            raise ValueError("record environment differs from original evidence scope")
+        operation = _path([self.evidence], self.payload["operation_dir"])
+        directory = _path([self.evidence], preparation.request.destination_directory)
+        preparation_directory = _path([self.evidence], self.prepared["path"]).parent
         if (
-            str(directory) != payload["destination_directory"]
+            str(operation) != self.payload["operation_dir"]
+            or operation == self.evidence
+            or operation.exists()
+            or not operation.parent.is_dir()
+            or any(
+                operation.is_relative_to(p) or p.is_relative_to(operation)
+                for p in (directory, self.store_root, preparation_directory)
+            )
+        ):
+            raise ValueError("reconciliation record requires a fresh separate attempt")
+        command = _canonical(
+            {
+                "operation": RECORD_ACTION,
+                "operation_dir": str(operation),
+                "record_filename": RECONCILIATION_FILENAME,
+                "source_sha256": _source_key(self.payload),
+                "preparation": self.prepared,
+                "preparation_id": preparation.preparation_id,
+                "reconciliation_id": reconciled.reconciliation_id,
+                "reconciliation_sha256": digest,
+                "reconciliation_byte_size": len(raw),
+                "original_artifact": preparation.original_artifact.model_dump(mode="json"),
+                "destination_directory": str(directory),
+                "max_total_record_bytes": self.payload["max_total_record_bytes"],
+                "operator": self.payload["operator"],
+                "purpose": self.payload["purpose"],
+            }
+        ).decode("ascii")
+        self.source[9]()
+        with auth.project_authorization_scope(self.payload["project_root"]):
+            self.state["internal_ticket_issue_attempted"] = True
+            issued = auth.issue_project_operation_ticket(
+                {
+                    **self.runtime.authorization_context,
+                    "project_lease_path": self.payload["materialization_project_lease_path"],
+                },
+                action=RECORD_ACTION,
+                operation="materialize",
+                engine="vasp",
+                target="local",
+                remote_paths=[],
+                expected_artifacts=[self.payload["filename"]],
+                command_candidates=[command],
+            )
+        if issued.get("status") != "authorized" or not issued.get("ticket_path"):
+            raise ValueError("current materialization record authority denied")
+
+        def current_record_authority():
+            return _local_authority(
+                self.runtime.authorization_context,
+                issued["ticket_path"],
+                action=RECORD_ACTION,
+                operation="materialize",
+                profile_id=ARTIFACT_MATERIALIZATION_PROFILE,
+                files=[self.payload["filename"]],
+                command=command,
+            )
+
+        ticket, budget = current_record_authority()
+        intent = {
+            "schema_version": "chem.compute.ml.materialization-reconciliation-record-intent.v1",
+            "source_sha256": _source_key(self.payload),
+            "command": command,
+            "authorization_ticket": ticket.model_dump(mode="json"),
+            "authorization_ticket_path": issued["ticket_path"],
+        }
+        record_bytes = len(_canonical(intent)) + len(raw)
+        if record_bytes > min(budget, self.payload["max_total_record_bytes"]):
+            raise ValueError("total reconciliation records exceed storage budget")
+
+        def revalidate_record(record_directory=None):
+            if record_directory is not None:
+                record_directory.verify()
+            self.source[9]()
+            _checkpoint(
+                self.payload,
+                self.evidence,
+                {
+                    "path": self.payload["checkpoint_path"],
+                    "sha256": self.payload["checkpoint_sha256"],
+                },
+            )
+            _record(
+                self.payload,
+                self.evidence,
+                self.prepared,
+                self.checkpoint,
+                {PREPARATION_VERSION: ("preparation", ArtifactMaterializationPreparation)},
+            )
+            _path([self.evidence], str(operation))
+            read_materialization_reconciliation(
+                reconciled,
+                runner=self.runner,
+                artifact_store=self.store,
+                collection_request=self.source[7],
+            )
+            if sha(current_record_authority()[0].model_dump(mode="json")) != sha(
+                ticket.model_dump(mode="json")
+            ):
+                raise ValueError("record authority changed")
+
+        revalidate_record()
+        operation.mkdir(exist_ok=False)
+        self.state["operation_directory_claimed"] = True
+        with PinnedOutputDirectory(operation) as record_directory:
+            self.records = _Records(
+                operation,
+                [self.evidence],
+                _source_key(self.payload),
+                pinned_directory=record_directory,
+            )
+            revalidate_record(record_directory)
+            self.state["record_write_attempted"] = True
+            self.records.save("reconciliation-intent.json", intent)
+            revalidate_record(record_directory)
+            self.record_may_publish = None
+            self.saved = self.records.save(RECONCILIATION_FILENAME, document)
+            self.record_may_publish = True
+            revalidate_record(record_directory)
+        return self.result(
+            status="ok",
+            blockers=[],
+            side_effects_executed=True,
+            local_file_verified=True,
+            reconciliation_sha256=digest,
+            record_bytes=record_bytes,
+            authorization_ticket_path=issued["ticket_path"],
+            **_summary(reconciled.receipt),
+        )
+
+    def inspect(self, *, inspect):
+        pinned = (
+            {"path": self.payload["receipt_path"], "sha256": self.payload["receipt_sha256"]}
+            if inspect
+            else self.payload["resume_from"]
+        )
+        document = _receipt(self.payload, self.evidence, pinned, self.checkpoint)
+        receipt = _ordinary_receipt(document)
+        if (
+            not inspect
+            and receipt.request.destination_directory != self.payload["destination_directory"]
+        ):
+            raise ValueError("materialization replay destination mismatch")
+        _read_receipt(
+            document, runner=self.runner, artifact_store=self.store, collection_request=self.source[7]
+        )
+        self.source[9]()
+        return self.result(
+            status="ok",
+            blockers=[],
+            side_effects_executed=False,
+            local_file_verified=True,
+            receipt=pinned,
+            **_summary(receipt),
+        )
+
+    def materialize(self):
+        configured = _evidence(os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT"))
+        with auth.project_authorization_scope(self.payload["project_root"], read_only=True):
+            current_root = auth.configured_authorization_context(
+                {**self.runtime.authorization_context, "evidence_root": str(configured)},
+                create_directories=False,
+            )["evidence_root"]
+        if current_root != self.evidence:
+            raise ValueError("materialization environment evidence differs from accepted runtime")
+        directory = _path([self.evidence], self.payload["destination_directory"])
+        operation = _path([self.evidence], self.payload["operation_dir"])
+        if (
+            str(directory) != self.payload["destination_directory"]
             or not directory.is_dir()
-            or directory == evidence
-            or operation == evidence
+            or directory == self.evidence
+            or operation == self.evidence
             or operation.exists()
             or not operation.parent.is_dir()
             or any(
                 a.is_relative_to(b) or b.is_relative_to(a)
                 for a, b in (
-                    (directory, store_root),
+                    (directory, self.store_root),
                     (directory, operation),
-                    (operation, store_root),
+                    (operation, self.store_root),
                 )
             )
-            or os.path.lexists(directory / payload["filename"])
+            or os.path.lexists(directory / self.payload["filename"])
         ):
             raise ValueError(
                 "materialization requires separate existing output/fresh attempt and no existing filename"
             )
         command = artifact_materialization_command(
-            directory, source[8], filename=payload["filename"]
+            directory, self.source[8], filename=self.payload["filename"]
         )
-        source[9]()
-        with auth.project_authorization_scope(payload["project_root"]):
-            state["internal_ticket_issue_attempted"] = True
+        self.source[9]()
+        with auth.project_authorization_scope(self.payload["project_root"]):
+            self.state["internal_ticket_issue_attempted"] = True
             issued = auth.issue_project_operation_ticket(
                 {
-                    **runtime.authorization_context,
-                    "project_lease_path": payload["materialization_project_lease_path"],
+                    **self.runtime.authorization_context,
+                    "project_lease_path": self.payload["materialization_project_lease_path"],
                 },
                 action="artifact.materialize",
                 operation="materialize",
                 engine="vasp",
                 target="local",
                 remote_paths=[],
-                expected_artifacts=[payload["filename"]],
+                expected_artifacts=[self.payload["filename"]],
                 command_candidates=[command],
             )
         if issued.get("status") != "authorized" or not issued.get("ticket_path"):
@@ -615,104 +631,108 @@ def _operation(arguments, *, inspect=False, reconcile=False, persist=False):
 
         def current():
             return _local_authority(
-                runtime.authorization_context,
+                self.runtime.authorization_context,
                 issued["ticket_path"],
                 action="artifact.materialize",
                 operation="materialize",
                 profile_id=ARTIFACT_MATERIALIZATION_PROFILE,
-                files=[payload["filename"]],
+                files=[self.payload["filename"]],
                 command=command,
             )
 
         ticket, budget = current()
-        if source[8].byte_size > budget:
+        if self.source[8].byte_size > budget:
             raise ValueError("materialization exceeds current storage budget")
         request = ArtifactMaterializationRequest(
-            checkpoint=checkpoint,
-            collection_request=source[7],
+            checkpoint=self.checkpoint,
+            collection_request=self.source[7],
             destination_directory=str(directory),
-            max_bytes=payload["max_bytes"],
+            max_bytes=self.payload["max_bytes"],
             authorization_ticket=ticket,
-            operator=payload["operator"],
-            purpose=payload["purpose"],
+            operator=self.payload["operator"],
+            purpose=self.payload["purpose"],
         )
 
         def revalidate():
-            source[9]()
+            self.source[9]()
             _checkpoint(
-                payload,
-                evidence,
-                {"path": payload["checkpoint_path"], "sha256": payload["checkpoint_sha256"]},
+                self.payload,
+                self.evidence,
+                {"path": self.payload["checkpoint_path"], "sha256": self.payload["checkpoint_sha256"]},
             )
-            _path([evidence], str(directory))
+            _path([self.evidence], str(directory))
             if sha(current()[0].model_dump(mode="json")) != sha(ticket.model_dump(mode="json")):
                 raise ValueError("materialization current authority changed")
 
         revalidate()
-        records = _Records(operation, [evidence], _source_key(payload))
+        self.records = _Records(operation, [self.evidence], _source_key(self.payload))
         operation.mkdir(exist_ok=False)
-        state["operation_directory_claimed"] = True
-        records.save("started.json", {"source_sha256": _source_key(payload), "request": payload})
-        records.save(
+        self.state["operation_directory_claimed"] = True
+        self.records.save("started.json", {"source_sha256": _source_key(self.payload), "request": self.payload})
+        self.records.save(
             "materialization-intent.json",
-            {"request": request.model_dump(mode="json"), "source_sha256": _source_key(payload)},
+            {"request": request.model_dump(mode="json"), "source_sha256": _source_key(self.payload)},
         )
-        state["materialization_call_attempted"] = True
-        may_publish = None  # An unexpected exception can occur after publication.
+        self.state["materialization_call_attempted"] = True
+        self.may_publish = None  # An unexpected exception can occur after publication.
 
         def on_prepared(preparation):
-            nonlocal prepared
-            prepared = records.save(
+            self.prepared = self.records.save(
                 "materialization-prepared.json",
-                _record_value(payload, PREPARATION_VERSION, "preparation", preparation),
+                _record_value(self.payload, PREPARATION_VERSION, "preparation", preparation),
             )
 
-        observed = materialize_archived_artifact(
+        self.observed = materialize_archived_artifact(
             request,
-            runner=runner,
-            artifact_store=store,
+            runner=self.runner,
+            artifact_store=self.store,
             revalidate=revalidate,
             on_prepared=on_prepared,
         )
-        may_publish = True
-        saved = records.save("materialization-observed.json", _receipt_value(payload, observed))
+        self.may_publish = True
+        self.saved = self.records.save("materialization-observed.json", _receipt_value(self.payload, self.observed))
         read_materialized_artifact(
-            observed, runner=runner, artifact_store=store, collection_request=source[7]
+            self.observed, runner=self.runner, artifact_store=self.store, collection_request=self.source[7]
         )
         revalidate()
-        saved = records.save("materialization-receipt.json", _receipt_value(payload, observed))
-        return result(
+        self.saved = self.records.save("materialization-receipt.json", _receipt_value(self.payload, self.observed))
+        return self.result(
             status="ok",
             blockers=[],
             side_effects_executed=True,
             local_file_verified=True,
             authorization_ticket_path=issued["ticket_path"],
-            **_summary(observed),
+            **_summary(self.observed),
         )
-    except Exception as error:
+
+    def failure(self, error, *, persist):
         progress = {"exception_type": type(error).__name__}
         if isinstance(error, ArtifactMaterializationError):
-            may_publish = error.publication_may_have_occurred
+            self.may_publish = error.publication_may_have_occurred
             progress.update(
                 stage=error.stage,
                 authorization_receipt=error.authorization_receipt.model_dump(mode="json"),
             )
-        if observed is not None:
-            progress["observed_materialization_receipt"] = observed.model_dump(mode="json")
-        if records is not None and state["operation_directory_claimed"] and not persist:
-            if observed is not None and saved is None:
+        if self.observed is not None:
+            progress["observed_materialization_receipt"] = self.observed.model_dump(mode="json")
+        if self.records is not None and self.state["operation_directory_claimed"] and not persist:
+            if self.observed is not None and self.saved is None:
                 # Preserve the actual returned receipt if its first record failed.
                 # This does not confirm the operation or reconstruct unknown writes;
                 # the normal inspector must revalidate the original receipt/files.
                 with suppress(OSError, ValueError):
-                    saved = records.save(
-                        "materialization-recovery-receipt.json", _receipt_value(payload, observed)
+                    self.saved = self.records.save(
+                        "materialization-recovery-receipt.json", _receipt_value(self.payload, self.observed)
                     )
             with suppress(OSError, ValueError):
-                records.save(
-                    "failure.json", {**progress, "publication_may_have_occurred": may_publish}
+                self.records.save(
+                    "failure.json", {**progress, "publication_may_have_occurred": self.may_publish}
                 )
-        return result(blockers=["state_materialization_failed"], **progress)
+        return self.result(blockers=["state_materialization_failed"], **progress)
+
+
+def _operation(arguments, *, inspect=False, reconcile=False, persist=False):
+    return _MaterializationOperation().run(arguments, inspect=inspect, reconcile=reconcile, persist=persist)
 
 
 def ml_train_materialize_vasp_state_artifact(arguments):
