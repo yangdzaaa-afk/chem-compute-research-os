@@ -5,9 +5,8 @@ import subprocess
 
 import pytest
 from _mcp_router_helpers import load_mcp_module
+from _md_runtime_helpers import gromacs_request, load_md_engine, manifest
 from chem_compute_core.execution_mode import execution_mode_scope
-from test_gromacs_analysis_identity import manifest
-from test_md_engine_gromacs import gromacs_request, load_md_engine
 
 pytest_plugins = ["test_daily_project_flow"]
 

@@ -3,13 +3,12 @@ import subprocess
 
 import pytest
 from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
+from _md_runtime_helpers import gromacs_request, load_md_engine, manifest
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
     build_autonomous_research_plan,
 )
 from chem_compute_core.execution_mode import execution_mode_scope
-from test_gromacs_analysis_identity import manifest
-from test_md_engine_gromacs import gromacs_request, load_md_engine
 
 
 def msd_request(**overrides):
@@ -455,12 +454,11 @@ def test_private_runtime_symlink_escape_stops_before_executable(tmp_path, monkey
         (prefix / "bin").mkdir(parents=True)
         (prefix / "bin/gmx").symlink_to(binary)
     (workdir / "short.xtc").write_bytes(b"fixture")
-    monkeypatch.setattr(module, "REMOTE_PROJECT_ROOT", str(root))
+    monkeypatch.setattr("chem_compute_md.gromacs_request_plan.REMOTE_PROJECT_ROOT", str(root))
     from chem_mcp_shared import remote_read_path_blocker
 
     monkeypatch.setattr(
-        module,
-        "remote_read_path_blocker",
+        "chem_compute_md.gromacs_request_plan.remote_read_path_blocker",
         lambda path, **_: remote_read_path_blocker(path, remote_root=str(root)),
     )
     result = module.md_engine_gromacs_run(
@@ -490,10 +488,9 @@ def test_private_runtime_path_is_quoted_and_old_version_is_still_rejected(tmp_pa
     (workdir / "short.xtc").write_bytes(b"fixture")
     from chem_mcp_shared import remote_read_path_blocker
 
-    monkeypatch.setattr(module, "REMOTE_PROJECT_ROOT", str(root))
+    monkeypatch.setattr("chem_compute_md.gromacs_request_plan.REMOTE_PROJECT_ROOT", str(root))
     monkeypatch.setattr(
-        module,
-        "remote_read_path_blocker",
+        "chem_compute_md.gromacs_request_plan.remote_read_path_blocker",
         lambda path, **_: remote_read_path_blocker(path, remote_root=str(root)),
     )
     result = module.md_engine_gromacs_run(

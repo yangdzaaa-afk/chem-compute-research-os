@@ -1,15 +1,6 @@
 import pytest
+from _md_runtime_helpers import load_md_engine, manifest, rdf_request
 from chem_compute_core.execution_mode import execution_mode_scope
-from test_gromacs_rdf import rdf_request
-from test_md_engine_gromacs import load_md_engine
-
-
-def manifest(*roles):
-    return "".join(
-        f"CHEM_MD_INPUT {phase} {role} {'b' * 64} 12\n"
-        for phase in ("before", "after")
-        for role in roles
-    )
 
 
 @pytest.mark.parametrize("bad", ["", "missing", "changed", "duplicate", "size", "unknown"])
@@ -88,7 +79,7 @@ pytest_plugins = ["test_daily_project_flow"]
 
 
 def test_energy_analysis_does_not_silently_accept_unused_index(monkeypatch):
-    from test_md_engine_gromacs import gromacs_request
+    from _md_runtime_helpers import gromacs_request
 
     module = load_md_engine()
     monkeypatch.setattr(module, "run_remote_process", lambda **_: pytest.fail("remote called"))

@@ -1,44 +1,11 @@
 from __future__ import annotations
 
-import importlib.util
-import sys
-from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
+from _md_runtime_helpers import gromacs_request, load_md_engine
+from _md_runtime_helpers import isolated_daily_authority as isolated_daily_authority
 from chem_compute_core.execution_mode import execution_mode_scope
-
-
-def load_md_engine() -> ModuleType:
-    tools_root = Path(__file__).resolve().parents[3] / "tools" / "mcp"
-    if str(tools_root) not in sys.path:
-        sys.path.insert(0, str(tools_root))
-    module_name = "test_md_engine_gromacs_source"
-    cached = sys.modules.get(module_name)
-    if cached is not None:
-        return cached
-    spec = importlib.util.spec_from_file_location(
-        module_name, tools_root / "servers" / "md_engine.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    return sys.modules[module_name]
-
-
-def gromacs_request(**overrides: Any) -> dict[str, Any]:
-    request: dict[str, Any] = {
-        "operation": "preview",
-        "target": "yzw-cluster",
-        "remote_workdir": "/home/gengzi/yzw/md/task-1",
-        "tpr_path": "md.tpr",
-        "deffnm": "nvt",
-        "resources": {"nodes": 1, "cpus_per_task": 4, "walltime": "00:10:00"},
-    }
-    request.update(overrides)
-    return request
 
 
 def test_gromacs_preview_plans_cluster_execution_without_local_runtime() -> None:
@@ -497,7 +464,7 @@ def test_gromacs_daily_final_record_failure_preserves_submitted_job(monkeypatch)
 
 
 @pytest.mark.parametrize("mode", ["assist", "reproducible"])
-def test_gromacs_configured_daily_submit_persists_real_receipts(tmp_path, monkeypatch, mode):
+def test_gromacs_configured_daily_submit_persists_real_receipts(tmp_path, monkeypatch, mode, isolated_daily_authority):
     module = load_md_engine()
     project = tmp_path / "project"
     project.mkdir()

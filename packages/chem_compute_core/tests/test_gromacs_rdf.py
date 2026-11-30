@@ -3,26 +3,8 @@ import subprocess
 
 import pytest
 from _mcp_router_helpers import load_mcp_module
+from _md_runtime_helpers import load_md_engine, rdf_request
 from chem_compute_core.execution_mode import execution_mode_scope
-from test_md_engine_gromacs import gromacs_request, load_md_engine
-
-
-def rdf_request(**updates):
-    data = gromacs_request(
-        operation="analyze",
-        analysis_kind="rdf",
-        analysis_source_path="nvt.xtc",
-        analysis_output_name="oxygen-rdf.xvg",
-        analysis_selection="Water",
-        analysis_reference="Oxygen",
-        rdf_bin_width_nm=0.01,
-        rdf_max_radius_nm=0.5,
-        analysis_start_ps=0.0,
-        analysis_end_ps=1.0,
-        rdf_use_exclusions=True,
-    )
-    data.update(updates)
-    return data
 
 
 def test_rdf_plan_and_command_use_official_normalization_and_explicit_parameters():
