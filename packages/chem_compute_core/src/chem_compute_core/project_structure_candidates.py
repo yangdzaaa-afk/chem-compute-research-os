@@ -77,7 +77,7 @@ def preview_structure_candidate(
 ) -> dict[str, Any]:
     import numpy as np
     from ase import Atoms
-    from ase.build import add_adsorbate, make_supercell, surface
+    from ase.build import make_supercell, surface
     from ase.data import atomic_numbers
 
     _check_source(source)
@@ -242,92 +242,109 @@ def preview_structure_candidate(
         ):
             warnings.append("manually_moved_constrained_sites_keep_their_component_constraints")
     elif operation == "adsorbate":
-        if atoms.cell.rank != 3 or not np.allclose(atoms.cell.array[:2, 2], 0, atol=1e-10):
-            raise ScientificEditError("adsorbate_requires_xy_surface_with_cartesian_z_normal")
-        new_adsorbate = checked_geometry(parameters.get("adsorbate_geometry", {}))
-        if any(new_adsorbate["pbc"]) or any(
-            value for row in new_adsorbate["cell"] for value in row
-        ):
-            raise ScientificEditError("adsorbate_must_be_nonperiodic_molecule")
-        index = _integer(
-            parameters.get("molecule_index"),
-            "adsorbate_molecule_index",
-            minimum=0,
-            maximum=len(new_adsorbate["symbols"]) - 1,
-        )
-        height = _number(parameters.get("height"), "adsorbate_height", positive=True)
-        if parameters.get("height_reference", "surface_top") != "surface_top":
-            raise ScientificEditError("adsorbate_height_reference_not_supported")
-        if parameters.get("binding_site_id") is not None:
-            selected = _selection([parameters["binding_site_id"]], proposed["site_ids"])
-            position = atoms.positions[selected[0], :2].tolist()
-        else:
-            position = _vector(parameters.get("position_xy"), "adsorbate_position_xy", length=2)
-        adsorbate = Atoms(new_adsorbate["symbols"], positions=new_adsorbate["positions"])
-        molecule_axis, direction = parameters.get("molecule_axis"), parameters.get("direction")
-        if (molecule_axis is None) != (direction is None):
-            raise ScientificEditError(
-                "adsorbate_orientation_requires_both_molecule_axis_and_direction"
-            )
-        orientation: dict[str, Any] = {"mode": "preserve_supplied_geometry"}
-        if molecule_axis is not None:
-            molecule_axis = _vector(molecule_axis, "adsorbate_molecule_axis")
-            direction = _vector(direction, "adsorbate_direction")
-            if np.linalg.norm(molecule_axis) <= 1e-14 or np.linalg.norm(direction) <= 1e-14:
-                raise ScientificEditError("adsorbate_orientation_vectors_must_be_nonzero")
-            adsorbate.rotate(
-                molecule_axis,
-                direction,
-                center=adsorbate.positions[index].copy(),
-                rotate_cell=False,
-            )
-            orientation = {
-                "mode": "align_molecule_axis_to_direction",
-                "molecule_axis": molecule_axis,
-                "direction": direction,
-                "center": "binding_atom",
-                "molecule_index": index,
-            }
-            if any(not all(item["mask"]) for item in new_adsorbate.get("constraints", [])):
-                warnings.append("rotated_adsorbate_retains_declared_global_constraint_components")
-        minimum_distance = _number(
-            parameters.get(
-                "minimum_distance", _ADSORBATE_CONTACT_PROFILE["default_minimum_distance"]
-            ),
-            "adsorbate_minimum_distance",
-            positive=True,
-        )
-        if minimum_distance > _ADSORBATE_CONTACT_PROFILE["maximum_screening_cutoff"]:
-            raise ScientificEditError("adsorbate_contact_threshold_exceeds_local_screening_limit")
-        if len(atoms) + len(adsorbate) > _MAX_ATOMS:
-            raise ScientificEditError("candidate_atom_budget_exceeded")
-        adsorbate.new_array("candidate_parent_index", -np.arange(1, len(adsorbate) + 1, dtype=int))
-        add_adsorbate(atoms, adsorbate, height, position=position, mol_index=index)
-        effective = {
-            **parameters,
-            "position_xy": position,
-            "height": height,
-            "molecule_index": index,
-            "height_reference": "surface_top",
-            "orientation": orientation,
-            "minimum_distance": minimum_distance,
-            "contact_screening_profile": _ADSORBATE_CONTACT_PROFILE["protocol_version"],
-            "minimum_distance_source": "explicit"
-            if "minimum_distance" in parameters
-            else "default_v1",
-        }
-        regeneration.extend(
-            [
-                "species_potentials_and_basis",
-                "stoichiometry_charge_spin",
-                "per_atom_parameters",
-                "restart_files",
-            ]
-        )
-        warnings.append("adsorbate_placement_is_unrelaxed_candidate")
+        effective, new_adsorbate = _place_adsorbate_candidate(
+            atoms, parameters, proposed, warnings=warnings, regeneration=regeneration)
     else:
         raise ScientificEditError("candidate_operation_not_supported")
 
+    return _finish_candidate_preview(source, proposed, operation, effective, atoms=atoms,
+        constraints=constraints, properties=properties, new_adsorbate=new_adsorbate,
+        warnings=warnings, regeneration=regeneration)
+
+
+def _place_adsorbate_candidate(atoms, parameters, proposed, *, warnings, regeneration):
+    import numpy as np
+    from ase import Atoms
+    from ase.build import add_adsorbate
+
+    if atoms.cell.rank != 3 or not np.allclose(atoms.cell.array[:2, 2], 0, atol=1e-10):
+        raise ScientificEditError("adsorbate_requires_xy_surface_with_cartesian_z_normal")
+    new_adsorbate = checked_geometry(parameters.get("adsorbate_geometry", {}))
+    if any(new_adsorbate["pbc"]) or any(
+        value for row in new_adsorbate["cell"] for value in row
+    ):
+        raise ScientificEditError("adsorbate_must_be_nonperiodic_molecule")
+    index = _integer(
+        parameters.get("molecule_index"),
+        "adsorbate_molecule_index",
+        minimum=0,
+        maximum=len(new_adsorbate["symbols"]) - 1,
+    )
+    height = _number(parameters.get("height"), "adsorbate_height", positive=True)
+    if parameters.get("height_reference", "surface_top") != "surface_top":
+        raise ScientificEditError("adsorbate_height_reference_not_supported")
+    if parameters.get("binding_site_id") is not None:
+        selected = _selection([parameters["binding_site_id"]], proposed["site_ids"])
+        position = atoms.positions[selected[0], :2].tolist()
+    else:
+        position = _vector(parameters.get("position_xy"), "adsorbate_position_xy", length=2)
+    adsorbate = Atoms(new_adsorbate["symbols"], positions=new_adsorbate["positions"])
+    molecule_axis, direction = parameters.get("molecule_axis"), parameters.get("direction")
+    if (molecule_axis is None) != (direction is None):
+        raise ScientificEditError(
+            "adsorbate_orientation_requires_both_molecule_axis_and_direction"
+        )
+    orientation: dict[str, Any] = {"mode": "preserve_supplied_geometry"}
+    if molecule_axis is not None:
+        molecule_axis = _vector(molecule_axis, "adsorbate_molecule_axis")
+        direction = _vector(direction, "adsorbate_direction")
+        if np.linalg.norm(molecule_axis) <= 1e-14 or np.linalg.norm(direction) <= 1e-14:
+            raise ScientificEditError("adsorbate_orientation_vectors_must_be_nonzero")
+        adsorbate.rotate(
+            molecule_axis,
+            direction,
+            center=adsorbate.positions[index].copy(),
+            rotate_cell=False,
+        )
+        orientation = {
+            "mode": "align_molecule_axis_to_direction",
+            "molecule_axis": molecule_axis,
+            "direction": direction,
+            "center": "binding_atom",
+            "molecule_index": index,
+        }
+        if any(not all(item["mask"]) for item in new_adsorbate.get("constraints", [])):
+            warnings.append("rotated_adsorbate_retains_declared_global_constraint_components")
+    minimum_distance = _number(
+        parameters.get(
+            "minimum_distance", _ADSORBATE_CONTACT_PROFILE["default_minimum_distance"]
+        ),
+        "adsorbate_minimum_distance",
+        positive=True,
+    )
+    if minimum_distance > _ADSORBATE_CONTACT_PROFILE["maximum_screening_cutoff"]:
+        raise ScientificEditError("adsorbate_contact_threshold_exceeds_local_screening_limit")
+    if len(atoms) + len(adsorbate) > _MAX_ATOMS:
+        raise ScientificEditError("candidate_atom_budget_exceeded")
+    adsorbate.new_array("candidate_parent_index", -np.arange(1, len(adsorbate) + 1, dtype=int))
+    add_adsorbate(atoms, adsorbate, height, position=position, mol_index=index)
+    effective = {
+        **parameters,
+        "position_xy": position,
+        "height": height,
+        "molecule_index": index,
+        "height_reference": "surface_top",
+        "orientation": orientation,
+        "minimum_distance": minimum_distance,
+        "contact_screening_profile": _ADSORBATE_CONTACT_PROFILE["protocol_version"],
+        "minimum_distance_source": "explicit"
+        if "minimum_distance" in parameters
+        else "default_v1",
+    }
+    regeneration.extend(
+        [
+            "species_potentials_and_basis",
+            "stoichiometry_charge_spin",
+            "per_atom_parameters",
+            "restart_files",
+        ]
+    )
+    warnings.append("adsorbate_placement_is_unrelaxed_candidate")
+    return effective, new_adsorbate
+
+
+def _finish_candidate_preview(source, proposed, operation, effective, *, atoms,
+                              constraints, properties, new_adsorbate, warnings, regeneration):
     parents = atoms.get_array("candidate_parent_index").tolist()
     digest = _digest(
         {
@@ -417,6 +434,7 @@ def preview_structure_candidate(
         "candidate_only": True,
         **({"contact_report": contact_report} if contact_report is not None else {}),
     }
+
 
 
 def _adsorbate_contacts(
