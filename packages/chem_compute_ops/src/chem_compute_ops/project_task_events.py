@@ -114,6 +114,7 @@ def _retain_input_snapshots(directory, result, previous):
 
 def _base_task_record(action, arguments, result, previous, project, context, job_ids, identity, thread_id):
     record = {
+        **tasks.validate_research_references(arguments, previous),
         "version": "chem.compute.daily-task.v1",
         "authority_schema": tasks.TASK_AUTHORITY_SCHEMA,
         "project_root": str(project),
@@ -165,7 +166,7 @@ def _preparation_values(record, previous, arguments, result, *, action, prepared
     context = record["context"]
     intent = tasks._safe_task_intent(arguments.get("task_intent"))
     if not intent:
-        intent = tasks._safe_task_intent(previous.get("task_intent"))
+        intent = tasks._safe_task_intent(previous.get("task_intent"), legacy=True)
     if intent:
         record["task_intent"] = intent
     if prepared_inputs and result.get("preparation_plan"):
@@ -476,4 +477,13 @@ def _save_task_event_locked(arguments: JsonDict, *, action: str, result: JsonDic
         history_payload=task_event(record, old) if meaningful else None,
     )
     _append_catalog_warning(returned_result, receipt)
+    if record.get("objective_ref") and receipt.get("status") != "superseded":
+        from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+        try:
+            ResearchPlanStore(project).record_task_result(record, task_record_ref(record))
+        except (ValueError, OSError, TypeError):
+            # Preserve the durable execution result even if the derived feedback
+            # needs reconciliation; never provoke a second submission.
+            returned_result.setdefault("warnings", []).append("research_result_feedback_pending")
     return task_record_ref(record)

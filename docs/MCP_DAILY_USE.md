@@ -79,6 +79,30 @@ MCP 使用 `chem_compute_list_tools(server="services")` 发现 `services_*` 操�
 
 ## 任务记录与空间
 
+首次项目任务前，Codex 先调用 `chem_compute_research_list_plans(project_root)` 查找已有研究目标。
+没有对应目标时，先以用户完整原话调用 `chem_compute_research_orchestrate`，使用
+`research_question`、明确的 `project_root`、`available_resources` 和 `execute=false` 保存目标及首版计划，
+再准备或执行局部任务。目标和计划统一保存在现有 `ResearchPlanStore` 中；完整原文上限为
+65536 UTF-8 字节，摘要上限为 1024 字节，`scope_manifest` 上限为 131072 字节，单条记录上限为
+2000000 字节。超限显式失败，不截断原文。分类结果只是能力路由提示。
+
+Codex 用 `scope_manifest` 保存比较关系、因果关系、分支、研究深度、排除项、未覆盖范围
+`uncovered_scope` 和信息缺口 `blocking_unknowns`；每个分支包含稳定的 `branch_ref`、
+`research_question_ref` 和 `question`。局部任务只传 `objective_ref`、`branch_ref`、
+`research_question_ref`，`task_intent` 只保存短的局部用途及 `stop_after`。结果事件按引用回写分支，
+不把作业完成、收集、解析或局部科学资格当成总目标完成。分支回答用
+`objective_update_only=true`、`branch_updates`、`execute=false` 保存结论、证据引用和剩余缺口；
+用户暂缓只更新对应分支，并记录 `source="user"` 和 `reason`。用户范围修订保留完整历史及
+`goal_revision_source`，agent 改变方法不覆盖用户原话。
+
+compact 恢复卡保留目标引用、摘要、分支计数、任务身份和下一步。换会话时，先按明确项目根目录
+列出目标，再以 `objective_ref` 调用 `chem_compute_research_list_plans` 读取完整目标、计划与任务，
+不依赖旧会话 ID；多个目标分别选择。读取不提交、不自动续算。先观察现有作业，对不确定提交先
+`reconcile`，后续执行继续复用已有 `plan_id`、`parent_plan_id`、`resume_token` 和
+`chem_compute_research_continue`。缺少历史关联的任务和计划显示 `legacy_unbound`，不补造原始目标。
+`00_项目概览.md` 从这些事实源重建；保留人工正文。若用户编辑了机器区块，先读取并保存为带来源的
+用户修订，再将人工指令移到机器区块外后刷新，程序不会静默覆盖这类编辑。
+
 日常任务的完整上下文、准备计划、提交与解析结果保存在现有任务数据库中。
 配置 `CHEM_COMPUTE_TASK_AUTHORITY_DSN` 时复用 PostgreSQL，否则使用项目外证据根目录中的
 `daily-tasks/authority.sqlite3`。不新增数据库服务。新事件返回 `task_id` 和

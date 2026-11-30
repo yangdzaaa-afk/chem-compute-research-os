@@ -96,6 +96,8 @@ def _plan_id_for_request(request: AutonomousResearchRequest) -> str:
             "recipe_id": request.recipe_id,
             "recipe_inputs": request.recipe_inputs,
         }
+        if request.planning_context:
+            logical["planning_context"] = request.planning_context
     else:
         logical = request.model_dump(mode="json")
         logical.pop("execute_requested", None)

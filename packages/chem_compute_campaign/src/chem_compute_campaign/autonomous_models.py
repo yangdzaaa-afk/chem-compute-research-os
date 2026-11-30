@@ -217,6 +217,7 @@ class AutonomousResearchPlan(BaseModel):
     replan_source: str | None = None
     clarification_answer_digest: str | None = None
     research_question: str | None = None
+    planning_context: dict[str, Any] = Field(default_factory=dict)
     research_task_kind: str
     research_task_kinds: list[str] = Field(default_factory=list)
     route_catalog_version: str = "chem_compute.research_routes.v1"

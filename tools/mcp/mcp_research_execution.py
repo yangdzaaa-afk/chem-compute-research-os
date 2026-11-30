@@ -8,7 +8,12 @@ from typing import Any
 from chem_compute_core.execution_mode import active_execution_mode, configured_execution_mode
 from chem_mcp_shared import JsonDict
 from mcp_invocation import invoke_mcp_tool as invoke_mcp_tool
-from mcp_research_context import _research_blocked, _research_persistence_error, _research_plan_view
+from mcp_research_context import (
+    _research_bind_task,
+    _research_blocked,
+    _research_persistence_error,
+    _research_plan_view,
+)
 from mcp_tool_registry import build_tools
 
 
@@ -62,6 +67,7 @@ def _run_queued_research(
             raise ValueError("workflow_queue_operation_scope_mismatch")
 
     def invoke(tool_name, tool_arguments):
+        tool_arguments = _research_bind_task(plan, tool_name, tool_arguments)
         if "project_root" in tools[tool_name].input_schema.get("properties", {}):
             tool_arguments.setdefault("project_root", str(root))
         result = invoke_mcp_tool(
@@ -182,6 +188,7 @@ def _run_persisted_research(
 
     def invoke_project_tool(tool_name: str, tool_arguments: dict[str, Any]) -> JsonDict:
         nonlocal side_effects
+        tool_arguments = _research_bind_task(plan, tool_name, tool_arguments)
         if "project_root" in tools[tool_name].input_schema.get("properties", {}):
             tool_arguments.setdefault("project_root", str(store.project_root))
         result = invoke_mcp_tool(

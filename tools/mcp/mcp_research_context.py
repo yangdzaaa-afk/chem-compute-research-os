@@ -123,3 +123,24 @@ def _research_contains_redacted(value: Any) -> bool:
     if isinstance(value, list):
         return any(_research_contains_redacted(item) for item in value)
     return isinstance(value, str) and "[redacted]" in value
+
+
+def _research_bind_task(plan: JsonDict, tool_name: str, arguments: JsonDict) -> JsonDict:
+    """Bind a local operation to its scientific question without granting authority."""
+    if not plan.get("objective_ref") or tool_name not in {
+        "chem_compute_project_prepare", "chem_compute_project_submit",
+        "chem_compute_project_status", "chem_compute_project_collect", "chem_compute_project_analyze",
+    }:
+        return arguments
+    branches = (plan.get("scope_manifest") or {}).get("branches") or []
+    ref = arguments.get("branch_ref") or (plan.get("planning_context") or {}).get("branch_ref")
+    if not ref and len(branches) == 1:
+        ref = branches[0]["branch_ref"]
+    branch = next((branch for branch in branches if branch["branch_ref"] == ref), None)
+    if branch is None:
+        raise ValueError("research_step_branch_binding_required")
+    expected = {"objective_ref": plan["objective_ref"], "branch_ref": ref,
+                "research_question_ref": branch["research_question_ref"]}
+    if any(arguments.get(key) and arguments[key] != value for key, value in expected.items()):
+        raise ValueError("research_step_branch_binding_mismatch")
+    return {**arguments, **expected}

@@ -10,6 +10,8 @@ from chem_compute_ops.project_task_actions import project_task_actions
 def project_task_tools(executor, *, facade=None):
     handlers = project_task_actions(executor)
     common = {
+        **{key: {"type": "string", "minLength": 1, "maxLength": 128}
+           for key in ("objective_ref", "research_question_ref", "branch_ref")},
         "project_root": {"type": "string"},
         "task_id": {"type": "string"},
         "execute": {"type": "boolean"},

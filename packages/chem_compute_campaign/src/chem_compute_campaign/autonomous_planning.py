@@ -233,6 +233,7 @@ def build_autonomous_research_plan(
     return AutonomousResearchPlan(
         plan_id=plan_id,
         research_question=request.research_question,
+        planning_context=request.planning_context,
         research_task_kind=str(question.target_system.get("research_task_kind") or "ambiguous"),
         research_task_kinds=task_kinds,
         normalized_question=question.normalized_question,
@@ -348,6 +349,7 @@ def replan_autonomous_research(
         materials=materials,
         available_resources=deepcopy(parent.resource_scope),
         planning_context={
+            **parent.planning_context,
             "parent_plan_id": parent.plan_id,
             "clarification_answer_digest": answer_digest,
         },

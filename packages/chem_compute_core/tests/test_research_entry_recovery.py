@@ -651,10 +651,11 @@ def test_in_progress_marker_exists_before_first_project_call(entry, monkeypatch)
     invoke = load_mcp_module("mcp_research_execution").invoke_mcp_tool
 
     def inspect(*invoke_args, **kwargs):
-        files = list(store.directory.glob("*.json"))
+        files = list(store.directory.glob("research-plan.*.json"))
         assert len(files) == 1
         saved = store.read(files[0].stem)
         assert saved["latest_receipt"]["status"] == "executing"
+        assert store.read_objective(saved["objective_ref"])["user_goal_text"] == args["research_question"]
         return invoke(*invoke_args, **kwargs)
 
     monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", inspect)

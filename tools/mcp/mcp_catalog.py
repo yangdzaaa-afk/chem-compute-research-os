@@ -367,6 +367,8 @@ def project_prepare_tools(_handlers, StructureScreeningWorkflowRequest) -> list[
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "minLength": 1},
                     "task_intent": TASK_INTENT_SCHEMA,
+                    **{key: {"type": "string", "minLength": 1, "maxLength": 128}
+                       for key in ("objective_ref", "research_question_ref", "branch_ref")},
                     "display_name": {"type": "string", "description": "Stable human-readable system and calculation purpose; sequence is allocated automatically."},
                     "remote_name": {"type": "string", "description": "English counterpart bound once to display_name."},
                     "input_revision_reason": {"type": "string", "maxLength": 160},
@@ -494,6 +496,8 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
+                    **{key: {"type": "string", "minLength": 1, "maxLength": 128}
+                       for key in ("objective_ref", "research_question_ref", "branch_ref")},
                     "engine": {"type": "string", "minLength": 1},
                     "workdir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
@@ -569,6 +573,8 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                         "description": "Prepared VASP/Gaussian/GROMACS input hashes used to stop submission if remote files changed after preparation.",
                     },
                     "task_intent": TASK_INTENT_SCHEMA,
+                    **{key: {"type": "string", "minLength": 1, "maxLength": 128}
+                       for key in ("objective_ref", "research_question_ref", "branch_ref")},
                     "display_name": {"type": "string"},
                     "remote_name": {"type": "string"},
                     "reviewed_slurm_script": {
@@ -665,6 +671,8 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                         "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
                         "project_root": {"type": "string", "minLength": 1},
                         "task_id": {"type": "string", "minLength": 1},
+                        **{key: {"type": "string", "minLength": 1, "maxLength": 128}
+                           for key in ("objective_ref", "research_question_ref", "branch_ref")},
                         "engine": {"type": "string", "minLength": 1},
                         "task_family": {"type": "string"},
                         "workdir": {"type": "string"},
@@ -740,6 +748,8 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                     "project_root": {"type": "string", "minLength": 1},
                     "task_id": {"type": "string", "minLength": 1},
                     "engine": {"type": "string", "enum": ["md", "gaussian", "vasp"]},
+                    **{key: {"type": "string", "minLength": 1, "maxLength": 128}
+                       for key in ("objective_ref", "research_question_ref", "branch_ref")},
                     "workdir": {"type": "string"},
                     "remote_workdir": {"type": "string"},
                     "remote_root": {
@@ -1284,11 +1294,14 @@ def research_tools(_handlers) -> list[ToolSpec]:
             description=(
                 "Read-only discovery of project-local research plans. Returns safe plan summaries, "
                 "the existing resume token only for waiting plans, and fixed skip diagnostics for "
-                "corrupt records; never executes, resumes, polls, or changes a plan."
+                "corrupt records; never executes, resumes, polls, or changes a plan. "
+                "Use explicit project_root and objective_ref in a new session to read the canonical "
+                "goal, full plan details, branches, evidence gaps and associated tasks before observing jobs."
             ),
             input_schema=object_schema(
                 {
                     "project_root": {"type": "string", "minLength": 1},
+                    "objective_ref": {"type": "string", "minLength": 1},
                     "status": {
                         "type": "string",
                         "enum": [
@@ -1342,6 +1355,23 @@ def research_tools(_handlers) -> list[ToolSpec]:
             input_schema=object_schema(
                 {
                     "research_question": {"type": "string", "minLength": 1},
+                    "objective_ref": {"type": "string", "minLength": 1},
+                    "user_goal_summary": {"type": "string", "minLength": 1, "maxLength": 1024},
+                    "scope_manifest": {
+                        "type": "object", "required": ["branches"],
+                        "description": "Agent interpretation, maximum 131072 UTF-8 bytes. Preserve comparisons, causal relationships, depth, exclusions, uncovered_scope, blocking_unknowns; branches carry branch_ref, research_question_ref, question and required. Routing hints never define the full user scope.",
+                        "properties": {"branches": {"type": "array", "items": {
+                            "type": "object", "required": ["branch_ref", "research_question_ref", "question"],
+                            "properties": {key: {"type": "string", "minLength": 1}
+                                           for key in ("branch_ref", "research_question_ref", "question")},
+                        }}},
+                    },
+                    "goal_revision_source": {"type": "string", "minLength": 1},
+                    "branch_updates": {"type": "array", "items": {"type": "object"}},
+                    "complete_objective": {"type": "boolean"},
+                    "objective_update_only": {"type": "boolean", "description": "Save a user revision or branch evidence review without deriving or executing another plan."},
+                    "branch_ref": {"type": "string", "minLength": 1},
+                    "research_question_ref": {"type": "string", "minLength": 1},
                     "characterization": {
                         "oneOf": [
                             {"type": "string"},

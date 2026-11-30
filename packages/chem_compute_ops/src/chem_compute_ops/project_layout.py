@@ -525,16 +525,54 @@ def next_stage_paths(source, arguments, stage):
 
 def _update_overview_locked(arguments):
     """Replace only the machine-owned block, preserving all human prose."""
-    from chem_compute_ops.project_task_store import read_task_authority_scope, task_recovery_card
+    from chem_compute_ops.project_task_store import (
+        _task_authority_available,
+        read_task_authority_scope,
+        task_recovery_card,
+    )
 
     root = Path(arguments["project_root"]).resolve()
     ensure_project(root)
-    records = [item["payload"]["record"] for item in read_task_authority_scope(arguments, limit=10000)
+    try:
+        task_store_available = _task_authority_available(arguments)
+    except ValueError:
+        task_store_available = False
+    entries = read_task_authority_scope(arguments, limit=10000, read_only=True) if task_store_available else []
+    records = [item["payload"]["record"] for item in entries
                if isinstance(item["payload"].get("record"), dict)]
     ended = [r for r in records if r.get("scheduler_terminal_confirmed")]
     recent = max(ended, key=lambda r: r["recorded_at_ns"], default={}).get("task_id")
     begin, end = "<!-- chem-compute:begin -->", "<!-- chem-compute:end -->"
-    lines = [begin, "## 计算状态", "", "| 任务 | 当前运行 | 最近结束 | 已验收可复用 |", "|---|---|---|---|"]
+    from chem_compute_ops.research_plan_store import ResearchPlanStore, objective_card
+
+    def cell(value):
+        return str(value).replace("|", "\\|").replace("\n", " ")
+
+    lines = [begin, "## 科研目标", ""]
+    for objective in ResearchPlanStore(root).list_objectives():
+        card = objective_card(objective)
+        lines.extend([
+            f"### {cell(objective['user_goal_summary'])}", "",
+            f"目标引用: `{objective['objective_ref']}`; 修订: {objective['goal_revision']}; 状态: {objective['objective_status']}",
+            f"当前计划: `{objective['active_plan_id']}`", "",
+            "| 分支 | 问题 | 深度 | 状态 | 已有回答与证据 | 剩余缺口 |",
+            "|---|---|---|---|---|---|",
+        ])
+        for branch in objective["scope_manifest"]["branches"]:
+            state = objective["branch_states"][branch["branch_ref"]]
+            lines.append("| " + " | ".join(cell(value) for value in (
+                branch["branch_ref"], branch["question"], branch.get("depth", "待解释"),
+                state["status"], {"conclusion": state.get("conclusion"), "evidence_refs": state.get("evidence_refs"),
+                                  "tasks": state.get("task_evidence", {})},
+                state.get("remaining_gaps", []),
+            )) + " |")
+        lines.extend([
+            "", "未覆盖范围: " + cell(objective["scope_manifest"].get("uncovered_scope", [])),
+            "具体阻碍: " + cell(objective["scope_manifest"].get("blocking_unknowns", [])),
+            "总目标下一步: " + card["next_action"],
+            f"完整详情: `chem_compute_research_list_plans(project_root={root}, objective_ref={objective['objective_ref']})`", "",
+        ])
+    lines.extend(["## 计算状态", "", "| 任务 | 当前运行 | 最近结束 | 已验收可复用 | 目标/分支/问题 | 作业号 |", "|---|---|---|---|---|---|"])
     for record in sorted(records, key=lambda r: r["task_id"]):
         card = task_recovery_card(record)
         stage = card.get("stage", "unknown")
@@ -542,12 +580,26 @@ def _update_overview_locked(arguments):
         name = str(context.get("display_name") or card.get("task_id", "")).replace("|", "\\|")
         lines.append(f"| {name} | {stage if stage in {'prepared', 'submitted', 'running'} else '—'} | "
                      f"{stage if record['task_id'] == recent else '—'} | "
-                     f"{'是' if stage == 'scientifically_qualified' else '未验收'} |")
+                     f"{'是' if stage == 'scientifically_qualified' else '未验收'} | "
+                     f"{cell(card.get('objective_ref', 'legacy_unbound'))} / {cell(card.get('branch_ref', ''))} / {cell(card.get('research_question_ref', ''))} | {cell(card['job_ids'])} |")
     lines.extend(["", "编号表示运行次序; 有效结果以任务验收记录为准。", end])
     path = root / "00_项目概览.md"
     original = text = path.read_text(encoding="utf-8")
     block = "\n".join(lines)
+    marker = "<!-- chem-compute:projection-sha256 "
+    digest = hashlib.sha256(block.encode("utf-8")).hexdigest()
+    block = block.replace(end, marker + digest + " -->\n" + end)
     if begin in text and end in text:
+        old = text[text.index(begin):text.index(end) + len(end)]
+        match = re.search(re.escape(marker) + r"([a-f0-9]{64}) -->\n", old)
+        if match:
+            old_content = old[:match.start()] + old[match.end():]
+            if hashlib.sha256(old_content.encode("utf-8")).hexdigest() != match[1]:
+                raise ValueError("project_overview_human_revision_requires_sync")
+        else:
+            # An older unsigned block may contain user instructions. Retain it
+            # outside the new projection once, rather than silently lose words.
+            text = text[:text.index(begin)] + "\n历史概览内容 (供核对人工修订):\n\n" + old.replace(begin, "").replace(end, "") + "\n" + text[text.index(begin):]
         text = text[:text.index(begin)] + block + text[text.index(end) + len(end):]
     else:
         text = text.rstrip() + "\n\n" + block + "\n"
@@ -556,9 +608,8 @@ def _update_overview_locked(arguments):
 
 
 def update_overview(arguments):
-    from chem_compute_ops._file_lock import project_file_lock
-    from chem_compute_ops.project_authorization import configured_authorization_context
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
 
-    evidence = Path(configured_authorization_context(arguments)["evidence_root"])
-    with project_file_lock(evidence / "project-overview"):
+    # Goals exist before the first task or execution evidence configuration.
+    with ResearchPlanStore(arguments["project_root"]).execution_lock("research-plan.overview"):
         _update_overview_locked(arguments)

@@ -208,9 +208,7 @@ class _ProjectTaskActions:
         ):
             return {}
         with project_authorization_scope(arguments.get("project_root"), read_only=True):
-            if not _task_authority_available(arguments):
-                return {}
-            records = read_task_authority_scope(arguments, read_only=True)
+            records = read_task_authority_scope(arguments, read_only=True) if _task_authority_available(arguments) else []
             bound = [
                 entry["payload"]
                 for entry in records
@@ -232,8 +230,31 @@ class _ProjectTaskActions:
                         "input_revision",
                         "input_identity",
                         "job_ids",
+                        "objective_ref",
+                        "research_question_ref",
+                        "branch_ref",
+                        "objective_binding",
                     )
+                    if key in card
                 })
+                if card.get("objective_ref"):
+                    from chem_compute_ops.research_plan_store import (
+                        ResearchPlanStore,
+                        objective_card,
+                    )
+
+                    objective = ResearchPlanStore(arguments["project_root"]).read_objective(card["objective_ref"])
+                    if objective:
+                        cards[-1]["objective_context"] = objective_card(objective)
+                cards[-1]["unexpanded_task_count"] = max(0, len(bound) - 4)
+            from chem_compute_ops.research_plan_store import ResearchPlanStore, objective_card
+
+            represented = {card.get("objective_ref") for card in cards}
+            for objective in ResearchPlanStore(arguments["project_root"]).list_objectives():
+                if objective["objective_ref"] not in represented and session_id in objective.get("codex_thread_ids", []):
+                    cards.append({"objective_ref": objective["objective_ref"],
+                                  "objective_context": objective_card(objective),
+                                  "stage": "no_current_task", "next_action": "observe_existing_jobs"})
         if not cards:
             return {}
         return {
@@ -785,6 +806,9 @@ class _ProjectTaskActions:
             authority_records=records,
             title=str(arguments.get("title") or "科研工作区"),
         )
+        from chem_compute_ops.project_layout import update_overview
+
+        update_overview(arguments)
         return {
             "status": "ok",
             "projection_path": str(path),

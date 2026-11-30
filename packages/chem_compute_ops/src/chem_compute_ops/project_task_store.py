@@ -138,7 +138,7 @@ _TASK_STAGES = (
 )
 TASK_INTENT_SCHEMA = {
     "type": "object",
-    "description": "Persist the user's original goal and stop conditions with this project task.",
+    "description": "Short local task purpose and stop conditions. Save full research goals in ResearchPlanStore first; link tasks by objective_ref/branch_ref/research_question_ref.",
     "properties": {
         "goal": {"type": "string", "minLength": 1, "maxLength": _AUTHORITY_MAX_TEXT_LENGTH},
         **{
@@ -183,8 +183,11 @@ def _safe_authority_messages(value: object) -> list[str]:
     return list(dict.fromkeys(item for item in messages if item))[:_AUTHORITY_MAX_LIST_ITEMS]
 
 
-def _safe_task_intent(value: object) -> JsonDict:
-    if not isinstance(value, dict) or not (goal := _safe_authority_text(value.get("goal"))):
+def _safe_task_intent(value: object, *, legacy: bool = False) -> JsonDict:
+    oversized = isinstance(value, dict) and isinstance(value.get("goal"), str) and len(value["goal"]) > _AUTHORITY_MAX_TEXT_LENGTH
+    if oversized and not legacy:
+        raise ValueError("task_intent_goal_too_long_use_research_objective")
+    if not isinstance(value, dict) or not (goal := value["goal"] if oversized else _safe_authority_text(value.get("goal"))):
         return {}
     return {
         "goal": goal,
@@ -195,6 +198,32 @@ def _safe_task_intent(value: object) -> JsonDict:
         },
         **({"stop_after": value["stop_after"]} if value.get("stop_after") in _TASK_STAGES else {}),
     }
+
+
+def research_references(record: JsonDict) -> JsonDict:
+    from chem_compute_ops.research_plan_store import research_binding
+
+    return research_binding(record)
+
+
+def validate_research_references(arguments: JsonDict, previous: JsonDict) -> JsonDict:
+    from chem_compute_ops.research_plan_store import ResearchPlanStore
+
+    refs = research_references(previous)
+    for key in ("objective_ref", "branch_ref", "research_question_ref"):
+        if key in arguments:
+            if refs.get(key) and arguments[key] != refs[key]:
+                raise ValueError("task_research_reference_conflict:" + key)
+            refs[key] = arguments[key]
+    if not any(refs.get(key) for key in ("objective_ref", "branch_ref", "research_question_ref")):
+        return {"objective_binding": "legacy_unbound"}
+    if not all(isinstance(refs.get(key), str) and refs[key] for key in ("objective_ref", "branch_ref", "research_question_ref")):
+        raise ValueError("task_research_references_incomplete")
+    objective = ResearchPlanStore(configured_authorization_context(arguments)["project_root"]).read_objective(refs["objective_ref"])
+    state = (objective or {}).get("branch_states", {}).get(refs["branch_ref"])
+    if state is None or state["research_question_ref"] != refs["research_question_ref"]:
+        raise ValueError("research_branch_reference_mismatch")
+    return {**refs, "objective_binding": "bound"}
 
 
 def _scheduler_terminal_stage(value: object) -> str | None:
@@ -291,7 +320,7 @@ def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
 def task_recovery_card(record: JsonDict) -> JsonDict:
     """Project a short, read-only continuation from an existing task event."""
     stage = _canonical_task_stage(record.get("lifecycle_stage") or _observed_task_stage(record, {}))
-    intent = _safe_task_intent(record.get("task_intent"))
+    intent = _safe_task_intent(record.get("task_intent"), legacy=True)
     next_action = {
         "planned": "prepare",
         "prepared": "submit",
@@ -342,6 +371,7 @@ def task_recovery_card(record: JsonDict) -> JsonDict:
         scope["lease_id"] = preparation["lease_id"]
     return {
         "task_id": record.get("task_id"),
+        **research_references(record),
         "stage": stage,
         "next_action": next_action,
         "submission_state": "submit_ready" if stage == "prepared" and next_action == "submit" else (
@@ -609,6 +639,7 @@ def _authority_payload(record: JsonDict) -> JsonDict:
         job_ids = []
     safe_job_ids = [str(value)[:256] for value in job_ids if isinstance(value, (str, int))]
     payload = {
+        **research_references(record),
         "version": TASK_AUTHORITY_SCHEMA,
         "project_root_sha256": str(record.get("project_root_sha256") or ""),
         "task_id": str(record.get("task_id") or ""),
@@ -808,7 +839,7 @@ def latest_task(arguments: JsonDict) -> JsonDict | None:
         if isinstance(full_record, dict):
             if full_record.get("project_root") != str(project):
                 raise ValueError("task_record_project_mismatch")
-            return deepcopy(full_record)
+            return {**deepcopy(full_record), **research_references(full_record)}
         event_id = payload.get("event_id")
         timestamp = payload.get("event_recorded_at_ns")
         if (
@@ -860,7 +891,7 @@ def latest_task(arguments: JsonDict) -> JsonDict | None:
             or record.get("recorded_at_ns") != timestamp
         ):
             raise ValueError("task_authority_event_identity_invalid")
-        return record
+        return {**record, **research_references(record)}
     files = heapq.nlargest(1, directory.glob("*.json"))
     if not files:
         return None
@@ -868,7 +899,7 @@ def latest_task(arguments: JsonDict) -> JsonDict | None:
     record = _read_task_record(path, project)
     if record.get("authority_schema"):
         raise ValueError("task_authority_write_incomplete")
-    return record
+    return {**record, **research_references(record)}
 
 
 def _read_imported_task_event(
@@ -1014,6 +1045,8 @@ def hydrate_task(
     arguments: JsonDict, *, revise_unsubmitted: bool = False
 ) -> tuple[JsonDict, JsonDict | None]:
     record = latest_task(arguments)
+    references = validate_research_references(arguments, record or {})
+    arguments = {**arguments, **{key: value for key, value in references.items() if key != "objective_binding"}}
     if not record:
         return {**arguments, "_project_preparation_plan": None}, None
     context = record.get("context", {})

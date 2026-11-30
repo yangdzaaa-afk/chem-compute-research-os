@@ -41,6 +41,51 @@ This skill applies before any real:
 - remote file mutation or artifact transfer
 - database, object-store, vector-store, or queue-worker side effect
 
+## Preserve Research Intent Before Daily Tasks
+
+At the first project call, read `chem_compute_research_list_plans(project_root)`.
+If no applicable objective exists, call `chem_compute_research_orchestrate` with the user's
+complete original words in `research_question`, `execute=false`, and the explicit project root.
+Persist this before preparing inputs or submitting any task. The canonical source is
+`ResearchPlanStore`; never copy the complete research goal into daily task authority or create
+another JSON ledger. Goal text has a 65536 UTF-8 byte limit and fails explicitly above it.
+Summaries have a separate 1024 byte budget; the summary never replaces the original words.
+
+As the current agent, interpret the scope into `scope_manifest`: comparisons, causal relationships,
+branches with stable `branch_ref` and `research_question_ref`, questions, depth and required status,
+exclusions, `uncovered_scope`, and `blocking_unknowns`. Preserve all unrecognized or unsupported
+scope with specific reasons and next steps. Classification is a routing hint. An adsorption route
+does not cover dehalogenation, coupling, radical supply/consumption, competing paths or a yield
+explanation. Distinguish broad screening from deep paths for a subset; do not expand or shrink
+the user's scope. Missing identity, structure, electronic state or conditions are unknowns to
+resolve from project evidence, not facts to invent. Methods remain the agent's scientific choice.
+
+Bind each new local task to `objective_ref`, `branch_ref`, and `research_question_ref` on first
+prepare/submit. Multi-branch orchestration must explicitly choose the local branch or put these
+references on each step. `task_intent` is only a short local purpose and `stop_after`.
+Task events feed execution facts back to their branch; job completion, collection, parsing and
+local qualification do not answer a branch or complete the objective. Record an explicit branch
+review through `chem_compute_research_orchestrate` with the same objective and original goal,
+`objective_update_only=true`, `branch_updates`, and `execute=false`. Answered branches require
+`conclusion`, `evidence_refs` and no `remaining_gaps`; a user deferral requires `source="user"`
+and `reason`. Only update the named branch. User goal revisions retain the same objective and
+use `goal_revision_source` to record their source; agent method changes do not rewrite user words.
+Request `complete_objective=true` only after all required branches are answered or explicitly
+deferred by the user, with no uncovered scope or unresolved blocking unknowns.
+
+After compact, read the objective details referenced in the recovery card before continuing.
+In a new session use explicit `project_root` then `objective_ref` with
+`chem_compute_research_list_plans`; this reads the goal, plans and linked task cards independently
+of the old Codex thread ID. List multiple objectives separately and choose the requested one.
+Read recovery never executes or submits. Observe existing jobs first; `submission_uncertain`
+requires `chem_compute_project_reconcile` before considering another submission. Reuse saved
+`plan_id`, `parent_plan_id`, `resume_token` and `chem_compute_research_continue` for existing
+execution; do not create a second research executor. Old unbound tasks/plans remain
+`legacy_unbound`; never invent their historical goals.
+
+`00_项目概览.md` is a rebuildable projection. Read any new human instructions there and save
+a sourced user revision before refreshing it; preserve all human prose outside the machine block.
+
 ## Background Follow-Up
 
 Choose monitor notification policy as the Agent; do not ask the user to choose from a menu.

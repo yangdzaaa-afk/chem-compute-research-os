@@ -205,6 +205,8 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_project_rebuild_projection",
         "chem_compute_real_run_record",
         "chem_compute_research_orchestrate",
+        "chem_compute_research_list_plans",
+        "chem_compute_research_replan",
         "chem_compute_research_continue",
         "chem_compute_background_monitor",
     }
