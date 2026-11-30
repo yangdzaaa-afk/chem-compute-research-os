@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import math
 import os
 import posixpath
 import uuid
@@ -31,23 +30,44 @@ from chem_compute_core.runtime_support import (
     quote_linux_args,
 )
 
-REMOTE_RUNTIME_ROOT = os.environ.get("CHEM_MLIP_RUNTIME_ROOT", "").strip()
+from chem_compute_ml.mlip_comparison import (
+    _tie_aware_ranks as _tie_aware_ranks,
+)
+from chem_compute_ml.mlip_comparison import (
+    mlip_compare_model_agreement as mlip_compare_model_agreement,
+)
+from chem_compute_ml.mlip_model_selection import (
+    EVIDENCE_BOUNDARY as EVIDENCE_BOUNDARY,
+)
+from chem_compute_ml.mlip_model_selection import (
+    MODEL_DEFAULTS as MODEL_DEFAULTS,
+)
+from chem_compute_ml.mlip_model_selection import (
+    REMOTE_RUNTIME_ROOT as REMOTE_RUNTIME_ROOT,
+)
+from chem_compute_ml.mlip_model_selection import (
+    WEIGHTS as WEIGHTS,
+)
+from chem_compute_ml.mlip_model_selection import (
+    _normalize_model as _normalize_model,
+)
+from chem_compute_ml.mlip_model_selection import (
+    _select_model_from_task as _select_model_from_task,
+)
+from chem_compute_ml.mlip_model_selection import (
+    _select_weight as _select_weight,
+)
+from chem_compute_ml.mlip_model_selection import (
+    _selection_payload as _selection_payload,
+)
+from chem_compute_ml.mlip_model_selection import (
+    mlip_select_model_weight as mlip_select_model_weight,
+)
+
 REMOTE_PROJECT_ROOT = os.environ.get("CHEM_REMOTE_PROJECT_ROOT", "").strip()
 REMOTE_MLIP_ROOT = os.environ.get(
     "CHEM_MLIP_REMOTE_ROOT", f"{REMOTE_RUNTIME_ROOT}/runs" if REMOTE_RUNTIME_ROOT else ""
 ).strip()
-EVIDENCE_BOUNDARY = (
-    "MLIP prescreen/developer-tool evidence only; never final DFT, product artifact "
-    "promotion, accepted scientific result, or claim-release evidence."
-)
-MODEL_DEFAULTS = {
-    "chgnet": "chgnet-r2scan",
-    "sevennet": "7net-omni-i12",
-    "mattersim": "mattersim-v1.0.0-5M",
-    # Keep unverified additions blocked until the new runtime is probed.
-    "mace": "mace-mp-0",
-    "matgl": "m3gnet-mp-2021.2.8-pes",
-}
 MODEL_PYTHONS = {
     "chgnet": f"{REMOTE_RUNTIME_ROOT}/envs/chgnet-0.4.2/bin/python",
     "sevennet": f"{REMOTE_RUNTIME_ROOT}/envs/sevennet-0.12.1/bin/python",
@@ -56,144 +76,6 @@ MODEL_PYTHONS = {
     "matgl": os.environ.get(
         "CHEM_MLIP_MATGL_PYTHON", f"{REMOTE_RUNTIME_ROOT}/envs/matgl/bin/python"
     ),
-}
-
-
-WEIGHTS: dict[str, dict[str, JsonDict]] = {
-    "chgnet": {
-        "chgnet-0.2.0": {
-            "status": "ready",
-            "loader_ref": "0.2.0",
-            "source": "CHGNet package pretrained registry",
-            "notes": "Earlier MPtrj-pretrained CHGNet checkpoint.",
-        },
-        "chgnet-0.3.0": {
-            "status": "ready",
-            "loader_ref": "0.3.0",
-            "source": "CHGNet package pretrained registry",
-            "notes": "Default MPtrj-pretrained CHGNet checkpoint in CHGNet 0.4.2.",
-        },
-        "chgnet-r2scan": {
-            "status": "ready",
-            "loader_ref": "r2scan",
-            "source": "CHGNet package pretrained registry",
-            "notes": "R2SCAN transfer-learning checkpoint; default CHGNet selection.",
-        },
-    },
-    "sevennet": {
-        "7net-0": {
-            "status": "ready",
-            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-0/checkpoint_sevennet_0.pth",
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-0_22may2024": {
-            "status": "ready",
-            "path": (
-                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-0_22may2024/checkpoint_sevennet_0.pth"
-            ),
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-l3i5": {
-            "status": "ready",
-            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-l3i5/checkpoint_l3i5.pth",
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-mf-0": {
-            "status": "ready",
-            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-mf-0/checkpoint_sevennet_mf_0.pth",
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-mf-ompa": {
-            "status": "ready",
-            "path": (
-                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-mf-ompa/"
-                "checkpoint_sevennet_mf_ompa.pth"
-            ),
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-omat": {
-            "status": "ready",
-            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omat/checkpoint_sevennet_omat.pth",
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-omni": {
-            "status": "ready",
-            "path": f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omni/checkpoint_sevennet_omni.pth",
-            "modal_default": "omat24",
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-omni-i8": {
-            "status": "ready",
-            "path": (
-                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omni-i8/"
-                "checkpoint_sevennet_omni_i8.pth"
-            ),
-            "modal_default": "mpa",
-            "source": "SevenNet public pretrained registry",
-        },
-        "7net-omni-i12": {
-            "status": "ready",
-            "path": (
-                f"{REMOTE_RUNTIME_ROOT}/models/sevennet/7net-omni-i12/"
-                "checkpoint_sevennet_omni_i12.pth"
-            ),
-            "modal_default": "mpa",
-            "source": "SevenNet public pretrained registry",
-            "notes": "Largest installed public SevenNet-Omni checkpoint.",
-        },
-    },
-    "mattersim": {
-        "mattersim-v1.0.0-1M": {
-            "status": "ready",
-            "path": (
-                f"{REMOTE_RUNTIME_ROOT}/models/mattersim/mattersim-v1.0.0-1M/"
-                "mattersim-v1.0.0-1M.pth"
-            ),
-            "source": "MatterSim public checkpoint registry",
-            "notes": "Lightweight public checkpoint.",
-        },
-        "mattersim-v1.0.0-5M": {
-            "status": "ready",
-            "path": (
-                f"{REMOTE_RUNTIME_ROOT}/models/mattersim/mattersim-v1.0.0-5M/"
-                "mattersim-v1.0.0-5M.pth"
-            ),
-            "source": "MatterSim public checkpoint registry",
-            "notes": "Largest public MatterSim runtime checkpoint currently installed.",
-        },
-        "mattersim-v1.0.0-35M": {
-            "status": "not_public_or_not_supported",
-            "source": "MatterSim paper/training-scale reference",
-            "notes": "Do not schedule; this is not an installed public runtime checkpoint.",
-        },
-    },
-    "mace": {
-        "mace-mp-0": {
-            "status": "ready",
-            "loader_ref": "MACE-MP-0",
-            "package_version": "mace-torch==0.3.16",
-            "path": (f"{REMOTE_RUNTIME_ROOT}/models/mace/mace-mp-0/mace-mpa-0-medium.model"),
-            "sha256": "75428afe3a1d7d8062e19bcaabd5c433623cabf308242ec9fb493e38604fb638",
-            "source": "MACE official foundation-model registry",
-            "notes": "Package, checkpoint load, and CPU single-structure smoke verified on yzw-cluster.",
-        },
-    },
-    "matgl": {
-        "m3gnet-mp-2021.2.8-pes": {
-            "status": "ready",
-            "loader_ref": "M3GNet-MP-2021.2.8-PES",
-            "package_version": "matgl==1.0.0; dgl==2.4.0",
-            "path": f"{REMOTE_RUNTIME_ROOT}/models/matgl/m3gnet-mp-2021.2.8-pes",
-            "files_sha256": {
-                "model.pt": "d4922ab730f066764d461886903756533841264a4ea633fc2e7d47b0eede4e21",
-                "state.pt": "a9aa723705bd1a242ec8749332f137811c4a94e17995a564f8f94a9aca68061b",
-                "model.json": "0408617094914af6ad42419ec5a5a61c1940a9326191a660989871c824c857f0",
-            },
-            "runtime_env": {"LD_LIBRARY_PATH": "/opt/pub/toolkits/anaconda3/lib"},
-            "source": "MatGL official pretrained model registry",
-            "notes": "Package, DGL loader, checkpoint load, and CPU single-structure smoke verified on yzw-cluster.",
-        },
-    },
 }
 
 
@@ -416,7 +298,12 @@ def tools() -> list[ToolSpec]:
     from chem_compute_ml.local_runtime import LOCAL_FIELDS
 
     for specification in specifications:
-        if specification.name in {"mlip_runtime_profile", "mlip_select_model_weight", "mlip_score_structure", "mlip_relax_short"}:
+        if specification.name in {
+            "mlip_runtime_profile",
+            "mlip_select_model_weight",
+            "mlip_score_structure",
+            "mlip_relax_short",
+        }:
             specification.input_schema["properties"].update(LOCAL_FIELDS)
     return specifications
 
@@ -466,21 +353,6 @@ def mlip_runtime_profile(arguments: JsonDict) -> JsonDict:
     profile["live_probe"] = live["result"]
     profile["remote_execution"] = live["remote_execution"]
     return profile
-
-
-def mlip_select_model_weight(arguments: JsonDict) -> JsonDict:
-    if arguments.get("execution_site") == "local":
-        from chem_compute_ml.local_runtime import local_select
-
-        return local_select(arguments)
-    model = optional_string(arguments.get("model"))
-    weight_ref = optional_string(arguments.get("weight_ref"))
-    task = (optional_string(arguments.get("task")) or "").lower()
-    preference = optional_string(arguments.get("preference")) or "best"
-    model = _normalize_model(model) if model else _select_model_from_task(task, preference)
-    if not weight_ref:
-        weight_ref = _select_weight(model, task, preference)
-    return _selection_payload(model, weight_ref, task, preference)
 
 
 def mlip_score_structure(arguments: JsonDict) -> JsonDict:
@@ -664,13 +536,15 @@ def mlip_submit_batch(arguments: JsonDict) -> JsonDict:
         selection=selection,
     )
     if manifest is not None:
-        result.update({
-            "manifest_path": manifest_path,
-            "manifest_sha256": hashlib.sha256(
-                json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
-            ).hexdigest(),
-            "task_count": len(manifest["structures"]),
-        })
+        result.update(
+            {
+                "manifest_path": manifest_path,
+                "manifest_sha256": hashlib.sha256(
+                    json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+                ).hexdigest(),
+                "task_count": len(manifest["structures"]),
+            }
+        )
     return result
 
 
@@ -710,317 +584,50 @@ def mlip_collect_batch_results(arguments: JsonDict) -> JsonDict:
     )
 
 
-def project_batch_receipt(job_context: JsonDict, *, execution_performed: bool,
-                          blockers: list, manifest_path: str | None = None) -> JsonDict:
+def project_batch_receipt(
+    job_context: JsonDict,
+    *,
+    execution_performed: bool,
+    blockers: list,
+    manifest_path: str | None = None,
+) -> JsonDict:
     """One completion rule shared by both project application adapters."""
     batch = job_context.get("result")
     batch = batch if isinstance(batch, dict) else {}
-    summary = {key: job_context.get(key, batch.get(key)) for key in (
-        "manifest_path", "manifest_sha256", "task_count", "summary_path", "results_path",
-        "status_counts", "model", "operation",
-    ) if key in job_context or key in batch}
+    summary = {
+        key: job_context.get(key, batch.get(key))
+        for key in (
+            "manifest_path",
+            "manifest_sha256",
+            "task_count",
+            "summary_path",
+            "results_path",
+            "status_counts",
+            "model",
+            "operation",
+        )
+        if key in job_context or key in batch
+    }
     if manifest_path is not None:
         summary["remote_manifest_path"] = summary.get("manifest_path")
         summary["manifest_path"] = manifest_path
     counts = batch.get("status_counts") or {}
     remote_execution = job_context.get("remote_execution")
-    completed = bool(execution_performed and isinstance(remote_execution, dict)
-        and remote_execution.get("status") == "completed" and batch.get("status") in {"completed", "ok"}
+    completed = bool(
+        execution_performed
+        and isinstance(remote_execution, dict)
+        and remote_execution.get("status") == "completed"
+        and batch.get("status") in {"completed", "ok"}
         and not (blockers or batch.get("blockers"))
         and not any(batch.get(key) for key in ("failed", "unknown", "errors"))
-        and isinstance(counts, dict) and not any(count for state, count in counts.items()
-            if str(state).lower() in {"failed", "error", "unknown", "blocked"}))
+        and isinstance(counts, dict)
+        and not any(
+            count
+            for state, count in counts.items()
+            if str(state).lower() in {"failed", "error", "unknown", "blocked"}
+        )
+    )
     return {"result_summary": summary, "mlip_batch_completed": completed}
-
-
-def mlip_compare_model_agreement(arguments: JsonDict) -> JsonDict:
-    tie_tolerance = arguments.get("tie_tolerance_ev", 1e-6)
-    top_k = arguments.get("top_k", 5)
-    if (
-        isinstance(tie_tolerance, bool)
-        or not isinstance(tie_tolerance, int | float)
-        or not math.isfinite(tie_tolerance)
-        or not 0 <= tie_tolerance <= 1
-    ):
-        return {
-            "status": "blocked",
-            "blockers": ["tie_tolerance_ev_must_be_between_0_and_1"],
-            "comparison_groups": [],
-        }
-    if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 128:
-        return {
-            "status": "blocked",
-            "blockers": ["top_k_must_be_between_1_and_128"],
-            "comparison_groups": [],
-        }
-    rows = [dict(row) for row in arguments.get("result_rows") or []]
-    grouped: dict[str, dict[str, dict[str, JsonDict]]] = {}
-    unassigned_rows: list[JsonDict] = []
-    issues: list[JsonDict] = []
-    conflicted_results: set[tuple[str, str, str]] = set()
-    for index, row in enumerate(rows):
-        group = str(row.get("comparison_group") or "").strip()
-        candidate = str(
-            row.get("structure") or row.get("input_structure_hash") or ""
-        ).strip()
-        model = str(row.get("model") or "").strip()
-        if not group:
-            unassigned_rows.append(
-                {"row_index": index, "candidate_id": candidate or None, "reason": "comparison_group_missing"}
-            )
-            continue
-        if not candidate or not model:
-            issues.append(
-                {
-                    "row_index": index,
-                    "comparison_group": group,
-                    "reason": "candidate_id_or_model_missing",
-                }
-            )
-            continue
-        result_key = (group, candidate, model)
-        if result_key in conflicted_results:
-            continue
-        energy = row.get("energy_ev")
-        if (
-            row.get("status") not in {"executed", "ok"}
-            or isinstance(energy, bool)
-            or not isinstance(energy, int | float)
-            or not math.isfinite(energy)
-        ):
-            issues.append(
-                {
-                    "comparison_group": group,
-                    "candidate_id": candidate,
-                    "model": model,
-                    "reason": "result_missing_valid_energy",
-                }
-            )
-            continue
-        candidate_rows = grouped.setdefault(group, {}).setdefault(candidate, {})
-        if model in candidate_rows:
-            if not math.isclose(float(candidate_rows[model]["energy_ev"]), float(energy), abs_tol=1e-12):
-                issues.append(
-                    {
-                        "comparison_group": group,
-                        "candidate_id": candidate,
-                        "model": model,
-                        "reason": "conflicting_duplicate_model_result",
-                    }
-                )
-                del candidate_rows[model]
-                conflicted_results.add(result_key)
-            continue
-        candidate_rows[model] = {
-            "energy_ev": float(energy),
-            "weight_ref": row.get("model_ref") or row.get("weight_ref"),
-        }
-
-    comparisons: list[JsonDict] = []
-    for group, candidates in sorted(grouped.items()):
-        models = sorted({model for result in candidates.values() for model in result})
-        if len(candidates) < 2:
-            issues.append(
-                {"comparison_group": group, "reason": "fewer_than_two_candidates"}
-            )
-            continue
-        model_results: dict[str, dict[str, JsonDict]] = {}
-        top_k_union: dict[str, list[str]] = {}
-        for model in models:
-            available = {
-                candidate: candidate_results[model]
-                for candidate, candidate_results in candidates.items()
-                if model in candidate_results
-            }
-            if not available:
-                continue
-            baseline = min(item["energy_ev"] for item in available.values())
-            relative = {candidate: item["energy_ev"] - baseline for candidate, item in available.items()}
-            ranks = _tie_aware_ranks(relative, float(tie_tolerance))
-            count = len(available)
-            model_results[model] = {}
-            for candidate in available:
-                rank = ranks[candidate]["rank"]
-                normalized = (rank - 1.0) / (count - 1) if count > 1 else 0.0
-                model_results[model][candidate] = {
-                    "energy_ev": available[candidate]["energy_ev"],
-                    "relative_energy_ev": relative[candidate],
-                    "rank": rank,
-                    "rank_min": ranks[candidate]["rank_min"],
-                    "rank_max": ranks[candidate]["rank_max"],
-                    "is_tied": ranks[candidate]["rank_min"] != ranks[candidate]["rank_max"],
-                    "normalized_rank": normalized,
-                    "weight_ref": available[candidate]["weight_ref"],
-                }
-            top_k_union[model] = sorted(
-                candidate
-                for candidate, values in model_results[model].items()
-                if values["rank_min"] <= top_k
-            )
-        candidate_ids = sorted(candidates)
-        consensus_values: dict[str, float] = {}
-        candidate_summaries: list[JsonDict] = []
-        for candidate in candidate_ids:
-            rows_by_model = {
-                model: model_results[model][candidate]
-                for model in model_results
-                if candidate in model_results[model]
-            }
-            normalized_ranks = [item["normalized_rank"] for item in rows_by_model.values()]
-            consensus_values[candidate] = sum(normalized_ranks) / len(normalized_ranks)
-            actual_ranks = [item["rank"] for item in rows_by_model.values()]
-            candidate_summaries.append(
-                {
-                    "candidate_id": candidate,
-                    "models": rows_by_model,
-                    "model_count": len(rows_by_model),
-                    "missing_models": sorted(set(models) - set(rows_by_model)),
-                    "consensus_mean_normalized_rank": consensus_values[candidate],
-                    "model_rank_span": max(actual_ranks) - min(actual_ranks) if actual_ranks else None,
-                }
-            )
-        consensus_rank_data = _tie_aware_ranks(consensus_values, 1e-12)
-        for row in candidate_summaries:
-            rank_data = consensus_rank_data[row["candidate_id"]]
-            row["consensus_rank"] = rank_data["rank"]
-            row["consensus_rank_min"] = rank_data["rank_min"]
-            row["consensus_rank_max"] = rank_data["rank_max"]
-        consensus_top_k = sorted(
-            candidate
-            for candidate, values in consensus_rank_data.items()
-            if values["rank_min"] <= top_k
-        )
-        comparisons.append(
-            {
-                "comparison_group": group,
-                "candidate_count": len(candidate_ids),
-                "expected_models": models,
-                "model_comparisons": {
-                    model: {
-                        "candidate_count": len(model_results[model]),
-                        "missing_candidates": sorted(set(candidate_ids) - set(model_results[model])),
-                        "ranking": model_results[model],
-                        "top_k_candidate_ids_including_boundary_ties": top_k_union[model],
-                    }
-                    for model in model_results
-                },
-                "consensus_top_k_candidate_ids_including_boundary_ties": consensus_top_k,
-                "top_k": top_k,
-                "candidates": candidate_summaries,
-            }
-        )
-    return {
-        "status": "ok" if comparisons and not unassigned_rows and not issues else "partial" if comparisons else "blocked",
-        "comparison_group_count": len(comparisons),
-        "comparisons": comparisons,
-        "unassigned_rows": unassigned_rows,
-        "issues": issues,
-        "ranking_basis": "per-model relative energies within explicit comparison_group; absolute cross-model energy offsets are never compared",
-        "tie_tolerance_ev": float(tie_tolerance),
-        "top_k": top_k,
-        "evidence_boundary": EVIDENCE_BOUNDARY,
-        "can_promote_to_success": False,
-    }
-
-
-def _tie_aware_ranks(values: dict[str, float], tolerance: float) -> dict[str, JsonDict]:
-    ordered = sorted(values.items(), key=lambda item: (item[1], item[0]))
-    result: dict[str, JsonDict] = {}
-    index = 0
-    while index < len(ordered):
-        start = index
-        anchor = ordered[index][1]
-        while index + 1 < len(ordered) and ordered[index + 1][1] - anchor <= tolerance:
-            index += 1
-        end = index
-        rank_min = float(start + 1)
-        rank_max = float(end + 1)
-        rank = (rank_min + rank_max) / 2
-        for candidate, _ in ordered[start : end + 1]:
-            result[candidate] = {"rank": rank, "rank_min": rank_min, "rank_max": rank_max}
-        index += 1
-    return result
-
-
-def _normalize_model(model: str) -> str:
-    key = model.strip().lower().replace("_", "-")
-    aliases = {
-        "chg": "chgnet",
-        "sevenn": "sevennet",
-        "seven-net": "sevennet",
-        "matter-sim": "mattersim",
-        "mace-mp": "mace",
-        "m3gnet": "matgl",
-        "mat-gl": "matgl",
-    }
-    return aliases.get(key, key)
-
-
-def _select_model_from_task(task: str, preference: str) -> str:
-    if "mace" in task:
-        return "mace"
-    if "m3gnet" in task or "matgl" in task:
-        return "matgl"
-    if "r2scan" in task or "chg" in task or "charge" in task:
-        return "chgnet"
-    if "fast" in task or "light" in task or preference == "fast":
-        return "mattersim"
-    if "cross" in task or "agreement" in task or preference == "cross_model":
-        return "sevennet"
-    if "omni" in task or "many element" in task or "universal" in task:
-        return "sevennet"
-    return "sevennet"
-
-
-def _select_weight(model: str, task: str, preference: str) -> str:
-    if model == "mattersim" and preference == "fast":
-        return "mattersim-v1.0.0-1M"
-    if model == "sevennet" and preference == "compatibility":
-        return "7net-omni"
-    if model == "chgnet" and preference == "compatibility":
-        return "chgnet-0.3.0"
-    return MODEL_DEFAULTS[model]
-
-
-def _selection_payload(model: str, weight_ref: str, task: str, preference: str) -> JsonDict:
-    if model not in WEIGHTS:
-        return {
-            "status": "failed",
-            "failure_class": "unknown_model",
-            "model": model,
-            "available_models": sorted(WEIGHTS),
-            "can_promote_to_success": False,
-        }
-    record = WEIGHTS[model].get(weight_ref)
-    if record is None:
-        return {
-            "status": "failed",
-            "failure_class": "unknown_weight_ref",
-            "model": model,
-            "weight_ref": weight_ref,
-            "available_weight_refs": sorted(WEIGHTS[model]),
-            "can_promote_to_success": False,
-        }
-    if record["status"] not in {"ready"}:
-        return {
-            "status": "blocked",
-            "failure_class": "weight_not_ready",
-            "model": model,
-            "weight_ref": weight_ref,
-            "weight_status": record["status"],
-            "weight_record": record,
-            "can_promote_to_success": False,
-        }
-    return {
-        "status": "ok",
-        "model": model,
-        "weight_ref": weight_ref,
-        "task": task or None,
-        "preference": preference,
-        "weight_record": record,
-        "evidence_boundary": EVIDENCE_BOUNDARY,
-        "can_promote_to_success": False,
-    }
 
 
 def _bounded_int(value: Any, *, default: int, minimum: int, maximum: int) -> int:
@@ -1064,7 +671,9 @@ def _validate_mlip_authorization(
             engine="ml",
             operation=project_operation,
             remote_paths=remote_paths or [],
-            resources=(arguments.get("resources") if isinstance(arguments.get("resources"), dict) else None),
+            resources=(
+                arguments.get("resources") if isinstance(arguments.get("resources"), dict) else None
+            ),
         )
     if ticket_path:
         path = Path(ticket_path).resolve()
@@ -1319,7 +928,10 @@ def _run_mlip_remote_command(
 
 
 def _validate_assist_remote_score_request(
-    *, arguments: JsonDict, tool_id: str, side_effect_level: str,
+    *,
+    arguments: JsonDict,
+    tool_id: str,
+    side_effect_level: str,
     project_authorized: bool = False,
 ) -> JsonDict | None:
     # Read-only remote operations (runtime probe, scoring) are daily inspection,
