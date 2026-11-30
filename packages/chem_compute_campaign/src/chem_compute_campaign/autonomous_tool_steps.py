@@ -60,74 +60,13 @@ def _default_tool_steps(
     project_root = _scope_string(scope, "project_root", "workspace_root")
     arguments: dict[str, Any]
     if research_task_kind == "quantum_output_analysis":
-        arguments = {
-            key: deepcopy(scope[key])
-            for key in _QUANTUM_OUTPUT_FIELDS
-            if scope.get(key) is not None
-        }
-        arguments.update(
-            task_id=base_task_id,
-            project_root=project_root,
-            execute=request.execute_requested,
-            run_id=_scope_string(scope, "run_id")
-            or f"{base_task_id}-{plan_id.rsplit('.', 1)[-1][:12]}",
+        return _quantum_output_analysis_steps(
+            request, base_task_id=base_task_id, project_root=project_root, plan_id=plan_id
         )
-        target = _scope_string(scope, "target", "cluster")
-        if target:
-            arguments["target"] = target
-        return [
-            AutonomousToolStep(
-                step_id="analyze",
-                tool_name="chem_compute_project_analyze",
-                arguments=arguments,
-                stage_kind="analyze",
-                terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
-                result_requirements=["parsed_result_or_scientific_review"],
-            )
-        ]
     if research_task_kind == "md_trajectory_analysis":
-        if _md_existing_analysis_needs_information(request):
-            return []
-        arguments = {
-            key: deepcopy(scope[key])
-            for key in (
-                "remote_workdir",
-                "tpr_path",
-                "module",
-                "executable",
-                "runtime_prefix",
-                "resources",
-                "timeout_seconds",
-                "execution_mode",
-                "local_dir",
-                "analysis_index_path",
-                *_MD_ANALYSIS_FIELDS,
-                *_MD_RDF_FIELDS,
-                *_MD_MSD_FIELDS,
-            )
-            if scope.get(key) is not None
-        }
-        arguments.update(
-            task_id=base_task_id,
-            engine="md",
-            backend=_scope_string(scope, "backend") or "remote",
-            target=_scope_string(scope, "target", "cluster"),
-            execute=request.execute_requested,
-            run_id=_scope_string(scope, "run_id")
-            or f"{base_task_id}-{plan_id.rsplit('.', 1)[-1][:12]}",
+        return _md_trajectory_analysis_steps(
+            request, base_task_id=base_task_id, project_root=project_root, plan_id=plan_id
         )
-        if project_root:
-            arguments["project_root"] = project_root
-        return [
-            AutonomousToolStep(
-                step_id="analyze",
-                tool_name="chem_compute_project_analyze",
-                arguments=arguments,
-                stage_kind="analyze",
-                terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
-                result_requirements=["parsed_result_or_scientific_review"],
-            )
-        ]
     engine = {
         "surface_adsorption": "vasp",
         "diffusion": "vasp",
@@ -234,129 +173,32 @@ def _default_tool_steps(
             concurrency = scope.get("max_concurrent_tasks", 1)
             if index >= concurrency:
                 resource_dependencies.append(f"monitor-{index + 1 - concurrency}")
-        status_arguments = {
-            key: arguments[key]
-            for key in ("project_root", "task_id", "engine", "workdir", "target", "backend")
-            if key in arguments
-        }
-        status_arguments["execute"] = request.execute_requested
-        if engine == "md":
-            # Later stages resolve the remote directory from the existing external
-            # task authority. The derived research plan never stores that path.
-            for key in (
-                "tpr_path",
-                "deffnm",
-                "module",
-                "executable",
-                "job_name",
-                "run_id",
-                "timeout_seconds",
-                "execution_mode",
-            ):
-                if key in arguments:
-                    status_arguments[key] = arguments[key]
-        collect_arguments = dict(status_arguments)
-        if engine == "md" and scope.get("artifact_names") is not None:
-            collect_arguments["artifact_names"] = scope["artifact_names"]
-        analyze_arguments = dict(status_arguments)
-        if engine == "md":
-            analyze_arguments.pop("deffnm", None)
-            analyze_arguments.pop("job_name", None)
-            for key in (
-                *_MD_ANALYSIS_FIELDS,
-                *_MD_RDF_FIELDS,
-                *_MD_MSD_FIELDS,
-                "analysis_index_path",
-            ):
-                if scope.get(key) is not None:
-                    analyze_arguments[key] = scope[key]
-        if engine in {"vasp", "gaussian"}:
-            (
+        arguments, submit_arguments, status_arguments, collect_arguments, analyze_arguments = (
+            _project_stage_arguments(
+                request,
                 arguments,
                 submit_arguments,
-                status_arguments,
-                collect_arguments,
-                analyze_arguments,
-            ) = _quantum_stage_arguments(branch_scope, arguments)
-            if quantum_scopes and len(materials) > 1 and scope.get("run_id"):
-                for stage_arguments in (
-                    arguments,
-                    submit_arguments,
-                    status_arguments,
-                    collect_arguments,
-                    analyze_arguments,
-                ):
-                    stage_arguments["run_id"] = str(scope["run_id"]) + suffix
-        branch_steps = [
-            AutonomousToolStep(
-                step_id=prepare_id,
-                tool_name="chem_compute_project_prepare",
-                arguments=arguments,
-                stage_kind="prepare",
-                terminal_statuses=["planned", "ok", "completed", "blocked", "failed"],
-                result_requirements=["input_ready_or_explicit_blocker"],
-            ),
-            AutonomousToolStep(
-                step_id=submit_id,
-                tool_name="chem_compute_project_submit",
-                arguments=submit_arguments,
-                depends_on=submit_dependencies,
-                after_terminal=resource_dependencies,
-                stage_kind="submit",
-                terminal_statuses=[
-                    "planned",
-                    "submitted",
-                    "ok",
-                    "completed",
-                    "blocked",
-                    "failed",
-                ],
-                result_requirements=["submission_or_explicit_blocker"],
-            ),
-            AutonomousToolStep(
-                step_id=monitor_id,
-                tool_name="chem_compute_project_status",
-                arguments=status_arguments,
-                depends_on=[submit_id],
-                stage_kind="monitor",
-                resume_policy="continue_until_terminal",
-                terminal_statuses=[
-                    "completed",
-                    "collected",
-                    "failed",
-                    "blocked",
-                    "cancelled",
-                    "review",
-                ],
-                poll_after_seconds=30,
-                result_requirements=["scheduler_or_engine_terminal_observation"],
-            ),
-            AutonomousToolStep(
-                step_id=collect_id,
-                tool_name="chem_compute_project_collect",
-                arguments=collect_arguments,
-                depends_on=[monitor_id],
-                stage_kind="collect",
-                terminal_statuses=[
-                    "planned",
-                    "collected",
-                    "ok",
-                    "completed",
-                    "blocked",
-                    "failed",
-                ],
-                result_requirements=["declared_artifacts_collected_or_explicit_blocker"],
-            ),
-            AutonomousToolStep(
-                step_id=analyze_id,
-                tool_name="chem_compute_project_analyze",
-                arguments=analyze_arguments,
-                depends_on=[collect_id],
-                stage_kind="analyze",
-                terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
-                result_requirements=["parsed_result_or_scientific_review"],
-            ),
-        ]
+                engine=engine,
+                branch_scope=branch_scope,
+                quantum_scopes=quantum_scopes,
+                material_count=len(materials),
+                suffix=suffix,
+            )
+        )
+        branch_steps = _material_project_steps(
+            prepare_id=prepare_id,
+            submit_id=submit_id,
+            monitor_id=monitor_id,
+            collect_id=collect_id,
+            analyze_id=analyze_id,
+            arguments=arguments,
+            submit_arguments=submit_arguments,
+            status_arguments=status_arguments,
+            collect_arguments=collect_arguments,
+            analyze_arguments=analyze_arguments,
+            submit_dependencies=submit_dependencies,
+            resource_dependencies=resource_dependencies,
+        )
         steps.extend(
             branch_steps[:-1] if engine == "md" and not scope.get("analysis_kind") else branch_steps
         )
@@ -384,3 +226,235 @@ def _resolve_materials(request: AutonomousResearchRequest) -> list[str]:
         if isinstance(value, str):
             candidates.append(value)
     return _unique_strings(candidates)
+
+
+def _quantum_output_analysis_steps(
+    request: AutonomousResearchRequest, *, base_task_id: str, project_root: str | None, plan_id: str
+) -> list[AutonomousToolStep]:
+    scope = request.available_resources
+    arguments = {
+        key: deepcopy(scope[key]) for key in _QUANTUM_OUTPUT_FIELDS if scope.get(key) is not None
+    }
+    arguments.update(
+        task_id=base_task_id,
+        project_root=project_root,
+        execute=request.execute_requested,
+        run_id=_scope_string(scope, "run_id")
+        or f"{base_task_id}-{plan_id.rsplit('.', 1)[-1][:12]}",
+    )
+    target = _scope_string(scope, "target", "cluster")
+    if target:
+        arguments["target"] = target
+    return [
+        AutonomousToolStep(
+            step_id="analyze",
+            tool_name="chem_compute_project_analyze",
+            arguments=arguments,
+            stage_kind="analyze",
+            terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
+            result_requirements=["parsed_result_or_scientific_review"],
+        )
+    ]
+
+
+def _md_trajectory_analysis_steps(
+    request: AutonomousResearchRequest, *, base_task_id: str, project_root: str | None, plan_id: str
+) -> list[AutonomousToolStep]:
+    scope = request.available_resources
+    if _md_existing_analysis_needs_information(request):
+        return []
+    arguments = {
+        key: deepcopy(scope[key])
+        for key in (
+            "remote_workdir",
+            "tpr_path",
+            "module",
+            "executable",
+            "runtime_prefix",
+            "resources",
+            "timeout_seconds",
+            "execution_mode",
+            "local_dir",
+            "analysis_index_path",
+            *_MD_ANALYSIS_FIELDS,
+            *_MD_RDF_FIELDS,
+            *_MD_MSD_FIELDS,
+        )
+        if scope.get(key) is not None
+    }
+    arguments.update(
+        task_id=base_task_id,
+        engine="md",
+        backend=_scope_string(scope, "backend") or "remote",
+        target=_scope_string(scope, "target", "cluster"),
+        execute=request.execute_requested,
+        run_id=_scope_string(scope, "run_id")
+        or f"{base_task_id}-{plan_id.rsplit('.', 1)[-1][:12]}",
+    )
+    if project_root:
+        arguments["project_root"] = project_root
+    return [
+        AutonomousToolStep(
+            step_id="analyze",
+            tool_name="chem_compute_project_analyze",
+            arguments=arguments,
+            stage_kind="analyze",
+            terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
+            result_requirements=["parsed_result_or_scientific_review"],
+        )
+    ]
+
+
+def _project_stage_arguments(
+    request: AutonomousResearchRequest,
+    arguments: dict[str, Any],
+    submit_arguments: dict[str, Any],
+    *,
+    engine: str,
+    branch_scope: dict[str, Any],
+    quantum_scopes: list[dict[str, Any]],
+    material_count: int,
+    suffix: str,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    scope = request.available_resources
+    status_arguments = {
+        key: arguments[key]
+        for key in ("project_root", "task_id", "engine", "workdir", "target", "backend")
+        if key in arguments
+    }
+    status_arguments["execute"] = request.execute_requested
+    if engine == "md":
+        # Later stages resolve the remote directory from the existing external
+        # task authority. The derived research plan never stores that path.
+        for key in (
+            "tpr_path",
+            "deffnm",
+            "module",
+            "executable",
+            "job_name",
+            "run_id",
+            "timeout_seconds",
+            "execution_mode",
+        ):
+            if key in arguments:
+                status_arguments[key] = arguments[key]
+    collect_arguments = dict(status_arguments)
+    if engine == "md" and scope.get("artifact_names") is not None:
+        collect_arguments["artifact_names"] = scope["artifact_names"]
+    analyze_arguments = dict(status_arguments)
+    if engine == "md":
+        analyze_arguments.pop("deffnm", None)
+        analyze_arguments.pop("job_name", None)
+        for key in (
+            *_MD_ANALYSIS_FIELDS,
+            *_MD_RDF_FIELDS,
+            *_MD_MSD_FIELDS,
+            "analysis_index_path",
+        ):
+            if scope.get(key) is not None:
+                analyze_arguments[key] = scope[key]
+    if engine in {"vasp", "gaussian"}:
+        (
+            arguments,
+            submit_arguments,
+            status_arguments,
+            collect_arguments,
+            analyze_arguments,
+        ) = _quantum_stage_arguments(branch_scope, arguments)
+        if quantum_scopes and material_count > 1 and scope.get("run_id"):
+            for stage_arguments in (
+                arguments,
+                submit_arguments,
+                status_arguments,
+                collect_arguments,
+                analyze_arguments,
+            ):
+                stage_arguments["run_id"] = str(scope["run_id"]) + suffix
+    return arguments, submit_arguments, status_arguments, collect_arguments, analyze_arguments
+
+
+def _material_project_steps(
+    *,
+    prepare_id: str,
+    submit_id: str,
+    monitor_id: str,
+    collect_id: str,
+    analyze_id: str,
+    arguments: dict[str, Any],
+    submit_arguments: dict[str, Any],
+    status_arguments: dict[str, Any],
+    collect_arguments: dict[str, Any],
+    analyze_arguments: dict[str, Any],
+    submit_dependencies: list[str],
+    resource_dependencies: list[str],
+) -> list[AutonomousToolStep]:
+    return [
+        AutonomousToolStep(
+            step_id=prepare_id,
+            tool_name="chem_compute_project_prepare",
+            arguments=arguments,
+            stage_kind="prepare",
+            terminal_statuses=["planned", "ok", "completed", "blocked", "failed"],
+            result_requirements=["input_ready_or_explicit_blocker"],
+        ),
+        AutonomousToolStep(
+            step_id=submit_id,
+            tool_name="chem_compute_project_submit",
+            arguments=submit_arguments,
+            depends_on=submit_dependencies,
+            after_terminal=resource_dependencies,
+            stage_kind="submit",
+            terminal_statuses=[
+                "planned",
+                "submitted",
+                "ok",
+                "completed",
+                "blocked",
+                "failed",
+            ],
+            result_requirements=["submission_or_explicit_blocker"],
+        ),
+        AutonomousToolStep(
+            step_id=monitor_id,
+            tool_name="chem_compute_project_status",
+            arguments=status_arguments,
+            depends_on=[submit_id],
+            stage_kind="monitor",
+            resume_policy="continue_until_terminal",
+            terminal_statuses=[
+                "completed",
+                "collected",
+                "failed",
+                "blocked",
+                "cancelled",
+                "review",
+            ],
+            poll_after_seconds=30,
+            result_requirements=["scheduler_or_engine_terminal_observation"],
+        ),
+        AutonomousToolStep(
+            step_id=collect_id,
+            tool_name="chem_compute_project_collect",
+            arguments=collect_arguments,
+            depends_on=[monitor_id],
+            stage_kind="collect",
+            terminal_statuses=[
+                "planned",
+                "collected",
+                "ok",
+                "completed",
+                "blocked",
+                "failed",
+            ],
+            result_requirements=["declared_artifacts_collected_or_explicit_blocker"],
+        ),
+        AutonomousToolStep(
+            step_id=analyze_id,
+            tool_name="chem_compute_project_analyze",
+            arguments=analyze_arguments,
+            depends_on=[collect_id],
+            stage_kind="analyze",
+            terminal_statuses=["planned", "ok", "completed", "review", "blocked", "failed"],
+            result_requirements=["parsed_result_or_scientific_review"],
+        ),
+    ]
