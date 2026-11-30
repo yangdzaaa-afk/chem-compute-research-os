@@ -583,7 +583,7 @@ def test_download_publishes_exclusively_after_transfer(project, monkeypatch, col
             destination.write_text("created during transfer")
         return {"status": "completed"}
 
-    monkeypatch.setattr(server, "run_process", transfer)
+    monkeypatch.setattr(__import__("mcp_transfer_ports"), "run_process", transfer)
     result = server.remote_transfer_get(
         {
             "target": "test-cluster",

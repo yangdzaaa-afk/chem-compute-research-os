@@ -12,7 +12,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import tarfile
 import tempfile
 import uuid
 from collections.abc import Iterable, Mapping
@@ -41,7 +40,6 @@ from chem_compute_core.execution_mode import (
     execution_mode_scope,
     normalize_execution_mode,
 )
-from chem_compute_core.file_output import publish_new_bytes
 from chem_compute_core.recovery_receipts import (
     completion_receipt_blockers,
 )
@@ -56,12 +54,7 @@ from chem_compute_core.text_hygiene import (
     scan_text_inputs_in_workdir,
     write_text_lf,
 )
-from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
 from chem_mcp_shared import (
-    B_DRIVE_DEFECTS_PYTHON,
-    B_DRIVE_MAIN_PYTHON,
-    B_DRIVE_MD_POST_PYTHON,
-    B_DRIVE_PYPROCAR_PYTHON,
     LOCAL_VASPKIT_ANALYSIS_INPUTS,
     LOCAL_VASPKIT_ANALYSIS_MAX_BYTES,
     LOCAL_VASPKIT_ANALYSIS_OUTPUTS,
@@ -75,13 +68,10 @@ from chem_mcp_shared import (
     LOCAL_VASPKIT_SUMMARY_TASKS,
     LOCAL_VASPKIT_UNVERIFIED_TASKS,
     REMOTE_DEFAULT_TARGET,
-    REMOTE_PROFILE_ID,
     REMOTE_PROJECT_ROOT,
-    REMOTE_TARGET_ALIASES,
     JsonDict,
     ToolHandler,
     ToolSpec,
-    is_remote_sensitive_content_name,
     local_vaspkit_402_filenames,
     local_vaspkit_pbe_library,
     local_vaspkit_task_id,
@@ -109,11 +99,20 @@ from execution_authority import (
     readback_decision_authority,
 )
 from mcp.server import Server
-from mcp_archive_collection import (
-    collect_named_or_glob_artifacts as implementation_collect_named_or_glob_artifacts,
-)
 from mcp_archive_collection import gaussian_artifact_role as gaussian_artifact_role
 from mcp_archive_collection import safe_extract_tar as safe_extract_tar
+from mcp_artifact_collection import (
+    GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS as GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS,
+)
+from mcp_artifact_collection import (
+    collect_named_or_glob_artifacts as collect_named_or_glob_artifacts,
+)
+from mcp_artifact_collection import (
+    remote_collect_gaussian_outputs as remote_collect_gaussian_outputs,
+)
+from mcp_artifact_collection import (
+    transfer_collect_task_artifacts_with_hash as transfer_collect_task_artifacts_with_hash,
+)
 from mcp_catalog import compute_router_tools as catalog_compute_router_tools
 from mcp_catalog import materials_project_router_tools as catalog_materials_project_router_tools
 from mcp_collection_files import _check_new_collection_manifest as _check_new_collection_manifest
@@ -332,6 +331,27 @@ from mcp_gaussian_scripts import (
 from mcp_gaussian_scripts import (
     render_gaussian_slurm_script as render_gaussian_slurm_script,
 )
+from mcp_gaussian_staging import (
+    _build_gaussian_stage_directory_command as _build_gaussian_stage_directory_command,
+)
+from mcp_gaussian_staging import (
+    _build_gaussian_stage_readback_command as _build_gaussian_stage_readback_command,
+)
+from mcp_gaussian_staging import (
+    _gaussian_stage_paths as _gaussian_stage_paths,
+)
+from mcp_gaussian_staging import (
+    _gaussian_stage_readback_local as _gaussian_stage_readback_local,
+)
+from mcp_gaussian_staging import (
+    _parse_gaussian_stage_readback as _parse_gaussian_stage_readback,
+)
+from mcp_gaussian_staging import (
+    gaussian_bundle_stage_files as gaussian_bundle_stage_files,
+)
+from mcp_gaussian_staging import (
+    remote_stage_gaussian_bundle as remote_stage_gaussian_bundle,
+)
 from mcp_gaussian_submission import (
     remote_submit_canonical_gaussian_task as remote_submit_canonical_gaussian_task,
 )
@@ -532,6 +552,12 @@ from mcp_remote_layout import (
 from mcp_remote_layout import remote_task_path_audit as implementation_remote_task_path_audit
 from mcp_remote_layout import remote_task_path_plan as remote_task_path_plan
 from mcp_remote_layout import shared_remote_task_layout as shared_remote_task_layout
+from mcp_remote_profile import (
+    remote_cluster_profile as remote_cluster_profile,
+)
+from mcp_remote_profile import (
+    remote_transfer_profile as remote_transfer_profile,
+)
 from mcp_results import _daily_project_receipt as _daily_project_receipt
 from mcp_results import _daily_vasp_status_receipt as _daily_vasp_status_receipt
 from mcp_results import _daily_vasp_submission_receipt as _daily_vasp_submission_receipt
@@ -542,6 +568,24 @@ from mcp_results import mcp_error_call_result as mcp_error_call_result
 from mcp_results import mcp_invocation_envelope as mcp_invocation_envelope
 from mcp_results import mcp_success_call_result as mcp_success_call_result
 from mcp_results import stage_response_projection as stage_response_projection
+from mcp_runtime_inventory import (
+    DEFAULT_AUDIT_ROOT as DEFAULT_AUDIT_ROOT,
+)
+from mcp_runtime_inventory import (
+    DEFAULT_DESIGN_ROOT as DEFAULT_DESIGN_ROOT,
+)
+from mcp_runtime_inventory import (
+    infer_env_for_wrapper as infer_env_for_wrapper,
+)
+from mcp_runtime_inventory import (
+    local_tool_registry as local_tool_registry,
+)
+from mcp_runtime_inventory import (
+    python_env_registry as python_env_registry,
+)
+from mcp_runtime_inventory import (
+    read_audit_text as read_audit_text,
+)
 from mcp_scheduler import _remote_scheduler_sstat_job_id as _remote_scheduler_sstat_job_id
 from mcp_scheduler import _structure_sstat_result as _structure_sstat_result
 from mcp_scheduler import remote_scheduler as implementation_remote_scheduler
@@ -576,19 +620,8 @@ from mcp_support_catalog import local_runtime_tools as catalog_local_runtime_too
 from mcp_support_catalog import vaspkit_vtst_tools as catalog_vaspkit_vtst_tools
 from mcp_support_catalog import wsl_runtime_tools as catalog_wsl_runtime_tools
 from mcp_transfer import _copy_new_download_file as _copy_new_download_file
-from mcp_transfer import _execute_remote_transfer_put as implementation__execute_remote_transfer_put
 from mcp_transfer import _local_vasp_structure_path as _local_vasp_structure_path
-from mcp_transfer import remote_checksum as implementation_remote_checksum
-from mcp_transfer import remote_pack as implementation_remote_pack
-from mcp_transfer import remote_rclone as implementation_remote_rclone
-from mcp_transfer import remote_rsync as implementation_remote_rsync
-from mcp_transfer import remote_sftp_batch as implementation_remote_sftp_batch
-from mcp_transfer import remote_transfer_get as implementation_remote_transfer_get
-from mcp_transfer import remote_transfer_put as implementation_remote_transfer_put
 from mcp_transfer_paths import _AuthorizedStageTransfer as _AuthorizedStageTransfer
-from mcp_transfer_paths import (
-    _prepare_authorized_stage_transfer as implementation__prepare_authorized_stage_transfer,
-)
 from mcp_transfer_paths import _RemoteTransferPutReceipt as _RemoteTransferPutReceipt
 from mcp_transfer_paths import (
     build_guarded_remote_transfer_destination_command as build_guarded_remote_transfer_destination_command,
@@ -599,19 +632,67 @@ from mcp_transfer_paths import (
 from mcp_transfer_paths import msys_path_if_windows as msys_path_if_windows
 from mcp_transfer_paths import remote_transfer_reference_path as remote_transfer_reference_path
 from mcp_transfer_paths import remote_transfer_reference_paths as remote_transfer_reference_paths
-from mcp_transfer_paths import (
-    resolve_remote_transfer_destination as implementation_resolve_remote_transfer_destination,
-)
-from mcp_transfer_paths import (
-    resolve_remote_transfer_source as implementation_resolve_remote_transfer_source,
-)
 from mcp_transfer_paths import rsync_remote_shell_args as rsync_remote_shell_args
 from mcp_transfer_paths import rsync_remote_target as rsync_remote_target
 from mcp_transfer_paths import sftp_batch_path as sftp_batch_path
 from mcp_transfer_paths import sftp_batch_remote_paths as sftp_batch_remote_paths
 from mcp_transfer_paths import ssh_config_for_target as ssh_config_for_target
+from mcp_transfer_ports import (
+    _execute_remote_transfer_put as _execute_remote_transfer_put,
+)
+from mcp_transfer_ports import (
+    _prepare_authorized_stage_transfer as _prepare_authorized_stage_transfer,
+)
+from mcp_transfer_ports import (
+    remote_checksum as remote_checksum,
+)
+from mcp_transfer_ports import (
+    remote_gaussian_hash_check as remote_gaussian_hash_check,
+)
+from mcp_transfer_ports import (
+    remote_pack as remote_pack,
+)
+from mcp_transfer_ports import (
+    remote_rclone as remote_rclone,
+)
+from mcp_transfer_ports import (
+    remote_rsync as remote_rsync,
+)
+from mcp_transfer_ports import (
+    remote_sftp_batch as remote_sftp_batch,
+)
+from mcp_transfer_ports import (
+    remote_transfer_get as remote_transfer_get,
+)
+from mcp_transfer_ports import (
+    remote_transfer_put as remote_transfer_put,
+)
+from mcp_transfer_ports import (
+    resolve_remote_transfer_destination as resolve_remote_transfer_destination,
+)
+from mcp_transfer_ports import (
+    resolve_remote_transfer_source as resolve_remote_transfer_source,
+)
 from mcp_vasp_analysis import (
     _project_facade_vasp_analyze as implementation__project_facade_vasp_analyze,
+)
+from mcp_vasp_archive_collection import (
+    _PROJECT_LEASE_AUTHORIZATION_CAPABILITY as _PROJECT_LEASE_AUTHORIZATION_CAPABILITY,
+)
+from mcp_vasp_archive_collection import (
+    _VASP_COLLECT_AUTHORIZATION_CAPABILITY as _VASP_COLLECT_AUTHORIZATION_CAPABILITY,
+)
+from mcp_vasp_archive_collection import (
+    VASP_COLLECT_DEFAULT_ARTIFACTS as VASP_COLLECT_DEFAULT_ARTIFACTS,
+)
+from mcp_vasp_archive_collection import (
+    _collect_vasp_artifacts_after_authorization as _collect_vasp_artifacts_after_authorization,
+)
+from mcp_vasp_archive_collection import (
+    _remote_collect_vasp_artifacts_impl as _remote_collect_vasp_artifacts_impl,
+)
+from mcp_vasp_archive_collection import (
+    remote_collect_vasp_artifacts as remote_collect_vasp_artifacts,
 )
 from mcp_vasp_collection import (
     _project_facade_collect_vasp_outputs as _project_facade_collect_vasp_outputs,
@@ -621,6 +702,27 @@ from mcp_vasp_collection import (
 )
 from mcp_vasp_collection import (
     _project_facade_preflight_vasp_submission_collection as _project_facade_preflight_vasp_submission_collection,
+)
+from mcp_vasp_materialization import (
+    _build_vasp_materialization_directory_command as _build_vasp_materialization_directory_command,
+)
+from mcp_vasp_materialization import (
+    _build_vasp_materialization_readback_command as _build_vasp_materialization_readback_command,
+)
+from mcp_vasp_materialization import (
+    _parse_vasp_materialization_readback as _parse_vasp_materialization_readback,
+)
+from mcp_vasp_materialization import (
+    _vasp_materialization_files as _vasp_materialization_files,
+)
+from mcp_vasp_materialization import (
+    _vasp_materialization_local_readback as _vasp_materialization_local_readback,
+)
+from mcp_vasp_materialization import (
+    materialize_vasp_input_bundle as materialize_vasp_input_bundle,
+)
+from mcp_vasp_materialization import (
+    remote_stage_vasp_input_bundle as remote_stage_vasp_input_bundle,
 )
 from mcp_vasp_parse import (
     _project_facade_vasp_analysis_feedback as _project_facade_vasp_analysis_feedback,
@@ -664,14 +766,11 @@ from quantum_failure_diagnosis import quantum_failure_diagnosis
 from quantum_job_status import scheduler_observation
 from servers.authorization import (
     AuthorizationTicketRootPolicyError,
-    assert_no_reparse_path,
     authorization_root_error_payload,
     configured_authorization_context,
-    path_in_scope,
     project_authorization_call,
     project_authorization_scope,
     record_project_execution,
-    validate_authorization_ticket_scope,
     validate_project_lease_scope,
 )
 from servers.authorization import (
@@ -680,38 +779,12 @@ from servers.authorization import (
 
 from mcp import types as mcp_types
 
-DEFAULT_DESIGN_ROOT = Path(
-    os.environ.get("CHEM_COMPUTE_DESIGN_ROOT") or PROJECT_ROOT / "design"
-).resolve()
 DEFAULT_DESIGN_DB = DEFAULT_DESIGN_ROOT / ".kb" / "design_kb.sqlite"
 DEFAULT_LEGACY_ROOT = Path(
     os.environ.get("CHEM_COMPUTE_LEGACY_ROOT") or PROJECT_ROOT / "legacy"
 ).resolve()
-DEFAULT_AUDIT_ROOT = DEFAULT_DESIGN_ROOT / "07_附录" / "08_本机_远端_Codex工具能力审计_2026-06-22"
 DEFAULT_PROVIDER = "siliconflow"
 DEFAULT_MODEL = "Qwen/Qwen3-VL-Embedding-8B"
-VASP_COLLECT_DEFAULT_ARTIFACTS = [
-    "OUTCAR",
-    "OSZICAR",
-    "CONTCAR",
-    "vasprun.xml",
-    "vasp.err",
-    "XDATCAR",
-    "DOSCAR",
-    "EIGENVAL",
-    "PROCAR",
-]
-GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS = [
-    "*.log",
-    "*.out",
-    "*.err",
-    "*.chk",
-    "*.fchk",
-    "*.cube",
-    "*.wfn",
-    "*.wfx",
-    "fort.*",
-]
 TEXT_SUFFIXES = {".md", ".txt", ".py", ".yaml", ".yml", ".json", ".toml", ".ps1", ".bat", ".cmd"}
 SKIP_DIR_NAMES = {".git", ".venv", "__pycache__", "node_modules", ".mypy_cache", ".ruff_cache"}
 
@@ -9483,123 +9556,6 @@ def wsl_run_registered_tool(arguments: JsonDict) -> JsonDict:
     raise ValueError(f"unknown audited WSL tool: {tool_id}")
 
 
-def remote_cluster_profile(arguments: JsonDict | None = None) -> JsonDict:
-    arguments = arguments or {}
-    requested_target = optional_string(arguments.get("target"))
-    if requested_target == "default":
-        effective_target = REMOTE_DEFAULT_TARGET
-    else:
-        effective_target = requested_target or REMOTE_DEFAULT_TARGET
-    explicit_root = optional_string(arguments.get("remote_root"))
-    configured_root, root_error = remote_project_root_for_target(effective_target, fallback_root=REMOTE_PROJECT_ROOT)
-    effective_root = explicit_root or configured_root or ""
-    if explicit_root:
-        root_error = None
-    if root_error:
-        effective_root = ""
-    if not effective_target or not effective_root:
-        return {
-            "status": "needs_configuration",
-            "profile_id": REMOTE_PROFILE_ID,
-            "default_target": effective_target or None,
-            "remote_root": effective_root or None,
-            "required_configuration": [
-                "CHEM_REMOTE_SSH_TARGET or target",
-                "CHEM_REMOTE_PROJECT_ROOTS or CHEM_REMOTE_PROJECT_ROOT",
-            ],
-            "configuration_error": root_error,
-            "can_promote_to_success": False,
-        }
-    target_aliases = dict(REMOTE_TARGET_ALIASES)
-    target_aliases["default"] = effective_target
-    target_aliases[REMOTE_PROFILE_ID] = effective_target
-    targets = list(dict.fromkeys([REMOTE_PROFILE_ID, effective_target]))
-    audit_text = read_audit_text("cluster-yzw-audit.txt", max_chars=30000)
-    scheduler = [
-        cmd
-        for cmd in [
-            "sbatch",
-            "squeue",
-            "sstat",
-            "sinfo",
-            "sacct",
-            "scontrol",
-            "scancel",
-            "qsub",
-            "qstat",
-            "qdel",
-            "pbsnodes",
-        ]
-        if cmd in audit_text
-    ]
-    modules = [
-        module
-        for module in [
-            "VASP/6.2.1",
-            "VASP/5.4.4-jcpack",
-            "VASPKIT/1.4.0",
-            "vtstscripts/1029",
-            "Gaussian/16.A03",
-            "GROMACS/2022",
-            "LAMMPS/2Jul2021",
-            "CP2K/8.2-toolchain",
-        ]
-        if module in audit_text
-    ]
-    science_commands = [
-        command
-        for command in [
-            "vasp_std",
-            "vasp_gam",
-            "vasp_ncl",
-            "vaspkit",
-            "g16",
-            "gmx_mpi",
-            "lmp_mpi",
-            "cp2k.psmp",
-            "bader",
-            "ifermi",
-            "btp2",
-        ]
-        if command in audit_text
-    ]
-    runner_transport_profile = SshSlurmTransportProfile(
-        profile_id=f"{REMOTE_PROFILE_ID}.slurm",
-        ssh_target=effective_target,
-        remote_root=effective_root,
-        ssh_executable=local_command_path("ssh"),
-        allowed_commands=(
-            "sbatch",
-            "squeue",
-            "sstat",
-            "sacct",
-            "tail",
-            "sha256sum",
-            "scancel",
-        ),
-        connect_timeout_seconds=15,
-        command_timeout_seconds=120,
-        source_profile_ref=f"mcp.remote_cluster_profile:{REMOTE_PROFILE_ID}",
-    )
-    return {
-        "status": "ok",
-        "profile_id": REMOTE_PROFILE_ID,
-        "default_target": effective_target,
-        "remote_root": effective_root,
-        "targets": targets,
-        "target_aliases": target_aliases,
-        "audit_path": str(DEFAULT_AUDIT_ROOT / "cluster-yzw-audit.txt"),
-        "scheduler_commands": scheduler,
-        "module_hints": modules,
-        "science_commands": science_commands,
-        "runner_transport_profile": runner_transport_profile.model_dump(mode="json"),
-        "legacy_refs": [
-            r"vasp_calculDFT\automation\services\remote_vaspkit_smoke_service.py",
-            r"vasp_calculDFT\automation\services\remote_backend_capability_probe_service.py",
-            r"cas_md_automation\src\cas_md_automation\remote\slurm.py",
-        ],
-        "boundary": "remote profile is an audited developer/runtime profile, not product authorization or scientific success",
-    }
 
 
 def remote_run_command(arguments: JsonDict) -> JsonDict:
@@ -9630,19 +9586,6 @@ def remote_run_with_modules(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_stage_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
-    return {
-        "status": "BLOCK",
-        "failure_class": "submission_entrypoint_policy",
-        "blockers": ["immutable_vasp_staging_service_required"],
-        "backend": str(arguments.get("backend") or "remote").lower(),
-        "local_bundle_dir": optional_string(arguments.get("local_bundle_dir")),
-        "remote_workdir": optional_string(arguments.get("remote_workdir")),
-        "submission_performed": False,
-        "resubmission_permitted": True,
-        "can_promote_to_success": False,
-        "side_effect_level": "P0_readonly",
-    }
 
 
 def remote_submit_short_smoke_job(arguments: JsonDict) -> JsonDict:
@@ -9871,20 +9814,6 @@ def remote_tail_file(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_transfer_profile() -> JsonDict:
-    registry = local_tool_registry()
-    transfer_tools = {
-        tool_id: entry
-        for tool_id, entry in registry.items()
-        if tool_id in {"ssh", "scp", "sftp", "rsync", "rclone"}
-        or str(entry.get("source")) == "chem-tools-bin"
-    }
-    return {
-        "status": "ok",
-        "default_target": REMOTE_DEFAULT_TARGET,
-        "transfer_tools": transfer_tools,
-        "boundary": "transfer commands move files only; artifact promotion still belongs to Chem Compute evidence/artifact contracts",
-    }
 
 
 
@@ -9893,9 +9822,6 @@ def remote_transfer_profile() -> JsonDict:
 
 
 
-def _execute_remote_transfer_put(receipt: _RemoteTransferPutReceipt) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation__execute_remote_transfer_put(receipt, process_executor=run_process)
 
 
 
@@ -9907,43 +9833,14 @@ def _execute_remote_transfer_put(receipt: _RemoteTransferPutReceipt) -> JsonDict
 
 
 
-def resolve_remote_transfer_destination(
-    target: str | None,
-    path: str,
-    *,
-    timeout_seconds: int = 120,
-    remote_root: str | None = None,
-) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_resolve_remote_transfer_destination(target, path, timeout_seconds=timeout_seconds, remote_root=remote_root, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
-def _prepare_authorized_stage_transfer(
-    arguments: JsonDict,
-    *,
-    local_path: Path,
-    archive_name: str,
-    authorization: JsonDict,
-) -> tuple[JsonDict | None, _AuthorizedStageTransfer | None]:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation__prepare_authorized_stage_transfer(arguments, local_path=local_path, archive_name=archive_name, authorization=authorization, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
 
 
-def resolve_remote_transfer_source(
-    target: str | None,
-    path: str,
-    *,
-    timeout_seconds: int = 120,
-    scan_descendants: bool = True,
-    max_file_bytes: int | None = None,
-    remote_root: str | None = None,
-) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_resolve_remote_transfer_source(target, path, timeout_seconds=timeout_seconds, scan_descendants=scan_descendants, max_file_bytes=max_file_bytes, remote_root=remote_root, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
@@ -9951,33 +9848,18 @@ def resolve_remote_transfer_source(
 
 
 
-def remote_transfer_get(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_transfer_get(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
-def remote_transfer_put(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_transfer_put(arguments, process_executor=run_process, remote_executor=run_remote_process)
 
 
 
-def remote_rsync(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_rsync(arguments, process_executor=run_process)
 
 
 
-def remote_sftp_batch(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_sftp_batch(arguments, process_executor=run_process)
 
 
 
-def remote_rclone(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_rclone(arguments, process_executor=run_process)
 
 
 
@@ -9991,1888 +9873,60 @@ def remote_rclone(arguments: JsonDict) -> JsonDict:
 
 
 
-def remote_checksum(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_checksum(arguments, process_executor=run_process, remote_executor=run_remote_process)
-
-
-
-def remote_pack(arguments: JsonDict) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_remote_pack(arguments, process_executor=run_process, remote_executor=run_remote_process)
-
-
-
-def _collect_vasp_artifacts_after_authorization(
-    arguments: JsonDict, *, authorization: JsonDict
-) -> JsonDict:
-    return remote_collect_vasp_artifacts(
-        {
-            **arguments,
-            "_authorization_capability": _VASP_COLLECT_AUTHORIZATION_CAPABILITY,
-            "_authorization_receipt": authorization,
-        }
-    )
-
-
-
-
-
-
-_VASP_COLLECT_AUTHORIZATION_CAPABILITY = object()
-_PROJECT_LEASE_AUTHORIZATION_CAPABILITY = object()
-
-
-def remote_collect_vasp_artifacts(arguments: JsonDict) -> JsonDict:
-    lease_path = optional_string(arguments.get("project_lease_path"))
-    operation = optional_string(arguments.get("project_operation"))
-    backend = str(arguments.get("backend") or "remote").lower()
-    if backend == "local" or bool(arguments.get("dry_run")) or not (lease_path and operation):
-        return _remote_collect_vasp_artifacts_impl(arguments)
-    remote_workdir = optional_string(arguments.get("remote_workdir"))
-    authorization = validate_project_lease_scope(
-        arguments,
-        target=optional_string(arguments.get("target")),
-        engine="vasp",
-        operation=operation,
-        remote_paths=[remote_workdir] if remote_workdir else [],
-        resources=dict(arguments.get("resources") or {}),
-    )
-    requested_lease_id = optional_string(arguments.get("lease_id"))
-    if requested_lease_id and requested_lease_id != optional_string(authorization.get("lease_id")):
-        authorization = {
-            **authorization,
-            "status": "denied",
-            "blockers": ["project_lease_identity_mismatch"],
-        }
-    if authorization.get("status") != "authorized":
-        return {
-            "status": "BLOCK",
-            "backend": backend,
-            "remote_workdir": remote_workdir,
-            "blockers": authorization.get("blockers") or ["project_lease_required"],
-            "authorization": authorization,
-            "side_effect_level": "P4_remote_file_write",
-            "can_promote_to_success": False,
-        }
-    record_arguments = {
-        "project_lease_path": authorization["lease_path"],
-        "lease_id": authorization["lease_id"],
-        "project_root": arguments.get("project_root"),
-        "run_id": str(arguments.get("run_id") or f"vasp.collect.{uuid.uuid4().hex}"),
-        "operation": operation,
-        "action": "remote_collect_vasp_artifacts",
-        "engine": "vasp",
-        "target": optional_string(arguments.get("target")),
-        "task_path": remote_workdir,
-        "remote_paths": [remote_workdir] if remote_workdir else [],
-        "resources": dict(arguments.get("resources") or {}),
-    }
-    started = record_project_execution(
-        {**record_arguments, "event": "started", "status": "started"}
-    )
-    if started.get("status") != "ok":
-        return {
-            "status": "BLOCK",
-            "blockers": started.get("blockers") or ["execution_record_not_saved"],
-            "authorization": started,
-            "side_effect_level": "P4_remote_file_write",
-            "can_promote_to_success": False,
-        }
-    try:
-        result = _remote_collect_vasp_artifacts_impl(
-            {
-                **arguments,
-                "_authorization_capability": _PROJECT_LEASE_AUTHORIZATION_CAPABILITY,
-                "_project_lease_authorization": authorization,
-            }
-        )
-    except Exception as exc:
-        result = {
-            "status": "failed",
-            "blockers": ["remote_collection_failed"],
-            "collection_error": type(exc).__name__,
-        }
-    execution_status = str(result.get("status") or "failed")
-    result["execution_record"] = record_project_execution(
-        {
-            **record_arguments,
-            "event": "completed" if execution_status in {"ok", "collected"} else "failed",
-            "status": execution_status,
-            "result_summary": execution_status,
-        }
-    )
-    if result["execution_record"].get("status") != "ok":
-        result["recording_error"] = "project_execution_record_not_saved"
-        result["retry_permitted"] = False
-    return result
-
-
-def _remote_collect_vasp_artifacts_impl(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    remote_workdir = str(arguments["remote_workdir"])
-    local_dir = Path(str(arguments["local_dir"])).resolve()
-    artifact_names = [
-        str(name) for name in arguments.get("artifact_names") or VASP_COLLECT_DEFAULT_ARTIFACTS
-    ]
-    if any(invalid_remote_artifact_pattern(name) for name in artifact_names):
-        return remote_policy_block(
-            failure_class="remote_read_policy",
-            blocker="invalid_artifact_pattern",
-            artifact_names=artifact_names,
-        )
-    artifact_names = [posixpath.normpath(name.replace("\\", "/")) for name in artifact_names]
-    if backend != "local":
-        sensitive_artifact = next(
-            (name for name in artifact_names if is_remote_sensitive_content_name(name)),
-            None,
-        )
-        if sensitive_artifact:
-            return remote_policy_block(
-                failure_class="remote_read_policy",
-                blocker="remote_sensitive_content_forbidden",
-                artifact_name=sensitive_artifact,
-            )
-        if arguments.get("remote_temp_dir") is not None:
-            return remote_policy_block(
-                failure_class="remote_path_policy",
-                blocker="remote_temp_dir_override_forbidden",
-                remote_workdir=remote_workdir,
-            )
-    if backend != "local" and not bool(arguments.get("dry_run")):
-        capability = arguments.get("_authorization_capability")
-        capability_authorization = arguments.get("_authorization_receipt")
-        project_lease_authorization = arguments.get("_project_lease_authorization")
-        if (
-            capability is _PROJECT_LEASE_AUTHORIZATION_CAPABILITY
-            and isinstance(project_lease_authorization, dict)
-        ):
-            authorization = dict(project_lease_authorization)
-            authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
-            authorization["artifact_request"] = artifact_names
-        elif optional_string(arguments.get("project_lease_path")) and optional_string(
-            arguments.get("project_operation")
-        ):
-            authorization = validate_project_lease_scope(
-                arguments,
-                target=optional_string(arguments.get("target")),
-                engine=optional_string(arguments.get("project_engine")) or "vasp",
-                operation=str(arguments["project_operation"]),
-                remote_paths=[remote_workdir],
-                resources=dict(arguments.get("resources") or {}),
-                expected_artifacts=artifact_names,
-            )
-            authorization.setdefault("path_scopes", [str(authorization.get("remote_root") or "")])
-            authorization["artifact_request"] = artifact_names
-        elif capability is _VASP_COLLECT_AUTHORIZATION_CAPABILITY and isinstance(
-            capability_authorization, dict
-        ):
-            authorization = dict(capability_authorization)
-            requested_paths = [
-                normalize_remote_path_text(str(path))
-                for path in authorization.get("requested_paths") or []
-            ]
-            artifact_request = [str(name) for name in authorization.get("artifact_request") or []]
-            capability_valid = (
-                authorization.get("status") == "authorized"
-                and normalize_remote_path_text(remote_workdir) in requested_paths
-                and all(name in artifact_request for name in artifact_names)
-                and normalize_remote_target(optional_string(authorization.get("target")))
-                == normalize_remote_target(optional_string(arguments.get("target")))
-            )
-            if not capability_valid:
-                authorization = {
-                    **authorization,
-                    "status": "denied",
-                    "blockers": ["authorization_capability_scope_mismatch"],
-                }
-        else:
-            authorization = validate_remote_authorization(
-                arguments, action="collect_vasp_artifacts"
-            )
-        if authorization.get("status") != "authorized":
-            blockers = list(authorization.get("blockers") or [])
-            if not blockers:
-                blockers.append("authorization_ticket_required")
-            return {
-                "status": "BLOCK",
-                "backend": backend,
-                "remote_workdir": remote_workdir,
-                "local_dir": str(local_dir),
-                "blockers": blockers,
-                "authorization": authorization,
-                "side_effect_level": "P4_remote_file_write",
-                "can_promote_to_success": False,
-            }
-        workdir_result = resolve_remote_transfer_source(
-            optional_string(arguments.get("target")),
-            remote_workdir,
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            scan_descendants=False,
-        )
-        if workdir_result.get("status") != "completed" or not workdir_result.get("path"):
-            return remote_policy_block(
-                failure_class="remote_read_policy",
-                blocker="remote_workdir_resolution_failed",
-                requested_remote_path=remote_workdir,
-                resolve_result=workdir_result,
-            )
-        resolved_workdir = str(workdir_result["path"])
-        path_scopes = [str(scope) for scope in authorization.get("path_scopes") or []]
-        if not any(path_in_scope(resolved_workdir, scope) for scope in path_scopes):
-            return remote_policy_block(
-                failure_class="authorization_required",
-                blocker="authorization_remote_path_out_of_scope",
-                requested_remote_path=remote_workdir,
-                resolved_remote_path=resolved_workdir,
-                authorization=authorization,
-            )
-        authorization = {
-            **authorization,
-            "resolved_paths": [resolved_workdir],
-            "resolved_scope_validation": "authorized",
-        }
-        remote_workdir = resolved_workdir
-    local_dir.mkdir(parents=True, exist_ok=True)
-    if backend == "local":
-        source = Path(remote_workdir).resolve()
-        artifacts = []
-        present: dict[str, bool] = {}
-        try:
-            for name in artifact_names:
-                assert_no_reparse_path(source, source / name)
-                present[name] = (source / name).exists()
-            _copy_local_collection_entries(
-                (
-                    (
-                        source / name,
-                        _local_vasp_structure_path(local_dir / name)
-                        if (source / name).is_file()
-                        else local_dir / name,
-                    )
-                    for name in artifact_names
-                    if present[name]
-                ),
-                source_root=source,
-                destination_root=local_dir,
-                rename_vasp_structures=True,
-            )
-        except (OSError, ValueError) as exc:
-            return {
-                "status": "failed",
-                "backend": backend,
-                "blockers": [
-                    "local_destination_exists"
-                    if isinstance(exc, FileExistsError)
-                    else "local_collection_failed"
-                ],
-                "collection_error": type(exc).__name__,
-                "remote_workdir": str(source),
-                "local_dir": str(local_dir),
-                "artifacts": [],
-            }
-        for name in artifact_names:
-            src = source / name
-            dst = (
-                _local_vasp_structure_path(local_dir / name)
-                if present[name] and src.is_file()
-                else local_dir / name
-            )
-            exists = present[name] and dst.exists()
-            artifacts.append(
-                {
-                    "name": name,
-                    "source": str(src),
-                    "path": str(dst),
-                    "exists": exists,
-                    "sha256": file_sha256(dst) if exists and dst.is_file() else None,
-                }
-            )
-        return {
-            "status": "ok" if any(present.values()) else "failed",
-            "backend": backend,
-            "remote_workdir": str(source),
-            "local_dir": str(local_dir),
-            "artifacts": artifacts,
-            "blockers": [] if any(present.values()) else ["missing_outputs"],
-        }
-    archive = local_dir / "remote_vasp_artifacts.tgz"
-    remote_temp_dir = remote_workdir
-    archive_template = remote_temp_dir.rstrip("/") + "/.chem_compute_vasp_artifacts.XXXXXX"
-    if bool(arguments.get("dry_run")):
-        requested_artifacts = [name for name in artifact_names]
-        remote_paths_preview = " ".join(quote_linux(name) for name in requested_artifacts)
-        pack_command_preview = "\n".join(
-            [
-                "set -e",
-                f"archive=$(mktemp {quote_linux(archive_template)})",
-                f"cd {quote_linux(remote_workdir)}",
-                f'tar -czf "$archive" {remote_paths_preview}',
-                'printf "%s\\n" "$archive"',
-            ]
-        )
-        return {
-            "status": "dry_run",
-            "backend": backend,
-            "remote_workdir": remote_workdir,
-            "local_dir": str(local_dir),
-            "artifacts": [
-                {"name": name, "source": f"{remote_workdir.rstrip('/')}/{name}"}
-                for name in requested_artifacts
-            ],
-            "remote_archive_strategy": "mktemp_cleanup",
-            "remote_archive_template": archive_template,
-            "would_cleanup_remote_archive": True,
-            "would_write_workdir_archive": remote_path_under(remote_temp_dir, remote_workdir),
-            "list_command_preview": None,
-            "pack_command_preview": "bash -lc " + quote_linux(pack_command_preview),
-        }
-    list_command = "\n".join(
-        [
-            "set -e",
-            f"cd {quote_linux(remote_workdir)}",
-            "for p in "
-            + " ".join(quote_linux(name) for name in artifact_names)
-            + '; do [ -e "$p" ] && printf \'%s\\n\' "$p"; done',
-        ]
-    )
-    list_result = run_remote_process(
-        target=optional_string(arguments.get("target")),
-        remote_command="bash -lc " + quote_linux(list_command),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[],
-        tool_id="remote-list-vasp-artifacts",
-        side_effect_level="P3_remote_read",
-    )
-    existing_remote_artifacts = [
-        line.strip() for line in str(list_result.get("stdout") or "").splitlines() if line.strip()
-    ]
-    unexpected_artifact = next(
-        (
-            name
-            for name in existing_remote_artifacts
-            if name not in artifact_names or invalid_remote_artifact_pattern(name)
-        ),
-        None,
-    )
-    if unexpected_artifact:
-        return remote_policy_block(
-            failure_class="remote_read_policy",
-            blocker="remote_artifact_listing_invalid",
-            artifact_name=unexpected_artifact,
-            list_result=list_result,
-        )
-    if not existing_remote_artifacts:
-        return {
-            "status": "missing_input",
-            "backend": backend,
-            "remote_workdir": remote_workdir,
-            "local_dir": str(local_dir),
-            "artifacts": [],
-            "list_result": list_result,
-        }
-    resolved_artifact_paths: list[str] = []
-    for name in existing_remote_artifacts:
-        requested_artifact_path = posixpath.join(remote_workdir, name)
-        artifact_result = resolve_remote_transfer_source(
-            optional_string(arguments.get("target")),
-            requested_artifact_path,
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        )
-        if artifact_result.get("status") != "completed" or not artifact_result.get("path"):
-            return remote_policy_block(
-                failure_class="remote_read_policy",
-                blocker="remote_artifact_resolution_failed",
-                artifact_name=name,
-                requested_remote_path=requested_artifact_path,
-                resolve_result=artifact_result,
-            )
-        resolved_artifact_path = str(artifact_result["path"])
-        if not remote_path_under(
-            resolved_artifact_path, remote_workdir
-        ) or is_remote_sensitive_content_name(resolved_artifact_path):
-            return remote_policy_block(
-                failure_class="remote_read_policy",
-                blocker="remote_artifact_outside_workdir",
-                artifact_name=name,
-                requested_remote_path=requested_artifact_path,
-                resolved_remote_path=resolved_artifact_path,
-            )
-        if not any(path_in_scope(resolved_artifact_path, scope) for scope in path_scopes):
-            return remote_policy_block(
-                failure_class="authorization_required",
-                blocker="authorization_remote_path_out_of_scope",
-                artifact_name=name,
-                resolved_remote_path=resolved_artifact_path,
-                authorization=authorization,
-            )
-        resolved_artifact_paths.append(resolved_artifact_path)
-    authorization = {
-        **authorization,
-        "resolved_paths": [remote_workdir, *resolved_artifact_paths],
-    }
-    remote_paths = " ".join(quote_linux(name) for name in existing_remote_artifacts)
-    pack_command = "\n".join(
-        [
-            "set -e",
-            f"archive=$(mktemp {quote_linux(archive_template)})",
-            f"cd {quote_linux(remote_workdir)}",
-            f'tar -czf "$archive" {remote_paths}',
-            'printf "%s\\n" "$archive"',
-        ]
-    )
-    if optional_string(arguments.get("project_lease_path")) and optional_string(
-        arguments.get("project_operation")
-    ):
-        pack_block, _pack_authorization = admit_remote_mutation(
-            arguments,
-            action="remote_collect_vasp_artifacts",
-            command_candidate=canonical_remote_mutation_command(
-                "remote_collect_vasp_artifacts",
-                target=optional_string(arguments.get("target")),
-                remote_workdir=remote_workdir,
-                artifacts=existing_remote_artifacts,
-                operation=optional_string(arguments.get("project_operation")),
-            ),
-            target=normalize_remote_target(optional_string(arguments.get("target"))),
-            remote_paths=[remote_workdir, *resolved_artifact_paths],
-            timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-            expected_artifacts=artifact_names,
-            side_effect_level="P4_remote_file_write",
-        )
-    else:
-        pack_block = None
-    if pack_block:
-        return pack_block
-    pack_result = run_remote_process(
-        target=optional_string(arguments.get("target")),
-        remote_command="bash -lc " + quote_linux(pack_command),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 600),
-        expected_outputs=[],
-        tool_id="remote-pack-vasp-artifacts",
-        side_effect_level="P4_remote_file_write",
-    )
-    if pack_result.get("status") != "completed":
-        return remote_policy_block(
-            failure_class="remote_archive_policy",
-            blocker="remote_archive_pack_failed",
-            pack_result=pack_result,
-        )
-    remote_archive_path = str(pack_result.get("stdout") or "").strip().splitlines()[-1:]
-    remote_archive = remote_archive_path[0] if remote_archive_path else ""
-    if not remote_archive:
-        return remote_policy_block(
-            failure_class="remote_archive_policy",
-            blocker="remote_archive_missing",
-            pack_result=pack_result,
-        )
-    if not remote_path_under(remote_archive, remote_workdir):
-        return remote_policy_block(
-            failure_class="remote_archive_policy",
-            blocker="remote_archive_path_outside_workdir",
-            remote_archive_path=remote_archive,
-            remote_workdir=remote_workdir,
-            pack_result=pack_result,
-        )
-    if (
-        re.fullmatch(
-            r"\.chem_compute_vasp_artifacts\.[A-Za-z0-9]+",
-            posixpath.basename(remote_archive),
-        )
-        is None
-    ):
-        return remote_policy_block(
-            failure_class="remote_archive_policy",
-            blocker="remote_archive_name_invalid",
-            remote_archive_path=remote_archive,
-            pack_result=pack_result,
-        )
-    archive_result = resolve_remote_transfer_source(
-        optional_string(arguments.get("target")),
-        remote_archive,
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        scan_descendants=False,
-    )
-    if archive_result.get("status") != "completed" or not archive_result.get("path"):
-        return remote_policy_block(
-            failure_class="remote_archive_policy",
-            blocker="remote_archive_resolution_failed",
-            remote_archive_path=remote_archive,
-            resolve_result=archive_result,
-        )
-    resolved_remote_archive = str(archive_result["path"])
-    if (
-        not remote_path_under(resolved_remote_archive, remote_workdir)
-        or re.fullmatch(
-            r"\.chem_compute_vasp_artifacts\.[A-Za-z0-9]+",
-            posixpath.basename(resolved_remote_archive),
-        )
-        is None
-    ):
-        return remote_policy_block(
-            failure_class="remote_archive_policy",
-            blocker="remote_archive_path_outside_workdir",
-            remote_archive_path=remote_archive,
-            resolved_remote_archive_path=resolved_remote_archive,
-            remote_workdir=remote_workdir,
-        )
-    remote_archive = resolved_remote_archive
-    get_result = remote_transfer_get(
-        {
-            "target": arguments.get("target"),
-            "remote_path": remote_archive,
-            "local_path": str(archive),
-            "allowed_local_root": str(local_dir),
-            "method": "scp",
-            "timeout_seconds": arguments.get("timeout_seconds") or 600,
-        }
-    )
-    if optional_string(arguments.get("project_lease_path")) and optional_string(
-        arguments.get("project_operation")
-    ):
-        cleanup_block, _cleanup_authorization = admit_remote_mutation(
-            arguments,
-            action="remote_collect_vasp_artifacts",
-            command_candidate=canonical_remote_mutation_command(
-                "remote_collect_vasp_artifacts_cleanup", remote_archive=remote_archive
-            ),
-            target=normalize_remote_target(optional_string(arguments.get("target"))),
-            remote_paths=[remote_archive],
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_artifacts=[],
-            side_effect_level="P4_remote_file_write",
-        )
-    else:
-        cleanup_block = None
-    if cleanup_block:
-        return cleanup_block
-    cleanup_result = run_remote_process(
-        target=optional_string(arguments.get("target")),
-        remote_command="bash -lc " + quote_linux(f"rm -f {quote_linux(remote_archive)}"),
-        timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-        expected_outputs=[],
-        tool_id="remote-cleanup-vasp-artifact-archive",
-        side_effect_level="P4_remote_file_write",
-    )
-    if get_result.get("status") != "completed" or not archive.is_file():
-        return {
-            "status": "failed",
-            "backend": backend,
-            "blockers": (
-                list(get_result.get("blockers") or ["remote_archive_download_failed"])
-                if get_result.get("status") != "completed"
-                else ["downloaded_archive_missing"]
-            ),
-            "list_result": list_result,
-            "pack_result": pack_result,
-            "get_result": get_result,
-            "cleanup_result": cleanup_result,
-            "remote_paths": remote_paths,
-            "remote_archive_path": remote_archive,
-            "remote_archive_strategy": "mktemp_cleanup",
-            "archive_path": str(archive),
-            "artifacts": [],
-        }
-    artifacts = []
-    try:
-        with tarfile.open(archive, "r:gz") as handle:
-            safe_extract_tar(
-                handle,
-                local_dir,
-                expected_paths=existing_remote_artifacts,
-                reserved_names=(archive.name,),
-                rename_vasp_structures=True,
-            )
-        for name in existing_remote_artifacts:
-            path = _local_vasp_structure_path(local_dir / name)
-            artifacts.append(
-                {
-                    "name": name,
-                    "path": str(path),
-                    "exists": path.exists(),
-                    "sha256": file_sha256(path) if path.exists() and path.is_file() else None,
-                }
-            )
-    except (OSError, ValueError, EOFError, tarfile.TarError) as exc:
-        return {
-            "status": "failed",
-            "backend": backend,
-            "blockers": [
-                "local_destination_exists"
-                if isinstance(exc, FileExistsError)
-                else "archive_extraction_failed"
-            ],
-            "extraction_error": type(exc).__name__,
-            "list_result": list_result,
-            "pack_result": pack_result,
-            "get_result": get_result,
-            "cleanup_result": cleanup_result,
-            "remote_paths": remote_paths,
-            "remote_archive_path": remote_archive,
-            "remote_archive_strategy": "mktemp_cleanup",
-            "archive_path": str(archive),
-            "artifacts": [],
-        }
-    return {
-        "status": "ok" if get_result.get("status") == "completed" else "failed",
-        "backend": backend,
-        "list_result": list_result,
-        "pack_result": pack_result,
-        "get_result": get_result,
-        "cleanup_result": cleanup_result,
-        "remote_paths": remote_paths,
-        "remote_archive_path": remote_archive,
-        "remote_archive_strategy": "mktemp_cleanup",
-        "archive_path": str(archive),
-        "artifacts": artifacts,
-    }
-
-
-def transfer_collect_task_artifacts_with_hash(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    source_dir = str(arguments["source_dir"])
-    local_dir = Path(str(arguments["local_dir"])).resolve()
-    requested_manifest_path = Path(
-        os.path.abspath(str(arguments.get("manifest_path") or local_dir / "artifact_manifest.json"))
-    )
-    manifest_path = requested_manifest_path.resolve()
-    artifact_names = [str(name) for name in arguments.get("artifact_names") or []]
-    timeout_seconds = int(arguments.get("timeout_seconds") or 600)
-    resources = dict(arguments.get("resources") or {})
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    if backend != "local":
-        candidate = canonical_remote_mutation_command(
-            "transfer_collect_task_artifacts_with_hash",
-            backend=backend,
-            target=target,
-            source_dir=source_dir,
-            local_dir=str(local_dir),
-            artifact_names=artifact_names,
-            manifest_path=str(manifest_path),
-            timeout_seconds=timeout_seconds,
-            resources=resources,
-            expected_artifacts=artifact_names,
-        )
-        block, authorization = admit_remote_mutation(
-            arguments,
-            action="transfer_collect_task_artifacts_with_hash",
-            command_candidate=candidate,
-            target=target,
-            remote_paths=[source_dir],
-            timeout_seconds=timeout_seconds,
-            expected_artifacts=artifact_names,
-            side_effect_level="P4_remote_file_write",
-        )
-        if block:
-            return block
-    else:
-        authorization = {"status": "not_applicable", "mode": "local"}
-    try:
-        effective_artifact_paths = (
-            local_dir / posixpath.normpath(name.replace("\\", "/"))
-            for name in artifact_names or VASP_COLLECT_DEFAULT_ARTIFACTS
-        )
-        _check_new_collection_manifest(requested_manifest_path, effective_artifact_paths)
-    except (OSError, ValueError) as exc:
-        return {
-            "status": "BLOCK",
-            "blockers": [
-                "local_destination_exists"
-                if isinstance(exc, FileExistsError)
-                else "collection_manifest_conflict"
-            ],
-            "publication_error": type(exc).__name__,
-            "authorization": authorization,
-            "artifacts": [],
-            "can_promote_to_success": False,
-        }
-    collect_arguments = {
-        "backend": backend,
-        "target": target,
-        "remote_workdir": source_dir,
-        "local_dir": str(local_dir),
-        "artifact_names": artifact_names,
-        "timeout_seconds": timeout_seconds,
-        "resources": resources,
-        "authorization_ticket": arguments.get("authorization_ticket"),
-        "authorization_ticket_path": arguments.get("authorization_ticket_path"),
-    }
-    collected = (
-        _collect_vasp_artifacts_after_authorization(
-            collect_arguments,
-            authorization=authorization,
-        )
-        if backend != "local"
-        else remote_collect_vasp_artifacts(collect_arguments)
-    )
-    if collected.get("status") not in {"ok", "completed"}:
-        return {
-            "status": "BLOCK",
-            "blockers": list(collected.get("blockers") or ["artifact_collection_failed"]),
-            "collect_result": collected,
-            "authorization": authorization,
-            "can_promote_to_success": False,
-        }
-    collected_by_name = {
-        str(item.get("name")): item
-        for item in collected.get("artifacts", [])
-        if isinstance(item, dict)
-    }
-    missing_names = [name for name in artifact_names if name not in collected_by_name]
-    if missing_names:
-        return {
-            "status": "BLOCK",
-            "blockers": [f"artifact_missing:{name}" for name in missing_names],
-            "collect_result": collected,
-            "authorization": authorization,
-            "can_promote_to_success": False,
-        }
-    artifacts = []
-    remote_hashes: dict[str, str] = {}
-    hash_blockers: list[str] = []
-    local_missing_names: list[str] = []
-    remote_source_dir = str(collected.get("remote_workdir") or source_dir)
-    for item in collected.get("artifacts", []):
-        path = Path(str(item["path"]))
-        if item.get("exists") is not False and path.exists() and path.is_file():
-            local_sha256 = file_sha256(path)
-            remote_sha256 = None
-            if backend != "local":
-                remote_path = posixpath.join(remote_source_dir, str(item["name"]))
-                checksum = remote_checksum(
-                    {
-                        "location": "remote",
-                        "target": target,
-                        "path": remote_path,
-                        "algorithm": "sha256",
-                        "timeout_seconds": timeout_seconds,
-                    }
-                )
-                raw_checksum = str(checksum.get("stdout") or "").strip().split()
-                remote_sha256 = raw_checksum[0].lower() if raw_checksum else None
-                if checksum.get("status") not in {"completed", "ok"} or remote_sha256 is None:
-                    hash_blockers.append(f"remote_hash_read_failed:{item['name']}")
-                elif remote_sha256 != local_sha256:
-                    hash_blockers.append(f"remote_hash_mismatch:{item['name']}")
-                if remote_sha256 is not None:
-                    remote_hashes[str(item["name"])] = remote_sha256
-            artifacts.append(
-                {
-                    "name": item["name"],
-                    "path": str(path),
-                    "size": path.stat().st_size,
-                    "sha256": local_sha256,
-                    "remote_sha256": remote_sha256,
-                    "remote_hash_match": (
-                        remote_sha256 == local_sha256 if remote_sha256 is not None else None
-                    ),
-                }
-            )
-        else:
-            local_missing_names.append(str(item["name"]))
-    hash_blockers.extend(f"local_artifact_missing:{name}" for name in local_missing_names)
-    if hash_blockers:
-        return {
-            "status": "BLOCK",
-            "blockers": list(dict.fromkeys(hash_blockers)),
-            "artifacts": artifacts,
-            "collect_result": collected,
-            "authorization": authorization,
-            "remote_hashes": remote_hashes,
-            "can_promote_to_success": False,
-        }
-    manifest = {
-        "backend": backend,
-        "source_dir": source_dir,
-        "local_dir": str(local_dir),
-        "artifacts": artifacts,
-        "remote_hashes": remote_hashes,
-    }
-    try:
-        _check_new_collection_manifest(
-            requested_manifest_path, (Path(str(item["path"])) for item in artifacts)
-        )
-        publish_new_bytes(manifest_path, json.dumps(manifest, indent=2).encode("utf-8"))
-    except (OSError, ValueError) as exc:
-        return {
-            "status": "BLOCK",
-            "blockers": [
-                "local_destination_exists"
-                if isinstance(exc, FileExistsError)
-                else "collection_manifest_publish_failed"
-            ],
-            "publication_error": type(exc).__name__,
-            "artifacts": [],
-            "collect_result": collected,
-            "authorization": authorization,
-            "can_promote_to_success": False,
-        }
-    return {
-        "status": "ok",
-        "manifest_path": str(manifest_path),
-        "artifacts": artifacts,
-        "collect_result": collected,
-        "authorization": authorization,
-        "can_promote_to_success": False,
-    }
-
-
-def remote_stage_gaussian_bundle(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    source = Path(str(arguments["local_bundle_dir"])).resolve()
-    remote_workdir = str(arguments["remote_workdir"])
-    recursive = bool(arguments.get("recursive"))
-    manifest_path = Path(
-        str(arguments.get("manifest_path") or source / "gaussian_stage_manifest.json")
-    ).resolve()
-    if not source.exists():
-        return gaussian_remote_boundary(
-            {"blockers": ["missing_input"], "local_bundle_dir": str(source)},
-            status="BLOCK",
-            side_effect_level="P3_remote_file_write",
-        )
-    try:
-        staged_files = gaussian_bundle_stage_files(
-            source, recursive=recursive, runtime_files=arguments.get("runtime_files")
-        )
-    except ValueError as exc:
-        return gaussian_remote_boundary(
-            {"blockers": [str(exc)]}, status="BLOCK", side_effect_level="P3_remote_file_write"
-        )
-    if not any(file["relative_path"].lower().endswith((".gjf", ".com")) for file in staged_files):
-        return gaussian_remote_boundary(
-            {"blockers": ["gaussian_input_missing"], "local_bundle_dir": str(source)},
-            status="BLOCK",
-            side_effect_level="P3_remote_file_write",
-        )
-    if backend == "local":
-        destination = Path(remote_workdir).resolve()
-        reused = False
-        if destination.exists() or destination.is_symlink():
-            expected_paths = _gaussian_stage_paths(staged_files)
-            reused = (
-                not Path(remote_workdir).is_symlink()
-                and destination.is_dir()
-                and {p.relative_to(destination).as_posix() for p in destination.rglob("*")}
-                == expected_paths
-                and not any(p.is_symlink() for p in destination.rglob("*"))
-                and not _gaussian_stage_readback_local(destination, staged_files)[1]
-            )
-            if not reused:
-                return gaussian_remote_boundary(
-                    {
-                        "blockers": ["remote_stage_destination_exists"],
-                        "remote_workdir": str(destination),
-                    },
-                    status="BLOCK",
-                    side_effect_level="P3_remote_file_write",
-                )
-        if not reused:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            staging = Path(tempfile.mkdtemp(prefix=".gaussian-stage.", dir=str(destination.parent)))
-            try:
-                for file in staged_files:
-                    name = str(file["relative_path"])
-                    src = source / name
-                    dst = staging / name
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src, dst)
-                os.replace(staging, destination)
-                staging = None
-            finally:
-                if staging is not None:
-                    shutil.rmtree(staging, ignore_errors=True)
-        files, readback_blockers = _gaussian_stage_readback_local(destination, staged_files)
-        manifest = {
-            "backend": backend,
-            "source": str(source),
-            "remote_workdir": str(destination),
-            "files": files,
-            "readback_verified": not readback_blockers,
-            "transfer_summary": {
-                "planned_files": len(staged_files),
-                "transferred_files": 0,
-                "transferred_bytes": 0,
-                "local_copied_files": 0 if reused else len(staged_files),
-                "reused_files": len(staged_files) if reused else 0,
-                "temporary_cleanup": "not_needed" if reused else "removed",
-            },
-        }
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
-        return gaussian_remote_boundary(
-            {
-                **manifest,
-                "manifest_path": str(manifest_path),
-                "output_refs": [str(manifest_path)],
-                "blockers": readback_blockers,
-            },
-            status="ok" if not readback_blockers else "BLOCK",
-            side_effect_level="P3_remote_file_write",
-        )
-    authorization = validate_gaussian_authorization(arguments, action="stage_gaussian_bundle")
-    if authorization.get("status") != "authorized":
-        return gaussian_remote_boundary(
-            {
-                "blockers": ["authorization_ticket_required"],
-                "authorization": authorization,
-                "local_bundle_dir": str(source),
-                "remote_workdir": remote_workdir,
-            },
-            status="BLOCK",
-            side_effect_level="P3_remote_file_write",
-        )
-    with tempfile.TemporaryDirectory(prefix="chem_compute_gaussian_stage_") as temp_dir:
-        archive_path = Path(temp_dir) / "gaussian_bundle.tgz"
-        with tarfile.open(archive_path, "w:gz") as archive:
-            for file in staged_files:
-                name = str(file["relative_path"])
-                archive.add(source / name, arcname=name)
-        preflight_block, stage_transfer = _prepare_authorized_stage_transfer(
-            arguments,
-            local_path=archive_path,
-            archive_name="gaussian_bundle.tgz",
-            authorization=authorization,
-        )
-        if preflight_block:
-            return gaussian_remote_boundary(
-                {
-                    **preflight_block,
-                    "remote_workdir": remote_workdir,
-                },
-                status="BLOCK",
-                side_effect_level="P3_remote_file_write",
-            )
-        if stage_transfer is None:
-            raise RuntimeError("stage transfer preflight returned no receipt")
-        resolved_remote_workdir = stage_transfer.resolved_workdir
-        remote_archive = stage_transfer.transfer.resolved_remote_path
-        mkdir_result = run_remote_process(
-            target=optional_string(arguments.get("target")),
-            remote_command="bash -lc "
-            + quote_linux(_build_gaussian_stage_directory_command(resolved_remote_workdir, staged_files)),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[],
-            tool_id="remote-gaussian-stage-mkdir",
-            side_effect_level="P3_remote_file_write",
-        )
-        reused = mkdir_result.get("status") == "completed" and (
-            "__CHEM_INPUT_REUSED__ 1" in str(mkdir_result.get("stdout") or "").splitlines()
-        )
-        if reused:
-            put_result = {"status": "completed", "reason": "matching_inputs_reused"}
-        elif mkdir_result.get("status") == "completed":
-            put_result = _execute_remote_transfer_put(stage_transfer.transfer)
-        else:
-            put_result = {"status": "skipped", "reason": "remote_stage_mkdir_failed"}
-    unpack_result = (
-        run_remote_process(
-            target=optional_string(arguments.get("target")),
-            remote_command="bash -lc "
-            + quote_linux(
-                "\n".join(
-                    [
-                        "set -euo pipefail",
-                        "trap " + quote_linux("rm -f -- " + quote_linux(remote_archive)) + " EXIT",
-                        f"mkdir -p {quote_linux(resolved_remote_workdir)}",
-                        f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_remote_workdir)}",
-                        f"rm -f -- {quote_linux(remote_archive)}",
-                    ]
-                )
-            ),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[],
-            tool_id="remote-gaussian-stage-unpack",
-            side_effect_level="P3_remote_file_write",
-        )
-        if put_result.get("status") == "completed" and not reused
-        else {"status": "skipped", "reason": "remote_stage_transfer_failed"}
-    )
-    if reused:
-        unpack_result = {"status": "completed", "reason": "matching_inputs_reused"}
-    readback_result: JsonDict = {"status": "skipped", "reason": "remote_stage_transfer_failed"}
-    readback_files: list[JsonDict] = []
-    readback_blockers: list[str] = []
-    if unpack_result.get("status") == "completed":
-        readback_result = run_remote_process(
-            target=optional_string(arguments.get("target")),
-            remote_command="bash -lc "
-            + quote_linux(
-                _build_gaussian_stage_readback_command(resolved_remote_workdir, staged_files)
-            ),
-            timeout_seconds=int(arguments.get("timeout_seconds") or 120),
-            expected_outputs=[],
-            tool_id="remote-gaussian-stage-readback",
-            side_effect_level="P3_remote_read",
-        )
-        readback_files, readback_blockers = _parse_gaussian_stage_readback(
-            readback_result, staged_files
-        )
-    if mkdir_result.get("status") != "completed":
-        readback_blockers.append("remote_stage_destination_create_failed")
-    if put_result.get("status") != "completed":
-        readback_blockers.append("remote_stage_transfer_failed")
-    if unpack_result.get("status") != "completed":
-        readback_blockers.append("remote_stage_unpack_failed")
-    manifest = {
-        "backend": backend,
-        "source": str(source),
-        "remote_workdir": resolved_remote_workdir,
-        "requested_remote_workdir": remote_workdir,
-        "files": readback_files,
-        "mkdir_status": mkdir_result.get("status"),
-        "put_status": put_result.get("status"),
-        "unpack_status": unpack_result.get("status"),
-        "readback_status": readback_result.get("status"),
-        "readback_verified": not readback_blockers,
-        "authorization": stage_transfer.authorization,
-        "transfer_summary": {
-            "planned_files": len(staged_files),
-            "transferred_files": len(staged_files)
-            if put_result.get("status") == "completed" and not reused
-            else 0,
-            "transferred_bytes": sum(int(item["byte_size"]) for item in staged_files)
-            if put_result.get("status") == "completed" and not reused
-            else 0,
-            "reused_files": len(staged_files) if reused else 0,
-            "temporary_cleanup": "not_needed" if reused else "removed"
-            if unpack_result.get("status") == "completed"
-            else "check_required",
-        },
-    }
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    write_text_lf(manifest_path, json.dumps(manifest, indent=2))
-    ok = (
-        mkdir_result.get("status") == "completed"
-        and put_result.get("status") == "completed"
-        and unpack_result.get("status") == "completed"
-    )
-    return gaussian_remote_boundary(
-        {
-            **manifest,
-            "manifest_path": str(manifest_path),
-            "mkdir_result": mkdir_result,
-            "put_result": put_result,
-            "unpack_result": unpack_result,
-            "readback_result": readback_result,
-            "blockers": list(dict.fromkeys(readback_blockers)),
-            "output_refs": [str(manifest_path)],
-        },
-        status="ok" if ok and not readback_blockers else "BLOCK",
-        side_effect_level="P3_remote_file_write",
-    )
-
-
-
-
-def _vasp_materialization_files(source: Path) -> list[JsonDict]:
-    files: list[JsonDict] = []
-    for name in VASP_INPUT_BUNDLE_FILES:
-        path = source / name
-        if not path.is_file() or path.is_symlink():
-            continue
-        files.append(
-            {
-                "name": name,
-                "relative_path": name,
-                "source": str(path),
-                "byte_size": path.stat().st_size,
-                "sha256": file_sha256(path),
-            }
-        )
-    return files
-
-
-def _vasp_materialization_local_readback(
-    destination: Path, expected_files: list[JsonDict]
-) -> tuple[list[JsonDict], list[str]]:
-    files: list[JsonDict] = []
-    blockers: list[str] = []
-    expected_names = {str(item["relative_path"]): item for item in expected_files}
-    for relative_path, expected in expected_names.items():
-        path = destination / relative_path
-        exists = path.is_file() and not path.is_symlink()
-        actual_size = path.stat().st_size if exists else None
-        actual_sha256 = file_sha256(path) if exists else None
-        record = {
-            "name": relative_path,
-            "relative_path": relative_path,
-            "path": str(path),
-            "byte_size": actual_size,
-            "sha256": actual_sha256,
-            "expected_byte_size": int(expected["byte_size"]),
-            "expected_sha256": str(expected["sha256"]),
-        }
-        files.append(record)
-        if not exists:
-            blockers.append(f"vasp_materialization_file_missing:{relative_path}")
-        elif actual_size != int(expected["byte_size"]):
-            blockers.append(f"vasp_materialization_byte_size_mismatch:{relative_path}")
-        elif actual_sha256 != str(expected["sha256"]):
-            blockers.append(f"vasp_materialization_sha256_mismatch:{relative_path}")
-    return files, list(dict.fromkeys(blockers))
-
-
-def _build_vasp_materialization_readback_command(
-    remote_workdir: str, expected_files: list[JsonDict]
-) -> str:
-    names = " ".join(quote_linux(str(item["relative_path"])) for item in expected_files)
-    return "\n".join(
-        [
-            "set -euo pipefail",
-            f"cd -- {quote_linux(remote_workdir)}",
-            "for relative_path in " + names + "; do",
-            '  if [ ! -f "$relative_path" ] || [ -L "$relative_path" ]; then',
-            "    printf 'vasp_materialization_readback_block|missing|%s\\n' \"$relative_path\" >&2",
-            "    exit 74",
-            "  fi",
-            '  byte_size=$(wc -c < "$relative_path" | tr -d "[:space:]")',
-            "  content_sha256=$(sha256sum -- \"$relative_path\" | awk '{print $1}')",
-            '  printf "%s\\t%s\\t%s\\n" "$relative_path" "$byte_size" "$content_sha256"',
-            "done",
-        ]
-    )
-
-
-def _parse_vasp_materialization_readback(
-    result: JsonDict, expected_files: list[JsonDict]
-) -> tuple[list[JsonDict], list[str]]:
-    expected = {str(item["relative_path"]): item for item in expected_files}
-    files: list[JsonDict] = []
-    blockers: list[str] = []
-    if result.get("status") not in {"completed", "ok"}:
-        blockers.append("vasp_materialization_readback_failed")
-    for raw_line in str(result.get("stdout") or "").splitlines():
-        parts = raw_line.split("\t")
-        if len(parts) != 3:
-            continue
-        relative_path, raw_size, actual_sha256 = parts
-        if relative_path not in expected:
-            blockers.append(f"vasp_materialization_unexpected_file:{relative_path}")
-            continue
-        try:
-            byte_size = int(raw_size)
-        except ValueError:
-            blockers.append(f"vasp_materialization_invalid_size:{relative_path}")
-            continue
-        item = expected[relative_path]
-        expected_size = int(item["byte_size"])
-        expected_sha256 = str(item["sha256"])
-        files.append(
-            {
-                "name": relative_path,
-                "relative_path": relative_path,
-                "byte_size": byte_size,
-                "sha256": actual_sha256,
-                "expected_byte_size": expected_size,
-                "expected_sha256": expected_sha256,
-            }
-        )
-        if byte_size != expected_size:
-            blockers.append(f"vasp_materialization_byte_size_mismatch:{relative_path}")
-        if actual_sha256 != expected_sha256:
-            blockers.append(f"vasp_materialization_sha256_mismatch:{relative_path}")
-    observed = {str(item["relative_path"]) for item in files}
-    for relative_path in expected:
-        if relative_path not in observed:
-            blockers.append(f"vasp_materialization_file_missing:{relative_path}")
-    return files, list(dict.fromkeys(blockers))
-
-
-def _build_vasp_materialization_directory_command(
-    remote_workdir: str, expected_files: list[JsonDict]
-) -> str:
-    names = "|".join(str(item["relative_path"]) for item in expected_files)
-    checks = [
-        f"test \"$(sha256sum -- {quote_linux(posixpath.join(remote_workdir, str(item['relative_path'])))} | awk '{{print $1}}')\" = {quote_linux(str(item['sha256']))}"
-        for item in expected_files
-    ]
-    return "\n".join(
-        [
-            "set -euo pipefail",
-            f"destination={quote_linux(remote_workdir)}",
-            f"mkdir -p -- {quote_linux(posixpath.dirname(remote_workdir.rstrip('/')) or '/')}",
-            'if [ -e "$destination" ] || [ -L "$destination" ]; then',
-            '  test -d "$destination"; test ! -L "$destination"',
-            '  while IFS= read -r existing; do',
-            '    test ! -L "$existing"',
-            '    relative=${existing#"$destination"/}',
-            '    case "$relative" in',
-            f"      {names}) test -f \"$existing\";;",
-            "      *) printf 'vasp_materialization_block|existing_content_conflict\\n' >&2; exit 73;;",
-            "    esac",
-            '  done < <(find "$destination" -mindepth 1 -maxdepth 1 -print)',
-            *["  " + check for check in checks],
-            "  printf '__CHEM_VASP_MATERIALIZATION_REUSED__\\n'",
-            "  exit 0",
-            "fi",
-            'mkdir -- "$destination"',
-        ]
-    )
-
-
-def materialize_vasp_input_bundle(arguments: JsonDict) -> JsonDict:
-    """Write an approved VASP input bundle once and verify every byte before success."""
-    backend = str(arguments.get("backend") or "remote").lower()
-    source = Path(str(arguments["local_bundle_dir"])).expanduser().resolve()
-    requested_workdir = str(arguments["remote_workdir"])
-    manifest_path = Path(
-        optional_string(arguments.get("manifest_path")) or source / "vasp_stage_manifest.json"
-    ).expanduser().resolve()
-    timeout_seconds = int(arguments.get("timeout_seconds") or 600)
-    if not source.is_dir():
-        return remote_policy_block(
-            failure_class="vasp_materialization_input_policy",
-            blocker="vasp_materialization_source_missing",
-            local_bundle_dir=str(source),
-            side_effect_level="P4_remote_file_write"
-            if backend != "local"
-            else "P2_local_file_write",
-        )
-    expected_files = _vasp_materialization_files(source)
-    missing = [
-        name
-        for name in VASP_INPUT_BUNDLE_FILES
-        if name not in {item["name"] for item in expected_files}
-    ]
-    if missing:
-        return remote_policy_block(
-            failure_class="vasp_materialization_input_policy",
-            blocker="vasp_materialization_required_file_missing",
-            missing_files=missing,
-            side_effect_level="P4_remote_file_write"
-            if backend != "local"
-            else "P2_local_file_write",
-        )
-    bundle_descriptor = [
-        {
-            "name": str(item["name"]),
-            "byte_size": int(item["byte_size"]),
-            "sha256": str(item["sha256"]),
-        }
-        for item in expected_files
-    ]
-    bundle_hash = hashlib.sha256(
-        json.dumps(bundle_descriptor, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-    generated_refs = {
-        "input_bundle_ref": f"input-bundle:{bundle_hash}",
-        "input_bundle_manifest_ref": f"input-manifest:{bundle_hash}",
-        "input_bundle_gate_ref": f"input-gate:{bundle_hash}",
-    }
-    gate_status = str(arguments.get("input_bundle_gate_status") or "PASS").upper()
-    if gate_status not in {"PASS", "OK"}:
-        return remote_policy_block(
-            failure_class="vasp_materialization_authority",
-            blocker="vasp_materialization_input_bundle_gate_required",
-            side_effect_level="P4_remote_file_write"
-            if backend != "local"
-            else "P2_local_file_write",
-        )
-    refs = {
-        name: optional_string(arguments.get(name)) or generated_refs[name]
-        for name in ["input_bundle_ref", "input_bundle_manifest_ref", "input_bundle_gate_ref"]
-    }
-
-    if backend == "local":
-        destination_input = Path(requested_workdir).expanduser()
-        destination = destination_input.resolve()
-        if destination_input.is_symlink():
-            return remote_policy_block(
-                failure_class="vasp_materialization_destination_policy",
-                blocker="vasp_materialization_destination_exists",
-                remote_workdir=str(destination),
-                side_effect_level="P2_local_file_write",
-            )
-        if destination.exists():
-            if not destination.is_dir() or destination.is_symlink():
-                return remote_policy_block(
-                    failure_class="vasp_materialization_destination_policy",
-                    blocker="vasp_materialization_destination_exists",
-                    remote_workdir=str(destination),
-                    side_effect_level="P2_local_file_write",
-                )
-            existing_names = {item.name for item in destination.iterdir()}
-            expected_names = {str(item["relative_path"]) for item in expected_files}
-            readback_files, readback_blockers = _vasp_materialization_local_readback(
-                destination, expected_files
-            )
-            unsafe_entries = [
-                item.name
-                for item in destination.iterdir()
-                if item.is_symlink() or not item.is_file()
-            ]
-            if existing_names != expected_names or unsafe_entries or readback_blockers:
-                return remote_policy_block(
-                    failure_class="vasp_materialization_destination_policy",
-                    blocker="vasp_materialization_existing_content_conflict",
-                    remote_workdir=str(destination),
-                    conflicting_entries=sorted(unsafe_entries),
-                    readback_blockers=readback_blockers,
-                    side_effect_level="P2_local_file_write",
-                )
-            manifest = {
-                "contract_version": "chem_compute_vasp.remote_materialization.v1",
-                "backend": backend,
-                "source": str(source),
-                "remote_workdir": str(destination),
-                "files": readback_files,
-                "readback_verified": True,
-                "input_bundle_refs": refs,
-                "materialization_performed": False,
-                "reused_existing_inputs": True,
-                "transfer_summary": {
-                    "planned_files": len(expected_files),
-                    "transferred_files": 0,
-                    "transferred_bytes": 0,
-                    "reused_files": len(expected_files),
-                    "temporary_cleanup": "not_needed",
-                },
-            }
-            if arguments.get("record_manifest", True):
-                manifest_path.parent.mkdir(parents=True, exist_ok=True)
-                write_text_lf(manifest_path, json.dumps(manifest, indent=2))
-            return {
-                **manifest,
-                "status": "ok",
-                **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
-                "blockers": [],
-                "side_effect_level": "P2_local_file_write",
-                "can_promote_to_success": False,
-            }
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        staging = Path(
-            tempfile.mkdtemp(prefix=".vasp-materialization.", dir=str(destination.parent))
-        )
-        try:
-            for item in expected_files:
-                shutil.copy2(
-                    source / str(item["relative_path"]), staging / str(item["relative_path"])
-                )
-            os.replace(staging, destination)
-            staging = None
-        finally:
-            if staging is not None:
-                shutil.rmtree(staging, ignore_errors=True)
-        readback_files, readback_blockers = _vasp_materialization_local_readback(
-            destination, expected_files
-        )
-        manifest = {
-            "contract_version": "chem_compute_vasp.remote_materialization.v1",
-            "backend": backend,
-            "source": str(source),
-            "remote_workdir": str(destination),
-            "files": readback_files,
-            "readback_verified": not readback_blockers,
-            "input_bundle_refs": refs,
-            "materialization_performed": not readback_blockers,
-            "reused_existing_inputs": False,
-            "transfer_summary": {
-                "planned_files": len(expected_files),
-                "transferred_files": 0,
-                "transferred_bytes": 0,
-                "local_copied_files": len(expected_files),
-                "reused_files": 0,
-                "temporary_cleanup": "removed",
-            },
-        }
-        if arguments.get("record_manifest", True):
-            manifest_path.parent.mkdir(parents=True, exist_ok=True)
-            write_text_lf(manifest_path, json.dumps(manifest, indent=2))
-        return {
-            **manifest,
-            "status": "ok" if not readback_blockers else "BLOCK",
-            **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
-            "blockers": readback_blockers,
-            "side_effect_level": "P2_local_file_write",
-            "can_promote_to_success": False,
-        }
-
-    target = normalize_remote_target(optional_string(arguments.get("target")))
-    ticket_path = optional_string(arguments.get("authorization_ticket_path"))
-    authorization = (
-        validate_authorization_ticket_scope(
-            ticket_path=ticket_path or "",
-            command_candidates=["vasp_materialize_input_bundle"],
-            target=target,
-            remote_paths=[requested_workdir],
-            resources=dict(arguments.get("resources") or {}),
-            expected_artifacts=[str(item["name"]) for item in expected_files],
-            require_exact_command=False,
-        )
-        if ticket_path
-        else validate_project_lease_scope(
-            arguments,
-            target=target,
-            engine="vasp",
-            operation="prepare",
-            remote_paths=[requested_workdir],
-        )
-    )
-    if authorization.get("status") != "authorized":
-        return remote_policy_block(
-            failure_class="authorization_required",
-            blocker="authorization_ticket_required"
-            if not authorization.get("blockers")
-            else str(authorization["blockers"][0]),
-            authorization=authorization,
-            remote_workdir=requested_workdir,
-            side_effect_level="P4_remote_file_write",
-        )
-
-    with tempfile.TemporaryDirectory(prefix="chem_compute_vasp_stage_") as temp_dir:
-        archive_path = Path(temp_dir) / "vasp_input_bundle.tgz"
-        with tarfile.open(archive_path, "w:gz") as archive:
-            for item in expected_files:
-                archive.add(
-                    source / str(item["relative_path"]),
-                    arcname=str(item["relative_path"]),
-                    recursive=False,
-                )
-        preflight_block, stage_transfer = _prepare_authorized_stage_transfer(
-            {**arguments, "remote_workdir": requested_workdir},
-            local_path=archive_path,
-            archive_name="vasp_input_bundle.tgz",
-            authorization=authorization,
-        )
-        if preflight_block or stage_transfer is None:
-            return preflight_block or remote_policy_block(
-                failure_class="remote_path_policy",
-                blocker="vasp_materialization_transfer_preflight_failed",
-                side_effect_level="P4_remote_file_write",
-            )
-        resolved_workdir = stage_transfer.resolved_workdir
-        remote_archive = stage_transfer.transfer.resolved_remote_path
-        directory_command = _build_vasp_materialization_directory_command(
-            resolved_workdir, expected_files
-        )
-        mkdir_result = run_remote_process(
-            target=target,
-            remote_command="bash -lc "
-            + quote_linux(directory_command),
-            timeout_seconds=timeout_seconds,
-            expected_outputs=[],
-            tool_id="remote-vasp-materialization-mkdir",
-            side_effect_level="P4_remote_file_write",
-        )
-        reused = "__CHEM_VASP_MATERIALIZATION_REUSED__" in str(mkdir_result.get("stdout") or "")
-        if mkdir_result.get("status") != "completed":
-            put_result = {"status": "skipped"}
-        elif reused:
-            put_result = {"status": "completed", "reused": True}
-        else:
-            put_result = _execute_remote_transfer_put(stage_transfer.transfer)
-        if put_result.get("status") != "completed":
-            unpack_result = {"status": "skipped"}
-        elif reused:
-            unpack_result = {"status": "completed", "reused": True}
-        else:
-            unpack_result = run_remote_process(
-                target=target,
-                remote_command="bash -lc "
-                + quote_linux(
-                    "\n".join(
-                        [
-                            "set -euo pipefail",
-                            "trap " + quote_linux("rm -f -- " + quote_linux(remote_archive)) + " EXIT",
-                            f"tar -xzf {quote_linux(remote_archive)} -C {quote_linux(resolved_workdir)}",
-                            f"rm -f -- {quote_linux(remote_archive)}",
-                        ]
-                    )
-                ),
-                timeout_seconds=timeout_seconds,
-                expected_outputs=[],
-                tool_id="remote-vasp-materialization-unpack",
-                side_effect_level="P4_remote_file_write",
-            )
-    readback_result = (
-        run_remote_process(
-            target=target,
-            remote_command="bash -lc "
-            + quote_linux(
-                _build_vasp_materialization_readback_command(resolved_workdir, expected_files)
-            ),
-            timeout_seconds=timeout_seconds,
-            expected_outputs=[],
-            tool_id="remote-vasp-materialization-readback",
-            side_effect_level="P3_remote_read",
-        )
-        if unpack_result.get("status") == "completed"
-        else {"status": "skipped"}
-    )
-    if (
-        mkdir_result.get("status") != "completed"
-        and "vasp_materialization_block|existing_content_conflict"
-        in str(mkdir_result.get("stderr") or "")
-    ):
-        readback_files, readback_blockers = [], ["vasp_materialization_existing_content_conflict"]
-    else:
-        readback_files, readback_blockers = _parse_vasp_materialization_readback(
-            readback_result, expected_files
-        )
-        if mkdir_result.get("status") != "completed":
-            readback_blockers.append("vasp_materialization_destination_create_failed")
-        if put_result.get("status") != "completed":
-            readback_blockers.append("vasp_materialization_transfer_failed")
-        if unpack_result.get("status") != "completed":
-            readback_blockers.append("vasp_materialization_unpack_failed")
-    manifest = {
-        "contract_version": "chem_compute_vasp.remote_materialization.v1",
-        "backend": backend,
-        "source": str(source),
-        "remote_workdir": resolved_workdir,
-        "requested_remote_workdir": requested_workdir,
-        "files": readback_files,
-        "readback_verified": not readback_blockers,
-        "input_bundle_refs": refs,
-        "authorization": stage_transfer.authorization,
-        "mkdir_status": mkdir_result.get("status"),
-        "put_status": put_result.get("status"),
-        "unpack_status": unpack_result.get("status"),
-        "readback_status": readback_result.get("status"),
-        "materialization_performed": not readback_blockers and not reused,
-        "reused_existing_inputs": not readback_blockers and reused,
-        "transfer_summary": {
-            "planned_files": len(expected_files),
-            "transferred_files": len(expected_files) if not reused and put_result.get("status") == "completed" else 0,
-            "transferred_bytes": sum(int(item["byte_size"]) for item in expected_files) if not reused and put_result.get("status") == "completed" else 0,
-            "reused_files": len(expected_files) if reused else 0,
-            "temporary_cleanup": "not_needed" if reused else "removed" if unpack_result.get("status") == "completed" else "check_required",
-        },
-    }
-    if arguments.get("record_manifest", True):
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_lf(manifest_path, json.dumps(manifest, indent=2))
-    return {
-        **manifest,
-        "status": "ok" if not readback_blockers else "BLOCK",
-        **({"manifest_path": str(manifest_path)} if arguments.get("record_manifest", True) else {}),
-        "blockers": list(dict.fromkeys(readback_blockers)),
-        "mkdir_result": mkdir_result,
-        "put_result": put_result,
-        "unpack_result": unpack_result,
-        "readback_result": readback_result,
-        "side_effect_level": "P4_remote_file_write",
-        "can_promote_to_success": False,
-    }
-
-
-def remote_collect_gaussian_outputs(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    lease_path = optional_string(arguments.get("project_lease_path"))
-    operation = optional_string(arguments.get("project_operation"))
-    if backend == "local" or not lease_path or not operation or arguments.get("dry_run") is True:
-        return collect_named_or_glob_artifacts(
-            arguments,
-            default_artifacts=GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS,
-            manifest_name="gaussian_collect_manifest.json",
-        )
-    remote_workdir = optional_string(arguments.get("remote_workdir"))
-    authorization = validate_project_lease_scope(
-        arguments,
-        target=optional_string(arguments.get("target")),
-        engine="gaussian",
-        operation=operation,
-        remote_paths=[remote_workdir] if remote_workdir else [],
-        resources=dict(arguments.get("resources") or {}),
-    )
-    requested_lease_id = optional_string(arguments.get("lease_id"))
-    if requested_lease_id and requested_lease_id != optional_string(authorization.get("lease_id")):
-        authorization = {
-            **authorization,
-            "status": "denied",
-            "blockers": ["project_lease_identity_mismatch"],
-        }
-    if authorization.get("status") != "authorized":
-        return {
-            "status": "BLOCK",
-            "blockers": authorization.get("blockers") or ["project_lease_required"],
-            "authorization": authorization,
-            "side_effect_level": "P4_remote_file_write",
-            "can_promote_to_success": False,
-        }
-    record_arguments = {
-        "project_lease_path": authorization["lease_path"],
-        "lease_id": authorization["lease_id"],
-        "project_root": arguments.get("project_root"),
-        "run_id": str(arguments.get("run_id") or f"gaussian.collect.{uuid.uuid4().hex}"),
-        "operation": operation,
-        "action": "remote_collect_gaussian_outputs",
-        "engine": "gaussian",
-        "target": optional_string(arguments.get("target")),
-        "task_path": remote_workdir,
-        "remote_paths": [remote_workdir] if remote_workdir else [],
-        "resources": dict(arguments.get("resources") or {}),
-    }
-    started = record_project_execution(
-        {**record_arguments, "event": "started", "status": "started"}
-    )
-    if started.get("status") != "ok":
-        return {
-            "status": "BLOCK",
-            "blockers": started.get("blockers") or ["execution_record_not_saved"],
-            "authorization": started,
-            "side_effect_level": "P4_remote_file_write",
-            "can_promote_to_success": False,
-        }
-    try:
-        result = collect_named_or_glob_artifacts(
-        arguments,
-        default_artifacts=GAUSSIAN_COLLECT_DEFAULT_ARTIFACTS,
-        manifest_name="gaussian_collect_manifest.json",
-        )
-    except Exception as exc:
-        result = {
-            "status": "BLOCK",
-            "blockers": ["remote_collection_failed"],
-            "collection_error": type(exc).__name__,
-        }
-    execution_status = str(result.get("status") or "failed")
-    result["execution_record"] = record_project_execution(
-        {
-            **record_arguments,
-            "event": "completed" if execution_status in {"ok", "completed"} else "failed",
-            "status": execution_status,
-            "result_summary": execution_status,
-        }
-    )
-    if result["execution_record"].get("status") != "ok":
-        result["recording_error"] = "project_execution_record_not_saved"
-        result["retry_permitted"] = False
-    return result
-
-
-def gaussian_bundle_stage_files(
-    source: Path, *, recursive: bool, runtime_files: list[str] | None = None
-) -> list[JsonDict]:
-    # Checkpoints are dependencies only when referenced by an input or explicitly
-    # selected. Other old outputs and local records remain outside the upload.
-    candidates = {
-        path for path in (source.rglob("*") if recursive else source.iterdir())
-        if path.is_file() and path.suffix.lower() in {".gjf", ".com"}
-        and not path.is_symlink()
-        and not any(part.startswith(".") for part in path.relative_to(source).parts)
-        and not any(parent.is_symlink() for parent in path.parents if parent.is_relative_to(source))
-    }
-    dependencies = list(runtime_files or [])
-    for input_path in sorted(candidates):
-        for name in re.findall(
-            r"(?im)^\s*%(?:old)?chk\s*=\s*(.+?)\s*$",
-            input_path.read_text(encoding="utf-8", errors="replace"),
-        ):
-            checkpoint = input_path.parent / name.strip("\"'")
-            if checkpoint.is_file():
-                if not checkpoint.resolve().is_relative_to(source):
-                    raise ValueError("gaussian_runtime_file_invalid")
-                dependencies.append(checkpoint.relative_to(source).as_posix())
-    explicit = set()
-    for name in dependencies:
-        path = source / name
-        if (
-            path.is_symlink()
-            or not path.is_file()
-            or not path.resolve().is_relative_to(source)
-            or any(part.startswith(".") for part in Path(name).parts)
-            or any(parent.is_symlink() for parent in path.parents if parent.is_relative_to(source))
-        ):
-            raise ValueError("gaussian_runtime_file_invalid")
-        explicit.add(path.resolve())
-    candidates.update(explicit)
-    files: list[JsonDict] = []
-    for item in sorted(candidates):
-        if (
-            not item.is_file()
-            or item.is_symlink()
-            or any(part.startswith(".") for part in item.relative_to(source).parts)
-        ):
-            continue
-        relative = item.relative_to(source).as_posix()
-        files.append(
-            {
-                "name": item.name,
-                "relative_path": relative,
-                "source": str(item),
-                "byte_size": item.stat().st_size,
-                "sha256": file_sha256(item),
-            }
-        )
-    return files
-
-
-def _gaussian_stage_paths(expected_files: list[JsonDict]) -> set[str]:
-    paths = set()
-    for item in expected_files:
-        relative = str(item["relative_path"])
-        paths.add(relative)
-        parent = posixpath.dirname(relative)
-        while parent:
-            paths.add(parent)
-            parent = posixpath.dirname(parent)
-    return paths
-
-
-def _build_gaussian_stage_directory_command(
-    remote_workdir: str, expected_files: list[JsonDict]
-) -> str:
-    allowed = "|".join(quote_linux("./" + name) for name in sorted(_gaussian_stage_paths(expected_files)))
-    checks = []
-    for item in expected_files:
-        name = quote_linux("./" + str(item["relative_path"]))
-        checks.extend([
-            f"[ -f {name} ] && [ ! -L {name} ] || exit 73",
-            f"digest=$(sha256sum -- {name})",
-            f"[ \"${{digest%% *}}\" = {quote_linux(str(item['sha256']))} ] || exit 73",
-        ])
-    return "\n".join([
-        "set -euo pipefail",
-        f"if [ -e {quote_linux(remote_workdir)} ] || [ -L {quote_linux(remote_workdir)} ]; then",
-        "  printf 'gaussian_stage_check|existing_directory\\n'",
-        f"  [ -d {quote_linux(remote_workdir)} ] && [ ! -L {quote_linux(remote_workdir)} ] || exit 73",
-        f"  cd -- {quote_linux(remote_workdir)}",
-        "  while IFS= read -r -d '' entry; do",
-        '    [ ! -L "$entry" ] || exit 73',
-        f'    case "$entry" in {allowed}) ;; *) exit 73;; esac',
-        "  done < <(find . -mindepth 1 -print0)",
-        *["  " + check for check in checks],
-        "  printf '__CHEM_INPUT_REUSED__ 1\\n'",
-        "else",
-        f"  mkdir -p -- {quote_linux(posixpath.dirname(remote_workdir.rstrip('/')) or '/')}",
-        f"  mkdir -- {quote_linux(remote_workdir)}",
-        "  printf '__CHEM_INPUT_REUSED__ 0\\n'",
-        "fi",
-    ])
-
-
-def _gaussian_stage_readback_local(
-    destination: Path, expected_files: list[JsonDict]
-) -> tuple[list[JsonDict], list[str]]:
-    files: list[JsonDict] = []
-    blockers: list[str] = []
-    for expected in expected_files:
-        relative_path = str(expected["relative_path"]).replace("\\", "/")
-        path = destination / relative_path
-        expected_size = int(expected["byte_size"])
-        expected_sha256 = str(expected["sha256"])
-        exists = path.is_file()
-        actual_size = path.stat().st_size if exists else None
-        actual_sha256 = file_sha256(path) if exists else None
-        record = {
-            "name": Path(relative_path).name,
-            "relative_path": relative_path,
-            "path": str(path),
-            "byte_size": actual_size,
-            "sha256": actual_sha256,
-            "expected_byte_size": expected_size,
-            "expected_sha256": expected_sha256,
-        }
-        files.append(record)
-        if not exists:
-            blockers.append(f"remote_stage_file_missing:{relative_path}")
-        elif actual_size != expected_size:
-            blockers.append(f"remote_stage_byte_size_mismatch:{relative_path}")
-        elif actual_sha256 != expected_sha256:
-            blockers.append(f"remote_stage_sha256_mismatch:{relative_path}")
-    return files, list(dict.fromkeys(blockers))
-
-
-def _build_gaussian_stage_readback_command(
-    remote_workdir: str, expected_files: list[JsonDict]
-) -> str:
-    names = " ".join(quote_linux(str(item["relative_path"])) for item in expected_files)
-    return "\n".join(
-        [
-            "set -euo pipefail",
-            f"cd -- {quote_linux(remote_workdir)}",
-            "for relative_path in " + names + "; do",
-            '  if [ ! -f "$relative_path" ]; then',
-            "    printf 'gaussian_stage_readback_block|missing|%s\\n' \"$relative_path\" >&2",
-            "    exit 74",
-            "  fi",
-            '  byte_size=$(wc -c < "$relative_path" | tr -d "[:space:]")',
-            "  content_sha256=$(sha256sum -- \"$relative_path\" | awk '{print $1}')",
-            '  printf "%s\\t%s\\t%s\\n" "$relative_path" "$byte_size" "$content_sha256"',
-            "done",
-        ]
-    )
-
-
-def _parse_gaussian_stage_readback(
-    result: JsonDict, expected_files: list[JsonDict]
-) -> tuple[list[JsonDict], list[str]]:
-    expected = {str(item["relative_path"]).replace("\\", "/"): item for item in expected_files}
-    files: list[JsonDict] = []
-    blockers: list[str] = []
-    if result.get("status") not in {"completed", "ok"}:
-        blockers.append("remote_stage_readback_failed")
-    for raw_line in str(result.get("stdout") or "").splitlines():
-        parts = raw_line.split("\t")
-        if len(parts) != 3:
-            continue
-        relative_path, raw_size, actual_sha256 = parts
-        relative_path = relative_path.replace("\\", "/")
-        if relative_path not in expected:
-            blockers.append(f"remote_stage_readback_unexpected_file:{relative_path}")
-            continue
-        try:
-            byte_size = int(raw_size)
-        except ValueError:
-            blockers.append(f"remote_stage_readback_invalid_size:{relative_path}")
-            continue
-        item = expected[relative_path]
-        expected_size = int(item["byte_size"])
-        expected_sha256 = str(item["sha256"])
-        files.append(
-            {
-                "name": Path(relative_path).name,
-                "relative_path": relative_path,
-                "byte_size": byte_size,
-                "sha256": actual_sha256,
-                "expected_byte_size": expected_size,
-                "expected_sha256": expected_sha256,
-            }
-        )
-        if byte_size != expected_size:
-            blockers.append(f"remote_stage_byte_size_mismatch:{relative_path}")
-        if actual_sha256 != expected_sha256:
-            blockers.append(f"remote_stage_sha256_mismatch:{relative_path}")
-    observed = {str(item["relative_path"]) for item in files}
-    for relative_path in expected:
-        if relative_path not in observed:
-            blockers.append(f"remote_stage_file_missing:{relative_path}")
-    return files, list(dict.fromkeys(blockers))
-
-
-
-
-def remote_gaussian_hash_check(arguments: JsonDict) -> JsonDict:
-    backend = str(arguments.get("backend") or "remote").lower()
-    requested_path = str(arguments["path"])
-    result = remote_checksum(
-        {
-            "target": arguments.get("target"),
-            "location": "local" if backend == "local" else "remote",
-            "path": requested_path,
-            "algorithm": arguments.get("algorithm") or "sha256",
-            "timeout_seconds": arguments.get("timeout_seconds") or 120,
-        }
-    )
-    return gaussian_remote_boundary(
-        {
-            "hash": result,
-            "path": result.get("resolved_remote_path") or requested_path,
-            "requested_path": requested_path,
-            "blockers": list(result.get("blockers") or []),
-        },
-        status="ok" if result.get("status") in {"ok", "completed"} else "BLOCK",
-        side_effect_level="P0_readonly" if backend == "local" else "P3_remote_read",
-    )
-
-
-def collect_named_or_glob_artifacts(
-    arguments: JsonDict, *, default_artifacts: list[str], manifest_name: str
-) -> JsonDict:
-    # Compatibility port binding until the public host exports are assembled in R12.
-    return implementation_collect_named_or_glob_artifacts(arguments, default_artifacts=default_artifacts, manifest_name=manifest_name, gaussian_boundary=gaussian_remote_boundary, pack_tool=remote_pack, download=remote_transfer_get, resolve_source=resolve_remote_transfer_source, remote_executor=run_remote_process)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -12624,74 +10678,10 @@ def vtst_neb_summarize(arguments: JsonDict) -> JsonDict:
     return {"status": "ok" if neb["barrier"] is not None else "missing_input", **neb}
 
 
-def local_tool_registry() -> dict[str, JsonDict]:
-    # A small known set plus explicit command overrides; audits are reference data only.
-    registry: dict[str, JsonDict] = {}
-    names = {
-        "ssh",
-        "scp",
-        "sftp",
-        "rsync",
-        "git",
-        "wsl",
-        "vaspkit",
-        "phonopy",
-        "sumo-bandplot",
-        "gmx",
-        "formchk",
-        "Multiwfn",
-        "obabel",
-    }
-    names.update(
-        key.removeprefix("CHEM_COMPUTE_COMMAND_").lower().replace("_", "-")
-        for key in os.environ
-        if key.startswith("CHEM_COMPUTE_COMMAND_")
-    )
-    for name in sorted(names):
-        command = local_command_path(name)
-        if not Path(command).is_file():
-            continue
-        registry[name.lower()] = {
-            "name": name,
-            "command": command,
-            "source": "current-machine",
-            "command_type": "executable",
-            "env_id": "local",
-            "side_effect_level": classify_tool_side_effect(name),
-        }
-    return registry
 
 
-def python_env_registry() -> dict[str, JsonDict]:
-    return {
-        "main-python": {
-            "python": sys.executable,
-            "description": "Current Chem Compute project Python interpreter",
-        },
-        "system-python-3.12": {
-            "python": str(B_DRIVE_MAIN_PYTHON),
-            "description": "Configured local scientific Python interpreter",
-        },
-        "defects": {
-            "python": str(B_DRIVE_DEFECTS_PYTHON),
-            "description": "Defect workflow environment for pydefect/shakenbreak/vise wrappers",
-        },
-        "md-post": {
-            "python": str(B_DRIVE_MD_POST_PYTHON),
-            "description": "MD post-processing Python environment",
-        },
-        "pyprocar": {
-            "python": str(B_DRIVE_PYPROCAR_PYTHON),
-            "description": "Electronic post-processing environment for PyProcar/PyVista/VTK",
-        },
-    }
 
 
-def read_audit_text(filename: str, *, max_chars: int) -> str:
-    path = DEFAULT_AUDIT_ROOT / filename
-    if not path.exists():
-        return ""
-    return path.read_text(encoding="utf-8", errors="replace")[:max_chars]
 
 
 def wsl_executable() -> str:
@@ -13116,12 +11106,6 @@ def read_text_window(*, path: Path, start_line: int, max_lines: int, max_chars: 
 
 
 
-def infer_env_for_wrapper(tool_id: str) -> str:
-    if tool_id.startswith("wsl-") or tool_id.startswith("sxdefectalign"):
-        return "wsl"
-    if tool_id in {"pydefect", "pydefect-vasp", "shakenbreak", "vise", "defects-python"}:
-        return "defects"
-    return "windows"
 
 
 

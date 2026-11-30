@@ -107,7 +107,7 @@ def tools():
 
 
 def _transport_profile(*, include_manifest=True):
-    from chem_mcp_server import remote_cluster_profile
+    from mcp_remote_profile import remote_cluster_profile
 
     current = remote_cluster_profile()
     if current.get("status") != "ok":

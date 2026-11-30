@@ -54,7 +54,7 @@ VASP_FAMILY_REASON_PARAMS = {
 
 def vasp_materialize_input_bundle(arguments: JsonDict) -> JsonDict:
     """Delegate controlled VASP input staging to the shared MCP transfer boundary."""
-    from chem_mcp_server import materialize_vasp_input_bundle
+    from mcp_vasp_materialization import materialize_vasp_input_bundle
 
     return materialize_vasp_input_bundle(arguments)
 

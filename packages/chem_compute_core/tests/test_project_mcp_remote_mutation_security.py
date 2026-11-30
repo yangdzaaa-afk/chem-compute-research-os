@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import ROOT
 from _remote_mutation_cases import (
     import_mcp_server as import_mcp_server,
@@ -75,10 +76,10 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
         authorization_calls.append((action, str(arguments["remote_workdir"])))
         return original_validator(arguments, action=action)
 
-    monkeypatch.setattr(server, validator_name, recording_validator)
+    monkeypatch.setattr(load_mcp_module("mcp_gaussian_staging"), validator_name, recording_validator)
 
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_execution_ports"),
         "resolve_remote_shell_path",
         lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
@@ -97,9 +98,9 @@ def test_remote_stage_uses_outer_wildcard_ticket_without_low_level_put_authoriza
             stdout = ""
         return {"status": "completed", "stdout": stdout, "stderr": "", "exit_code": 0}
 
-    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_gaussian_staging"), "run_remote_process", fake_remote_process)
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: (
             transfer_calls.append(kwargs)
@@ -168,7 +169,7 @@ def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
     transfer_calls: list[dict[str, Any]] = []
 
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_execution_ports"),
         "resolve_remote_shell_path",
         lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
@@ -181,12 +182,12 @@ def test_remote_stage_transfer_preflight_failure_has_zero_remote_mutation(
         },
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_gaussian_staging"),
         "run_remote_process",
         lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: transfer_calls.append(kwargs) or {"status": "completed"},
     )
@@ -349,7 +350,9 @@ def test_generic_remote_mutations_require_file_ticket_before_transport(
         calls.append(kwargs)
         return {"status": "completed"}
 
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_remote_process", fake_transport)
     monkeypatch.setattr(server, "run_remote_process", fake_transport)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_process", fake_transport)
     monkeypatch.setattr(server, "run_process", fake_transport)
     handler = getattr(server, handler_name)
 
@@ -620,7 +623,7 @@ def test_transfer_put_requires_exact_file_ticket_before_transport(
         raising=False,
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -708,7 +711,7 @@ def test_transfer_get_confines_remote_content_and_local_destination(
         return {"status": "completed"}
 
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         fake_download,
     )
@@ -791,7 +794,7 @@ def test_vasp_source_collection_compresses_xml_and_preserves_partial_receipt(
         staged_path.write_bytes(staged_path.name.encode())
         return {"status": "completed"}
 
-    monkeypatch.setattr(server, "run_process", fetch)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_process", fetch)
     local_dir = tmp_path / "collected"
     result = server._project_facade_collect_vasp_read_only_outputs(
         arguments={"target": "default", "timeout_seconds": 35},
@@ -844,7 +847,7 @@ def test_remote_rsync_requires_exact_file_ticket_before_transport(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -972,7 +975,7 @@ def test_generic_transfer_remote_read_requires_guarded_transfer_get(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1016,7 +1019,7 @@ def test_sftp_get_requires_guarded_transfer_get_before_transport(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1060,7 +1063,7 @@ def test_remote_sftp_batch_requires_exact_ticket_and_known_remote_paths(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1179,7 +1182,7 @@ def test_remote_rclone_requires_exact_file_ticket_before_transport(
     )
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1300,7 +1303,7 @@ def test_remote_pack_requires_exact_ticket_and_canonical_remote_destination(
     )
     monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve_source)
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1440,13 +1443,14 @@ def test_remote_collect_gaussian_outputs_gates_and_forwards_file_ticket(
             archive.add(artifact, arcname=artifact.name)
         return {"status": "completed"}
 
-    monkeypatch.setattr(server, "resolve_remote_shell_path", fake_resolve)
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", fake_resolve)
+    monkeypatch.setattr(load_mcp_module("mcp_execution_ports"), "resolve_remote_shell_path", fake_resolve)
+    monkeypatch.setattr(load_mcp_module("mcp_artifact_collection"), "resolve_remote_transfer_source", fake_resolve)
     monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve)
-    monkeypatch.setattr(server, "resolve_remote_transfer_destination", fake_resolve)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "resolve_remote_transfer_destination", fake_resolve)
     monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_destination", fake_resolve)
-    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
-    monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
+    monkeypatch.setattr(load_mcp_module("mcp_artifact_collection"), "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_artifact_collection"), "remote_transfer_get", fake_transfer_get)
     base = {
         "backend": "remote",
         "target": "default",
@@ -1505,7 +1509,7 @@ def test_remote_cancel_gaussian_job_binds_exact_scheduler_job(
     )
     scheduler_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_execution_ports"),
         "run_remote_process",
         lambda **kwargs: scheduler_calls.append(kwargs) or {"status": "completed"},
     )
@@ -1547,7 +1551,7 @@ def test_remote_gaussian_scratch_check_is_read_only(monkeypatch: Any) -> None:
     server = import_mcp_server()
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_gaussian_observation"),
         "run_remote_process",
         lambda **kwargs: calls.append(kwargs) or {"status": "completed"},
     )
@@ -1586,7 +1590,7 @@ def test_remote_checksum_confines_remote_hashes_to_safe_configured_paths(
 
     monkeypatch.setattr(__import__("mcp_transfer"), "resolve_remote_transfer_source", fake_resolve)
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_transfer_ports"),
         "run_remote_process",
         lambda **kwargs: (
             checksum_calls.append(kwargs)
@@ -1645,11 +1649,11 @@ def test_remote_gaussian_hash_check_reuses_safe_remote_checksum_policy(
         }
 
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_execution_ports"),
         "resolve_remote_shell_path",
         lambda _target, path, *, timeout_seconds, **_kwargs: {"status": "completed", "path": path},
     )
-    monkeypatch.setattr(server, "remote_checksum", fake_checksum)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "remote_checksum", fake_checksum)
 
     payload = server.remote_gaussian_hash_check(
         {
@@ -1699,8 +1703,8 @@ def test_hash_collection_wrapper_gates_and_forwards_remote_archive_authorization
     local_artifact.write_text("OUTCAR bytes\n", encoding="utf-8")
     collect_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
-        "remote_collect_vasp_artifacts",
+        load_mcp_module("mcp_vasp_archive_collection"),
+        "_remote_collect_vasp_artifacts_impl",
         lambda arguments: (
             collect_calls.append(arguments)
             or {
@@ -1711,7 +1715,7 @@ def test_hash_collection_wrapper_gates_and_forwards_remote_archive_authorization
         ),
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_artifact_collection"),
         "remote_checksum",
         lambda arguments: {
             "status": "completed",
@@ -1806,9 +1810,10 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
             handle.add(artifact, arcname="OUTCAR")
         return {"status": "completed"}
 
-    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_vasp_archive_collection"), "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_remote_process", fake_remote_process)
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_artifact_collection"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (
             None,
@@ -1822,7 +1827,21 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
         ),
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
+        "admit_remote_mutation",
+        lambda *args, **kwargs: (
+            None,
+            {
+                "status": "authorized",
+                "target": "yzw-cluster",
+                "requested_paths": [source_dir],
+                "path_scopes": [source_dir],
+                "artifact_request": artifact_names,
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        load_mcp_module("mcp_vasp_archive_collection"),
         "resolve_remote_transfer_source",
         lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
             "status": "completed",
@@ -1837,7 +1856,7 @@ def test_hash_collection_wrapper_uses_one_ticket_through_real_collector(
             "path": path,
         },
     )
-    monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
+    monkeypatch.setattr(load_mcp_module("mcp_vasp_archive_collection"), "remote_transfer_get", fake_transfer_get)
 
     payload = server.transfer_collect_task_artifacts_with_hash(
         {
@@ -1876,7 +1895,7 @@ def test_hash_collection_blocks_remote_hash_mismatch(monkeypatch: Any, tmp_path:
     manifest_path = local_dir / "artifact_manifest.json"
 
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_artifact_collection"),
         "admit_remote_mutation",
         lambda *args, **kwargs: (
             None,
@@ -1890,8 +1909,8 @@ def test_hash_collection_blocks_remote_hash_mismatch(monkeypatch: Any, tmp_path:
         ),
     )
     monkeypatch.setattr(
-        server,
-        "remote_collect_vasp_artifacts",
+        load_mcp_module("mcp_vasp_archive_collection"),
+        "_remote_collect_vasp_artifacts_impl",
         lambda arguments: {
             "status": "ok",
             "remote_workdir": source_dir,
@@ -1899,7 +1918,7 @@ def test_hash_collection_blocks_remote_hash_mismatch(monkeypatch: Any, tmp_path:
         },
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_artifact_collection"),
         "remote_checksum",
         lambda arguments: {
             "status": "completed",
@@ -1960,9 +1979,9 @@ def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
             archive.add(artifact, arcname=artifact.name)
         return {"status": "completed"}
 
-    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_vasp_archive_collection"), "run_remote_process", fake_remote_process)
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
         "resolve_remote_transfer_source",
         lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
             "status": "completed",
@@ -1977,7 +1996,7 @@ def test_vasp_collection_keeps_remote_archive_inside_authorized_workdir(
             "path": path,
         },
     )
-    monkeypatch.setattr(server, "remote_transfer_get", fake_transfer_get)
+    monkeypatch.setattr(load_mcp_module("mcp_vasp_archive_collection"), "remote_transfer_get", fake_transfer_get)
 
     sensitive_ticket = write_ticket(
         tmp_path / "vasp-collect-sensitive.yaml",
@@ -2044,12 +2063,12 @@ def test_vasp_collection_rejects_artifact_path_traversal_before_transport(
     remote_calls: list[dict[str, Any]] = []
     transfer_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
         "run_remote_process",
         lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed"},
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
         "remote_transfer_get",
         lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
     )
@@ -2095,9 +2114,9 @@ def test_vasp_collection_rejects_archive_path_escape_before_transfer_or_cleanup(
             return {"status": "completed", "stdout": escaped_archive + "\n"}
         return {"status": "completed", "stdout": ""}
 
-    monkeypatch.setattr(server, "run_remote_process", fake_remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_vasp_archive_collection"), "run_remote_process", fake_remote_process)
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
         "resolve_remote_transfer_source",
         lambda _target, path, *, timeout_seconds, scan_descendants=True, **_kwargs: {
             "status": "completed",
@@ -2113,7 +2132,7 @@ def test_vasp_collection_rejects_archive_path_escape_before_transfer_or_cleanup(
         },
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
         "remote_transfer_get",
         lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
     )
@@ -2153,12 +2172,12 @@ def test_vasp_collection_rejects_remote_temp_dir_override_before_transport(
     remote_calls: list[dict[str, Any]] = []
     transfer_calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
         "run_remote_process",
         lambda **kwargs: remote_calls.append(kwargs) or {"status": "completed", "stdout": ""},
     )
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_vasp_archive_collection"),
         "remote_transfer_get",
         lambda arguments: transfer_calls.append(arguments) or {"status": "completed"},
     )
@@ -2235,7 +2254,7 @@ def test_remote_transfer_source_guard_retries_ssh_disconnect_only(
             return {"status": "completed", "exit_code": 0, "stdout": f"{source}\n"}
         return failure
 
-    monkeypatch.setattr(server, "run_remote_process", remote_process)
+    monkeypatch.setattr(load_mcp_module("mcp_transfer_ports"), "run_remote_process", remote_process)
     result = server.resolve_remote_transfer_source("default", source)
 
     assert len(calls) == expected_calls
