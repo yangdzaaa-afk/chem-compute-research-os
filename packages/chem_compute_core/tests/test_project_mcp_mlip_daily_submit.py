@@ -26,7 +26,6 @@ def _configure_mlip_project(monkeypatch: Any, tmp_path: Path, *, create_lease: b
     monkeypatch.setattr(mlip, "REMOTE_RUNTIME_ROOT", remote_runtime_root)
     monkeypatch.setattr(mlip, "REMOTE_MLIP_ROOT", remote_mlip_root)
     monkeypatch.setattr(mlip, "REMOTE_DEFAULT_TARGET", target)
-    monkeypatch.setattr(mcp_server, "load_server_module", lambda _server: mlip)
     lease = (
         authorization.authorization_create_project_lease(
             {
@@ -99,7 +98,7 @@ def test_project_facade_mlip_batch_preview_uses_valid_lease_without_remote_execu
         return original_call_tool(arguments)
 
     monkeypatch.setattr(mlip, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", capture_call_tool)
+    monkeypatch.setattr("mcp_router_call.chem_compute_call_tool", capture_call_tool)
     manifest_path = f"{remote_root}/batches/preview/manifest.json"
     arguments = _submit_arguments(
         project_root=project_root,
@@ -110,7 +109,7 @@ def test_project_facade_mlip_batch_preview_uses_valid_lease_without_remote_execu
     )
     arguments["execute"] = False
 
-    with mcp_server.execution_mode_scope("assist"):
+    with execution_mode_scope("assist"):
         result = mcp_server.chem_compute_project_submit(arguments)
 
     assert result["status"] == "dry_run", result
@@ -164,7 +163,7 @@ def test_project_facade_mlip_batch_executes_once_and_resumes_by_manifest_path(
         return original_call_tool(arguments)
 
     monkeypatch.setattr(mlip, "run_remote_process", fake_run_remote_process)
-    monkeypatch.setattr(mcp_server, "chem_compute_call_tool", capture_call_tool)
+    monkeypatch.setattr("mcp_router_call.chem_compute_call_tool", capture_call_tool)
     manifest_path = f"{remote_root}/batches/daily/manifest.json"
     arguments = _submit_arguments(
         project_root=project_root,
@@ -175,7 +174,7 @@ def test_project_facade_mlip_batch_executes_once_and_resumes_by_manifest_path(
     )
     arguments["execute"] = True
 
-    with mcp_server.execution_mode_scope("assist"):
+    with execution_mode_scope("assist"):
         submitted = mcp_server.chem_compute_project_submit(arguments)
         reused = mcp_server.chem_compute_project_submit(arguments)
         status = mcp_server.chem_compute_project_status(
@@ -246,7 +245,7 @@ def test_mlip_assist_batch_without_valid_project_lease_does_not_execute(
 
     monkeypatch.setattr(mlip, "run_remote_process", fake_run_remote_process)
 
-    with mcp_server.execution_mode_scope("assist"):
+    with execution_mode_scope("assist"):
         facade_result = mcp_server.chem_compute_project_submit(
             {
                 "project_root": str(project_root),
