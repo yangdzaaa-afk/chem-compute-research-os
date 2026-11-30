@@ -49,6 +49,21 @@ def native_application_result(action: str, arguments: JsonDict, *, executor, tra
     return application.execute_action(action, {**arguments, "execution_mode": mode.value})
 
 
+def shared_project_action(action: str, arguments: JsonDict, *, executor, transfer) -> JsonDict:
+    """Run a daily action through the shared application boundary.
+
+    Native project tasks use ``ProjectApplication`` directly. Historical and
+    specialized tasks retain their existing MCP adapters, composed here so
+    background workers do not import the MCP entry module themselves.
+    """
+    native = native_application_result(action, arguments, executor=executor, transfer=transfer)
+    if native is not None:
+        return native
+    server = importlib.import_module("chem_mcp_server")
+    handler = getattr(server, "chem_compute_project_" + action)
+    return handler(arguments)
+
+
 def _thread_identity():
     return importlib.import_module("project_background").current_sdk_monitor_thread()
 

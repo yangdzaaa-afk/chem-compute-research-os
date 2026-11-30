@@ -311,17 +311,18 @@ def run(directory):
     repo = Path(__file__).resolve().parents[2]
     for source in repo.glob("packages/*/src"):
         sys.path.insert(0, str(source))
-    import chem_mcp_server as server
-    from project_host import project_task_tools
+    from mcp_process import run_process, run_remote_process
+    from project_host import project_task_tools, shared_project_action
 
     facade = {
-        "prepare": server.chem_compute_project_prepare,
-        "submit": server.chem_compute_project_submit,
-        "collect": server.chem_compute_project_collect,
+        action: (lambda arguments, action=action: shared_project_action(
+            action, arguments, executor=run_remote_process, transfer=run_process
+        ))
+        for action in ("prepare", "submit", "collect")
     }
     tools = {
         tool.name.removeprefix("chem_compute_project_"): tool.handler
-        for tool in project_task_tools(server.run_remote_process, facade=facade)
+        for tool in project_task_tools(run_remote_process, facade=facade)
     }
     with worker_lock(directory):
         state = json.loads((directory / "state.json").read_text())
