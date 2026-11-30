@@ -394,3 +394,94 @@ packages/chem_compute_core/tests/test_vasp_submission_outputs.py::test_original_
 将该失败用例在新进程单独运行，结果为 1 passed、5.56 秒。另外，收集原报告中的七个测试模块、只选择 original-terminal 用例时也通过。这些结果支持执行顺序或共享状态影响 fixture 的判断，但尚未确定是哪一处状态未还原，不能直接归因于某个产品模块。
 
 `tools/verify_repo_contracts.py` 在本轮分析时通过。所有测试使用已有 `main-py312` 环境和仓库外临时目录，未修改测试或产品源码来取得上述结果。
+
+## 十一 实施后的维护边界复核
+
+以下是相对产品基线 `0073c484` 的源码复核，覆盖基线和实施期间达到 1000 行的文件并集。执行、安装及真实计算验收记录仍保存在仓库外；此节只说明代码归属和长度保留依据，不代替最终测试结果。文件长度不是独立的通过条件。
+
+### 大文件逐项处理依据
+
+表中模块名省略 `packages/<包>/src/` 或 `tools/mcp/` 前缀，`—` 表示基线没有该文件。基线的 52 个大文件和新增的大文件共 56 个，均列在下面。
+
+| 模块 | 基线 → 复核行数 | 处理结论与后续修改位置 |
+| --- | ---: | --- |
+| `chem_compute_campaign.autonomous_orchestration` | 2795 → 977 | 已分离模型、标量处理、分析范围、规划和默认步骤；本文件只推进现有研究步骤，冻结能力保持。 |
+| `chem_compute_campaign.campaign_queue_orchestrator` | 1260 → 1260 | 保留现有队列计划模型及就绪状态计算；不承担引擎输入、传输或提交，方法各自处理一个队列动作。 |
+| `chem_compute_campaign.research_decision` | 3485 → 1142 | 研究合同、分类、路线和评分已各有所有者；保留决策对象构造与校验。 |
+| `chem_compute_campaign.research_workflow_routes` | — → 1097 | 路线由按目的命名的 builder 构造；不再保留 926 行的分支生成函数，不执行计算。 |
+| `chem_compute_campaign.task_graph` | 1421 → 1421 | 保留图模型、确定性编译及图状态计算；297 行编译函数只投影同一决策图，不做传输、数据库写入或任务执行。 |
+| `chem_compute_campaign.workflow_recipe_registry` | 1781 → 1781 | 版本化 recipe 声明和查找；318 行默认目录是静态声明，继续保留同一注册来源。 |
+| `chem_compute_cli.main` | 1549 → 1318 | worker 行为迁入 `worker.py`；本文件保留唯一公开 CLI 的参数、子命令和 profile 接线。 |
+| `chem_compute_core.__init__` | 1304 → 1304 | 显式公共导出，不实施业务，不使用通配或动态命名空间导出。 |
+| `chem_compute_core.contracts` | 2837 → 2837 | 共享协议与模型，无大于 200 行的协调函数；这是超过 2000 行的纯合同例外。 |
+| `chem_compute_core.postgresql_queue_consumer` | 1095 → 1095 | 单一 PostgreSQL 队列消费适配器；保留现有租约、事务和失败恢复边界，不拆散同一事务。 |
+| `chem_compute_core.runtime_support` | 1990 → 1537 | VASPKIT 专属任务契约和运行实现已迁往 VASP 包；保留通用进程、路径和远端读取实现。 |
+| `chem_compute_core.structure_review` | 1779 → 1779 | 结构审核版本模型、签名输入和字段一致性验证；无外部执行协调函数，保留稳定数据协议。 |
+| `chem_compute_core.workflow_envelope` | 1125 → 1125 | JSON 安全的计划、阶段回执及交接模型；不 dispatch、不持久化、不授权。 |
+| `chem_compute_gaussian.postprocess` | 1157 → 1157 | 单引擎输出观察和后处理，各种文件由各自解析函数处理；不承担集群调度。 |
+| `chem_compute_gaussian.toolkit` | 1046 → 1046 | Gaussian 原生输入、日志及 cclib 调用适配；纯文本解析和进程调用已有独立函数。 |
+| `chem_compute_md.daily_runtime` | 1691 → 1128 | 请求/资源规划、脚本生成和输出观察分别在 `gromacs_request_plan`、`gromacs_commands`、`gromacs_output_observation`；此处保留目录及既有操作派发。 |
+| `chem_compute_ml.external_evaluation` | 1085 → 1085 | 外部预测结果的版本模型与评估，不训练或提交；保持已有单位和数据对齐规则。 |
+| `chem_compute_ml.mlip_runtime` | 1467 → 1079 | 模型选择和模型间比较已迁出；此处保留有界模型运行适配及 227 行工具声明。 |
+| `chem_compute_ops.nats_event_bus` | 1273 → 1273 | 单一消息发布适配器；276 行 `publish` 保留同一次发送、确认和不确定状态处理，不兼管科学解释。 |
+| `chem_compute_ops.nats_event_consumer` | 1333 → 1333 | 单一事件消费适配器，方法分别处理读取、确认、状态和恢复，不含引擎实现。 |
+| `chem_compute_ops.persistent_task_authority` | 1626 → 1626 | 持久任务事实的存取和 CAS 事务；保持历史记录兼容，不在此增加第二套任务服务。 |
+| `chem_compute_ops.production_submission_staging` | 1263 → 1263 | 已有输入包 staging 端口；文件选择、哈希及远端保护在同一传输边界内，科学参数不在此生成。 |
+| `chem_compute_ops.project_authorization` | 1704 → 1704 | 现有项目授权范围读取与记录；保留日常项目 lease 和历史票据兼容，不新增治理设施。 |
+| `chem_compute_ops.project_file_store` | 1492 → 1492 | 项目文件服务的一组文件动作；各方法保留原子的路径检查与文件变更，不导入引擎。 |
+| `chem_compute_ops.project_task_store` | 1206 → 1206 | 共享任务存储门面；跟踪步骤、事件归约、动作目录和监控交接已在各自模块维护。 |
+| `chem_compute_ops.recorded_smoke_backfill` | 1408 → 1408 | 冻结的历史产物回填实现；258 行持久化步骤处理同一组产物的写入、读回和 provenance，原完整性断言保留。 |
+| `chem_compute_ops.ssh_slurm_runner` | 1591 → 1591 | 现有 SSH/Slurm 端口；状态、提交、归档由独立方法处理，无大于 200 行函数。 |
+| `chem_compute_ops.structure_review_store` | 1964 → 1964 | 已有签名审核对象存储及解析器；平台保护、对象 CRUD、索引和事务方法保持原边界，无超长协调方法。 |
+| `chem_compute_ops.workbench_projection` | 2698 → 313 | 模型、数值图表、结果说明、结构说明和存储已分离；本模块只保留显式兼容导出和公共薄适配。 |
+| `chem_compute_vasp.input_compile` | 1871 → 1871 | 主要是输入合同、render receipt 和纯生成/检查函数；无大于 200 行函数，MCP 文件写入不在这里实施。 |
+| `chem_compute_vasp.materialization` | 1259 → 1259 | 单引擎输入物化的模型和操作，保留原输入字节和来源验证；不进行提交或资格解释。 |
+| `chem_compute_vasp.modeling.screening` | 1088 → 1088 | 候选结构预筛、几何身份及排序的专属实现；有界模型调用和候选投影分函数维护。 |
+| `chem_compute_vasp.neb_project_qualification` | 1178 → 1178 | NEB 项目资格模型和分项检查，保留原轨迹、端点和能垒判据；不调度作业。 |
+| `chem_compute_vasp.parse` | 1001 → 1001 | 284 行主函数只装配一个已核对目录的 parser package；文件读取、来源核对、能量/力摘要在已有 helper 中，不执行或收集作业。 |
+| `chem_compute_vasp.product_evidence` | 1006 → 1006 | 版本模型及产物证据组装；无大于 200 行函数，保持结果和科学资格的区别。 |
+| `chem_compute_vasp.structure_review_rules` | 1485 → 1485 | VASP 结构渲染的一组纯规则；212 行函数核对同一渲染结果的顺序、坐标与约束，无 IO 调度。 |
+| `chem_compute_vasp.submission_service` | 1560 → 1664 | 474 行提交方法已拆成 staging、准入、执行与证据记录；服务继续单独拥有提交身份和不确定状态。 |
+| `chem_mcp_server` | 16025 → 576 | 仅保留启动、配置预载和显式公共兼容导出；业务定义、目录和执行接线不再反向依赖入口。 |
+| `mcp_catalog` | 1496 → 1538 | 顶层只聚合，各目录组按项目动作/生命周期/研究等职责声明；最大声明组 354 行，组内无业务流程闭包。 |
+| `mcp_gaussian_submission` | — → 1041 | 日常提交与 canonical 提交保留原语义；canonical 已拆阶段，236 行日常入口复用检查、脚本、调度确认和记账端口。 |
+| `project_background` | 2629 → 243 | 持久恢复、配置、观察、事件判断、去重和投递已分别维护；门面绑定现有 worker，不回到启动入口。 |
+| `project_vasp` | 1189 → 1198 | 工具声明与动作函数已分离；staging、恢复和 advance 是命名的专项动作，分别复用共享任务和传输边界。 |
+| `servers.gaussian` | 2585 → 249 | Gaussian 目录、输入、Link0、观察、批处理和检查点工具已各有模块；server 只装配。 |
+| `servers.remote_cluster` | 1533 → 1533 | MCP 远端工具适配，调用既有通用执行端口；目录、scheduler 解析和 VASP snapshot 实现各自维护。 |
+| `servers.remote_monitor_snapshot` | 1784 → 1797 | 帧获取与 typed snapshot 投影已分开；脚本、帧解析和各观察对象有命名 helper，失败来源分别保留。 |
+| `servers.vasp_audit` | 1461 → 1461 | 单引擎审计适配，各审计独立处理一类输入或输出，不承担提交和传输。 |
+| `servers.vasp_catalog` | 1525 → 1567 | 原 1424 行聚合声明已按职责分组；组最大 384 行，工具顺序和 schema 仍来自同一目录。 |
+| `servers.vasp_compute_audit` | 1128 → 1128 | 科学任务审计模型和分项计算；204 行本地入口只汇总同一次审计，无调度副作用。 |
+| `servers.vasp_daily` | 1222 → 1222 | 日常输入与资源解释的适配；250 行归一化和 202 行资源计划各处理一个确定性请求，不承担生命周期记账。 |
+| `servers.vasp_input_compiler` | 1103 → 1314 | 意图读取、来源、生成、参数说明、发布和读回已分步骤；258 行编译主干沿这些步骤推进，写入与预览分支仍明确。 |
+| `servers.vasp_modeling_tools` | 1272 → 1272 | 专项建模工具适配及 238 行目录声明；科学建模下沉 VASP 包，不在目录中实施。 |
+| `servers.vasp_submission_materialization` | 981 → 1001 | 原 316 行混合流程已拆成原记录加载、只读检查、发布和失败恢复；清理继续走已有独立函数。 |
+| `structure_review_factory` | 1050 → 1050 | 现有结构审核服务装配；配置和执行端口显式构造，不复制宿主命名空间。 |
+| `structure_review_runtime_deployment` | 1474 → 1474 | 已有独立 runtime 部署适配，准备、探测、发布和验收分函数；不新增部署能力。 |
+| `vasp_submission_factory` | 3067 → 1052 | 稳定类型、运行配置、profile、输出来源和 NEB 装配已有明确所有者；本文件保留服务组合与显式兼容导出。 |
+| `vasp_submission_runtime_config` | — → 1030 | 从 factory 迁出的既有配置格式、路径与读取校验；无大于 200 行函数，不调用启动入口。 |
+
+### 其余超长定义的判定
+
+超过 300 行的业务协调已逐项处理：原始归档物化、物化文件恢复与解析、VASP 原始提交物化、Gaussian 证据组装、VASP snapshot、结构候选预览、POTCAR 执行读回及 VASP 提交服务均拆出实际步骤。按请求构造的物化对象只持有该次请求、读回源和发布进度，不作为通用宿主 Context、依赖注册表或跨请求缓存。
+
+保留的超过 300 行定义只有下列形态：
+
+- 工具/recipe/副作用入口目录声明：`mcp_catalog`、`mcp_remote_catalog`、`vasp_catalog`、`structure_catalog`、`workflow_recipe_registry` 和 `_side_effect_entrypoint_inventory`。它们返回已有类型的声明，不执行各项业务；目录组均低于 500 行。
+- `create_workbench_app` 的 441 行包含 HTTP handler 声明、middleware 和路由绑定；最长内部 handler 不到 60 行，业务动作委派给既有 `WorkbenchService`/`ProjectApplication`。这是 HTTP 装配长度，不是一条 441 行业务流程，保留由 HTTP 测试独立验证的边界。
+- `run_rdkit_bridge` 的 391 行包含 336 行独立子进程程序文本，外层约 55 行负责载荷、执行端口和 JSON 回读；保留现有程序边界和 RDKit 回归断言。POTCAR 的长函数不能归入这种情况，已拆开其执行与验证。
+
+200–300 行函数没有统一按长度移动。纯声明、一个图的确定性编译、同一事务、一个科学解析包和请求归一化保留其明确的不变量；涉及阶段副作用的部分优先暴露实际步骤。文件长或短都不赋予新的科学资格，也不改变默认值。
+
+### 日常修改的入口和测试
+
+| 日常需求 | 实际维护位置 | 最窄回归起点 |
+| --- | --- | --- |
+| VASP 准备与写入读回 | `servers.vasp_input_compiler` 中 `_read_input_sources`、`_generate_native_inputs`、`_validate_and_publish_inputs`、`_readback_compiled_inputs`，科学构造在 `chem_compute_vasp.input_compile` | `test_project_mcp_vasp_inputs.py`、`test_project_mcp_vasp_input_integrity.py` |
+| Gaussian 提交与恢复 | `mcp_gaussian_submission` 中准入、检查、渲染、提交和确认步骤，Gaussian 引擎 `project_engine` | `test_project_mcp_gaussian.py`、`test_gaussian_daily.py`、`test_gaussian_recovery_ledger.py` |
+| 产物回收和原来源恢复 | `mcp_lifecycle_collect`、`chem_compute_ops.project_execution`、`vasp_submission_output_source`、专项物化模块 | `test_collection_lifecycle_boundaries.py`、`test_project_application.py`、原始 submission 顺序组合 |
+| 后台恢复与通知 | `project_background` 门面下的配置、恢复、观察、事件及注册模块；共享存储在 ops | `test_project_background.py`、`test_submit_background_followup.py`、`test_mcp_request_thread_binding.py` |
+| 单类工作台图表和说明 | `workbench_result_figures`、`workbench_vasp_figures`、`workbench_operation_projection`、`workbench_result_notes`，引擎字段经 adapter 接入 | `test_workbench_projection.py` 及对应 DOS/MD/geometry/ionic 图表测试 |
+
+上述修改均不需要把业务重新加回 `chem_mcp_server.py`。未触及的历史测试互导入仍存在，应按独立业务簇整理；它们与已修复的 fixture 哈希缓存、重复宿主加载、过时 patch 位置分别看待，不将所有互导入都认定为同一故障。
