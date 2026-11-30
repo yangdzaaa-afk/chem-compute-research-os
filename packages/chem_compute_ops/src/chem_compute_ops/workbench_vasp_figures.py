@@ -269,7 +269,7 @@ def _vasp_ionic_figures(result: Mapping[str, Any], *, task_id: str) -> list[Work
         "OSZICAR离子步观察；F是电子自由能，不是热化学自由能；"
         "汇总行d E保留原值、含义依计算模式\uff0c不能一概作为相邻离子能量差\uff0c"
         "也不是电子步dE或几何力阈值。缺失值留空\uff0c步号不递增或无效处断段\uff1b"
-        "曲线非单调不自动判失败。"
+        "曲线非单调不自动判失败。离子步观察不代表收敛合格、科学资格或论文结论。"
     )
     if not segments:
         note += "本次快照未获得已绑定来源的有效OSZICAR离子步记录\uff0c不能沿用旧曲线。"
