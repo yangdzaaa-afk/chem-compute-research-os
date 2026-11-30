@@ -16,6 +16,8 @@ from _mcp_test_helpers import (
     write_adsorption_vasp_input_set,
 )
 
+compiler = load_mcp_module("servers.vasp_input_compiler")
+
 
 @pytest.fixture
 def inputs(tmp_path, monkeypatch):
@@ -67,7 +69,7 @@ def test_input_bundle_falls_back_to_exclusive_creation_without_hard_links(inputs
     def no_hard_links(path, raw):
         raise OSError(errno.ENOTSUP, "hard links are not supported by this filesystem")
 
-    monkeypatch.setattr(vasp, "publish_new_bytes", no_hard_links)
+    monkeypatch.setattr(compiler, "publish_new_bytes", no_hard_links)
     result = vasp.vasp_input_bundle_compile(inputs)
 
     assert result["status"] == "compiled"
@@ -102,7 +104,7 @@ def test_partial_publication_can_resume_without_rewriting_completed_inputs(
     inputs, monkeypatch, position
 ):
     vasp = import_vasp_server()
-    publish = vasp.publish_new_bytes
+    publish = compiler.publish_new_bytes
     calls = []
 
     def interrupted(path, raw):
@@ -111,13 +113,13 @@ def test_partial_publication_can_resume_without_rewriting_completed_inputs(
         calls.append(path.name)
         return publish(path, raw)
 
-    monkeypatch.setattr(vasp, "publish_new_bytes", interrupted)
+    monkeypatch.setattr(compiler, "publish_new_bytes", interrupted)
     with pytest.raises(OSError, match="synthetic process interruption"):
         vasp.vasp_input_bundle_compile(inputs)
     assert not calls or len(_files(inputs["workdir"])) == position
     before = _files(inputs["workdir"]) if calls else {}
     stats = _stats(inputs["workdir"]) if calls else {}
-    monkeypatch.setattr(vasp, "publish_new_bytes", publish)
+    monkeypatch.setattr(compiler, "publish_new_bytes", publish)
     result = vasp.vasp_input_bundle_compile(inputs)
     assert result["status"] == "compiled"
     assert set(result["publication"]["reused_files"]) == set(before)
@@ -128,17 +130,17 @@ def test_partial_publication_can_resume_without_rewriting_completed_inputs(
 
 def test_cleanup_failure_after_complete_publication_is_recoverable(inputs, monkeypatch):
     vasp = import_vasp_server()
-    publish = vasp.publish_new_bytes
+    publish = compiler.publish_new_bytes
 
     def interrupted(path, raw):
         publish(path, raw)
         raise OSError("synthetic cleanup failure after link")
 
-    monkeypatch.setattr(vasp, "publish_new_bytes", interrupted)
+    monkeypatch.setattr(compiler, "publish_new_bytes", interrupted)
     with pytest.raises(OSError, match="synthetic cleanup failure"):
         vasp.vasp_input_bundle_compile(inputs)
     before, stats = _files(inputs["workdir"]), _stats(inputs["workdir"])
-    monkeypatch.setattr(vasp, "publish_new_bytes", publish)
+    monkeypatch.setattr(compiler, "publish_new_bytes", publish)
     result = vasp.vasp_input_bundle_compile(inputs)
     assert result["status"] == "compiled"
     assert set(result["publication"]["reused_files"]) == set(before)
@@ -148,7 +150,7 @@ def test_cleanup_failure_after_complete_publication_is_recoverable(inputs, monke
 @pytest.mark.parametrize("same_content", [False, True])
 def test_file_created_after_preflight_is_never_truncated(inputs, monkeypatch, same_content):
     vasp = import_vasp_server()
-    publish = vasp.publish_new_bytes
+    publish = compiler.publish_new_bytes
     raced = []
 
     def competing_write(path, raw):
@@ -158,7 +160,7 @@ def test_file_created_after_preflight_is_never_truncated(inputs, monkeypatch, sa
             raced.append((path, path.read_bytes(), path.stat().st_ino))
         return publish(path, raw)
 
-    monkeypatch.setattr(vasp, "publish_new_bytes", competing_write)
+    monkeypatch.setattr(compiler, "publish_new_bytes", competing_write)
     result = vasp.vasp_input_bundle_compile(inputs)
     path, raw, inode = raced[0]
     assert path.read_bytes() == raw
@@ -247,14 +249,14 @@ def test_daily_router_allows_identical_retry_without_research_authority(inputs, 
 
 def test_new_source_process_resumes_partial_input_bundle(inputs, monkeypatch):
     vasp = import_vasp_server()
-    publish = vasp.publish_new_bytes
+    publish = compiler.publish_new_bytes
 
     def interrupted(path, raw):
         if path.name == "POSCAR":
             raise OSError("synthetic process interruption")
         return publish(path, raw)
 
-    monkeypatch.setattr(vasp, "publish_new_bytes", interrupted)
+    monkeypatch.setattr(compiler, "publish_new_bytes", interrupted)
     with pytest.raises(OSError, match="synthetic process interruption"):
         vasp.vasp_input_bundle_compile(inputs)
     stats = _stats(inputs["workdir"])
@@ -295,7 +297,7 @@ def test_conflicting_requests_cannot_publish_a_mixed_bundle(inputs):
 
 def test_written_potcar_check_uses_published_snapshot_not_later_source(inputs, monkeypatch):
     vasp = import_vasp_server()
-    publish = vasp.publish_new_bytes
+    publish = compiler.publish_new_bytes
     source = Path(inputs["potcar_path"])
     expected = source.read_bytes()
 
@@ -304,7 +306,7 @@ def test_written_potcar_check_uses_published_snapshot_not_later_source(inputs, m
             source.write_bytes(b"unrelated newer source\n")
         return publish(path, raw)
 
-    monkeypatch.setattr(vasp, "publish_new_bytes", source_changes)
+    monkeypatch.setattr(compiler, "publish_new_bytes", source_changes)
     result = vasp.vasp_input_bundle_compile(inputs)
     assert result["status"] == "compiled"
     assert (Path(inputs["workdir"]) / "POTCAR").read_bytes() == expected
@@ -347,7 +349,7 @@ def test_daily_router_rejects_workdir_alias_even_within_project(inputs, mode):
 
 def test_change_during_publication_cannot_emit_success_handoff(inputs, monkeypatch):
     vasp = import_vasp_server()
-    publish = vasp.publish_new_bytes
+    publish = compiler.publish_new_bytes
 
     def changed(path, raw):
         published = publish(path, raw)
@@ -355,7 +357,7 @@ def test_change_during_publication_cannot_emit_success_handoff(inputs, monkeypat
             (path.parent / "INCAR").write_bytes(b"external modification\n")
         return published
 
-    monkeypatch.setattr(vasp, "publish_new_bytes", changed)
+    monkeypatch.setattr(compiler, "publish_new_bytes", changed)
     result = vasp.vasp_input_bundle_compile(inputs)
     assert result["status"] == "BLOCK"
     assert "submit_handoff" not in result

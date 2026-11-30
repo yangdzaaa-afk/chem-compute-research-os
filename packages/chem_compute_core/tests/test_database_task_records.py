@@ -159,9 +159,10 @@ def test_notes_and_explicit_export_share_the_task(database_project, tmp_path):
 def test_monitor_polling_restart_acknowledgement_and_snapshot(database_project, monkeypatch):
     _, arguments, _ = database_project
     import project_background as background
+    from servers.authorization import configured_authorization_context
     from test_project_background import monitor_state, snapshot
 
-    context = background.configured_authorization_context(arguments)
+    context = configured_authorization_context(arguments)
     directory = Path(context["evidence_root"]) / "background-monitors" / "monitor.test"
     directory.mkdir(parents=True)
     state = monitor_state(stall_after=1000)
@@ -180,7 +181,13 @@ def test_monitor_polling_restart_acknowledgement_and_snapshot(database_project, 
     event = next(
         item for item in background._load_events(directory) if item["event_type"] == "terminal"
     )
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _: True)
+    import monitor_storage
+    import project_monitor_control
+    import project_monitor_process
+    import project_monitor_registration
+
+    for consumer in (project_monitor_control, project_monitor_process, project_monitor_registration):
+        monkeypatch.setattr(consumer, "_worker_is_alive", lambda _: True)
     base = {"project_root": arguments["project_root"], "monitor_id": "monitor.test"}
     evidence = background.background_monitor_control(
         {**base, "action": "snapshot", "event_id": event["event_id"]}
@@ -194,13 +201,13 @@ def test_monitor_polling_restart_acknowledgement_and_snapshot(database_project, 
     restored = background._load_events(directory)
     assert next(item for item in restored if item["event_id"] == event["event_id"])["handled"]
     assert not list(directory.glob("*.json*"))
-    key = background.monitor_storage.prefix(directory)
+    key = monitor_storage.prefix(directory)
     from chem_compute_core.durable_state import DurableStateKey
 
-    backend = background.monitor_storage.store(directory)
+    backend = monitor_storage.store(directory)
     assert (
         backend.read_history(
-            DurableStateKey(scope=background.monitor_storage.SCOPE, entity_id=key + "state.json")
+            DurableStateKey(scope=monitor_storage.SCOPE, entity_id=key + "state.json")
         )
         == []
     )

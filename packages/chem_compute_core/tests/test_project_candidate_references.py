@@ -30,15 +30,15 @@ def candidate_project(project, monkeypatch):
         "allowed_operations": ["prepare"],
     })
     assert lease["status"] == "ok", lease
-    bundle = Path(args["project_root"]) / "inputs"
-    bundle.mkdir()
+    bundle = Path(args["project_root"]) / "03_计算" / "候选准备_01"
+    bundle.mkdir(parents=True)
     for name, content in {
         "INCAR": "ENCUT = 400\n", "KPOINTS": "Mesh\n0\nGamma\n1 1 1\n0 0 0\n",
         "POTCAR": "POTCAR fixture\n",
     }.items():
         (bundle / name).write_text(content)
     args.update({
-        "local_bundle_dir": "inputs",
+        "local_bundle_dir": "03_计算/候选准备_01",
         "execute": True,
         "candidate_source": {
             "schema_version": "chem.compute.vasp.candidate-source.v1",
@@ -98,8 +98,8 @@ def test_selected_candidate_prepares_from_hash_bound_poscar(candidate_project, s
         (bundle / "POSCAR").write_bytes(content.encode())
     elif source in {"path", "external_path", "preflight_path"}:
         selected = (
-            bundle.parent.parent / "selected.vasp"
-            if source == "external_path" else bundle.parent / "selected.vasp"
+            bundle.parent.parent.parent / "selected.vasp"
+            if source == "external_path" else Path(args["project_root"]) / "selected.vasp"
         )
         selected.write_bytes(content.encode())
         if source == "preflight_path":
@@ -132,7 +132,7 @@ def test_selected_candidate_blocks_poscar_hash_drift(candidate_project, source):
     if source == "bundle":
         (bundle / "POSCAR").write_text(POSCAR)
     elif source == "path":
-        (bundle.parent / "selected.vasp").write_text(POSCAR)
+        (Path(args["project_root"]) / "selected.vasp").write_text(POSCAR)
         args["input_bundle_arguments"] = {"poscar_path": "selected.vasp"}
     else:
         args["input_bundle_arguments"] = {"poscar_content": POSCAR}

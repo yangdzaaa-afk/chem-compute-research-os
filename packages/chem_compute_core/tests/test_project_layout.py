@@ -395,7 +395,9 @@ def test_monitor_rebinding_keeps_snapshot_event_delivery_and_ack_keys(project, m
     old = root / "old_run"
     old.mkdir()
     (old / "OUTCAR").write_text("done")
-    evidence = Path(background.configured_authorization_context(args)["evidence_root"])
+    from servers.authorization import configured_authorization_context
+
+    evidence = Path(configured_authorization_context(args)["evidence_root"])
     directory = evidence / "background-monitors" / "monitor.test"
     directory.mkdir(parents=True)
     monitor_storage.registry(directory, {"monitor_dir": str(directory)})
@@ -405,7 +407,12 @@ def test_monitor_rebinding_keeps_snapshot_event_delivery_and_ack_keys(project, m
     for key, payload in components.items():
         monitor_storage.write(directory, key, payload)
     prefix = monitor_storage.prefix(directory)
-    monkeypatch.setattr(background, "_worker_is_alive", lambda _: False)
+    import project_monitor_control
+    import project_monitor_process
+    import project_monitor_registration
+
+    for consumer in (background, project_monitor_control, project_monitor_process, project_monitor_registration):
+        monkeypatch.setattr(consumer, "_worker_is_alive", lambda _: False)
     result = organize_project({"project_root": str(root), "execute": True, "layout_moves": [{
         "source": "old_run", "destination": "03_计算/Cu111_结构优化_01", "reason": "flatten"}]})
     assert result["status"] == "organized", result

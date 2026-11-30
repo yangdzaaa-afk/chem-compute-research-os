@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from _mcp_test_helpers import write_minimal_vasp_input_set
+from chem_compute_core.execution_mode import execution_mode_scope
 
 
 @pytest.fixture
@@ -653,7 +654,7 @@ def test_controlled_preview_keeps_authority_check(case, monkeypatch):
         raise ValueError("task_authority_event_integrity")
 
     monkeypatch.setattr(project_tasks, "hydrate_task", denied)
-    with server.execution_mode_scope("controlled"):
+    with execution_mode_scope("controlled"):
         payload = server.chem_compute_project_submit({**args, "execute": False})
     assert payload["status"] == "blocked", payload
     assert "task_authority_event_integrity" in payload["blockers"]

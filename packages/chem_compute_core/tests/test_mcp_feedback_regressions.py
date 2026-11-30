@@ -217,8 +217,8 @@ def test_mcp008_remote_staging_returns_submit_ready_byte_identity(project, monke
 
 def test_mcp014_collect_publishes_requested_manifest_without_clobber(project, monkeypatch):
     server, args, _ = project
-    local = Path(args["project_root"]) / "collected"
-    local.mkdir()
+    local = Path(args["project_root"]) / "04_分析" / "结果回收_01"
+    local.mkdir(parents=True)
     output = local / "OUTCAR"
     output.write_text("completed output\n")
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
