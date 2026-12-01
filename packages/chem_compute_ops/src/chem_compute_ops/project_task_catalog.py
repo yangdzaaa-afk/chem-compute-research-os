@@ -12,7 +12,7 @@ def project_task_tools(executor, *, facade=None):
     common = {
         **{key: {"type": "string", "minLength": 1, "maxLength": 128}
            for key in ("objective_ref", "research_question_ref", "branch_ref")},
-        "project_root": {"type": "string"},
+        "project_root": {"type": "string", "description": "Exact local root for this task's project and task history; pass it explicitly when working across multiple projects."},
         "task_id": {"type": "string"},
         "execute": {"type": "boolean"},
         "job_id": {"type": "string"},
@@ -21,8 +21,8 @@ def project_task_tools(executor, *, facade=None):
         "engine": {"type": "string"},
         "backend": {"type": "string"},
         "target": {"type": "string"},
-        "remote_root": {"type": "string"},
-        "remote_workdir": {"type": "string"},
+        "remote_root": {"type": "string", "description": "Exact absolute authorized root on the selected remote target; the MCP does not infer cluster paths."},
+        "remote_workdir": {"type": "string", "description": "Exact task directory on the selected target, contained by remote_root."},
     }
     return [
         *_store.task_integrations().engine_tools(executor, facade=facade),

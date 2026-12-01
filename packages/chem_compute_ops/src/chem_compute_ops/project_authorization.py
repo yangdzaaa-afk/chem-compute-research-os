@@ -147,23 +147,44 @@ def execution_source_schema() -> dict[str, object]:
         "exclude_nodes": {"type": "array", "items": {"type": "string"}},
         "whole_node": {"type": "boolean"},
     }, required=["nodes", "ntasks", "walltime"])
-    return {
-        "execution_source": {"type": "string", "enum": ["mcp", "ssh_fallback"]},
-        "command_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-        "remote_workdir": {"type": "string"},
+    resources["description"] = (
+        "Exact scheduler resources used by the SSH command. Values are checked against the existing lease."
+    )
+    job_receipt = object_schema({
+        "status": {"type": "string"},
+        "job_id": {"type": "string"},
+        "job_ids": {"type": "array", "items": {"type": "string"}},
+        "return_code": {"type": "integer"},
+        "target": {"type": "string"},
+        "workdir": {"type": "string"},
         "resources": resources,
-        "dry_run": {"type": "boolean"},
-        "job_receipt": object_schema({
-            "status": {"type": "string"},
-            "job_id": {"type": "string"},
-            "job_ids": {"type": "array", "items": {"type": "string"}},
-            "return_code": {"type": "integer"},
-            "target": {"type": "string"},
-            "workdir": {"type": "string"},
-            "resources": resources,
-            "stdout_summary": {"type": "string"},
-            "stderr_summary": {"type": "string"},
-        }, required=["status", "return_code"]),
+        "stdout_summary": {"type": "string"},
+        "stderr_summary": {"type": "string"},
+    }, required=["status", "return_code"])
+    job_receipt["description"] = (
+        "Actual scheduler receipt. For a successful submit include return_code=0 and job_id or job_ids."
+    )
+    return {
+        "execution_source": {
+            "type": "string",
+            "enum": ["mcp", "ssh_fallback"],
+            "description": "Use ssh_fallback only when the command was actually executed directly over SSH.",
+        },
+        "command_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 of the exact command string supplied to chem_compute_real_run_record.command.",
+        },
+        "remote_workdir": {
+            "type": "string",
+            "description": "Exact remote task directory used by the command; it must be inside the lease-bound root.",
+        },
+        "resources": resources,
+        "dry_run": {
+            "type": "boolean",
+            "description": "Set false only after a real command ran; successful-submit receipts require dry_run=false.",
+        },
+        "job_receipt": job_receipt,
     }
 
 

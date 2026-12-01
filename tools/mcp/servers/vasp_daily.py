@@ -236,7 +236,11 @@ def inspect_neb_input_tree(arguments: JsonDict, snapshot: Path) -> JsonDict:
 
 
 def validate_reviewed_slurm_script(
-    script: str, digest: str, resources: JsonDict, job_name: str
+    script: str,
+    digest: str,
+    resources: JsonDict,
+    job_name: str,
+    remote_workdir: str | None = None,
 ) -> list[str]:
     """Check the scheduler header without disturbing the reviewed shell body."""
     if not isinstance(script, str) or not isinstance(digest, str):
@@ -255,16 +259,42 @@ def validate_reviewed_slurm_script(
     if not re.fullmatch(r"#!(?:/bin/bash(?: -l)?|/usr/bin/env bash)", lines[0]):
         raise ValueError("reviewed_slurm_script_bash_shebang_required")
     options = {}
+    aliases = {
+        "-n": "ntasks",
+        "-N": "nodes",
+        "-p": "partition",
+        "-J": "job-name",
+        "-t": "time",
+        "-c": "cpus-per-task",
+        "-w": "nodelist",
+        "-o": "output",
+        "-e": "error",
+        "-x": "exclude",
+        "-D": "chdir",
+    }
     body_started = False
     for line in lines[1:]:
         if line.startswith("#SLURM"):
             # sbatch also recognizes this deprecated directive prefix.
             raise ValueError("reviewed_slurm_script_directive_invalid")
         if line.startswith("#SBATCH"):
-            match = re.fullmatch(r"#SBATCH[ \t]+--([a-z-]+)(?:=([A-Za-z0-9_.:%,+-]+))?[ \t]*", line)
-            if body_started or match is None or match[1] in options:
+            match = re.fullmatch(
+                r"#SBATCH[ \t]+(?:(--[a-z][a-z-]*)|(-[A-Za-z])"
+                r")(?:=([A-Za-z0-9_./:%,+@-]+)|[ \t]+([A-Za-z0-9_./:%,+@-]+))?[ \t]*",
+                line,
+            )
+            if match is None:
                 raise ValueError("reviewed_slurm_script_directive_invalid")
-            options[match[1]] = match[2]
+            long_option, short_option, equals_value, separated_value = match.groups()
+            if long_option:
+                name = long_option[2:]
+            else:
+                name = aliases.get(short_option)
+                if name is None:
+                    raise ValueError("reviewed_slurm_script_directive_invalid")
+            if body_started or name in options:
+                raise ValueError("reviewed_slurm_script_directive_invalid")
+            options[name] = equals_value or separated_value
         elif line.strip() and not line.lstrip().startswith("#"):
             body_started = True
     for name, expected in {
@@ -312,6 +342,18 @@ def validate_reviewed_slurm_script(
         raise ValueError("reviewed_slurm_script_exclude_invalid")
     if not set(resources.get("exclude_nodes") or []).issubset(exclusions):
         raise ValueError("reviewed_slurm_script_resource_mismatch:exclude")
+    script_workdir = options.pop("chdir", None)
+    if script_workdir is not None and (
+        remote_workdir is None
+        or PurePosixPath(script_workdir) != PurePosixPath(remote_workdir)
+    ):
+        raise ValueError("reviewed_slurm_script_resource_mismatch:chdir")
+    signal = options.pop("signal", None)
+    if signal is not None and not re.fullmatch(
+        r"(?:B|R):(?:TERM|INT|USR1|USR2|HUP|QUIT|KILL|CONT|STOP)@[1-9][0-9]*",
+        signal,
+    ):
+        raise ValueError("reviewed_slurm_script_directive_invalid:signal")
     if "exclusive" in options and options.pop("exclusive") is not None:
         raise ValueError("reviewed_slurm_script_directive_invalid:exclusive")
     for name in ("output", "error"):
@@ -529,7 +571,7 @@ def _normalize_daily_request(arguments, result, *, render_only, plan_only):
             return None
         try:
             reviewed_nodes = validate_reviewed_slurm_script(
-                reviewed, reviewed_sha256, resources, job_name
+                reviewed, reviewed_sha256, resources, job_name, workdir
             )
         except ValueError as exc:
             blockers.append(str(exc))

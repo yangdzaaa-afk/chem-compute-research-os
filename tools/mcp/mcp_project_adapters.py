@@ -1,6 +1,8 @@
 """Native and specialized engine strategy adaptation for existing project actions."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from chem_mcp_shared import JsonDict
 from mcp_execution_ports import run_remote_process as run_remote_process
 from mcp_lifecycle_values import (
@@ -14,6 +16,62 @@ from mcp_project_gaussian import (
 from mcp_project_md import _project_facade_md_call as implementation__project_facade_md_call
 from mcp_project_ml import _project_facade_ml_call as implementation__project_facade_ml_call
 from mcp_router_call import lifecycle_delegate_tool as lifecycle_delegate_tool
+
+
+def _remote_vasp_bundle_using_legacy_potcar(arguments: JsonDict) -> JsonDict:
+    """Use the daily VASP staging adapter for a project bundle missing POTCAR.
+
+    The shared native workbench accepts only complete local bundles. The
+    established daily VASP adapter can generate and verify a missing remote
+    POTCAR through the target's configured VASPKIT profile. Keep path
+    containment and existing task-plan selection intact while choosing that
+    already-supported route for a new/unplanned remote task.
+    """
+    if (
+        str(arguments.get("engine") or "").lower() != "vasp"
+        or str(arguments.get("backend") or "remote").lower() == "local"
+        or arguments.get("local_bundle_dir")
+        or arguments.get("input_bundle_arguments")
+        or str((arguments.get("_project_preparation_plan") or {}).get("engine_adapter_version") or "").startswith("chem.compute.")
+    ):
+        return arguments
+    source = arguments.get("source_directory")
+    selected = arguments.get("input_path")
+    value = source or selected
+    if not value or not arguments.get("project_root"):
+        return arguments
+    try:
+        from chem_compute_core.project_engine import project_source
+
+        path = project_source(arguments, str(value))
+    except (OSError, TypeError, ValueError):
+        return arguments
+    if selected and not source:
+        if path.name not in {"POSCAR", "CONTCAR"} and path.suffix.lower() not in {".vasp", ".poscar"}:
+            return arguments
+        path = path.parent
+    if not path.is_dir() or path.is_symlink():
+        return arguments
+    potential_path = path / "POTCAR"
+    if potential_path.exists() or potential_path.is_symlink():
+        return arguments
+    if any(
+        not (path / name).is_file() or (path / name).is_symlink()
+        for name in ("POSCAR", "INCAR", "KPOINTS")
+    ):
+        return arguments
+    root = Path(arguments["project_root"]).expanduser().resolve()
+    try:
+        from project_layout import directory_path
+
+        checked_path = directory_path(root, path, role="03_计算")
+        local_bundle = checked_path.relative_to(root).as_posix()
+    except (ValueError, OSError):
+        return arguments
+    return {
+        **{key: item for key, item in arguments.items() if key not in {"source_directory", "input_path"}},
+        "local_bundle_dir": local_bundle,
+    }
 
 
 def _shared_project_application_result(action: str, arguments: JsonDict) -> JsonDict | None:

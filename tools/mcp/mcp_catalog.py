@@ -248,6 +248,12 @@ def router_discovery_tools(_handlers) -> list[ToolSpec]:
             description=(
                 "Call one tool on any Chem Compute MCP domain server through a stable router. "
                 "The target tool keeps its original side-effect and authorization behavior. "
+                "This router is for domain-server tools. For project tools, call the exposed "
+                "chem_compute_project_* tool directly; for dedicated remote-cluster operations, "
+                "call that exposed remote tool directly rather than routing it here. If a response "
+                "contains dedicated_remote_tool_required, rediscover the remote-cluster tools and "
+                "invoke the named capability directly; it is a routing restriction, not a missing "
+                "remote capability. Supply the task's explicit remote_root when a target path is used. "
                 "Use for remote_slurm_queue, remote_node_status, remote_vasp_progress, "
                 "classify_vasp_campaign, vasp_validate_input_set, "
                 "preflight_vasp_submission_strategy, remote_submit_canonical_vasp_task, "
@@ -349,14 +355,18 @@ def project_prepare_tools(_handlers, StructureScreeningWorkflowRequest) -> list[
         ToolSpec(
             name="chem_compute_project_prepare",
             description=(
-                "Prepare one task inside an explicitly named project. This is a compact "
+                "Prepare one task inside an explicitly named project. Pass project_root and task_id. "
+                "For remote work, also pass the exact target and authorized remote_root/workdir; "
+                "the MCP will not guess a cluster path. This is a compact "
                 "user-facing facade over the existing engine preflight handlers; it does not "
                 "submit jobs and does not accept internal execution-binding fields. Local VASP "
                 "preparation prefers installed VASPKIT for compatible meshes and the configured PBE library. For daily "
-                "remote VASP preparation without a local POTCAR, it can stage the other inputs "
-                "and generate and verify POTCAR remotely with the configured VASPKIT profile; "
-                "only redacted integrity metadata is returned. Controlled execution remains "
-                "blocked until its bundle gate can bind that remote POTCAR."
+                "remote VASP, local_bundle_dir/input_bundle_arguments use the daily staging adapter; "
+                "when POSCAR, INCAR and KPOINTS are project-local but POTCAR is absent, that adapter "
+                "can generate and verify POTCAR remotely with the configured VASPKIT profile. "
+                "source_directory selects the native workbench path, which requires a complete local "
+                "POSCAR/INCAR/KPOINTS/POTCAR bundle. Only redacted POTCAR integrity metadata is returned. "
+                "Controlled execution remains blocked until its bundle gate can bind that remote POTCAR."
             ),
             input_schema=object_schema(
                 {
@@ -383,8 +393,8 @@ def project_prepare_tools(_handlers, StructureScreeningWorkflowRequest) -> list[
                     "manifest_path": {"type": "string"},
                     "structure_path": {"type": "string"},
                     "local_bundle_dir": {"type": "string"},
-                    "remote_workdir": {"type": "string"},
-                    "remote_root": {"type": "string"},
+                    "remote_workdir": {"type": "string", "description": "Absolute task input directory on the selected remote target; pass the exact path for existing project tasks."},
+                    "remote_root": {"type": "string", "description": "Absolute authorized project root on the selected remote target. Pass it explicitly for remote work; the MCP does not guess a project root."},
                     "input_file": {"type": "string"},
                     "mpi_library": {"type": "string"},
                     "mpi_type": {"type": "string"},
@@ -407,7 +417,7 @@ def project_prepare_tools(_handlers, StructureScreeningWorkflowRequest) -> list[
                     "logical_task_id": {"type": "string"},
                     "campaign_root": {"type": "string"},
                     "parameters": {"type": "object"},
-                    "resources": {"type": "object"},
+                    "resources": {"type": "object", "description": "Explicit scheduler resources. Supply nodes, ntasks, partition, walltime, and memory when the selected daily adapter requires them; site defaults are not inferred."},
                     "project_lease_path": {"type": "string"},
                     "lease_id": {"type": "string"},
                     "input_bundle_arguments": {
@@ -537,12 +547,18 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
         ToolSpec(
             name="chem_compute_project_submit",
             description=(
-                "Submit one project task through the engine-specific runner. The user supplies "
+                "Submit one project task through the engine-specific runner. Always pass project_root, "
+                "task_id and engine. For remote work pass the exact target, authorized remote_root and "
+                "task workdir. The user supplies "
                 "project/task/engine inputs; internal authorization and lifecycle fields are generated "
                 "by the router, while remote submission remains explicitly opt-in. Daily remote "
                 "VASP can prepare, stage and submit complete local inputs in one call. Daily remote "
                 "Gaussian can generate, stage and submit a molecular input when its source and "
-                "scientific settings are complete."
+                "scientific settings are complete. For remote calls, supply the explicit project_root, "
+                "remote_root and task workdir; resources such as walltime and memory are never guessed. "
+                "If passing reviewed_slurm_script, also pass its exact SHA-256 and resources that "
+                "match its scheduler directives. Use prepare first when the task input identity has "
+                "not yet been registered; execute will fail closed rather than submit unpinned inputs."
             ),
             input_schema=object_schema(
                 {
@@ -559,7 +575,7 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                     "request_id": {"type": "string"},
                     "submission_locator": {"type": "string"},
                     "remote_workdir": {"type": "string"},
-                    "remote_root": {"type": "string"},
+                    "remote_root": {"type": "string", "description": "Absolute authorized root on the selected remote target. Pass it explicitly; the MCP does not guess cluster project paths."},
                     "local_bundle_dir": {
                         "type": "string",
                         "description": "Daily remote VASP input bundle directory inside the project.",
@@ -579,7 +595,7 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                     "remote_name": {"type": "string"},
                     "reviewed_slurm_script": {
                         "type": "string",
-                        "description": "Exact reviewed UTF-8 Slurm script for an individual daily VASP submit. Supply its SHA-256 and matching explicit scheduler resources. The script owns its startup checks.",
+                        "description": "Exact reviewed UTF-8 Slurm script for an individual daily VASP submit. Supply its SHA-256 and matching explicit scheduler resources. The validator accepts supported long options and common aliases (-n/-N/-p/-J/-t/-c/-w/-o/-e/-x/-D); --chdir must equal remote_workdir. The script remains byte-identical and owns its startup checks. Run prepare first when this task has no saved verified input identity.",
                     },
                     "jobsub": JOBSUB_SCHEMA,
                     "reviewed_slurm_script_sha256": {
@@ -602,7 +618,7 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                     "module": {"type": "string"},
                     "executable": {"type": "string"},
                     "artifact_names": {"type": "array", "items": {"type": "string"}},
-                    "project_lease_path": {"type": "string"},
+                    "project_lease_path": {"type": "string", "description": "Existing project lease whose target, operation, paths and explicit resource scope authorize this request."},
                     "lease_id": {"type": "string"},
                     "manifest_path": {"type": "string"},
                     "structures": {
@@ -613,7 +629,7 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                     },
                     "logical_task_id": {"type": "string"},
                     "parameters": {"type": "object"},
-                    "resources": {"type": "object", "description": "Explicit Slurm resources. For one heterogeneous whole node use nodes=1, whole_node=true, max_ntasks=<CPU ceiling>, partition=<comma-separated allowed partitions>, and optional exclude_nodes=[...], omitting ntasks. MPI ranks come from SLURM_CPUS_ON_NODE at runtime."},
+                    "resources": {"type": "object", "description": "Explicit Slurm resources. Daily VASP submit requires nodes, ntasks (or whole-node max_ntasks), partition, walltime and memory when enforced by its adapter, plus authorized_nodes when pinning hosts. Values must match reviewed Slurm directives. The MCP does not assume UNLIMITED walltime or a memory default. For one heterogeneous whole node use nodes=1, whole_node=true, max_ntasks=<CPU ceiling>, partition=<comma-separated allowed partitions>, and optional exclude_nodes=[...], omitting ntasks. MPI ranks come from SLURM_CPUS_ON_NODE at runtime."},
                     "submit_arguments": {"type": "object"},
                     "execute": {"type": "boolean"},
                     "background_monitor": {
@@ -1096,8 +1112,12 @@ def real_run_tools(_handlers, native_output_definitions, native_output_schema, s
                 "Plan or append a real-run execution record through the authorization MCP "
                 "without promoting the record to scientific evidence. An explicitly identified "
                 "SSH fallback requires its lease-bounded command digest, target, workdir, resources, "
-                "dry-run flag, and scheduler receipt. Supply project_root and task_id to bind "
-                "a verified SSH submission to the existing task and its retained inputs."
+                "dry-run flag, and scheduler receipt. For an actual successful SSH submit, pass "
+                "execute=true, dry_run=false, job_receipt.status (for example submitted), "
+                "job_receipt.return_code=0, and job_receipt.job_id or job_ids, plus run_id, command, "
+                "command_sha256, target, remote_workdir, resources and the existing project_lease_path. "
+                "Supply project_root and task_id to bind the verified receipt to the existing task and "
+                "its retained input hashes. A preview is not a persisted execution record."
             ),
             input_schema=object_schema(
                 {
@@ -1106,9 +1126,9 @@ def real_run_tools(_handlers, native_output_definitions, native_output_schema, s
                     "task_id": {"type": "string"},
                     "project_lease_path": {"type": "string"},
                     "ticket_path": {"type": "string"},
-                    "run_id": {"type": "string"},
-                    "command": {"type": "string"},
-                    "status": {"type": "string"},
+                    "run_id": {"type": "string", "description": "Unique identifier for the external run or submit attempt."},
+                    "command": {"type": "string", "description": "Exact command that was executed; its SHA-256 must match command_sha256."},
+                    "status": {"type": "string", "description": "Observed execution status; for a successful submit pair this with a successful job_receipt."},
                     "job_id": {"type": "string"},
                     "job_ids": {"type": "array", "items": {"type": "string"}},
                     "return_code": {"type": "integer"},

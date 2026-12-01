@@ -94,6 +94,33 @@ def _ssh_fallback_task_binding(arguments: JsonDict, job_ids: list[str]) -> tuple
     }
 
 
+def _missing_successful_submit_receipt_fields(arguments: JsonDict) -> list[str]:
+    receipt = arguments.get("job_receipt") or {}
+    receipt_status = str(receipt.get("status") or "").strip().lower()
+    receipt_return_code = receipt.get("return_code", arguments.get("return_code"))
+    receipt_job_ids = [
+        str(value) for value in receipt.get("job_ids") or [] if value is not None
+    ]
+    if receipt.get("job_id") is not None:
+        receipt_job_ids.append(str(receipt["job_id"]))
+    receipt_job_ids.extend(
+        str(value) for value in arguments.get("job_ids") or [] if value is not None
+    )
+    if arguments.get("job_id") is not None:
+        receipt_job_ids.append(str(arguments["job_id"]))
+
+    missing = []
+    if arguments.get("dry_run") is not False:
+        missing.append("dry_run=false")
+    if type(receipt_return_code) is not int or receipt_return_code != 0:
+        missing.append("job_receipt.return_code=0")
+    if not receipt_job_ids:
+        missing.append("job_receipt.job_id_or_job_ids")
+    if receipt_status in {"", "failed", "error", "blocked", "denied", "cancelled"}:
+        missing.append("job_receipt.status=successful_submit")
+    return missing
+
+
 def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     engine = normalize_engine_name(arguments.get("engine"))
     fallback = arguments.get("execution_source") == "ssh_fallback"
@@ -178,19 +205,22 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     ):
         missing_evidence.append("outcome_summary_or_return_code")
     if arguments.get("execute") is True and missing_evidence:
+        extra = {
+            "blockers": ["record_required_evidence_missing"],
+            "missing_evidence": missing_evidence,
+            "record_side_effect_executed": False,
+            "remote_or_scheduler_side_effects_executed": False,
+            "record_is_claim_evidence": False,
+            "claim_release_performed": False,
+        }
+        if fallback:
+            extra["missing_fields"] = _missing_successful_submit_receipt_fields(target_args)
         return lifecycle_planned_response(
             engine=engine,
             action="record",
             target_tool=target_tool,
             status="BLOCK",
-            extra={
-                "blockers": ["record_required_evidence_missing"],
-                "missing_evidence": missing_evidence,
-                "record_side_effect_executed": False,
-                "remote_or_scheduler_side_effects_executed": False,
-                "record_is_claim_evidence": False,
-                "claim_release_performed": False,
-            },
+            extra=extra,
         )
     if arguments.get("execute") is not True:
         return lifecycle_planned_response(
@@ -224,29 +254,8 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
     task_binding = None
     if arguments.get("task_id"):
         try:
-            receipt = target_args.get("job_receipt") or {}
-            receipt_status = str(receipt.get("status") or "").strip().lower()
-            receipt_return_code = receipt.get("return_code", target_args.get("return_code"))
-            receipt_job_ids = [
-                str(value) for value in receipt.get("job_ids") or []
-                if value is not None
-            ]
-            if receipt.get("job_id") is not None:
-                receipt_job_ids.append(str(receipt["job_id"]))
-            receipt_job_ids.extend(
-                str(value) for value in target_args.get("job_ids") or []
-                if value is not None
-            )
-            if target_args.get("job_id") is not None:
-                receipt_job_ids.append(str(target_args["job_id"]))
-            successful_submit_receipt = (
-                fallback
-                and target_args.get("dry_run") is False
-                and type(receipt_return_code) is int
-                and receipt_return_code == 0
-                and bool(receipt_job_ids)
-                and receipt_status not in {"", "failed", "error", "blocked", "denied", "cancelled"}
-            )
+            missing_receipt_fields = _missing_successful_submit_receipt_fields(target_args)
+            successful_submit_receipt = fallback and not missing_receipt_fields
             if not successful_submit_receipt:
                 raise ValueError("ssh_fallback_successful_submit_receipt_required")
             task_record, task_binding = _ssh_fallback_task_binding(
@@ -269,6 +278,11 @@ def chem_compute_real_run_record(arguments: JsonDict) -> JsonDict:
                     "blockers": [str(error)],
                     "record_side_effect_executed": False,
                     "task_record_attached": False,
+                    **(
+                        {"missing_fields": missing_receipt_fields}
+                        if str(error) == "ssh_fallback_successful_submit_receipt_required"
+                        else {}
+                    ),
                 },
             )
     delegated = lifecycle_delegate_tool(

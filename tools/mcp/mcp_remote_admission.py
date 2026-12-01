@@ -396,10 +396,21 @@ def build_guarded_remote_probe_command(
 def remote_generic_probe_policy_denial(
     blocker: str = "dedicated_remote_tool_required",
 ) -> JsonDict:
+    next_step = {
+        "dedicated_remote_tool_required": (
+            "Use chem_compute_list_tools for the remote-cluster server, then call the matching "
+            "dedicated remote tool directly; do not retry this operation through chem_compute_call_tool."
+        ),
+        "remote_root_not_configured": (
+            "Pass the exact absolute remote_root already authorized for this project and target; "
+            "the MCP will not infer a cluster path."
+        ),
+    }.get(blocker, "Correct the reported remote path or policy input, then retry with the dedicated tool.")
     return {
         "status": "BLOCK",
         "failure_class": "remote_command_policy",
         "blockers": [blocker],
+        "next_step": next_step,
         "can_promote_to_success": False,
     }
 

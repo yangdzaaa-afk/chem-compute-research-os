@@ -15,7 +15,11 @@ from chem_mcp_shared import JsonDict
 from mcp_lifecycle_submit import chem_compute_real_run_submit as chem_compute_real_run_submit
 from mcp_operation_values import optional_string as optional_string
 from mcp_profiles import PROJECT_FACADE_CONTRACT_VERSION as PROJECT_FACADE_CONTRACT_VERSION
-from mcp_project_adapters import _project_facade_engine_call, _shared_project_application_result
+from mcp_project_adapters import (
+    _project_facade_engine_call,
+    _remote_vasp_bundle_using_legacy_potcar,
+    _shared_project_application_result,
+)
 from mcp_project_context import (
     _project_facade_compose_arguments as _project_facade_compose_arguments,
 )
@@ -76,6 +80,7 @@ def _project_facade_prepare_and_submit_gaussian(
 def chem_compute_project_submit(arguments: JsonDict) -> JsonDict:
     """Submit a project task without exposing internal ticket/binding fields."""
 
+    arguments = _remote_vasp_bundle_using_legacy_potcar(arguments)
     if shared := _shared_project_application_result("submit", arguments):
         return shared
 

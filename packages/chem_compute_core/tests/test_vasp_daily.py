@@ -347,6 +347,67 @@ mpirun -np "${SLURM_NTASKS}" vasp_std
     assert not module.daily_vasp_submit(arguments)["submission_performed"]
 
 
+def test_reviewed_slurm_script_accepts_equivalent_short_options_and_scoped_chdir(daily):
+    module, arguments, _, _ = daily
+    resources = {**arguments["resources"], "mem": "1024M"}
+    script = """#!/bin/bash
+#SBATCH -J daily-relax
+#SBATCH -p short
+#SBATCH -N 1
+#SBATCH -n 2
+#SBATCH -c 1
+#SBATCH -w node-a
+#SBATCH --mem=1024M
+#SBATCH -t 00:05:00
+#SBATCH -D /scratch/project/task-1
+#SBATCH -o slurm.%j.out
+#SBATCH -e slurm.%j.err
+#SBATCH --signal=B:USR1@180
+set -euo pipefail
+mpirun -np \"${SLURM_NTASKS}\" vasp_std
+"""
+
+    nodes = module.validate_reviewed_slurm_script(
+        script,
+        hashlib.sha256(script.encode()).hexdigest(),
+        resources,
+        "daily-relax",
+        "/scratch/project/task-1",
+    )
+
+    assert nodes == ["node-a"]
+    with pytest.raises(ValueError, match="resource_mismatch:chdir"):
+        module.validate_reviewed_slurm_script(
+            script,
+            hashlib.sha256(script.encode()).hexdigest(),
+            resources,
+            "daily-relax",
+            "/scratch/project/other-task",
+        )
+
+
+def test_reviewed_slurm_script_rejects_chdir_outside_the_task_root(daily):
+    module, arguments, _, _ = daily
+    script = """#!/bin/bash
+#SBATCH -J daily-relax
+#SBATCH -p short
+#SBATCH -N 1
+#SBATCH -n 2
+#SBATCH -w node-a
+#SBATCH -t 00:05:00
+#SBATCH -D /scratch/project/neighbor
+vasp_std
+"""
+    with pytest.raises(ValueError, match="reviewed_slurm_script_resource_mismatch:chdir"):
+        module.validate_reviewed_slurm_script(
+            script,
+            hashlib.sha256(script.encode()).hexdigest(),
+            arguments["resources"],
+            "daily-relax",
+            "/scratch/project/task-1",
+        )
+
+
 @pytest.mark.parametrize("hosts,nodes", [("node-a,node-a", 1), ("node-a,../x", 1), ("node-a", 2), ("", 1)])
 def test_reviewed_script_rejects_duplicate_invalid_or_insufficient_nodes(daily, hosts, nodes):
     module, arguments, _, _ = daily

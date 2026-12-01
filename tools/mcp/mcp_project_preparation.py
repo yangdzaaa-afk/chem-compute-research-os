@@ -25,6 +25,7 @@ from mcp_profiles import PROJECT_FACADE_CONTRACT_VERSION as PROJECT_FACADE_CONTR
 from mcp_project_adapters import (
     _project_facade_engine_call,
     _project_facade_gaussian_prepare,
+    _remote_vasp_bundle_using_legacy_potcar,
     _shared_project_application_result,
 )
 from mcp_project_context import (
@@ -223,6 +224,7 @@ def chem_compute_project_prepare(arguments: JsonDict) -> JsonDict:
 
 
 def _project_facade_prepare(arguments: JsonDict) -> JsonDict:
+    arguments = _remote_vasp_bundle_using_legacy_potcar(arguments)
     if shared := _shared_project_application_result("prepare", arguments):
         return shared
     project_root, task_id, workdir, error = _project_facade_project_and_task(arguments)

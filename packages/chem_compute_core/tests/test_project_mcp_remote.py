@@ -530,6 +530,7 @@ def test_remote_run_command_allows_bounded_readonly_probe_without_ticket_or_root
     )
     assert payload["status"] == "BLOCK"
     assert "remote_root_not_configured" in payload["blockers"]
+    assert "exact absolute remote_root" in payload["next_step"]
 
     for executable, args in [
         ("cat", ["/etc/passwd"]),
@@ -550,6 +551,7 @@ def test_remote_run_command_allows_bounded_readonly_probe_without_ticket_or_root
         assert payload["status"] == "BLOCK"
         assert payload["failure_class"] == "remote_command_policy"
         assert payload["blockers"] == ["dedicated_remote_tool_required"]
+        assert "matching dedicated remote tool directly" in payload["next_step"]
     payload = chem_mcp_server.remote_run_command(
         {"target": "-oProxyCommand=touch /tmp/chem-probe-injection", "executable": "hostname"}
     )

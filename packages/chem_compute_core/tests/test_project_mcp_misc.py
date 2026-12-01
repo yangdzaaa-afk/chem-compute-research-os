@@ -845,6 +845,7 @@ def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
     tmp_path, monkeypatch, direct_lease, scheduler_state, expected_stage, expected_action
 ):
     _, _, ticket, receipt = _build_vasp_lease_ticket(tmp_path, monkeypatch)
+    import mcp_lifecycle_record
     import project_tasks
     from project_tasks import latest_task, save_task_event
     from tools.mcp import chem_mcp_server as server
@@ -881,6 +882,7 @@ def test_project_record_attaches_verified_ssh_fallback_to_prepared_task(
         }
 
     monkeypatch.setattr(server, "run_remote_process", observe_job)
+    monkeypatch.setattr(mcp_lifecycle_record, "run_remote_process", observe_job)
     tools = server.build_tools("compute")
     args = {
         key: value for key, value in receipt.items() if key not in {"ticket_root", "evidence_root"}
@@ -1018,6 +1020,37 @@ def test_authorization_rejects_ssh_fallback_hash_scope_and_resource_mismatches(
     assert result["status"] == "denied", result
     assert blocker in result["blockers"]
     assert not Path(record["ticket_path"]).with_suffix(".execution.jsonl").exists()
+
+
+def test_real_run_record_reports_which_successful_submit_receipt_fields_are_missing(tmp_path):
+    from tools.mcp import chem_mcp_server
+
+    lease = tmp_path / "lease.yaml"
+    lease.write_text("fixture: lease\n", encoding="utf-8")
+    result = chem_mcp_server.chem_compute_real_run_record(
+        {
+            "engine": "vasp",
+            "project_root": str(tmp_path),
+            "task_id": "task-1",
+            "project_lease_path": str(lease),
+            "run_id": "ssh-fallback-1",
+            "command": "ssh cluster sbatch job.sbatch",
+            "command_sha256": "a" * 64,
+            "status": "submitted",
+            "execution_source": "ssh_fallback",
+            "target": "cluster",
+            "remote_workdir": "/scratch/project/task-1",
+            "resources": {"nodes": 1, "ntasks": 4, "walltime": "00:10:00"},
+            "dry_run": False,
+            "job_receipt": {"status": "submitted", "return_code": 0},
+            "execute": True,
+        }
+    )
+
+    assert result["status"] == "BLOCK"
+    assert result["blockers"] == ["record_required_evidence_missing"]
+    assert result["missing_fields"] == ["job_receipt.job_id_or_job_ids"]
+    assert result["record_side_effect_executed"] is False
 
 
 def test_authorization_rejects_ssh_fallback_command_and_receipt_drift(tmp_path, monkeypatch):

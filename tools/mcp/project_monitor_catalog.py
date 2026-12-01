@@ -24,7 +24,9 @@ def background_monitor_tools() -> list[ToolSpec]:
                 "Slurm plus VASP progress and markers; monitor_kind=slurm observes exact Slurm job IDs "
                 "for any engine without reading calculation files. Selected events queue a message to "
                 "the bound Codex thread after notification policy and debounce. Agent chooses notification_profile "
-                "without a user menu; auto records its effective choice. update preserves ID, deadline and bindings. "
+                "without a user menu; auto records its effective choice. For action=start, always pass "
+                "the exact project_root, target, job_ids, and (for VASP mode) remote_root plus workdirs "
+                "under that root; monitor_id is returned for later actions. update preserves ID, deadline and bindings. "
                 "Chinese wake messages put readable progress and next steps first and tool references below. status "
                 "returns latest_snapshot_ref for direct action=snapshot use; event snapshot_refs are SHA-256 verified. "
                 "Sampling is silent; the worker never submits, cancels, restarts, "
@@ -43,7 +45,7 @@ def background_monitor_tools() -> list[ToolSpec]:
                     },
                     "evidence_root": {"type": "string"},
                     "monitor_kind": {"type": "string", "enum": ["vasp", "slurm"], "default": "vasp"},
-                    "project_root": {"type": "string"},
+                    "project_root": {"type": "string", "description": "Required for action=start. Exact local project root used to bind task/monitor identity; pass it rather than relying on process defaults."},
                     "codex_thread_id": {
                         "type": "string",
                         "description": "Codex thread identifier for event delivery. SDK calls bind this to host-provided request metadata. Slurm mode requires an explicit request binding or caller argument and never infers a chat from shared process environment; only legacy direct VASP calls may use the validated CODEX_THREAD_ID compatibility source.",

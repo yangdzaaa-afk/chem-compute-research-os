@@ -556,6 +556,79 @@ def test_project_structure_screen_top_k_overflow_returns_structured_blocker(monk
     assert result["local_backend_executed"] is False
 
 
+def test_incomplete_remote_native_vasp_bundle_selects_existing_daily_potcar_route(tmp_path):
+    _vasp_module()
+    import project_host
+    from mcp_project_adapters import _remote_vasp_bundle_using_legacy_potcar
+
+    project = tmp_path / "project"
+    bundle = project / "03_计算" / "legacy-task"
+    bundle.mkdir(parents=True)
+    for name in ("POSCAR", "INCAR", "KPOINTS"):
+        (bundle / name).write_text("fixture\n")
+    arguments = {
+        "project_root": str(project),
+        "task_id": "vasp-legacy-1",
+        "engine": "vasp",
+        "backend": "remote",
+        "target": "test-cluster",
+        "remote_root": "/scratch/project",
+        "remote_workdir": "/scratch/project/tasks/vasp-legacy-1",
+        "source_directory": "03_计算/legacy-task",
+    }
+
+    routed = _remote_vasp_bundle_using_legacy_potcar(arguments)
+
+    assert routed["local_bundle_dir"] == "03_计算/legacy-task"
+    assert "source_directory" not in routed
+    native_arguments = {
+        **arguments,
+        "_project_preparation_plan": {"engine_adapter_version": "chem.compute.vasp.native.v1"},
+    }
+    assert _remote_vasp_bundle_using_legacy_potcar(native_arguments) == native_arguments
+    assert project_host.native_application_result(
+        "prepare", {**arguments, "_project_preparation_plan": {"engine_adapter_version": "daily.vasp.v1"}},
+        executor=lambda **_: pytest.fail("saved legacy task must remain on its prepared adapter"),
+        transfer=lambda **_: pytest.fail("saved legacy task must remain on its prepared adapter"),
+    ) is None
+
+
+def test_remote_vasp_potcar_fallback_keeps_complete_and_out_of_layout_bundles_unchanged(tmp_path):
+    _vasp_module()
+    from mcp_project_adapters import _remote_vasp_bundle_using_legacy_potcar
+
+    project = tmp_path / "project"
+    complete = project / "03_计算" / "complete-task"
+    complete.mkdir(parents=True)
+    for name in ("POSCAR", "INCAR", "KPOINTS", "POTCAR"):
+        (complete / name).write_text("fixture\n")
+    outside_layout = project / "01_原始" / "incomplete-task"
+    outside_layout.mkdir(parents=True)
+    for name in ("POSCAR", "INCAR", "KPOINTS"):
+        (outside_layout / name).write_text("fixture\n")
+    linked_potential = project / "03_计算" / "linked-potential-task"
+    linked_potential.mkdir(parents=True)
+    for name in ("POSCAR", "INCAR", "KPOINTS"):
+        (linked_potential / name).write_text("fixture\n")
+    (linked_potential / "POTCAR").symlink_to(complete / "POTCAR")
+
+    common = {
+        "project_root": str(project),
+        "engine": "vasp",
+        "backend": "remote",
+        "target": "test-cluster",
+        "remote_root": "/scratch/project",
+        "remote_workdir": "/scratch/project/tasks/test",
+    }
+    complete_arguments = {**common, "source_directory": "03_计算/complete-task"}
+    outside_arguments = {**common, "source_directory": "01_原始/incomplete-task"}
+    symlink_arguments = {**common, "source_directory": "03_计算/linked-potential-task"}
+
+    assert _remote_vasp_bundle_using_legacy_potcar(complete_arguments) == complete_arguments
+    assert _remote_vasp_bundle_using_legacy_potcar(outside_arguments) == outside_arguments
+    assert _remote_vasp_bundle_using_legacy_potcar(symlink_arguments) == symlink_arguments
+
+
 def test_project_structure_screen_wrapper_strips_router_metadata(monkeypatch) -> None:
     _vasp_module()
     import chem_mcp_server

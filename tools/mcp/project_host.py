@@ -27,8 +27,14 @@ def native_application_result(action: str, arguments: JsonDict, *, executor, tra
     including when a later call originates from Codex instead of the browser.
     """
     plan = arguments.get("_project_preparation_plan") or {}
-    native = bool(arguments.get("source_directory") or arguments.get("input_path") or
-                  str(plan.get("engine_adapter_version") or "").startswith("chem.compute."))
+    adapter_version = str(plan.get("engine_adapter_version") or "")
+    native_plan = adapter_version.startswith("chem.compute.")
+    # Once a task has a saved plan, keep using the adapter that prepared it.
+    # A repeated source_directory/input_path from the caller must not silently
+    # switch an older daily task to the native workbench on submit/collect.
+    native = native_plan or (
+        not plan and bool(arguments.get("source_directory") or arguments.get("input_path"))
+    )
     if not native:
         return None
     mode = active_execution_mode() or normalize_execution_mode(arguments.get("execution_mode"))
