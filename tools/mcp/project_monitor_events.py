@@ -463,11 +463,35 @@ def _stall_events(state, snapshot, snapshot_sha256, observed_at, ended_workdirs,
     )
 
     histories = state.setdefault("trend_history", {})
+    # A progress directory can exist before Slurm allocates the job.  Missing
+    # output during PENDING/DEPENDENCY is expected queue behavior, so the
+    # generic stall window is valid only after scheduler identity confirms an
+    # active RUNNING allocation.  Keep this separate from the scientific
+    # progress classifier, which handles the first SCF phase.
+    scheduler_by_workdir = {}
+    jobs = snapshot.get("jobs") if isinstance(snapshot.get("jobs"), dict) else {}
+    records = [
+        *(jobs.get("lookup_by_job") or {}).values(),
+        *((snapshot.get("queue") or {}).get("jobs") or []),
+    ]
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        record_workdir = str(record.get("WorkDir") or record.get("workdir") or "")
+        scheduler_state = _state_name(record)
+        if record_workdir and scheduler_state:
+            scheduler_by_workdir[record_workdir] = scheduler_state
     for progress in snapshot.get("progress") or []:
         if not isinstance(progress, dict):
             continue
         workdir = str(progress.get("workdir") or "")
         if not workdir:
+            continue
+        scheduler_state = scheduler_by_workdir.get(workdir)
+        if scheduler_state != "RUNNING":
+            # Clear samples accumulated before allocation (or after terminal
+            # state) so a later RUNNING allocation starts with a fresh window.
+            histories.pop(workdir, None)
             continue
         progress_error = progress.get("error") if isinstance(progress.get("error"), dict) else {}
         if progress_error.get("failure_class") == "progress_scope_ambiguous":

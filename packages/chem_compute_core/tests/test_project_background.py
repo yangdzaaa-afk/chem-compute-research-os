@@ -112,7 +112,11 @@ def snapshot(*, job_state="RUNNING", fatal_markers=None, observed_at=None, statu
         "queue": {"jobs": [], "query": {"raw_match_count": 0, "parsed_job_count": 0}},
         "jobs": {
             "lookup_by_job": {
-                "41544": {"JobId": "41544", "JobState": job_state}
+                "41544": {
+                    "JobId": "41544",
+                    "JobState": job_state,
+                    "WorkDir": "/home/gengzi/yzw/zzh/relax",
+                }
             },
             "errors_by_job": {},
             "accounting_by_job": {},

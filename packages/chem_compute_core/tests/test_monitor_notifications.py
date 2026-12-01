@@ -149,6 +149,28 @@ def test_three_configured_stalled_observations_wake_once(tmp_path, queue_calls):
     assert state["wake_count"] == 2
 
 
+def test_pending_output_does_not_count_as_stall_then_running_stall_wakes(
+    tmp_path, queue_calls
+):
+    state = quiet_state(stalled_min_consecutive=3)
+    for _ in range(5):
+        background.monitor_tick(
+            tmp_path, state, lambda _args: background_fixtures.snapshot(job_state="PENDING")
+        )
+    assert queue_calls == []
+    assert state.get("trend_history") == {}
+
+    for _ in range(2):
+        background.monitor_tick(tmp_path, state, lambda _args: background_fixtures.snapshot())
+    assert queue_calls == []
+    background.monitor_tick(tmp_path, state, lambda _args: background_fixtures.snapshot())
+    assert len(queue_calls) == 1
+    assert any(
+        event["event_type"] == "stalled"
+        for event in background._load_events(tmp_path)
+    )
+
+
 def test_threshold_notification_snapshot_is_the_confirming_observation(
     monitor_context, queue_calls
 ):
