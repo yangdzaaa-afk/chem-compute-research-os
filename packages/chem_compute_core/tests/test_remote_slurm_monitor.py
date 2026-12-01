@@ -235,6 +235,30 @@ def test_nonzero_source_exit_is_not_used_as_scheduler_evidence(
     assert all(source["status"] == "failed" for source in result["sources"])
 
 
+@pytest.mark.parametrize(("stderr", "account_id", "expected"), [
+    ("slurm_load_jobs error: Invalid job id specified", "123", "completed"),
+    ("Permission denied", "123", "partial"),
+    ("slurm_load_jobs error: Invalid job id specified", "124", "partial"),
+])
+def test_evicted_controller_job_uses_only_exact_successful_accounting(
+    monkeypatch, stderr, account_id, expected,
+):
+    controller = source("", status="failed", exit_code=1)
+    controller[1]["stderr"] = stderr
+    result = job_result(
+        monkeypatch, "123", controller=controller,
+        accounting=source(SACCT_HEADER + "\n" + sacct_row(account_id, "COMPLETED")),
+    )
+    assert result["status"] == expected
+    raw_source = result["sources"][0]
+    assert raw_source["status"] == "failed"
+    assert bool(raw_source.get("resolved_by")) is (expected == "completed")
+    if expected == "completed":
+        assert raw_source["resolved_by"] == "sacct:123"
+        assert result["jobs"]["lookup_by_job"]["123"]["JobState"] == "COMPLETED"
+        assert result["jobs"]["errors_by_job"] == {}
+
+
 def test_accounting_only_special_terminal_state_remains_unknown(
     monkeypatch: pytest.MonkeyPatch,
 ):

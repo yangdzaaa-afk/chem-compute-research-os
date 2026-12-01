@@ -293,7 +293,7 @@ def _source_record(
 
 
 def _snapshot_status(sources: list[JsonDict]) -> str:
-    successful = sum(source.get("status") == "observed" for source in sources)
+    successful = sum(source.get("status") == "observed" or bool(source.get("resolved_by")) for source in sources)
     if successful == len(sources):
         return "completed"
     return "partial" if successful else "failed"
@@ -473,6 +473,14 @@ def remote_slurm_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         )
         lookup[job_id] = selected
         accounting_by_job[job_id] = accounting
+        if (
+            not failure and selected is not None and selected is accounting and sacct_ok
+            and not scontrol_ok
+            and re.search(r"\bInvalid job id specified\b", str(scontrol_execution.get("stderr") or ""), re.I)
+        ):
+            # Keep the failed command receipt, while treating the exact sacct
+            # allocation as the successful fallback for an evicted job.
+            sources[-2]["resolved_by"] = f"sacct:{job_id}"
         if failure:
             if failure == "scheduler_job_not_found":
                 failed_source = next(

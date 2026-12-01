@@ -41,6 +41,7 @@ def _source_fingerprint() -> str:
         root / "servers" / "remote_slurm_monitor.py",
         root / "servers" / "remote_cluster.py",
         repo / "packages/chem_compute_core/src/chem_compute_core/monitor_trend.py",
+        repo / "packages/chem_compute_ops/src/chem_compute_ops/remote_slurm_monitor.py",
         repo / "packages/chem_compute_vasp/src/chem_compute_vasp/scientific_monitor.py",
         repo / "packages/chem_compute_vasp/src/chem_compute_vasp/custodian_vasp_signatures.py",
         repo / "packages/chem_compute_vasp/src/chem_compute_vasp/walltime_monitor.py",
