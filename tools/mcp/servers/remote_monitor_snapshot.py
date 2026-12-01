@@ -704,7 +704,25 @@ def _project_monitor_snapshot(*, cluster, target, observed_at, frames, execution
         source_id = str(frame["source_id"])
         if source_id not in source_frames or frame["status"] == "observed":
             source_frames[source_id] = frame
-    sources = tuple(_source_observation(frame) for frame in source_frames.values())
+    sources_list = []
+    for frame in source_frames.values():
+        source = _source_observation(frame)
+        job_id = source.source_id.removeprefix("scontrol:")
+        # Slurm routinely evicts finished jobs from scontrol. A unique exact
+        # allocation from sacct satisfies this lookup while retaining the raw
+        # missing-source receipt; genuine command failures remain partial.
+        if (
+            source.source_id.startswith("scontrol:")
+            and source.status == MonitorSourceStatus.MISSING
+            and job_id not in jobs.errors_by_job
+            and (jobs.lookup_by_job.get(job_id) or {}).get("detail_source") == "sacct"
+        ):
+            source = source.model_copy(update={
+                "required": False,
+                "limitations": (*source.limitations, "resolved_by_exact_sacct"),
+            })
+        sources_list.append(source)
+    sources = tuple(sources_list)
     all_logs = tuple([*logs, *(log for image in images for log in image.logs)])
     warnings, fatals = _classify_markers(all_logs, progress)
     warnings = (

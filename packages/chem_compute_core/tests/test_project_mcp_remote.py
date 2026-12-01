@@ -2912,6 +2912,23 @@ def test_remote_vasp_monitor_snapshot_keeps_partial_sources_and_sacct_fallback()
     assert payload["progress"][0]["workdir"] == workdir
 
 
+def test_remote_vasp_monitor_snapshot_accepts_exact_accounting_after_scontrol_eviction() -> None:
+    sys.path.insert(0, str(ROOT / "tools" / "mcp"))
+    remote_cluster = importlib.import_module("servers.remote_cluster")
+    workdir = "/home/gengzi/yzw/vasp/projects/neb-run"
+    payload = remote_cluster.remote_vasp_monitor_snapshot({
+        "target": "default", "job_ids": ["41544"], "workdirs": [workdir],
+        "fixture_stdout": monitor_snapshot_fixture(workdir=workdir, scontrol_status="missing"),
+    })
+    assert payload["jobs"]["lookup_by_job"]["41544"]["detail_source"] == "sacct"
+    assert payload["jobs"]["errors_by_job"] == {}
+    source = next(item for item in payload["sources"] if item["source_id"] == "scontrol:41544")
+    assert source["status"] == "missing"
+    assert source["required"] is False
+    assert "resolved_by_exact_sacct" in source["limitations"]
+    assert payload["status"] == "completed"
+
+
 def test_remote_vasp_monitor_snapshot_reports_optional_missing_log_without_degrading() -> None:
     sys.path.insert(0, str(ROOT / "tools" / "mcp"))
     remote_cluster = importlib.import_module("servers.remote_cluster")
