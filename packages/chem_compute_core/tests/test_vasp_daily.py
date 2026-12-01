@@ -110,6 +110,98 @@ def test_daily_vasp_preview_needs_no_decision_or_signature_services(daily) -> No
     assert not result["publication_ready"]
 
 
+@pytest.mark.parametrize("condition", ["valid", "active_job", "input_drift", "bad_geometry", "backup_conflict"])
+def test_adsorption_submit_centers_rechecks_and_runs_only_the_centered_inputs(
+    daily, monkeypatch, tmp_path, condition,
+):
+    from servers.vasp_submit_input_gates import build_vasp_submit_structure_preflight_gate
+
+    module, arguments, workdir, snapshot = daily
+    poscar = """periodic adsorption
+1.0
+10 0 0
+0 10 0
+0 0 20
+Pt O
+2 2
+Selective dynamics
+Direct
+0.1 0.1 0.3 F F F
+0.3 0.1 0.4 F F F
+0.98 0.5 0.6 T T T
+0.02 0.52 0.6 T T T
+"""
+    incar = "ENCUT=400\nEDIFF=1E-5\nEDIFFG=-0.03\nIBRION=2\nNSW=10\nISIF=2\nDIPOL=.5 .5 .5 # origin\n"
+    for name, content in {
+        "POSCAR": poscar, "INCAR": incar,
+        "POTCAR": "TITEL = PAW_PBE Pt 06Sep2000\nEnd of Dataset\nTITEL = PAW_PBE O 08Apr2002\nEnd of Dataset\n",
+    }.items():
+        (workdir / name).write_text(content)
+        _update_snapshot_identity(snapshot, workdir, name)
+    monkeypatch.setattr(module.vasp, "build_vasp_submit_structure_preflight_gate", build_vasp_submit_structure_preflight_gate)
+    arguments = {
+        **arguments, "task_family": "adsorption", "adsorbate_indices": [2, 3],
+        "slab_indices": [0, 1], "fixed_layer_indices": [0, 1],
+        "adsorbate_bond_pairs": [[2, 3]], "require_selective_dynamics": True,
+        "min_adsorbate_height": 1.0, "min_adsorbate_slab_distance": 20.0 if condition == "bad_geometry" else 1.0,
+        "min_lateral_image_distance": 6.0, "min_vacuum_thickness": 12.0,
+        "expected_input_identity": _prepared_input_identity(workdir),
+    }
+    preview = module.daily_vasp_submit(arguments)
+    assert (workdir / "POSCAR").read_text() == poscar
+    if condition == "bad_geometry":
+        assert "structure_preflight_failed" in preview["blockers"]
+        assert not preview["can_submit"]
+        return
+    assert preview["can_submit"], preview
+    assert preview["adsorption_centering"]["rechecked"] is True
+    assert preview["adsorption_centering"]["published"] is False
+    if condition == "backup_conflict":
+        backup = "INCAR.before-centering." + hashlib.sha256(incar.encode()).hexdigest()
+        (workdir / backup).write_text("existing user file\n")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    active_row = f"printf '%s\\n' {shlex.quote(arguments['logical_task_id'] + '|' + str(workdir))}\n" if condition == "active_job" else ""
+    _write_squeue_fixture(bindir, active_row)
+    sbatch = bindir / "sbatch"
+    sbatch.write_text("#!/bin/sh\ncat > received.sbatch\nprintf '12345;test-cluster\\n'\n")
+    sbatch.chmod(0o755)
+
+    def execute(**request):
+        if condition == "input_drift":
+            (workdir / "POSCAR").write_text(poscar + "\n")
+        completed = subprocess.run(
+            ["bash", "-c", shlex.split(request["remote_command"])[2]],
+            capture_output=True, text=True,
+            env={**os.environ, "PATH": str(bindir) + ":" + os.environ["PATH"]},
+        )
+        return {"status": "completed" if completed.returncode == 0 else "failed",
+                "exit_code": completed.returncode, "stdout": completed.stdout, "stderr": completed.stderr}
+
+    monkeypatch.setattr(module, "run_remote_process", execute)
+    result = module.daily_vasp_submit({**arguments, "dry_run": False}, expected_plan=preview)
+    if condition != "valid":
+        assert not result["submission_performed"], result
+        if condition != "backup_conflict":
+            assert not list(workdir.glob("POSCAR.before-centering.*"))
+        else:
+            assert (workdir / backup).read_text() == "existing user file\n"
+            assert (workdir / "INCAR").read_text() == incar
+        assert not (workdir / "received.sbatch").exists()
+        assert (workdir / "POSCAR").read_text().strip() == poscar.strip()
+        return
+    assert result["job_id"] == "12345", result
+    normalization = result["adsorption_centering"]
+    assert normalization["published"] is True
+    for name, original in (("POSCAR", poscar), ("INCAR", incar)):
+        change = normalization["files"][name]
+        assert (workdir / change["backup_path"]).read_text() == original
+        assert (workdir / name).read_text() == change["content"]
+        assert result["input_identity"][name]["sha256"] == change["sha256"]
+        assert change["sha256"] in (workdir / "received.sbatch").read_text()
+        assert result["source_input_identity"][name]["sha256"] == hashlib.sha256(original.encode()).hexdigest()
+
+
 @pytest.mark.parametrize("dry_run", [True, False])
 def test_daily_vasp_reuses_one_scheduler_snapshot_for_conflict_and_resources(daily, monkeypatch, dry_run):
     module, arguments, _, _ = daily

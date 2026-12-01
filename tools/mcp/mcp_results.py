@@ -157,6 +157,16 @@ def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
             for key in ("profile", "generation_argv", "script_filename", "sbatch_options", "generated_files")
             if key in submission["jobsub"]
         }
+    if submission.get("adsorption_centering"):
+        normalization = submission["adsorption_centering"]
+        receipt["adsorption_centering"] = {
+            key: value for key, value in normalization.items()
+            if key not in {"files", "original_periodic_representation"}
+        }
+        receipt["adsorption_centering"]["files"] = {
+            name: {key: value for key, value in change.items() if key != "content"}
+            for name, change in normalization["files"].items()
+        }
     return receipt
 
 

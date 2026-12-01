@@ -242,6 +242,7 @@ def build_vasp_submit_structure_preflight_gate(
         "problems": preflight.get("problems", []),
         "warnings": preflight.get("warnings", []),
         "preflight": preflight,
+        **({"adsorption_centering": preflight["adsorption_centering"]} if preflight.get("adsorption_centering") else {}),
         "evidence_ceiling": "developer_tool_structure_preflight_only",
         "qualification_boundary": (
             "VASP safe-submit requires a task-family structure preflight for "

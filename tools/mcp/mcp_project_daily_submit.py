@@ -256,4 +256,13 @@ def _project_facade_prepare_and_submit_vasp(arguments: JsonDict, *, project_root
         workdir=workdir,
         backend=backend,
     )
+    actual = (submitted.get("details") or {}).get("submission") or {}
+    if (actual.get("adsorption_centering") or {}).get("published"):
+        evidence["source_input_identity"] = evidence.get("input_identity")
+        evidence["input_identity"] = actual["input_identity"]
+        evidence["adsorption_centering"] = actual["adsorption_centering"]
+        if evidence.get("model_identity"):
+            from chem_compute_vasp.model_identity import bind_model_identity
+
+            evidence["model_identity"] = bind_model_identity(arguments.get("scientific_spec"), actual["input_identity"])
     return {**submitted, **evidence, "preparation_plan": plan}

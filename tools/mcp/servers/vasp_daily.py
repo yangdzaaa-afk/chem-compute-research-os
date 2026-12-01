@@ -999,6 +999,10 @@ def _validate_staged_inputs(request, result, arguments, expected_plan):
         checked, family=family, family_workdir=snapshot
     )
     result["structure_preflight"] = geometry
+    if geometry.get("adsorption_centering"):
+        result["adsorption_centering"] = geometry["adsorption_centering"]
+        if restart_identity:
+            blockers.append("checkpoint_restart_requires_original_coordinate_frame")
     if geometry.get("problems") or (
         geometry.get("required_for_task_family") and geometry.get("status") != "PASS"
     ):
@@ -1093,6 +1097,37 @@ def _execute_daily_submission(request, result, arguments, script, hashes, protec
             result.update({"status": "blocked", "can_submit": False})
             return result
     try:
+        submit_hashes = dict(hashes)
+        pre_submit_guard = _active_queue_guard(workdir, logical_id)
+        centering = result.get("adsorption_centering")
+        if centering:
+            from chem_compute_core.file_output import write_new_bytes
+            from daily_execution import daily_input_guard
+
+            from servers.vasp_adsorption_centering import centering_submit_guard
+
+            if any(hashes.get(name) != change["source_sha256"] for name, change in centering["files"].items()):
+                raise ValueError("adsorption_centering_source_identity_changed")
+            pre_submit_guard = (
+                *pre_submit_guard,
+                *daily_input_guard(root, workdir, hashes, protected),
+                *centering_submit_guard(centering),
+            )
+            submit_hashes.update({name: change["sha256"] for name, change in centering["files"].items()})
+            centered_identity = dict(result["input_identity"])
+            for name, change in centering["files"].items():
+                source_path = Path(centered_identity[name]["snapshot_path"])
+                centered_path = source_path.with_name(name + ".centered." + change["sha256"])
+                data = change["content"].encode()
+                if not centered_path.exists():
+                    write_new_bytes(centered_path, data)
+                if centered_path.read_bytes() != data:
+                    raise ValueError("adsorption_centering_snapshot_identity_changed")
+                centered_identity[name] = {
+                    "sha256": change["sha256"], "bytes": change["bytes"],
+                    "snapshot_path": str(centered_path),
+                    **({"text": change["content"]} if name == "INCAR" else {}),
+                }
         jobsub_plan = result.get("jobsub")
         file_submission = {}
         if jobsub_plan:
@@ -1107,7 +1142,7 @@ def _execute_daily_submission(request, result, arguments, script, hashes, protec
             workdir=workdir,
             remote_root=root,
             script=script,
-            input_hashes=hashes,
+            input_hashes=submit_hashes,
             protected_outputs=protected,
             **({"protected_symlink_paths": tuple(neb["image_ids"])} if neb is not None else {}),
             timeout_seconds=int(arguments.get("timeout_seconds") or 120),
@@ -1117,7 +1152,7 @@ def _execute_daily_submission(request, result, arguments, script, hashes, protec
             ),
             requested_nodes=resources["nodes"],
             scheduler_dependency=dependency,
-            pre_submit_guard=_active_queue_guard(workdir, logical_id),
+            pre_submit_guard=pre_submit_guard,
             **({"reviewed_script_sha256": reviewed_sha256} if reviewed_sha256 else {}),
             **file_submission,
         )
@@ -1133,6 +1168,11 @@ def _execute_daily_submission(request, result, arguments, script, hashes, protec
             )
         raise
     result.update(submission)
+    if centering and submission.get("submission_performed"):
+        result["source_input_identity"] = dict(result["input_identity"])
+        result["input_identity"] = centered_identity
+        result["input_sha256"] = _json_digest(submit_hashes)
+        centering["published"] = True
     if result.get("jobsub"):
         artifacts = re.findall(
             r"^CHEM_COMPUTE_JOBSUB_ARTIFACT ([a-f0-9]{64})  ([^\n]+)$",

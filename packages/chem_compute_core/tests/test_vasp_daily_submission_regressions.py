@@ -46,6 +46,28 @@ def bundle_at(project):
     return bundle
 
 
+def test_inline_submit_records_centered_identity_and_retains_prepared_source(case):
+    _, args, project, _ = case
+    from mcp_project_daily_submit import _project_facade_prepare_and_submit_vasp
+
+    original = {name: {"sha256": "a" * 64, "bytes": 10} for name in ("INCAR", "POSCAR", "KPOINTS", "POTCAR")}
+    centered = {**original, "POSCAR": {"sha256": "b" * 64, "bytes": 20}}
+    normalization = {"published": True, "rechecked": True}
+    prepared = {
+        "status": "planned", "input_identity": original, "preparation_plan": {"input_sha256": "old"},
+        "prepare_stages": {"readback_verified": True, "input_identity": original},
+    }
+    actual = {"input_identity": centered, "adsorption_centering": normalization}
+    result = _project_facade_prepare_and_submit_vasp(
+        {**args, "execute": True}, project_root=project, task_id=args["task_id"],
+        workdir=project, backend="remote", prepare=lambda _: prepared,
+        submit=lambda *a, **k: {"status": "submitted", "details": {"submission": actual}},
+    )
+    assert result["input_identity"] == centered
+    assert result["source_input_identity"] == original
+    assert result["adsorption_centering"] == normalization
+
+
 def test_prepare_passes_explicit_root_through_materialization(case, monkeypatch):
     server, args, project, _ = case
     bundle = project / "03_计算" / "daily_regression_01"

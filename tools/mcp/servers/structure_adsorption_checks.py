@@ -193,7 +193,7 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         potcar_summary = parse_potcar_symbols(potcar_path)
         if potcar_summary["symbols"] != structure["symbols"]:
             problems.append("potcar_symbol_order_mismatch")
-    return {
+    result = {
         "status": "invalid" if problems else "review" if review_reasons else "ok",
         "structure_path": str(structure_path),
         "source_poscar_sha256": structure["source_poscar_sha256"],
@@ -217,6 +217,14 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         "warnings": warnings,
         "review_reasons": list(dict.fromkeys(review_reasons)),
     }
+    if (
+        not problems and arguments.get("_adsorption_centering") is not False
+        and "adsorbate_xy_coordinates_cross_periodic_boundary" in review_reasons
+    ):
+        from servers.vasp_adsorption_centering import centered_adsorption_preflight
+
+        return centered_adsorption_preflight(arguments, result)
+    return result
 
 
 def structure_adsorption_batch_preflight(arguments: JsonDict) -> JsonDict:

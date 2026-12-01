@@ -2693,7 +2693,7 @@ def test_adsorption_preflight_reviews_periodic_split_and_previews_whole_system_t
     }
 
     source_result = structure.structure_adsorption_preflight(
-        {"structure_path": str(source), **arguments}
+        {"structure_path": str(source), **arguments, "_adsorption_centering": False}
     )
     corrected_result = structure.structure_adsorption_preflight(
         {"structure_path": str(corrected), **arguments}
@@ -2705,6 +2705,12 @@ def test_adsorption_preflight_reviews_periodic_split_and_previews_whole_system_t
         is True
     )
     assert source_result["periodic_representation"]["writes_structure"] is False
+    normalized = structure.structure_adsorption_preflight({"structure_path": str(source), **arguments})
+    assert normalized["status"] == "ok", normalized
+    assert normalized["adsorption_centering"]["rechecked"] is True
+    assert normalized["adsorption_centering"]["published"] is False
+    assert normalized["periodic_representation"]["status"] == "ok"
+    assert normalized["adsorption_centering"]["files"]["POSCAR"]["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
     source_review = source_result["periodic_representation"]["transform_review"]
     corrected_review = corrected_result["periodic_representation"]["transform_review"]
     assert source_review["source_poscar_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
