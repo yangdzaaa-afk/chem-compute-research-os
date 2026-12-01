@@ -242,7 +242,7 @@ EVENT_TEXT = {
     "checkpoint_updated": "已生成新的续算检查点",
     "monitor_blocked": "监控被阻断，需要检查监控条件",
     "monitor_completed": "本轮监控期限已到，计算是否结束仍以最后一次采样为准",
-    "monitor_observation_failed": "连续多次未能读取计算状态",
+    "monitor_observation_failed": "部分监控数据连续读取失败",
     "parse_empty": "本次状态输出暂时无法解析",
     "permission_denied": "监控读取被拒绝，需要检查访问权限",
     "progress_scope_ambiguous": "计算目录对应关系不明确，需要核对监控范围",
@@ -272,19 +272,28 @@ def readable_wakeup(state: JsonDict, events: list[JsonDict]) -> str:
     job_ids = settings.get("job_ids") or []
     summary = state.get("last_summary") or {}
     states = summary.get("job_states") or {}
-    readable_states = list(dict.fromkeys(STATE_TEXT.get(str(v), str(v)) for v in states.values() if v))
     terminal = [e for e in events if e["event_type"] == "terminal"]
     convergence = state.get("scientific_convergence") or {}
-    confirmed = bool(convergence) and all(r.get("status") == "converged" for r in convergence.values())
-    science = "本阶段收敛已确认" if confirmed else "科学收敛尚未确认"
+    readable_states = []
+    for job_id in job_ids:
+        scheduler = STATE_TEXT.get(str(states.get(job_id)), str(states.get(job_id) or "暂时未知"))
+        science = "本阶段收敛已确认" if (convergence.get(job_id) or {}).get("status") == "converged" else "科学收敛尚未确认"
+        readable_states.append(f"{job_id}：{scheduler}（{science}）")
     reasons = []
     for event in events:
         kind = event["event_type"]
         details = event.get("details") or {}
         if kind == "terminal":
-            reason = STATE_TEXT.get(str(details.get("scheduler_state")), "计算已终止")
+            reason = str(details.get("job_id") or "作业") + "：" + STATE_TEXT.get(str(details.get("scheduler_state")), "计算已终止")
             if details.get("scientific_converged") is not True:
                 reason += "，科学收敛尚未确认，需检查输出"
+        elif kind == "monitor_observation_failed" and details.get("source_failures") and all(
+            str(item.get("source_id") or "").startswith("convergence:")
+            for item in details["source_failures"]
+        ):
+            reason = "收敛证据连续读取失败"
+            if job_ids and all(states.get(job_id) for job_id in job_ids):
+                reason += "，调度状态仍可读取"
         else:
             reason = EVENT_TEXT.get(kind, "监控发现需要检查的变化")
         if reason not in reasons:
@@ -295,10 +304,10 @@ def readable_wakeup(state: JsonDict, events: list[JsonDict]) -> str:
         if urgent else "Agent 将核验终态输出并按原计划收集、解析结果。"
         if terminal else "Agent 将按原计划继续；当前无需用户操作。"
     )
-    timestamp = state.get("last_valid_sampled_at") or "暂无有效采样"
+    timestamp = state.get("last_status_sampled_at") or state.get("last_valid_sampled_at") or "暂无有效采样"
     result = (
         f"{name}：{'；'.join(reasons[:4])}。\n"
-        f"当前状态：{'、'.join(readable_states) or '暂时未知'}；{science}。\n"
+        f"当前状态：{'；'.join(readable_states) or '暂时未知'}。\n"
         f"最后有效采样：{timestamp}。\n下一步：{action}\n\n"
         "Agent 技术引用（用于后续处理）：\n"
         f"monitor_id={state['monitor_id']}; job_ids={','.join(map(str, job_ids[:10]))}"

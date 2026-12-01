@@ -93,6 +93,39 @@ def test_terminal_message_explains_unknown_convergence_in_chinese(tmp_path, queu
     assert "请调用后台监视工具" not in message
 
 
+def test_partial_convergence_failure_keeps_readable_per_job_status(tmp_path, queue_calls):
+    state = quiet_state()
+    state["settings"]["job_ids"].append("41545")
+    observed = snapshot()
+    observed["status"] = "partial"
+    observed["jobs"]["lookup_by_job"]["41545"] = {"JobId": "41545", "JobState": "COMPLETED"}
+    observed["sources"] = [{
+        "source_id": "convergence:" + state["settings"]["workdirs"][0],
+        "status": "failed", "required": False,
+        "error": {"failure_class": "convergence_evidence_unavailable"},
+    }]
+    for _ in range(3):
+        background.monitor_tick(tmp_path, state, lambda _args: observed)
+    messages = "\n".join(command[5] for command in queue_calls)
+    assert "41544：正在运行" in messages  # noqa: RUF001 - Chinese notification punctuation
+    assert "41545：计算已结束" in messages  # noqa: RUF001
+    assert "收敛证据" in messages
+    assert "调度状态仍可读取" in messages
+    assert "暂无有效采样" not in messages
+    assert state["last_status_sampled_at"]
+
+
+def test_unreadable_scheduler_does_not_refresh_last_valid_status_sample(tmp_path, queue_calls):
+    state = quiet_state()
+    background.monitor_tick(tmp_path, state, lambda _args: snapshot())
+    timestamp = state["last_status_sampled_at"]
+    observed = snapshot()
+    observed.update(status="failed", observed_at="2026-12-01T08:00:00Z", jobs={})
+    observed["transport_receipt"] = {"status": "failed"}
+    background.monitor_tick(tmp_path, state, lambda _args: observed)
+    assert state["last_status_sampled_at"] == timestamp
+
+
 @pytest.mark.parametrize(("kind", "intent", "expected"), [
     ("vasp", "routine", "quiet_science"), ("slurm", "routine", "quiet_end"),
     ("vasp", "short", "quiet_end"), ("vasp", "at_risk", "balanced"),

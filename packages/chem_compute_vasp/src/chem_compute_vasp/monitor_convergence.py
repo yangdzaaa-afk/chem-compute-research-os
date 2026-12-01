@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import inspect
 import math
 import re
 import time
 from pathlib import Path
+from textwrap import dedent
 
 from chem_compute_vasp.daily_science import compare_geometry_text, incar_values
 from chem_compute_vasp.force_metrics import ForceMetrics, poscar_mask_text
@@ -58,7 +60,7 @@ def _read_convergence(workdir: str, patterns: list) -> dict:
         accuracy, completed = False, False
         started = time.monotonic()
         with outcar.open("rb") as handle:
-            while raw := handle.readline(1_048_577):
+            for raw in iter(lambda: handle.readline(1_048_577), b""):
                 if len(raw) > 1_048_576 or time.monotonic() - started > 20:
                     raise ValueError("convergence_scan_limit_reached")
                 digest.update(raw)
@@ -86,15 +88,59 @@ def _read_convergence(workdir: str, patterns: list) -> dict:
 
 
 def remote_convergence_program() -> str:
-    """Reuse exactly the local tracker/mask/force implementation on a stdlib Python host."""
+    """Reuse the local parsers on cluster Python 3.6+ without extra packages."""
+    class ClusterSource(ast.NodeTransformer):
+        def visit_FunctionDef(self, node):
+            self.generic_visit(node)
+            node.returns = None
+            return node
+
+        def visit_arg(self, node):
+            node.annotation = None
+            return node
+
+        def visit_AnnAssign(self, node):
+            return ast.copy_location(
+                ast.Assign(targets=[node.target], value=node.value)
+                if node.value is not None else ast.Pass(), node,
+            )
+
+        def visit_Call(self, node):
+            self.generic_visit(node)
+            if isinstance(node.func, ast.Name) and node.func.id == "zip":
+                node.func.id = "_monitor_zip"
+            elif (isinstance(node.func, ast.Attribute) and node.func.attr == "hypot"
+                  and isinstance(node.func.value, ast.Name) and node.func.value.id == "math"):
+                node.func = ast.Name(id="_monitor_hypot", ctx=ast.Load())
+            return node
+
+    source = "\n".join(inspect.getsource(parser) for parser in (
+        ElectronicCycleTracker, ForceMetrics, poscar_mask_text, _read_convergence,
+    ))
+    source = ast.unparse(ast.fix_missing_locations(ClusterSource().visit(ast.parse(source))))
     patterns = [(name, pattern.pattern, pattern.flags) for name, pattern in OUTCAR_ERROR_PATTERNS]
     return "\n".join([
-        "from __future__ import annotations",
         "import hashlib, json, math, re, sys, time",
         "from pathlib import Path",
-        "from typing import Any, Sequence",
-        inspect.getsource(ElectronicCycleTracker), inspect.getsource(ForceMetrics),
-        inspect.getsource(poscar_mask_text), inspect.getsource(_read_convergence),
+        "from itertools import zip_longest",
+        dedent("""\
+        def _monitor_zip(*iterables, strict=False):
+            if not strict:
+                yield from zip(*iterables)
+                return
+            missing = object()
+            for row in zip_longest(*iterables, fillvalue=missing):
+                if any(value is missing for value in row):
+                    raise ValueError('zip() arguments have different lengths')
+                yield row
+
+        def _monitor_hypot(*values):
+            norm = 0.0
+            for value in values:
+                norm = math.hypot(norm, value)
+            return norm
+        """),
+        source,
         f"print(json.dumps(_read_convergence(sys.argv[1], {patterns!r}), separators=(',', ':')))",
     ])
 

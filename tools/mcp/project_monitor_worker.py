@@ -144,6 +144,14 @@ def monitor_tick(
     if snapshot.get("status") == "completed":
         state["last_valid_sampled_at"] = state["last_sampled_at"]
     summary = _snapshot_summary(snapshot)
+    # Scientific evidence can be partial while every exact scheduler state is
+    # readable. Keep that useful observation independently of full-snapshot health.
+    if (
+        summary.get("transport_status") == "completed"
+        and state["settings"]["job_ids"]
+        and all(summary["job_states"].get(job_id) for job_id in state["settings"]["job_ids"])
+    ):
+        state["last_status_sampled_at"] = state["last_sampled_at"]
     state["last_snapshot_status"] = snapshot.get("status")
     if snapshot.get("status") in {"failed", "partial", "blocked"}:
         state["consecutive_observation_failures"] = int(state.get("consecutive_observation_failures") or 0) + 1

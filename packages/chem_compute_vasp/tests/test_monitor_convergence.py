@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import subprocess
 import sys
@@ -55,6 +56,34 @@ def test_remote_stdlib_scanner_reuses_active_force_and_electronic_parsers(tmp_pa
     assert len(evidence["outcar_sha256"]) == 64
     assert len(execution.stdout) < 4096
     assert {p.name for p in tmp_path.iterdir()} == {"INCAR", "POSCAR", "CONTCAR", "OUTCAR"}
+
+
+def test_remote_scanner_supports_cluster_python36_syntax_and_stdlib(tmp_path):
+    write_run(tmp_path)
+    program = remote_convergence_program()
+    tree = ast.parse(program, feature_version=(3, 6))
+    assert not any(isinstance(node, (ast.AnnAssign, ast.arg)) and getattr(node, "annotation", None)
+                   for node in ast.walk(tree))
+    assert "from __future__ import annotations" not in program
+    # Model the older runtime APIs as well as its grammar. The real cluster
+    # readback validates the same program with its actual Python 3.6 interpreter.
+    legacy_runtime = """
+import builtins, math
+original_zip, original_hypot = builtins.zip, math.hypot
+def legacy_zip(*values):
+    return original_zip(*values)
+def legacy_hypot(x, y):
+    return original_hypot(x, y)
+builtins.zip, math.hypot = legacy_zip, legacy_hypot
+"""
+    execution = subprocess.run(
+        [sys.executable, "-S", "-c", legacy_runtime + program, str(tmp_path)],
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+    evidence = json.loads(execution.stdout)
+    assert assess_monitor_convergence(evidence)["status"] == "converged"
+    assert evidence["forces"]["active_max_force_ev_per_ang"] == 0.01
+    assert evidence["forces"]["max_force_ev_per_ang"] == 3
 
 
 def test_prior_unconverged_cycle_and_final_force_failure_are_not_convergence(tmp_path):
