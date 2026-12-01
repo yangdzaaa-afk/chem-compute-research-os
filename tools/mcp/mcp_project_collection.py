@@ -50,6 +50,8 @@ from mcp_vasp_collection import (
 from project_tasks import latest_task
 from servers.authorization import assert_no_reparse_path, validate_project_lease_scope
 
+_SAFE_GAUSSIAN_COLLECTION_SUFFIXES = frozenset({".chk", ".fchk", ".log", ".out"})
+
 
 def _project_facade_collect(arguments: JsonDict, *, engine_call, native_application, legacy_collect, checksum_tool, download, resolve_source) -> JsonDict:
     if shared := native_application("collect", arguments):
@@ -608,7 +610,10 @@ def _collect_daily_quantum_outputs(*, arguments, backend, checksum_tool, downloa
             and not (engine == "vasp" and safe_neb_artifact_name(name))
         )
         or is_remote_sensitive_content_name(name)
-        or (engine == "gaussian" and Path(name).suffix.lower() not in {".log", ".out"})
+        or (
+            engine == "gaussian"
+            and Path(name).suffix.lower() not in _SAFE_GAUSSIAN_COLLECTION_SUFFIXES
+        )
         for name in names
     ):
         delegated = {"status": "blocked", "blockers": ["explicit_safe_artifact_names_required"]}

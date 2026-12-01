@@ -766,7 +766,13 @@ def test_declared_memory_budget_is_enforced(project, memory, blockers):
 
 
 @pytest.mark.parametrize(
-    "engine,names", [("vasp", ["OUTCAR", "OSZICAR"]), ("gaussian", ["input.log"])]
+    "engine,names",
+    [
+        ("vasp", ["OUTCAR", "OSZICAR"]),
+        ("gaussian", ["input.log"]),
+        ("gaussian", ["checkpoint.chk"]),
+        ("gaussian", ["checkpoint.fchk"]),
+    ],
 )
 def test_daily_collection_reuses_read_only_transfers_without_tickets(
     project, monkeypatch, engine, names
@@ -835,7 +841,12 @@ def test_daily_collection_reuses_read_only_transfers_without_tickets(
 
 @pytest.mark.parametrize(
     "engine,names",
-    [("vasp", []), ("vasp", ["../other/OUTCAR"]), ("vasp", ["POTCAR"]), ("gaussian", ["old.chk"])],
+    [
+        ("vasp", []),
+        ("vasp", ["../other/OUTCAR"]),
+        ("vasp", ["POTCAR"]),
+        ("gaussian", ["input.gjf"]),
+    ],
 )
 def test_daily_collection_rejects_missing_unsafe_or_unsupported_files(
     project, monkeypatch, engine, names

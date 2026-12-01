@@ -498,12 +498,15 @@ def project_task_call(handler, *, action_name: str | None = None):
             mode = active_execution_mode() or normalize_execution_mode(
                 arguments.get("execution_mode"), default=configured_execution_mode()
             )
-            # Daily previews can reuse local pins without connecting to a configured remote store.
+            # A reviewed submission must resolve the saved task plan so preview
+            # and execution select the same engine adapter and stale-plan checks.
             offline_preview = (
                 action in {"prepare", "submit"}
                 and not execute
                 and mode is not ExecutionMode.CONTROLLED
                 and tasks._task_authority_dsn()
+                and not arguments.get("reviewed_slurm_script")
+                and not arguments.get("reviewed_slurm_script_sha256")
             )
             if offline_preview:
                 hydrated, record = dict(arguments), None

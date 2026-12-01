@@ -140,13 +140,25 @@ def select_local_model(arguments: dict[str, Any], *, symbols=None, pbc=None) -> 
         }
         if model and model not in {"mace", *defaults}:
             raise ValueError("selected_model_has_no_material_default")
-        reference = defaults.get(
-            model,
-            {
-                "pbe": "mace/matpes-pbe",
-                "r2scan": "mace/matpes-r2scan",
-            }.get(arguments.get("reference_level"), "mace/mh-1"),
-        )
+        reference_level = arguments.get("reference_level")
+        if model == "chgnet" and reference_level is not None:
+            # A CHGNet family default is R2SCAN. Respect an explicit reference
+            # request rather than silently returning that different checkpoint.
+            chgnet_references = {
+                "pbe": "chgnet-0.3.0",
+                "r2scan": "chgnet-r2scan",
+            }
+            reference = chgnet_references.get(reference_level)
+            if reference is None:
+                raise ValueError("reference_level_not_supported_by_selected_model")
+        else:
+            reference = defaults.get(
+                model,
+                {
+                    "pbe": "mace/matpes-pbe",
+                    "r2scan": "mace/matpes-r2scan",
+                }.get(reference_level, "mace/mh-1"),
+            )
         if model is None and arguments.get("purpose") in {"dynamics", "surface", "interface"}:
             reference = "pet-mad-m-v1.6.0"
         reason = "material_reference_level_and_purpose"

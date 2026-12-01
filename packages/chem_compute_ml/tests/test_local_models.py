@@ -23,6 +23,8 @@ def local_models(tmp_path, monkeypatch):
         ("mace/mh-1", "mace", "mp"),
         ("mace/matpes-pbe", "mace", "mp"),
         ("mace/matpes-r2scan", "mace", "mp"),
+        ("chgnet-0.3.0", "chgnet", "generic"),
+        ("chgnet-r2scan", "chgnet", "generic"),
         ("pet-mad-m-v1.6.0", "upet", "generic"),
     ]:
         entries.append(
@@ -72,6 +74,8 @@ def local_models(tmp_path, monkeypatch):
         ({"charge": 0, "multiplicity": 1}, ["Li", "H"], [False] * 3, "orbmol-v2"),
         ({"reference_level": "pbe"}, ["Si"], [True] * 3, "mace/matpes-pbe"),
         ({"reference_level": "r2scan"}, ["Si"], [True] * 3, "mace/matpes-r2scan"),
+        ({"model": "chgnet", "reference_level": "pbe"}, ["Cu"], [True] * 3, "chgnet-0.3.0"),
+        ({"model": "chgnet", "reference_level": "r2scan"}, ["Cu"], [True] * 3, "chgnet-r2scan"),
         ({"purpose": "surface"}, ["Pt"], [True] * 3, "pet-mad-m-v1.6.0"),
     ],
 )
@@ -91,6 +95,15 @@ def test_specialized_routes_require_matching_state_and_actual_heads(local_models
     with pytest.raises(ValueError, match="not_in_local_checkpoint"):
         select_local_model({"weight_ref": "mace/mh-1", "head": "rgd1_b3lyp"})
     assert read_catalog()["models"]["mace/mh-1"]["head"] == "omat_pbe"
+
+
+def test_explicit_chgnet_reference_never_falls_back_to_the_family_default(local_models):
+    with pytest.raises(ValueError, match="reference_level_not_supported_by_selected_model"):
+        select_local_model(
+            {"model": "chgnet", "reference_level": "b97-3c"},
+            symbols=["Cu"],
+            pbc=[True] * 3,
+        )
 
 
 def test_local_relaxation_binds_geometry_state_and_protects_output(local_models, monkeypatch):

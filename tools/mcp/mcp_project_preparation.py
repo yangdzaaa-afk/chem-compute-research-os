@@ -64,6 +64,30 @@ def chem_compute_project_structure_screen(arguments: JsonDict) -> JsonDict:
         issue_adsorbate_candidate_manifest,
     )
 
+    manifest_arguments = arguments.get("manifest")
+    candidates = (
+        manifest_arguments.get("candidates")
+        if isinstance(manifest_arguments, Mapping)
+        else None
+    )
+    requested_top_k = arguments.get("top_k")
+    if (
+        isinstance(candidates, list)
+        and type(requested_top_k) is int
+        and requested_top_k > len(candidates)
+    ):
+        return {
+            "status": "blocked",
+            "operation": "structure_screening_preview",
+            "blockers": ["top_k_exceeds_candidate_count"],
+            "candidate_count": len(candidates),
+            "requested_top_k": requested_top_k,
+            "local_backend_executed": False,
+            "remote_upload_performed": False,
+            "scheduler_submit_performed": False,
+            "qualification_ceiling": "engineering_validation",
+        }
+
     mode = active_execution_mode() or configured_execution_mode()
     try:
         request_arguments = {

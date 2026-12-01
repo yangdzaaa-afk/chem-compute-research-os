@@ -36,7 +36,9 @@ def mlip_compare_model_agreement(arguments: JsonDict) -> JsonDict:
     conflicted_results: set[tuple[str, str, str]] = set()
     for index, row in enumerate(rows):
         group = str(row.get("comparison_group") or "").strip()
-        candidate = str(row.get("structure") or row.get("input_structure_hash") or "").strip()
+        candidate = str(
+            row.get("candidate_id") or row.get("structure") or row.get("input_structure_hash") or ""
+        ).strip()
         model = str(row.get("model") or "").strip()
         if not group:
             unassigned_rows.append(

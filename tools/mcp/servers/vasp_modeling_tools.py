@@ -640,6 +640,22 @@ def vasp_modeling_preoptimize_candidates(arguments: JsonDict) -> JsonDict:
 
 
 def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
+    manifest_payload = arguments.get("manifest")
+    if isinstance(manifest_payload, dict) and isinstance(manifest_payload.get("candidates"), list):
+        candidate_count = len(manifest_payload["candidates"])
+        top_k = arguments.get("top_k")
+        if type(top_k) is int and top_k > candidate_count:
+            return {
+                "status": "blocked",
+                "operation": "structure_screening_preview",
+                "blockers": ["top_k_exceeds_candidate_count"],
+                "candidate_count": candidate_count,
+                "requested_top_k": top_k,
+                "local_backend_executed": False,
+                "remote_upload_performed": False,
+                "scheduler_submit_performed": False,
+                "qualification_ceiling": "engineering_validation",
+            }
     request = StructureScreeningRequest.model_validate(arguments)
     if request.mode == "preview":
         return {

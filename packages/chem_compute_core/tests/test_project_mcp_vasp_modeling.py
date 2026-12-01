@@ -520,9 +520,46 @@ def test_local_mlip_registered_worker_binds_scores_forces_and_relaxed_structure(
     assert receipt.backend_version == "mace==0.3.16;runtime=mace-py312"
 
 
+def test_structure_screen_top_k_overflow_returns_candidate_count_without_exception():
+    _vasp_module()
+    from servers.vasp_modeling_tools import vasp_modeling_structure_screen_preview
+
+    result = vasp_modeling_structure_screen_preview(
+        {"manifest": {"candidates": [{}, {}, {}, {}, {}]}, "top_k": 8}
+    )
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["top_k_exceeds_candidate_count"]
+    assert result["candidate_count"] == 5
+    assert result["requested_top_k"] == 8
+    assert result["local_backend_executed"] is False
+
+
+def test_project_structure_screen_top_k_overflow_returns_structured_blocker(monkeypatch):
+    _vasp_module()
+    import chem_mcp_server
+
+    monkeypatch.setattr(
+        chem_mcp_server,
+        "chem_compute_call_tool",
+        lambda _: pytest.fail("invalid top_k must be blocked before delegation"),
+    )
+
+    result = chem_mcp_server.chem_compute_project_structure_screen(
+        {"manifest": {"candidates": [{}, {}, {}, {}, {}]}, "top_k": 8}
+    )
+
+    assert result["status"] == "blocked"
+    assert result["blockers"] == ["top_k_exceeds_candidate_count"]
+    assert result["candidate_count"] == 5
+    assert result["requested_top_k"] == 8
+    assert result["local_backend_executed"] is False
+
+
 def test_project_structure_screen_wrapper_strips_router_metadata(monkeypatch) -> None:
     _vasp_module()
     import chem_mcp_server
+    import mcp_project_preparation
     from chem_compute_core.execution_mode import ExecutionMode
     from chem_compute_vasp.modeling import (
         CandidateManifestEntry,
@@ -571,10 +608,10 @@ def test_project_structure_screen_wrapper_strips_router_metadata(monkeypatch) ->
     execution_binding = {"attempt_ref": "attempt:fixture"}
     delegated_calls = []
     monkeypatch.setattr(
-        chem_mcp_server, "active_execution_mode", lambda: ExecutionMode.CONTROLLED
+        mcp_project_preparation, "active_execution_mode", lambda: ExecutionMode.CONTROLLED
     )
     monkeypatch.setattr(
-        chem_mcp_server,
+        mcp_project_preparation,
         "chem_compute_call_tool",
         lambda arguments: delegated_calls.append(arguments)
         or {"call_status": "ok", "result": {"status": "planned"}},

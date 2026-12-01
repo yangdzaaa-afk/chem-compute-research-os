@@ -162,6 +162,55 @@ def test_mcp020_model_agreement_uses_group_relative_energies_and_tie_aware_ranks
     assert tied["comparisons"][0]["consensus_top_k_candidate_ids_including_boundary_ties"] == ["a", "b"]
 
 
+def test_model_agreement_accepts_candidate_ids_from_screening_rows():
+    import_vasp_server()
+    from servers.mlip import mlip_compare_model_agreement
+
+    rows = [
+        {
+            "comparison_group": "Cu|Br|surface",
+            "candidate_id": candidate,
+            "model": model,
+            "weight_ref": model + "-weight",
+            "status": "ok",
+            "energy_ev": energy,
+        }
+        for candidate, energies in (("br-top", (0.0, 10.0)), ("br-hollow", (0.2, 9.8)))
+        for model, energy in zip(("chgnet", "sevennet"), energies, strict=True)
+    ]
+
+    result = mlip_compare_model_agreement({"result_rows": rows, "top_k": 1})
+
+    assert result["status"] == "ok"
+    assert result["comparison_group_count"] == 1
+    ranking = result["comparisons"][0]
+    assert {row["candidate_id"] for row in ranking["candidates"]} == {"br-top", "br-hollow"}
+    assert (
+        ranking["model_comparisons"]["chgnet"]["ranking"]["br-top"]["relative_energy_ev"]
+        == 0
+    )
+    assert (
+        ranking["model_comparisons"]["sevennet"]["ranking"]["br-hollow"]["relative_energy_ev"]
+        == 0
+    )
+
+
+def test_model_agreement_keeps_rows_without_success_status_out_of_rankings():
+    import_vasp_server()
+    from servers.mlip import mlip_compare_model_agreement
+
+    result = mlip_compare_model_agreement(
+        {
+            "result_rows": [
+                {"comparison_group": "Cu|Br", "candidate_id": "top", "model": "a", "energy_ev": 0.0},
+                {"comparison_group": "Cu|Br", "candidate_id": "hollow", "model": "a", "energy_ev": 0.1},
+            ]
+        }
+    )
+    assert result["status"] == "blocked"
+    assert all(issue["reason"] == "result_missing_valid_energy" for issue in result["issues"])
+
+
 def test_mcp020_conflicting_duplicate_result_stays_excluded_after_later_rows():
     import_vasp_server()
     from servers.mlip import mlip_compare_model_agreement

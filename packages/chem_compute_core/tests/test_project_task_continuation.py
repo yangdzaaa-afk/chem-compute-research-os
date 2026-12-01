@@ -104,6 +104,56 @@ def test_projection_binds_exact_saved_event_even_if_a_later_call_finishes(projec
     assert row["calculation_id"] == saved[0]
 
 
+@pytest.mark.parametrize("execute", [False, True])
+def test_task_preview_and_execution_restore_the_same_native_preparation_plan(
+    project, monkeypatch, execute
+):
+    import project_tasks as tasks
+
+    from chem_compute_ops import project_task_tracking as tracking
+
+    _, args, _ = project
+    plan = {
+        "engine_adapter_version": "chem.compute.vasp.native.v1",
+        "check": {"slurm_script_sha256": "a" * 64},
+    }
+    record = {"preparation_plan": plan, "job_ids": []}
+    monkeypatch.setattr(tasks, "_task_authority_dsn", lambda: "postgresql://configured")
+    hydrated_calls = []
+
+    def hydrate(arguments, **_kwargs):
+        hydrated_calls.append(arguments)
+        return {**arguments, "_project_preparation_plan": plan}, record
+
+    monkeypatch.setattr(tasks, "hydrate_task", hydrate)
+    monkeypatch.setattr(tracking, "_reuse_submission", lambda *_, **__: None)
+    # The tracking module imports the layout function at call time.
+    import project_layout
+
+    monkeypatch.setattr(project_layout, "bind_project_paths", lambda arguments, **_: arguments)
+    monkeypatch.setattr(tracking, "_reserve_submission", lambda *_: object())
+    monkeypatch.setattr(tracking, "_commit_execution_result", lambda _a, _b, result, *_: result)
+    monkeypatch.setattr(tracking, "_register_monitor_result", lambda _a, _b, result, _c: result)
+    monkeypatch.setattr(tracking, "_finish", lambda _action, _arguments, result: result)
+    received = []
+
+    def handler(arguments):
+        received.append(arguments["_project_preparation_plan"])
+        return {"status": "planned"}
+
+    tracking.project_task_call(handler, action_name="submit")(
+        {
+            **args,
+            "execute": execute,
+            "reviewed_slurm_script": "#!/bin/bash\n#SBATCH --partition=compute\n",
+            "reviewed_slurm_script_sha256": "b" * 64,
+        }
+    )
+
+    assert len(hydrated_calls) == 1
+    assert received == [plan]
+
+
 def test_inflight_analysis_cannot_inherit_a_concurrent_new_job(project):
     _, args, _ = project
     from project_host import project_task_call
