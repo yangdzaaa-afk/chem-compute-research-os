@@ -9,6 +9,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -32,8 +33,41 @@ _HISTORICAL_VALIDATOR = factory._validate_materialized_runtime
 
 original_submission_case = output_cases.original_submission_case
 raw_outputs_case = output_cases.outputs_case
-local_parse_case = local_cases.local_parse_case
 local_materialization_hook = local_cases.local_materialization_hook
+
+
+@pytest.fixture
+def local_parse_case(parse_case, monkeypatch, local_materialization_hook):
+    """Allow the signed positive case to finish its full evidence-chain checks."""
+    auth = import_module("servers.authorization")
+    issue = auth.authorization_create_project_lease
+
+    def preparation_lease(arguments):
+        signed_archive = arguments.get("lease_id") == "fixture.original-local-parse.archive"
+        result = issue({**arguments, "ttl_seconds": 3600} if signed_archive else arguments)
+        if signed_archive:
+            lease = result["lease"]
+            for key in (
+                "target", "engines", "allowed_operations", "runner_profile_refs",
+                "resource_limits", "expected_artifacts",
+            ):
+                assert lease[key] == arguments[key]
+            assert lease["project_root"] == str(Path(arguments["project_root"]).resolve())
+            assert datetime.fromisoformat(lease["expires_at"]) - datetime.fromisoformat(
+                lease["created_at"]
+            ) == timedelta(hours=1)
+            checked = auth.authorization_check_project_lease({
+                **arguments, "lease_path": result["lease_path"], "engine": "vasp",
+                "operation": "archive",
+            })
+            assert checked["status"] == "authorized", checked
+        return result
+
+    with monkeypatch.context() as preparation:
+        preparation.setattr(auth, "authorization_create_project_lease", preparation_lease)
+        return local_cases.local_parse_case.__wrapped__(
+            parse_case, monkeypatch, local_materialization_hook
+        )
 
 
 @pytest.fixture
