@@ -18,8 +18,10 @@ def directory_identity(root: Path) -> dict[str, str | int]:
     stat = root.stat()
     identity: dict[str, str | int] = {"project_root": str(root), "device": stat.st_dev, "inode": stat.st_ino}
     birthtime_ns = getattr(stat, "st_birthtime_ns", None)
-    if birthtime_ns is None and hasattr(stat, "st_birthtime"):
-        birthtime_ns = round(stat.st_birthtime * 1_000_000_000)
+    if birthtime_ns is None:
+        birthtime = getattr(stat, "st_birthtime", None)
+        if birthtime is not None:
+            birthtime_ns = round(birthtime * 1_000_000_000)
     if birthtime_ns is not None:
         identity["birthtime_ns"] = birthtime_ns
     return identity
