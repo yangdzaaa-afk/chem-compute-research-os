@@ -1,13 +1,15 @@
 """ToolSpec declarations for existing project task actions."""
 from __future__ import annotations
 
+from typing import Any
+
 from chem_compute_core.runtime_support import ToolSpec, object_schema
 
 from chem_compute_ops import project_task_store as _store
 from chem_compute_ops.project_task_actions import project_task_actions
 
 
-def project_task_tools(executor, *, facade=None):
+def project_task_tools(executor: Any, *, facade: Any=None) -> Any:
     handlers = project_task_actions(executor)
     common = {
         **{key: {"type": "string", "minLength": 1, "maxLength": 128}

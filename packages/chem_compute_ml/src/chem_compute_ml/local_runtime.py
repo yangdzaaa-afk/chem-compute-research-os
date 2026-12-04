@@ -8,7 +8,7 @@ import math
 import os
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.local_process import local_science_environment, run_local_process
 
@@ -88,9 +88,9 @@ def _local_inference(arguments: dict[str, Any], *, relax: bool) -> dict[str, Any
         frames = [frames]
     if not 1 <= len(frames) <= 128 or any(not 1 <= len(atoms) <= 512 for atoms in frames):
         raise ValueError("local_inference_requires_1_to_128_frames_of_1_to_512_atoms")
-    symbols, pbc = frames[0].get_chemical_symbols(), frames[0].pbc.tolist()
+    symbols, pbc = cast(Any, frames[0].get_chemical_symbols)(), frames[0].pbc.tolist()
     if any(
-        atoms.get_chemical_symbols() != symbols or atoms.pbc.tolist() != pbc for atoms in frames
+        cast(Any, atoms.get_chemical_symbols)() != symbols or atoms.pbc.tolist() != pbc for atoms in frames
     ):
         raise ValueError("local_candidates_require_same_composition_and_boundary")
     charge, multiplicity = arguments.get("charge"), arguments.get("multiplicity")
@@ -198,7 +198,7 @@ def _local_inference(arguments: dict[str, Any], *, relax: bool) -> dict[str, Any
         geometry = row["geometry"]
         if geometry["species"] != symbols or geometry["pbc"] != pbc:
             raise ValueError("local_worker_changed_composition_or_boundary")
-        atoms.set_positions(geometry["positions_angstrom"])
+        cast(Any, atoms.set_positions)(geometry["positions_angstrom"])
         row["geometry_sha256"] = hashlib.sha256(
             json.dumps(geometry, sort_keys=True).encode()
         ).hexdigest()

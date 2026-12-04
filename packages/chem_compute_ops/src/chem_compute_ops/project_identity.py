@@ -16,7 +16,7 @@ def directory_identity(root: Path) -> dict[str, str | int]:
     if root.is_symlink() or not root.is_dir():
         raise ValueError("project_directory_identity_unavailable")
     stat = root.stat()
-    identity = {"project_root": str(root), "device": stat.st_dev, "inode": stat.st_ino}
+    identity: dict[str, str | int] = {"project_root": str(root), "device": stat.st_dev, "inode": stat.st_ino}
     birthtime_ns = getattr(stat, "st_birthtime_ns", None)
     if birthtime_ns is None and hasattr(stat, "st_birthtime"):
         birthtime_ns = round(stat.st_birthtime * 1_000_000_000)
@@ -74,7 +74,7 @@ def directory_identity_matches(
     return birthtime_ns <= recorded_ns
 
 
-def bind_project_directory(root: Path, store) -> dict[str, str | int]:
+def bind_project_directory(root: Path, store: Any) -> dict[str, str | int]:
     identity = directory_identity(root)
     key = DurableStateKey(
         scope="project_directory_identity", entity_id=sha256(str(root).encode()).hexdigest()
@@ -102,7 +102,7 @@ def bind_project_directory(root: Path, store) -> dict[str, str | int]:
     return identity
 
 
-def assert_project_directory(root: Path, expected: dict) -> None:
+def assert_project_directory(root: Path, expected: dict[str, Any]) -> None:
     actual = directory_identity(root)
     if actual["device"] != expected.get("device") or not directory_identity_matches(actual, expected):
         raise ValueError("project_directory_identity_changed")

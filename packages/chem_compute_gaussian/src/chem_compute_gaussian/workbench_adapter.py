@@ -12,7 +12,7 @@ import re
 from collections.abc import Mapping
 from hashlib import sha256
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.project_scientific import (
     ScientificEditError,
@@ -111,7 +111,7 @@ class GaussianWorkbenchAdapter:
         atoms.set_positions(proposed["positions"], apply_constraint=False)
         atoms.positions /= container["unit_factor"]
         buffer = io.StringIO()
-        write_xyz(buffer, [atoms], fmt="%22.15f")
+        cast(Any, write_xyz)(buffer, [atoms], fmt="%22.15f")
         generated = buffer.getvalue().splitlines()[2:]
         lines = container["lines"].copy()
         start, end = container["geometry"]
@@ -332,7 +332,7 @@ def _atoms(container: Mapping[str, Any]) -> Any:
                 )
             )
         atoms = next(
-            read_xyz(io.StringIO(f"{len(rows)}\n\n" + "\n".join(rows) + "\n"), index=slice(None))
+            cast(Any, read_xyz)(io.StringIO(f"{len(rows)}\n\n" + "\n".join(rows) + "\n"), index=slice(None))
         )
         atoms.positions *= container["unit_factor"]
         if not np.isfinite(atoms.positions).all():

@@ -15,6 +15,7 @@ import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any, cast
 
 from chem_compute_core.collection_source_attestation import RemoteCollectionObservationV1
 from chem_compute_core.file_output import write_new_bytes
@@ -65,7 +66,7 @@ def source_inputs_current(project: Path, identity: JsonDict) -> bool:
     return bool(identity)
 
 
-def _blocked(code: str, **values) -> JsonDict:
+def _blocked(code: str, **values: Any) -> JsonDict:
     return {"status": "blocked", "blockers": [code], "execution_allowed": False,
             "can_submit": False, **values}
 
@@ -81,8 +82,9 @@ def resource_configuration(arguments: JsonDict) -> JsonDict:
         "module", "executable", "launcher", "mpi_type", "mpi_library", "project_lease_path",
         "job_name", "input_file", "jobsub", "deffnm", "scheduler_dependency",
     )}
-    if values.get("input_file"):
-        values["input_file"] = Path(values["input_file"]).name
+    input_file = values.get("input_file")
+    if input_file:
+        values["input_file"] = Path(input_file).name
     if values.get("engine") == "gromacs":
         values["engine"] = "md"
     return values
@@ -99,8 +101,8 @@ def project_files_lock(arguments: JsonDict) -> Path:
 class ProjectExecutionRuntime:
     """Production file/remote port injected into engine-specific adapters."""
 
-    def __init__(self, *, executor=run_remote_process, transfer=run_process, snapshot_executor=None):
-        def execute(**kwargs):
+    def __init__(self, *, executor: Any=run_remote_process, transfer: Any=run_process, snapshot_executor: Any=None) -> None:
+        def execute(**kwargs: Any) -> Any:
             kwargs.setdefault("expected_outputs", [])
             return executor(**kwargs)
         self.executor = execute
@@ -110,19 +112,19 @@ class ProjectExecutionRuntime:
         )
         self.transfer = transfer
 
-    def run_remote_process(self, *args, **kwargs):
+    def run_remote_process(self, *args: Any, **kwargs: Any) -> Any:
         return self.executor(*args, **kwargs)
 
-    def run_process(self, *args, **kwargs):
+    def run_process(self, *args: Any, **kwargs: Any) -> Any:
         return self.transfer(*args, **kwargs)
 
     @staticmethod
-    def record_daily_execution(*args, **kwargs):
+    def record_daily_execution(*args: Any, **kwargs: Any) -> Any:
         from chem_compute_ops.daily_execution import record_daily_execution
         return record_daily_execution(*args, **kwargs)
 
     @staticmethod
-    def authorization_record_execution(*args, **kwargs):
+    def authorization_record_execution(*args: Any, **kwargs: Any) -> Any:
         from chem_compute_ops.project_authorization import authorization_record_execution
         return authorization_record_execution(*args, **kwargs)
 
@@ -130,7 +132,7 @@ class ProjectExecutionRuntime:
     validate_project_lease_scope = staticmethod(validate_project_lease_scope)
 
     @staticmethod
-    def validate_authorization_ticket_scope(*args, **kwargs):
+    def validate_authorization_ticket_scope(*args: Any, **kwargs: Any) -> Any:
         from chem_compute_ops.project_authorization import validate_authorization_ticket_scope
         return validate_authorization_ticket_scope(*args, **kwargs)
 
@@ -138,21 +140,21 @@ class ProjectExecutionRuntime:
     decode_remote_log_tails = staticmethod(decode_remote_log_tails)
 
     @staticmethod
-    def parse_sacct_jobs(*args, **kwargs):
+    def parse_sacct_jobs(*args: Any, **kwargs: Any) -> Any:
         from chem_compute_ops.remote_observation import parse_sacct_jobs
         return parse_sacct_jobs(*args, **kwargs)
 
     @staticmethod
-    def directory_path(*args, **kwargs):
+    def directory_path(*args: Any, **kwargs: Any) -> Any:
         from chem_compute_ops.project_layout import directory_path
         return directory_path(*args, **kwargs)
 
-    def recover_geometry(self, arguments, source, record, engine):
+    def recover_geometry(self, arguments: dict[str, Any], source: Any, record: Any, engine: Any) -> Any:
         from chem_compute_ops.project_recovery import recover_final_geometry
 
         return recover_final_geometry(self, arguments, source, record, engine)
 
-    def prepare(self, arguments: JsonDict, sources: dict[str, Path], checker) -> JsonDict:
+    def prepare(self, arguments: JsonDict, sources: dict[str, Path], checker: Any) -> JsonDict:
         project = Path(arguments["project_root"]).resolve()
         workdir = Path(arguments["workdir"]).resolve()
         if workdir == project or not workdir.is_relative_to(project):
@@ -166,7 +168,9 @@ class ProjectExecutionRuntime:
                     prior_file = workdir / name
                     if not prior_file.is_file() or prior_file.is_symlink() or file_identity(prior_file)["sha256"] != expected.get("sha256"):
                         return _blocked("sealed_bundle_changed_create_next_run")
-            contents, original, source_identity = {}, {}, {}
+            contents: dict[str, bytes] = {}
+            original: JsonDict = {}
+            source_identity: JsonDict = {}
             if not sources or len(sources) > 64:
                 return _blocked("source_input_file_count_invalid")
             for name, path in sources.items():
@@ -337,7 +341,7 @@ class ProjectExecutionRuntime:
                 "execution_record": finished, "scheduler_identity": scheduler_identity,
                 "scientific_qualification_passed": False}
 
-    def capture_scheduler_identity(self, arguments, job_id, *, owner=None):
+    def capture_scheduler_identity(self, arguments: dict[str, Any], job_id: Any, *, owner: Any=None) -> Any:
         workdir = str(arguments.get("remote_workdir") or "")
         if owner is None:
             execution = self.executor(target=arguments.get("target"), remote_command="id -un",
@@ -363,16 +367,16 @@ class ProjectExecutionRuntime:
         if failure:
             return failure
         bundle = Path(record["preparation_plan"]["local_bundle_dir"])
-        return stage_new_remote_files({**arguments, "max_input_file_bytes": 128_000_000,
+        return cast(JsonDict, stage_new_remote_files({**arguments, "max_input_file_bytes": 128_000_000,
                                        "_stream_remote_script": True}, self.executor,
             {name: bundle / name for name in record["input_identity"]},
-            engine=arguments["engine"], action="project_workbench_stage")
+            engine=arguments["engine"], action="project_workbench_stage"))
 
     def inspect_dependencies(self, arguments: JsonDict, paths: list[str], allowed_roots: list[str]) -> JsonDict:
         """Hash only explicit remote dependencies selected by an engine profile."""
         if not paths or len(paths) > 64 or len(paths) != len(set(paths)):
             raise ValueError("remote_input_dependency_list_invalid")
-        groups = {}
+        groups: dict[tuple[str, str], list[str]] = {}
         for raw in paths:
             path = PurePosixPath(raw)
             if not path.is_absolute() or ".." in path.parts or any(char in raw for char in "\x00\r\n"):
@@ -480,7 +484,7 @@ class ProjectExecutionRuntime:
             ) else [{"name": name, "status": "unavailable"} for name in names]
         return result
 
-    def collect(self, arguments: JsonDict, names: list[str], *, require_terminal=True) -> JsonDict:
+    def collect(self, arguments: JsonDict, names: list[str], *, require_terminal: bool=True) -> JsonDict:
         observation = self.observe(arguments, []) if arguments.get("backend") != "local" and require_terminal else None
         if observation and not observation.get("scheduler_terminal_confirmed"):
             return _blocked("scheduler_terminal_confirmation_required", scheduler=observation)
@@ -561,12 +565,12 @@ class ProjectExecutionRuntime:
                                for name, item in identity.items()],
                 ).model_dump(mode="json")}
 
-    def _remote_workdir_guard(self, arguments):
+    def _remote_workdir_guard(self, arguments: dict[str, Any]) -> Any:
         return "\n".join([f"root=$(readlink -f -- {quote_linux(arguments['remote_root'])})",
             f"path=$(readlink -f -- {quote_linux(arguments['remote_workdir'])})",
             'case "$path" in "$root"/*) ;; *) exit 64;; esac', 'cd -- "$path"'])
 
-    def _manifest(self, arguments, names, maximum):
+    def _manifest(self, arguments: dict[str, Any], names: Any, maximum: Any) -> Any:
         command = self._remote_workdir_guard(arguments) + "\n" + quote_linux_args(artifact_manifest_command(names, maximum))
         result = self.executor(target=arguments["target"], remote_command="bash -lc " + quote_linux("set -euo pipefail\n" + command),
             timeout_seconds=120, tool_id="project-artifact-manifest", side_effect_level="P3_remote_probe")
@@ -574,7 +578,7 @@ class ProjectExecutionRuntime:
             return _blocked("artifact_manifest_unavailable", execution=result)
         return parse_artifact_manifest(str(result.get("stdout") or ""), filenames=names, max_bytes=maximum)
 
-    def analyze(self, arguments: JsonDict, parser) -> JsonDict:
+    def analyze(self, arguments: JsonDict, parser: Any) -> JsonDict:
         record = latest_task(arguments) or {}
         identity = record.get("output_identity") or {}
         if not identity:
@@ -600,7 +604,7 @@ def scheduler_resources(row: JsonDict) -> JsonDict:
     """Keep requests, allocations, usage and durations separate with raw units."""
     missing = "Not provided"
     source = row.get("detail_source") or "scontrol"
-    def utc_value(name):
+    def utc_value(name: Any) -> Any:
         value = row.get(name)
         if not value or str(value).upper() in {"UNKNOWN", "NONE", "N/A", "(NULL)"}:
             return missing

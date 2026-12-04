@@ -278,6 +278,10 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
         Validates authorization before enqueueing.
         """
         self._authorization.authorize(spec, action="queue.enqueue")
+        authorization_ref = spec.authorization_ref
+        decision_package_ref = spec.decision_package_ref
+        if authorization_ref is None or decision_package_ref is None:
+            raise ValueError("PostgreSQL queue requires authorization and decision package references")
 
         conn = self._get_connection()
         try:
@@ -319,8 +323,8 @@ class PostgresqlQueueConsumer(QueueConsumerPort):
                         spec.priority.value,
                         state.value,
                         json.dumps(spec.task_payload),
-                        json.dumps(spec.authorization_ref.model_dump()),
-                        json.dumps(spec.decision_package_ref.model_dump()),
+                        json.dumps(authorization_ref.model_dump()),
+                        json.dumps(decision_package_ref.model_dump()),
                         json.dumps(list(spec.evidence_refs)),
                         json.dumps(list(spec.depends_on_task_ids)),
                         json.dumps(spec.resource_hints),

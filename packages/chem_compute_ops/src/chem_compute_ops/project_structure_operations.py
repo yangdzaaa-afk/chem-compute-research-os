@@ -14,7 +14,7 @@ from chem_compute_core.project_scientific import (
 )
 
 
-def read_source(files, path: str, request: Mapping[str, Any], engine: str | None):
+def read_source(files: Any, path: str, request: Mapping[str, Any], engine: str | None) -> Any:
     files._assert_readable_content(path)
     content, _ = files._read(path)
     files._expect(path, content, request.get("base_sha256"))
@@ -22,7 +22,7 @@ def read_source(files, path: str, request: Mapping[str, Any], engine: str | None
     return content, adapter.read_structure(path, content)
 
 
-def preview_operation(files, path: str, request: Mapping[str, Any], engine: str | None):
+def preview_operation(files: Any, path: str, request: Mapping[str, Any], engine: str | None) -> Any:
     from chem_compute_core.project_structure_candidates import preview_structure_candidate
 
     _, source = read_source(files, path, request, engine)
@@ -34,7 +34,7 @@ def preview_operation(files, path: str, request: Mapping[str, Any], engine: str 
     )
 
 
-def conversion(files, path: str, request: Mapping[str, Any], engine: str | None, *, preview: bool):
+def conversion(files: Any, path: str, request: Mapping[str, Any], engine: str | None, *, preview: bool) -> Any:
     from chem_compute_core.project_structure_candidates import serialize_structure_candidate
 
     content, source = read_source(files, path, request, engine)
@@ -66,7 +66,7 @@ def conversion(files, path: str, request: Mapping[str, Any], engine: str | None,
     return result
 
 
-def candidate_geometry(source: Mapping[str, Any], request: Mapping[str, Any]):
+def candidate_geometry(source: Mapping[str, Any], request: Mapping[str, Any]) -> Any:
     """Recompute construction provenance; browser-supplied mappings are not authority."""
     from chem_compute_core.project_structure_candidates import (
         geometry_from_source,
@@ -90,8 +90,8 @@ def candidate_geometry(source: Mapping[str, Any], request: Mapping[str, Any]):
         if current.get(key, original.get(key)) != original.get(key):
             raise ScientificEditError("structure_candidate_initial_properties_require_explicit_step")
     lineage = []
-    warnings = []
-    regeneration = []
+    warnings: list[str] = []
+    regeneration: list[str] = []
     for step in steps:
         if not isinstance(step, Mapping):
             raise ScientificEditError("structure_candidate_step_invalid")
@@ -151,7 +151,7 @@ def _require_same_candidate_sites(original: Mapping[str, Any], edited: Mapping[s
         raise ScientificEditError("structure_candidate_preview_changed_recompute_required")
 
 
-def _add_cell_regeneration(source, original, edited, regeneration):
+def _add_cell_regeneration(source: Any, original: Any, edited: Any, regeneration: Any) -> None:
     if edited["cell"] != original["cell"] or edited["pbc"] != original["pbc"]:
         regeneration.extend(["cell_dependent_parameters", "restart_files"])
         if source.get("engine") == "vasp":

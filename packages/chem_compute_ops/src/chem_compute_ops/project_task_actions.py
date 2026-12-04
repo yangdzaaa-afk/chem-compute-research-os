@@ -6,6 +6,7 @@ import json
 import re
 import uuid
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.file_output import write_new_bytes
 from chem_compute_core.runtime_support import quote_linux
@@ -29,7 +30,6 @@ from chem_compute_ops.project_task_store import (
     _task_authority_store,
     hydrate_task,
     latest_task,
-    parse_task_record_ref,
     read_task_authority_page,
     read_task_authority_scope,
     read_task_record,
@@ -37,15 +37,19 @@ from chem_compute_ops.project_task_store import (
     task_directory,
     task_recovery_card,
 )
-from chem_compute_ops.task_record_storage import task_record_receipt, task_record_ref
+from chem_compute_ops.task_record_storage import (
+    parse_task_record_ref,
+    task_record_receipt,
+    task_record_ref,
+)
 
 
-def task_integrations():
+def task_integrations() -> Any:
     return _store.task_integrations()
 
 
-def guarded(handler):
-    def call(arguments):
+def guarded(handler: Any) -> Any:
+    def call(arguments: dict[str, Any]) -> Any:
         try:
             return handler(arguments)
         except (ValueError, OSError, KeyError) as exc:
@@ -55,13 +59,13 @@ def guarded(handler):
 
 
 class _ProjectTaskActions:
-    def __init__(self, executor):
+    def __init__(self, executor: Any) -> None:
         self.executor = executor
 
-    def blocked(self, code):
+    def blocked(self, code: Any) -> Any:
         return {"status": "blocked", "blockers": [code], "retry_permitted": False}
 
-    def missing_task(self, arguments, *, action):
+    def missing_task(self, arguments: dict[str, Any], *, action: Any) -> Any:
         result = self.blocked("task_record_missing")
         fields = ["project_root", "task_id", "job_id", "target", "remote_root", "remote_workdir"]
         if all(arguments.get(key) for key in fields):
@@ -78,7 +82,7 @@ class _ProjectTaskActions:
         result["resume_tool"] = "chem_compute_project_" + action
         return result
 
-    def historical_owner_guard(self, record):
+    def historical_owner_guard(self, record: Any) -> Any:
         owner = (record.get("historical_job") or {}).get("owner")
         if not owner:
             return []
@@ -87,7 +91,7 @@ class _ProjectTaskActions:
             '|| { echo HISTORICAL_JOB_OWNER_MISMATCH >&2; exit 65; }',
         ]
 
-    def listing(self, arguments):
+    def listing(self, arguments: dict[str, Any]) -> Any:
         if arguments.get("view") in {"layout", "organize"}:
             inventory, organize_project = task_integrations().layout_operations()
 
@@ -215,7 +219,7 @@ class _ProjectTaskActions:
             "history_is_authorization": False,
         }
 
-    def compact_context(self, arguments):
+    def compact_context(self, arguments: dict[str, Any]) -> Any:
         session_id = arguments.get("session_id") or ""
         if not isinstance(session_id, str) or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", session_id
@@ -280,7 +284,7 @@ class _ProjectTaskActions:
             }
         }
 
-    def reconcile(self, arguments):
+    def reconcile(self, arguments: dict[str, Any]) -> Any:
         arguments, record = hydrate_task(arguments)
         if not record:
             return self.missing_task(arguments, action="reconcile")
@@ -416,7 +420,7 @@ class _ProjectTaskActions:
             save_task_event(arguments, action="reconcile", result=result, expected_record=record)
         return result
 
-    def cancel(self, arguments):
+    def cancel(self, arguments: dict[str, Any]) -> Any:
         if "tasks" in arguments:
             tasks = arguments.get("tasks")
             if not isinstance(tasks, list) or not 1 <= len(tasks) <= 100:
@@ -593,7 +597,7 @@ class _ProjectTaskActions:
             save_task_event(arguments, action="cancel", result=result)
             return result
 
-    def adjust_queue(self, arguments):
+    def adjust_queue(self, arguments: dict[str, Any]) -> Any:
         arguments, record = hydrate_task(arguments)
         if not record:
             return self.missing_task(arguments, action="adjust_queue")
@@ -708,7 +712,7 @@ class _ProjectTaskActions:
             "side_effects_executed": True if updated else None,
         }
 
-    def recover(self, arguments):
+    def recover(self, arguments: dict[str, Any]) -> Any:
         source, record = hydrate_task(arguments)
         if not record:
             return self.blocked("task_record_missing")
@@ -742,7 +746,7 @@ class _ProjectTaskActions:
         if not original.is_relative_to(project):
             return self.blocked("recovery_source_outside_project")
         names = list(record.get("input_identity") or {})
-        inputs = []
+        inputs: list[tuple[str, bytes]] = []
         for name in names:
             if Path(name).name != name:
                 continue
@@ -851,7 +855,7 @@ class _ProjectTaskActions:
             "message": "已在新目录恢复原始输入。提交时仍会重新检查许可、资源和远端输入。",
         }
 
-    def rebuild_projection(self, arguments):
+    def rebuild_projection(self, arguments: dict[str, Any]) -> Any:
         project_root = arguments.get("project_root")
         if not isinstance(project_root, str) or not project_root.strip():
             return self.blocked("project_root_required")
@@ -877,7 +881,7 @@ class _ProjectTaskActions:
         }
 
 
-def project_task_actions(executor):
+def project_task_actions(executor: Any) -> Any:
     actions = _ProjectTaskActions(executor)
     return {
         "tasks": guarded(actions.listing),

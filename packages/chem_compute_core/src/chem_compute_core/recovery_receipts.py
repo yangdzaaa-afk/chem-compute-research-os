@@ -332,11 +332,11 @@ def evaluate_recovery_action(
         blockers.append("new_attempt_identity_required")
     if new_attempt_id and new_attempt_id in prior_attempt_ids:
         blockers.append("attempt_identity_reused")
-    normalized = tuple(dict.fromkeys(blockers))
+    normalized_blockers = tuple(dict.fromkeys(blockers))
     return RecoveryActionDecision(
         proposal_id=proposal.proposal_id,
-        status="blocked" if normalized else "authorized",
-        blockers=normalized,
+        status="blocked" if normalized_blockers else "authorized",
+        blockers=normalized_blockers,
         authorization_ref=authorization_ref,
         isolated_scope=isolated_scope,
         new_attempt_id=new_attempt_id,

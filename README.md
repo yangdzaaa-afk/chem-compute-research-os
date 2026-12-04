@@ -4,6 +4,8 @@
 
 面向 Codex 的安装入口是 `python tools/codex_install.py`，支持 `check`、`install` 和 `verify` 三个动作。`verify` 核对安装清单、文件哈希和运行依赖导入，不表示 MCP `initialize`/`list_tools` 握手已完成；便携安装 smoke 单独执行该握手。它只安装当前项目程序，缺失 Python 库只提示用户处理，不安装集群软件、不修改 Codex 全局配置。
 
+完整 workspace 和科学 extras 的依赖锁定与主 CI 使用 Python 3.12（`>=3.12,<3.13`）。MatGL 1.x 与当前 Qdrant 客户端在 Python 3.13 及以上的 NumPy 要求互不兼容。便携 MCP 核心使用独立的 `portable-requirements.lock`，其 Python 3.13/3.14 安装验收不代表完整 workspace 或所有科学 extras 支持这些版本；模型专用环境继续按各自登记使用。
+
 安装后可以通过 MCP 项目入口完成日常操作；命令行的 `chem-compute project <action> --request /absolute/path/request.json` 调用同一独立运行环境，manager 路径按 `--manager-root`、`CHEM_COMPUTE_MANAGER_ROOT`、平台默认路径的顺序解析。便携副本可用 `python -I /absolute/path/manager/launch_active.py --cli project tasks --request /absolute/path/request.json`。旧 `chem-compute run` 是开发用模拟运行器，帮助信息已明确标示。项目参数、写入许可和预算检查在两种入口中相同。
 
 本地网页工作台使用 `chem-compute workbench open` 打开，服务自动独立常驻，汇总同一任务库中多个 Agent 会话使用的项目和任务；网页内进入或添加项目，无需按项目重新启动。工作台直接读写真实项目文件并使用同一任务历史，无需 Codex、MCP 或模型在线。文件编辑、结构、参数、检查准备、提交监控及结果入口见 [本地工作台说明](docs/local-project-workbench.md)。

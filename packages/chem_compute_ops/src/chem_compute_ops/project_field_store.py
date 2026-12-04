@@ -19,7 +19,7 @@ _OPTIONS = {"engine", "component", "max_points", "resolution"}
 
 
 class ProjectFieldStore:
-    def __init__(self, files: ProjectFileStore, registry) -> None:
+    def __init__(self, files: ProjectFileStore, registry: Any) -> None:
         self.files = files
         self.registry = registry
         self.directory = files.evidence_root / "project-fields" / files.project_identity

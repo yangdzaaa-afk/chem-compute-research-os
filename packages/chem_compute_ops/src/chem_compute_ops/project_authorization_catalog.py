@@ -1,6 +1,8 @@
 """ToolSpec catalog for existing project authorization operations."""
 from __future__ import annotations
 
+from typing import Any
+
 from chem_compute_core.runtime_support import ToolSpec, object_schema
 
 from chem_compute_ops.project_authorization import (
@@ -10,7 +12,7 @@ from chem_compute_ops.project_authorization import (
 )
 
 
-def tools(handlers) -> list[ToolSpec]:
+def tools(handlers: Any) -> list[ToolSpec]:
     return [
         ToolSpec(
             name="authorization_profile",

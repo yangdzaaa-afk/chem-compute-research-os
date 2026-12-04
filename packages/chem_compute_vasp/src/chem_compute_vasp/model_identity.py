@@ -7,7 +7,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import (
     BaseModel,
@@ -54,7 +54,7 @@ class _ModelDeclaration(BaseModel):
         return self
 
 
-def normalize_model_identity_spec(scientific_spec: object) -> dict | None:
+def normalize_model_identity_spec(scientific_spec: object) -> dict[str, Any] | None:
     """Validate the optional declaration before preparation can write inputs."""
     if not isinstance(scientific_spec, Mapping) or "model_identity" not in scientific_spec:
         return None
@@ -71,7 +71,7 @@ def normalize_model_identity_spec(scientific_spec: object) -> dict | None:
     return {**model.model_dump(mode="json"), **profile}
 
 
-def bind_model_identity(scientific_spec: object, input_identity: object) -> dict | None:
+def bind_model_identity(scientific_spec: object, input_identity: object) -> dict[str, Any] | None:
     """Use the trusted per-file prepare hashes and a canonical declaration digest."""
     declared = normalize_model_identity_spec(scientific_spec)
     if declared is None:

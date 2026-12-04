@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Final, Literal, Self, TypeVar
+from typing import Final, Literal, Self
 
 from chem_compute_core.authorization import (
     AuthorizationEvidenceReceiptModel,
@@ -48,9 +48,6 @@ from chem_compute_ops.ssh_slurm_runner import SshSlurmRunner
 ARCHIVE_VERSION: Final = "chem_compute_ops.ssh_slurm_artifact_archive.v1"
 _ARCHIVE_MEDIA = "application/vnd.chem-compute.ssh-slurm-artifact-archive+json"
 _ARCHIVE_ROLE = "artifact_archive"
-
-_M = TypeVar("_M", bound=BaseModel)
-
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -149,7 +146,7 @@ class SshSlurmArtifactArchiveError(RuntimeError):
         )
 
 
-def _snapshot(model: _M) -> _M:
+def _snapshot[M: BaseModel](model: M) -> M:
     checked = type(model).model_validate_json(model.model_dump_json())
     if _digest(checked) != _digest(model):
         raise ValueError("archive model JSON identity changed during validation")

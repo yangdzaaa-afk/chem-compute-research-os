@@ -4,9 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.inventory_corpus import _tutorial_zip_snapshot, build_report
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class CorpusInventoryTests(unittest.TestCase):

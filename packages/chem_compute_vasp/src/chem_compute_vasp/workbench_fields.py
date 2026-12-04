@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+from typing import Any
 
 from chem_compute_core.project_field import (
     MAX_HEADER_BYTES,
@@ -31,12 +32,15 @@ class VaspFieldReader:
     def supports(self, path: str) -> bool:
         return _kind(path) is not None
 
-    def read_field(self, path, stream, *, component, max_points, resolution):
+    def read_field(self, path: Any, stream: Any, *, component: Any, max_points: Any, resolution: Any) -> Any:
         import numpy as np
         from pymatgen.io.vasp.inputs import Poscar
 
         kind = _kind(path)
-        header, header_size = [], 0
+        if kind is None:
+            raise ProjectFieldError("vasp_field_format_not_supported")
+        header: list[bytes] = []
+        header_size = 0
         while True:
             raw = bounded_line(stream)
             if not raw:
@@ -59,7 +63,8 @@ class VaspFieldReader:
             raise ProjectFieldError("field_structure_atom_limit_exceeded", limit=MAX_STRUCTURE_ATOMS)
         if not np.isfinite(structure.volume) or structure.volume <= 0 or not np.isfinite(structure.cart_coords).all():
             raise ProjectFieldError("field_invalid_grid_cell_or_origin")
-        dimensions, blocks = None, []
+        dimensions = None
+        blocks: list[int] = []
         while raw := bounded_line(stream):
             tokens = raw.split()
             if not tokens:
@@ -87,6 +92,8 @@ class VaspFieldReader:
                 raise ProjectFieldError("vasp_field_component_count_not_supported")
             blocks.append(stream.tell())
             read_scalar_block(stream, dimensions)
+        if dimensions is None:
+            raise ProjectFieldError("vasp_field_component_count_not_supported", observed_components=0)
         available = _components(kind, len(blocks))
         selected = component or available[0]
         if selected not in available:
@@ -100,7 +107,7 @@ class VaspFieldReader:
             values /= structure.volume
         unit = "1/angstrom^3" if charge else "eV" if kind == "LOCPOT" else "dimensionless"
         return field_grid_payload(sampling=sampling, values=values, origin=[0, 0, 0],
-            cell=structure.lattice.matrix, component=selected, available_components=available, unit=unit,
+            cell=structure.lattice.matrix.tolist(), component=selected, available_components=available, unit=unit,
             structure={"symbols": [site.specie.symbol for site in structure],
                 "positions": structure.cart_coords.tolist(), "cell": structure.lattice.matrix.tolist(),
                 "pbc": [True, True, True]}, format=kind.lower(), unit_status="known",
@@ -114,7 +121,7 @@ class VaspFieldReader:
                 "vasp_version": "Not provided", "saxis": "Not provided", "potential_definition": "Not provided"})
 
 
-def _components(kind, count):
+def _components(kind: Any, count: Any) -> Any:
     if count == 1:
         return ["total"]
     if count == 2:
@@ -124,7 +131,7 @@ def _components(kind, count):
     raise ProjectFieldError("vasp_field_component_count_not_supported", observed_components=count)
 
 
-def _semantics(kind, component, count):
+def _semantics(kind: Any, component: Any, count: Any) -> Any:
     if count == 4:
         return {"basis": "on-disk spinor basis; SAXIS not present in this file",
                 "quantity": "scalar potential" if kind == "LOCPOT" and component == "total" else

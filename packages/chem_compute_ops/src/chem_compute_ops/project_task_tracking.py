@@ -6,6 +6,7 @@ import re
 import uuid
 from functools import wraps
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.runtime_support import JsonDict
 
@@ -14,7 +15,7 @@ from chem_compute_ops.project_authorization import AuthorizationTicketRootPolicy
 from chem_compute_ops.task_record_storage import task_record_receipt
 
 
-def _call_arguments(arguments):
+def _call_arguments(arguments: dict[str, Any]) -> Any:
     if arguments.get("task_id") and not arguments.get("project_root"):
         arguments = {**arguments, "project_root": os.environ.get("CHEM_COMPUTE_PROJECT_ROOT") or str(Path.cwd())}
     background_monitor_fields = (
@@ -36,7 +37,7 @@ def _call_arguments(arguments):
     return arguments, background_monitor_options, execute
 
 
-def _early_failure(action, arguments, execute, error: Exception) -> JsonDict:
+def _early_failure(action: Any, arguments: dict[str, Any], execute: Any, error: Exception) -> JsonDict:
     from chem_compute_core.execution_mode import (
         active_execution_mode,
         configured_execution_mode,
@@ -121,7 +122,7 @@ def _early_failure(action, arguments, execute, error: Exception) -> JsonDict:
 
 
 
-def _finish(action, call_arguments, result):
+def _finish(action: Any, call_arguments: Any, result: dict[str, Any]) -> Any:
     if result.get("recording_error"):
         return {**result, "workbench_projection_error": "task_record_not_committed"}
     return _record_workbench_projection(
@@ -132,7 +133,7 @@ def _finish(action, call_arguments, result):
 
 
 
-def _blocked_projection(action, call_arguments, result, *, execution_mode=None):
+def _blocked_projection(action: Any, call_arguments: Any, result: dict[str, Any], *, execution_mode: Any=None) -> Any:
     """Keep durable-wrapper short-circuits within the public facade contract."""
     mode_value = execution_mode
     if hasattr(mode_value, "value"):
@@ -188,7 +189,7 @@ def _blocked_projection(action, call_arguments, result, *, execution_mode=None):
 
 
 
-def _reuse_submission(action, arguments, hydrated, record, *, execute, mode):
+def _reuse_submission(action: Any, arguments: dict[str, Any], hydrated: Any, record: Any, *, execute: Any, mode: Any) -> Any:
     if action == "submit" and execute and record and record.get("mlip_batch"):
         batch = record["mlip_batch"]
         supplied = tasks._mlip_request_fields(arguments)
@@ -262,7 +263,7 @@ def _reuse_submission(action, arguments, hydrated, record, *, execute, mode):
     return None
 
 
-def _reserve_submission(hydrated, record, mode):
+def _reserve_submission(hydrated: Any, record: Any, mode: Any) -> Any:
     action = "submit"
     arguments = hydrated
     execute = True
@@ -302,7 +303,7 @@ def _reserve_submission(hydrated, record, mode):
     return reservation
 
 
-def _commit_execution_result(action, hydrated, result, record, reservation, retained_pin):
+def _commit_execution_result(action: Any, hydrated: Any, result: dict[str, Any], record: Any, reservation: Any, retained_pin: Any) -> Any:
     if action == "submit" and (
         tasks._completed_mlip_batch(result, tasks._submission_request_arguments(hydrated))
         or tasks._completed_local_mlip(result, tasks._submission_request_arguments(hydrated))
@@ -382,7 +383,7 @@ def _commit_execution_result(action, hydrated, result, record, reservation, reta
     return result
 
 
-def _register_monitor_result(action, hydrated, result, background_monitor_options):
+def _register_monitor_result(action: Any, hydrated: Any, result: dict[str, Any], background_monitor_options: Any) -> Any:
     if action == "submit" and (result.get("task_record_ref") or result.get("task_record_path")) and not result.get(
         "recording_error"
     ):
@@ -421,7 +422,7 @@ def _register_monitor_result(action, hydrated, result, background_monitor_option
                 }
                 and (
                     monitor_status in {"failed", "skipped"}
-                    or monitor_state.get("monitor_id")
+                    or (isinstance(monitor_state, dict) and monitor_state.get("monitor_id"))
                 )
             ):
                 record_field = "task_record_ref" if result.get("task_record_ref") else "task_record_path"
@@ -480,9 +481,9 @@ def _register_monitor_result(action, hydrated, result, background_monitor_option
     return result
 
 
-def project_task_call(handler, *, action_name: str | None = None):
+def project_task_call(handler: Any, *, action_name: str | None = None) -> Any:
     @wraps(handler)
-    def tracked(arguments):
+    def tracked(arguments: dict[str, Any]) -> Any:
         action = action_name or handler.__name__.rsplit("_", 1)[-1]
         arguments, background_monitor_options, execute = _call_arguments(arguments)
         if action == "prepare" and (not arguments.get("project_root") or not arguments.get("task_id")):
@@ -578,8 +579,10 @@ def _record_workbench_projection(arguments: JsonDict, *, action: str, result: Js
     project_root = arguments.get("project_root")
     task_id = arguments.get("task_id") or arguments.get("task")
     engine = arguments.get("engine")
-    if not all(
-        isinstance(value, str) and value.strip() for value in (project_root, task_id, engine)
+    if (
+        not isinstance(project_root, str) or not project_root.strip()
+        or not isinstance(task_id, str) or not task_id.strip()
+        or not isinstance(engine, str) or not engine.strip()
     ):
         return output
     try:

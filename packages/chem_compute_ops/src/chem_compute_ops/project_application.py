@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 from chem_compute_core.execution_mode import execution_mode_scope, normalize_execution_mode
 from chem_compute_core.project_ports import ProjectEnginePort
@@ -50,10 +51,10 @@ class ProjectApplication:
         self,
         project_root: str | Path,
         *,
-        configuration: Mapping | None = None,
+        configuration: Mapping[str, Any] | None = None,
         engines: Mapping[str, ProjectEnginePort] | None = None,
-        actions: Mapping[str, Callable] | None = None,
-        executor: Callable = run_remote_process,
+        actions: Mapping[str, Callable[[JsonDict], JsonDict]] | None = None,
+        executor: Callable[..., JsonDict] = run_remote_process,
     ) -> None:
         self.project_root = resolve_project_root(str(Path(project_root).expanduser().resolve()))
         self.configuration = dict(configuration or {})
@@ -108,11 +109,11 @@ class ProjectApplication:
                 request["include_logs"] = True
                 request.setdefault("execute", True)
 
-            def invoke(values):
+            def invoke(values: Any) -> Any:
                 return self.execute_action(tracked_action, values)
 
             invoke.__name__ = "project_application_" + tracked_action
-            return project_task_call(invoke, action_name=tracked_action)(request)
+            return cast(JsonDict, project_task_call(invoke, action_name=tracked_action)(request))
 
     def execute_action(self, action: str, arguments: JsonDict) -> JsonDict:
         """Shared use case for hosts already inside the existing task wrapper.
@@ -136,14 +137,14 @@ class ProjectApplication:
             "can_promote_to_success": False, "scientific_warnings": outcome.get("warnings") or [],
             "observed_at": datetime.now(UTC).isoformat(), **outcome}
 
-    def _enrich_listing(self, result):
+    def _enrich_listing(self, result: dict[str, Any]) -> Any:
         from chem_compute_ops.project_execution import (
             _signature,
             resource_configuration,
             source_inputs_current,
         )
 
-        def enrich(record):
+        def enrich(record: Any) -> Any:
             if not isinstance(record, dict) or not record.get("task_id"):
                 return record
             full = record if "context" in record else self.task(record["task_id"]) or record
@@ -243,7 +244,7 @@ class ProjectApplication:
                     "text": "\n\n".join(
                         f"[{entry.get('name', '日志')}]\n" + (
                             str(entry.get("text") or "日志当前为空") if entry.get("status") == "observed"
-                            else log_states.get(entry.get("status"), "尚未读取")
+                            else log_states.get(str(entry.get("status") or ""), "尚未读取")
                         ) for entry in files
                     ),
                     "source": "remote_file_tail", "observed_at": observed.get("observed_at"),
@@ -302,9 +303,9 @@ class ProjectApplication:
         handler = project_task_actions(self.executor).get(action)
         if handler is None:
             return {"status": "blocked", "blockers": ["project_action_not_supported"]}
-        return handler(arguments)
+        return cast(JsonDict, handler(arguments))
 
-    def recover_geometry(self, arguments, source, record, executor=None):
+    def recover_geometry(self, arguments: dict[str, Any], source: Any, record: Any, executor: Any=None) -> Any:
         """Recover through the same native engine port used for preparation."""
         from chem_compute_ops.project_identity import assert_project_directory
 
@@ -339,7 +340,7 @@ class ProjectApplication:
         protected: set[tuple[Path, bool]] = set()
         unresolved_events: list[dict[str, str]] = []
 
-        def recover_legacy_event(values, event_id):
+        def recover_legacy_event(values: Any, event_id: Any) -> Any:
             """Import an archived event on first read, keeping browsing usable.
 
             Older installations may have compact authority rows whose source
@@ -372,7 +373,7 @@ class ProjectApplication:
                     continue
             return None
 
-        def remember(value):
+        def remember(value: Any) -> None:
             record = value.get("record", value)
             if not record.get("input_identity") and not record.get("job_ids"):
                 return
@@ -404,7 +405,7 @@ class ProjectApplication:
                 # deltas. Replay them once, retaining every former input path
                 # rather than resolving each event with another history query.
                 remember(payload)
-                reconstructed = {}
+                reconstructed: JsonDict = {}
                 for item in history:
                     event = item.payload
                     if event.get("version") == EVENT_SCHEMA:
@@ -464,7 +465,7 @@ class ProjectApplication:
                 for source, subtree in protected
             )
 
-        check.protection_warnings = [
+        check.__dict__["protection_warnings"] = [
             {
                 "code": "task_record_missing",
                 "task_id": task_id,

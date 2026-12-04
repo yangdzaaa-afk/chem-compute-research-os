@@ -14,8 +14,16 @@ import unittest
 from pathlib import Path
 
 from vasp_brain.geometry import (
-    Structure, cart_to_frac, close_contacts, compare_bond_identity, compare_to_parent,
-    deduplicate, frac_to_cart, inverse3, min_image_distance, parse_structure_text,
+    Structure,
+    cart_to_frac,
+    close_contacts,
+    compare_bond_identity,
+    compare_to_parent,
+    deduplicate,
+    frac_to_cart,
+    inverse3,
+    min_image_distance,
+    parse_structure_text,
 )
 from vasp_brain.runtime import estimate_walltime, measure_outcar_timing, review_force_history
 
@@ -49,7 +57,7 @@ class GeometryGateTests(unittest.TestCase):
     def test_inverse_is_verified_and_round_trips_skew_cells(self):
         inv = inverse3(HEX)
         f = [0.31, 0.77, 0.46]
-        self.assertTrue(all(abs(a - b) < 1e-12 for a, b in zip(cart_to_frac(frac_to_cart(f, HEX), HEX), f)))
+        self.assertTrue(all(abs(a - b) < 1e-12 for a, b in zip(cart_to_frac(frac_to_cart(f, HEX), HEX), f, strict=True)))
         self.assertEqual(len(inv), 3)
 
     def test_min_image_handles_skew_cell(self):
@@ -108,16 +116,16 @@ class GeometryGateTests(unittest.TestCase):
 
     def test_tight_and_overlapping_contacts(self):
         s = slab_with_molecule()
-        crowded = Structure(lattice=CELL, species=s.species + ["N", "O"], flags=None,
-                            frac=s.frac + [[0.25, 0.45, 0.20], [0.25, 0.45, 0.24]])  # second molecule 2.0 A away
+        crowded = Structure(lattice=CELL, species=[*s.species, "N", "O"], flags=None,
+                            frac=[*s.frac, [0.25, 0.45, 0.2], [0.25, 0.45, 0.24]])  # second molecule 2.0 A away
         report = close_contacts(crowded, substrate_species=["Cu"])
         codes = {f["code"] for f in report["findings"]}
         self.assertIn("SEVERE_CLOSE_CONTACT", codes)
         self.assertEqual(sorted(f["formula"] for f in report["fragments"]), ["NO", "NO"])
         # Closer than a bond cutoff, the two molecules merge into one fragment;
         # the fragment formula exposes that instead of the contact screen.
-        merged = Structure(lattice=CELL, species=s.species + ["N", "O"], flags=None,
-                           frac=s.frac + [[0.25, 0.37, 0.20], [0.25, 0.37, 0.24]])
+        merged = Structure(lattice=CELL, species=[*s.species, "N", "O"], flags=None,
+                           frac=[*s.frac, [0.25, 0.37, 0.2], [0.25, 0.37, 0.24]])
         self.assertEqual([f["formula"] for f in close_contacts(merged, substrate_species=["Cu"])["fragments"]], ["N2O2"])
         self.assertEqual(close_contacts(s, substrate_species=["Cu"])["status"], "passed_geometry_checks")
 

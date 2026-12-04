@@ -101,9 +101,9 @@ def _trusted_engineering_assessment(
         and type(recorded_at) is int
         and recorded_at > 0
         and isinstance(event_id, str)
-        and re.fullmatch(r"[a-f0-9]{32}", event_id)
+        and re.fullmatch(r"[a-f0-9]{32}", event_id) is not None
         and isinstance(result.get("calculation_id"), str)
-        and re.fullmatch(r"calculation\.[a-f0-9]{64}", result["calculation_id"])
+        and re.fullmatch(r"calculation\.[a-f0-9]{64}", result["calculation_id"]) is not None
         and result.get("simulation_only") is not True
         and source_mode not in {"fixture", "mock", "local.fake", "local.fake_runner"}
     )

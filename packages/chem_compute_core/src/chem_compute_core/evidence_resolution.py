@@ -4,7 +4,7 @@ import json
 import re
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Any, Generic, Protocol, TypeVar, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import to_jsonable_python
@@ -12,7 +12,6 @@ from pydantic_core import to_jsonable_python
 from chem_compute_core.contracts import DomainRef
 
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
-EvidenceT = TypeVar("EvidenceT", bound=BaseModel)
 
 
 class EvidenceResolutionError(RuntimeError):
@@ -159,7 +158,7 @@ class TypedStorageReadReceipt(BaseModel):
         return self
 
 
-class ResolvedEvidenceEnvelope(BaseModel, Generic[EvidenceT]):
+class ResolvedEvidenceEnvelope[EvidenceT: BaseModel](BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     envelope_ref: DomainRef

@@ -59,18 +59,18 @@ from chem_compute_ops.workbench_result_notes import (
 
 
 def _operation_note(
-    result,
+    result: Mapping[str, Any],
     *,
-    safe_engine,
-    safe_action,
-    status,
-    warnings,
-    blockers,
-    source_id,
-    calculation_id,
-    intermediate,
-    intermediate_notice,
-):
+    safe_engine: Any,
+    safe_action: Any,
+    status: Any,
+    warnings: Any,
+    blockers: Any,
+    source_id: Any,
+    calculation_id: Any,
+    intermediate: Any,
+    intermediate_notice: Any,
+) -> Any:
     recorded_at = _utc_now()
     result_note = (
         build_result_note(
@@ -112,7 +112,7 @@ def _operation_note(
         result_note.calculation_id = calculation_id
         if safe_action == "analyze" and safe_engine == "vasp":
             origin_labels = {"collected": "集群结果收集", "local_import": "本地导入"}
-            origin = origin_labels.get(result.get("output_origin"), "来源未声明")
+            origin = origin_labels.get(str(result.get("output_origin") or ""), "来源未声明")
             identity = result.get("output_identity")
             file_names = (
                 sorted(
@@ -171,22 +171,22 @@ def _operation_note(
 
 
 def _operation_task(
-    current,
-    result,
-    stage,
+    current: Any,
+    result: Mapping[str, Any],
+    stage: Any,
     *,
-    safe_engine,
-    safe_task,
-    task_key,
-    stage_key,
-    status,
-    source_id,
-    calculation_id,
-    task_blockers,
-    task_warnings,
-    intermediate,
-    intermediate_notice,
-):
+    safe_engine: Any,
+    safe_task: Any,
+    task_key: Any,
+    stage_key: Any,
+    status: Any,
+    source_id: Any,
+    calculation_id: Any,
+    task_blockers: Any,
+    task_warnings: Any,
+    intermediate: Any,
+    intermediate_notice: Any,
+) -> Any:
     prior_task = next((item for item in current.tasks if item.task_id == task_key), None)
     current_calculation_id = (
         result.get("current_calculation_id")
@@ -293,20 +293,20 @@ def _operation_task(
 
 
 def _operation_rows(
-    result,
+    result: Mapping[str, Any],
     *,
-    safe_engine,
-    safe_task,
-    safe_action,
-    status,
-    source_id,
-    warnings,
-    blockers,
-    scheduler_rows,
-    task_key,
-    calculation_id,
-    intermediate,
-):
+    safe_engine: Any,
+    safe_task: Any,
+    safe_action: Any,
+    status: Any,
+    source_id: Any,
+    warnings: Any,
+    blockers: Any,
+    scheduler_rows: Any,
+    task_key: Any,
+    calculation_id: Any,
+    intermediate: Any,
+) -> Any:
     raw_results: list[dict[str, Any]] = [
         {
             "result_id": _stable_id(f"operation:{safe_engine}:{safe_task}:{safe_action}"),
@@ -357,19 +357,19 @@ def _operation_rows(
 
 
 def _operation_visuals(
-    current,
-    result,
-    raw_results,
-    structures,
+    current: Any,
+    result: Mapping[str, Any],
+    raw_results: Any,
+    structures: Any,
     *,
-    safe_engine,
-    safe_task,
-    safe_action,
-    source_id,
-    task_key,
-    calculation_id,
-    intermediate,
-):
+    safe_engine: Any,
+    safe_task: Any,
+    safe_action: Any,
+    source_id: Any,
+    task_key: Any,
+    calculation_id: Any,
+    intermediate: Any,
+) -> Any:
     figures = _numeric_figures(
         engine=safe_engine,
         task_id=safe_task,

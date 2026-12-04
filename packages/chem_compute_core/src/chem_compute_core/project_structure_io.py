@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import json
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.project_constraints import apply_geometry_constraints, constraints_from_ase
 from chem_compute_core.project_scientific import (
@@ -163,11 +163,12 @@ def write_xyz_structure(
 
 def _read(content: bytes) -> tuple[Any, int, bool]:
     import numpy as np
+    from ase import Atoms
     from ase.io import read
 
     try:
         text = content.decode("utf-8")
-        frames = read(io.StringIO(text), index=":", format="extxyz")
+        frames = cast(list[Atoms], read(io.StringIO(text), index=":", format="extxyz"))
         if (
             not frames
             or not len(frames[0])

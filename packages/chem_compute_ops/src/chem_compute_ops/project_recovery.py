@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.file_output import write_new_bytes
 
@@ -31,12 +32,12 @@ from chem_compute_ops.project_task_store import (
 from chem_compute_ops.task_record_storage import task_record_receipt, task_record_ref
 
 
-def _identity(contents):
+def _identity(contents: Any) -> Any:
     return {name: {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
             for name, raw in contents.items()}
 
 
-def _verified(path, expected, *, code):
+def _verified(path: Any, expected: Any, *, code: Any) -> Any:
     raw = _read(path)
     if hashlib.sha256(raw).hexdigest() != expected.get("sha256") or (
         expected.get("bytes") is not None and len(raw) != expected["bytes"]
@@ -45,7 +46,7 @@ def _verified(path, expected, *, code):
     return raw
 
 
-def _unchanged_parent(source, parent, input_identity, output_name, output_identity):
+def _unchanged_parent(source: Any, parent: Any, input_identity: Any, output_name: Any, output_identity: Any) -> None:
     current = latest_task(source) or {}
     if (_calculation_id(current) != _calculation_id(parent)
         or current.get("input_identity") != input_identity
@@ -53,7 +54,7 @@ def _unchanged_parent(source, parent, input_identity, output_name, output_identi
         raise ValueError("recovery_parent_identity_changed")
 
 
-def recover_final_geometry(runtime, arguments, source, record, engine):
+def recover_final_geometry(runtime: Any, arguments: dict[str, Any], source: Any, record: Any, engine: Any) -> Any:
     if arguments.get("recovery_mode") != "final_geometry":
         raise ValueError("native_recovery_mode_not_supported")
     if engine.engine_id not in {"vasp", "gaussian"}:

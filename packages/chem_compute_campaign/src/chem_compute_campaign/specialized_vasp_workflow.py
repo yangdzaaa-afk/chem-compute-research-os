@@ -6,6 +6,7 @@ import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 from chem_compute_core.workflow_envelope import OutputRef, StageReceipt
 from chem_compute_vasp.modeling.specialized import (
@@ -36,30 +37,30 @@ _INPUTS = ("modeling_request", "analysis_parameters", "execution")
 _FILES = ["POSCAR", "INCAR", "KPOINTS", "OUTCAR", "vasprun.xml", "CONTCAR"]
 
 
-def _kind(recipe_id):
+def _kind(recipe_id: Any) -> Any:
     return recipe_id.split(".")[1].removesuffix("-lifecycle")
 
 
-def registered_specialized_workflows():
+def registered_specialized_workflows() -> Any:
     recipes = tuple(expand_specialized_recipe(recipe_id, None) for recipe_id in SPECIALIZED_RECIPE_IDS)
     tools = {stage.tool_name for recipe in recipes for stage in recipe.stages}
     return recipes, tuple(WorkflowStepAdapter(tool, _BACKEND, _dispatch) for tool in sorted(tools))
 
 
-def expand_specialized_recipe(recipe_id, inputs):
+def expand_specialized_recipe(recipe_id: Any, inputs: Any) -> Any:
     """Only this registered template may expand; callers cannot supply a DAG."""
     series = _series(recipe_id, inputs) if inputs is not None else [{"key": "candidate-000"}]
     sources = {name: RecipeParameterSource(source="recipe_input", input_name=name) for name in _INPUTS}
     stages = []
 
-    def stage(key, tool, kind, effect, parents=(), bindings=None):
+    def stage(key: Any, tool: Any, kind: Any, effect: Any, parents: Any=(), bindings: Any=None) -> Any:
         stages.append(WorkflowRecipeStage(
             stage_id=key, tool_name=tool, backend=_BACKEND, stage_kind=kind,
             side_effect_level=effect, depends_on=parents,
             argument_sources={**sources, **(bindings or {})},
         ))
 
-    def ref(parent, name):
+    def ref(parent: Any, name: Any) -> Any:
         return {name: RecipeParameterSource(source="output_ref", predecessor_stage=parent, output_index=0)}
 
     stage("generate", "chem_compute_call_tool", "operation", "none")
@@ -90,32 +91,32 @@ def expand_specialized_recipe(recipe_id, inputs):
     return WorkflowRecipe(recipe_id=recipe_id, input_names=_INPUTS, stages=tuple(stages))
 
 
-def _series(recipe_id, inputs):
+def _series(recipe_id: Any, inputs: Any) -> Any:
     if set(inputs) != set(_INPUTS):
         raise ValueError("workflow_recipe_inputs_invalid")
     return build_specialized_series(_kind(recipe_id), inputs["modeling_request"], inputs["analysis_parameters"])
 
 
-def _ref(invocation, prefix, digest):
+def _ref(invocation: Any, prefix: Any, digest: Any) -> Any:
     return OutputRef(workflow_id=invocation.workflow_id, recipe_id=invocation.recipe_id,
                      stage_id=invocation.stage.stage_id, attempt_id=invocation.attempt_id,
                      ref_id=prefix + digest, sha256=digest, media_type="application/json")
 
 
-def _completed(invocation, refs, **values):
+def _completed(invocation: Any, refs: Any, **values: Any) -> Any:
     backend = values.pop("backend", "local")
     return StageReceipt(**_base_receipt_values(invocation, state="completed", backend=backend),
                         output_refs=tuple(refs), qualification_ceiling="engineering_validation", **values)
 
 
-def _path(invocation, name):
+def _path(invocation: Any, name: Any) -> Any:
     root = Path(invocation.project_root or "")
     if not root.is_absolute():
         raise ValueError("specialized_project_root_must_be_absolute")
     return root / ".chem-compute" / "specialized" / invocation.workflow_id / (name + ".json")
 
 
-def _save(invocation, payload):
+def _save(invocation: Any, payload: Any) -> Any:
     path = _path(invocation, invocation.stage.stage_id)
     content = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     if path.exists():
@@ -128,14 +129,14 @@ def _save(invocation, payload):
     return _ref(invocation, "specialized-record:", hashlib.sha256(content).hexdigest())
 
 
-def _load(invocation, ref):
+def _load(invocation: Any, ref: Any) -> Any:
     path = _path(invocation, ref.stage_id)
     if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != ref.sha256:
         raise ValueError("specialized_record_hash_mismatch")
     return json.loads(path.read_text())
 
 
-def _entry_context(invocation, series):
+def _entry_context(invocation: Any, series: Any) -> Any:
     key = invocation.stage.stage_id.rsplit("-", 1)[0]
     entry = next(item for item in series if item["key"] == key)
     execution = dict(invocation.arguments["execution"])
@@ -160,13 +161,13 @@ def _entry_context(invocation, series):
     return entry, replace(invocation, arguments={**invocation.arguments, **execution})
 
 
-def _runtime_arguments(context):
+def _runtime_arguments(context: Any) -> Any:
     return {name: context.arguments[name] for name in (
         "module", "executable", "launcher", "mpi_type", "mpi_library")
         if context.arguments.get(name) is not None}
 
 
-def _dispatch(invocation, invoke_tool):
+def _dispatch(invocation: Any, invoke_tool: Any) -> Any:
     try:
         return _advance(invocation, invoke_tool)
     except (KeyError, OSError, RuntimeError, StopIteration, TypeError, ValueError) as exc:
@@ -178,8 +179,8 @@ def _dispatch(invocation, invoke_tool):
         return StageReceipt(**_base_receipt_values(invocation, state="blocked", blockers=(reason,), backend="local"))
 
 
-def _advance(invocation, invoke_tool):
-    def invoke(tool, arguments):
+def _advance(invocation: Any, invoke_tool: Any) -> Any:
+    def invoke(tool: Any, arguments: Any) -> Any:
         try:
             result = invoke_tool(tool, arguments)
             if tool == "chem_compute_call_tool" and "call_status" in result:
@@ -188,7 +189,7 @@ def _advance(invocation, invoke_tool):
                 return result.get("result") or result.get("payload") or {}
             return result
         except Exception as exc:
-            exc.specialized_tool_invocation = True
+            cast(Any, exc).specialized_tool_invocation = True
             raise
 
     series = _series(invocation.recipe_id, {name: invocation.arguments[name] for name in _INPUTS})
@@ -318,9 +319,9 @@ def _advance(invocation, invoke_tool):
             name = ref.ref_id.removeprefix("artifact:")
             if hashlib.sha256((Path(context.arguments["local_dir"]) / name).read_bytes()).hexdigest() != ref.sha256:
                 raise ValueError("specialized_parser_collected_hash_mismatch")
-        observation = read_specialized_observation(context.arguments["local_dir"], entry)
-        observation["artifact_hashes"] = {ref.ref_id.removeprefix("artifact:"): ref.sha256 for ref in refs}
-        observation["parser_ref"] = receipt.output_refs[0].model_dump(mode="json")
-        return _completed(invocation, [_save(invocation, observation)], files_written=True,
+        parsed_observation = read_specialized_observation(context.arguments["local_dir"], entry)
+        parsed_observation["artifact_hashes"] = {ref.ref_id.removeprefix("artifact:"): ref.sha256 for ref in refs}
+        parsed_observation["parser_ref"] = receipt.output_refs[0].model_dump(mode="json")
+        return _completed(invocation, [_save(invocation, parsed_observation)], files_written=True,
                           output_collected=True, output_parsed=True, integrity_passed=True)
     raise ValueError("specialized_operation_not_registered")

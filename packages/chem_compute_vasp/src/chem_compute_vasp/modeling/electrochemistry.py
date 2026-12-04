@@ -90,8 +90,8 @@ def fixed_charge_work_function_series(
         needed_sides = {"upper": (upper,), "lower": (lower,), "mean": (upper, lower)}[vacuum_side]
         if any(value is None or not math.isfinite(value) for value in (fermi, *needed_sides)):
             raise ValueError(f"outcar_fermi_and_vacuum_levels_required:{path}")
-        vacuum = sum(needed_sides) / len(needed_sides)
-        work_function = vacuum - fermi
+        vacuum = sum(cast(tuple[float, ...], needed_sides)) / len(needed_sides)
+        work_function = vacuum - cast(float, fermi)
         rows.append({
             "charge_e": charge, "source_outcar": str(path), "fermi_energy_ev": fermi,
             "upper_vacuum_ev": upper, "lower_vacuum_ev": lower,

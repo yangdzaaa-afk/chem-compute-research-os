@@ -117,7 +117,7 @@ class RealSessionRegression(unittest.TestCase):
             api = build_workflow_plan("HSE band structure", vasp_version="6.5.0")
             self.assertEqual(result["plan"]["blocking_unknowns"], api["blocking_unknowns"])
             self.assertNotIn("VASP exact version/build", result["plan"]["blocking_unknowns"])
-            override = json.loads(subprocess.check_output(cmd + ["--vasp-version", "6.4.3"], text=True))
+            override = json.loads(subprocess.check_output([*cmd, "--vasp-version", "6.4.3"], text=True))
             self.assertEqual(override["version_context"], {
                 "value": "6.4.3", "source": "cli", "build_identity_status": "blocking_unknown"
             })

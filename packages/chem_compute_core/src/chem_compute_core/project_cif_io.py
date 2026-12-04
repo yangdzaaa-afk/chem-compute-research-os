@@ -45,7 +45,7 @@ def read_cif_structure(engine: str, path: str, content: bytes) -> dict[str, Any]
         ):
             # CifParser groups species. Our explicit P1 writer carries exact
             # site labels so a later independent read recovers atom order.
-            from pymatgen.core import Structure
+            from pymatgen.core.structure import Structure
 
             structure = Structure.from_sites(
                 [

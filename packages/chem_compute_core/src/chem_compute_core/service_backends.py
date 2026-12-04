@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -48,7 +48,7 @@ class EmbeddingSettings(BaseModel):
 
     @field_validator("base_url")
     @classmethod
-    def safe_provider_url(cls, value):
+    def safe_provider_url(cls, value: Any) -> Any:
         if value is not None:
             parsed = urlsplit(value)
             if (
@@ -86,7 +86,7 @@ class SearchRecord(BaseModel):
     source_ref: str = Field(min_length=1)
     text: str = ""
     embedding: list[float] = Field(default_factory=list)
-    metadata: dict = Field(default_factory=dict)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("embedding")
     @classmethod
@@ -106,7 +106,7 @@ class SearchSnapshot(BaseModel):
     embedding: EmbeddingSettings | None = None
 
     @model_validator(mode="after")
-    def consistent_vectors(self):
+    def consistent_vectors(self) -> Any:
         if len({x.vector_id for x in self.records}) != len(self.records):
             raise ValueError("duplicate_search_record_id")
         for record in self.records:

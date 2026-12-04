@@ -5,20 +5,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import resource
 import statistics
+import sys
 import time
 import tracemalloc
-import resource
 from pathlib import Path
 
-import sys
+if str(Path(__file__).resolve().parents[1] / "src") not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from vasp_brain.intent import route_intent
+from vasp_brain.retrieve import KnowledgeIndex
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "src"
-if str(PACKAGE_ROOT) not in sys.path:
-    sys.path.insert(0, str(PACKAGE_ROOT))
-
-from vasp_brain.retrieve import KnowledgeIndex
-from vasp_brain.intent import route_intent
 
 
 def benchmark(db: Path, queries: list[str], repetitions: int) -> dict[str, object]:

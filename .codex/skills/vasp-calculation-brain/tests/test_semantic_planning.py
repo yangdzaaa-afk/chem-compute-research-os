@@ -72,12 +72,12 @@ class SemanticPlanningTests(unittest.TestCase):
 
     def test_explicit_exclusions_do_not_retrieve_excluded_workflows(self):
         for task, excluded, included in (
-            ("不要计算声子，先检查 INCAR 与 POSCAR；随后规划自由能差", "phonon", "input_audit"),
-            ("不做 NEB，只用 improved dimer 找鞍点", "neb", "dimer"),
+            ("不要计算声子\uff0c先检查 INCAR 与 POSCAR\uff1b随后规划自由能差", "phonon", "input_audit"),
+            ("不做 NEB\uff0c只用 improved dimer 找鞍点", "neb", "dimer"),
             ("Do not calculate phonons; plan HSE DOS", "phonon", "bands"),
             ("Skip HSE; calculate PBE band structure", "hybrid", "bands"),
             ("Do not calculate phonons. Plan HSE DOS in VASP 6.5.0", "phonon", "bands"),
-            ("不用计算声子，做 DOS", "phonon", "bands"),
+            ("不用计算声子\uff0c做 DOS", "phonon", "bands"),
             ("without SOC, calculate band structure", "magnetism", "bands"),
         ):
             with self.subTest(task=task):
@@ -101,12 +101,12 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertTrue(any("bse_reference" in item for item in plan["blocking_unknowns"]))
 
     def test_symptoms_and_not_only_are_not_action_prohibitions(self):
-        for task in ("电子不收敛，检查声子虚频", "SCF did not converge, inspect phonons", "不仅要声子，还要 DOS", "不要只做声子，还要 DOS", "not only phonons but also DOS"):
+        for task in ("电子不收敛\uff0c检查声子虚频", "SCF did not converge, inspect phonons", "不仅要声子\uff0c还要 DOS", "不要只做声子\uff0c还要 DOS", "not only phonons but also DOS"):
             with self.subTest(task=task):
                 self.assertEqual(analyze_task(task)["excluded_targets"], [])
 
     def test_existing_phonons_can_be_analyzed_without_new_calculations(self):
-        route = route_intent("不要重算声子；分析已有声子虚频")
+        route = route_intent("不要重算声子\uff1b分析已有声子虚频")
         self.assertIn("phonon", {b["workflow"] for b in route.evidence_bundles})
         plan = build_workflow_plan(route)
         self.assertNotIn("prepare:validated_force_constants_and_modes", {n["id"] for n in plan["nodes"]})
@@ -115,7 +115,7 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertEqual(gate["status"], "awaiting_evidence")
 
     def test_reuse_existing_phonons_in_free_energy_request_is_scoped(self):
-        task = "我不想重算声子，只想用已有结果画自由能图"
+        task = "我不想重算声子\uff0c只想用已有结果画自由能图"
         semantics = analyze_task(task)
         self.assertIn("phonon", semantics["existing_evidence_targets"])
         self.assertIn("phonon", {bundle["workflow"] for bundle in route_intent(task).evidence_bundles})
@@ -144,7 +144,7 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertIn("STAGE_SCOPE_REQUIRES_BINDING", {a["code"] for a in scoped["ambiguities"]})
 
     def test_deferred_task_is_not_permanent_exclusion(self):
-        for task in ("暂时不做声子；先规划 HSE DOS", "Skip phonons for now; calculate DOS"):
+        for task in ("暂时不做声子\uff1b先规划 HSE DOS", "Skip phonons for now; calculate DOS"):
             with self.subTest(task=task):
                 result = analyze_task(task)
                 self.assertIn("phonon", result["deferred_targets"])
@@ -152,7 +152,7 @@ class SemanticPlanningTests(unittest.TestCase):
                 self.assertEqual(result["ambiguities"], [])
 
     def test_contradictory_scope_is_visible(self):
-        result = route_intent("不要计算声子；计算声子色散")
+        result = route_intent("不要计算声子\uff1b计算声子色散")
         self.assertIn("CONTRADICTORY_REQUEST", result.unknowns)
         self.assertEqual(result.confidence, "low")
 
@@ -167,7 +167,7 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertNotIn("prepare:validated_force_constants_and_modes", ids)
 
     def test_excluded_prerequisite_becomes_blocking_existing_evidence_gate(self):
-        task = "不要计算声子；规划 harmonic free energy"
+        task = "不要计算声子\uff1b规划 harmonic free energy"
         plan = build_workflow_plan(task, choices={"free_energy_method": "harmonic"})
         gate = next(n for n in plan["nodes"] if n["id"] == "artifact:validated_force_constants_and_modes")
         self.assertEqual(gate["depends_on"], [])
@@ -206,7 +206,7 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertEqual(plan["graph_errors"], [])
 
     def test_user_ordering_and_alternative_branches(self):
-        plan = build_workflow_plan("先做声子，然后做 DOS")
+        plan = build_workflow_plan("先做声子\uff0c然后做 DOS")
         nodes = {n["id"]: n for n in plan["nodes"]}
         self.assertIn("artifact:validated_force_constants_and_modes", nodes["result:bands"]["depends_on"])
         alternatives = build_workflow_plan("Compare NEB and dimer")
@@ -216,7 +216,7 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertEqual(readiness["states"]["search:neb"], "waiting_dependencies")
 
     def test_forbidden_settings_are_not_interpreted_as_proposed_settings(self):
-        task = "不要用 ICHARG=11；规划 HSE bands"
+        task = "不要用 ICHARG=11\uff1b规划 HSE bands"
         semantics = analyze_task(task)
         self.assertIn("exclude_setting_value", {c["action"] for c in semantics["constraints"]})
         self.assertNotIn("HYBRID_FIXED_CHARGE", {c["id"] for c in method_conflicts(task, semantics)})
@@ -231,7 +231,7 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertEqual(bad["resolved_scope_indices"], [])
 
     def test_inconsistent_user_order_is_reported_as_cycle(self):
-        plan = build_workflow_plan("先规划自由能，然后做声子", choices={"free_energy_method": "harmonic"})
+        plan = build_workflow_plan("先规划自由能\uff0c然后做声子", choices={"free_energy_method": "harmonic"})
         self.assertTrue(any("cycle" in error for error in plan["graph_errors"]))
 
     def test_no_scf_stage_for_input_only_task(self):
@@ -239,7 +239,7 @@ class SemanticPlanningTests(unittest.TestCase):
         self.assertNotIn("reference:scf", {n["id"] for n in plan["nodes"]})
 
     def test_saddle_check_respects_no_new_phonons(self):
-        plan = build_workflow_plan("不计算声子；只用 improved dimer 找鞍点")
+        plan = build_workflow_plan("不计算声子\uff1b只用 improved dimer 找鞍点")
         self.assertNotIn("prepare:saddle_modes_and_connectivity:dimer", {n["id"] for n in plan["nodes"]})
         self.assertTrue(any("saddle_modes_and_connectivity" in item for item in plan["blocking_unknowns"]))
 

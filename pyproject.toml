@@ -2,7 +2,7 @@
 name = "chem-compute-research-os"
 version = "0.1.0"
 description = "Greenfield automated computational chemistry Research OS monorepo."
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.13"
 readme = "README.md"
 license = { text = "Proprietary-Research-Internal" }
 authors = [{ name = "chem-compute maintainers" }]
@@ -33,9 +33,12 @@ conflicts = [
 
 [dependency-groups]
 dev = [
+  "cclib>=1.8.1,<2",
   "pre-commit>=4.0",
   "pytest>=8.0",
   "pytest-cov>=5.0",
+  "pytest-xdist>=3.8,<4",
+  "psycopg2-binary>=2.9.10,<3",
   "PyYAML>=6.0",
   "ruff>=0.8",
   "mypy>=1.13",

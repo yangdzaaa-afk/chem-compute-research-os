@@ -10,8 +10,11 @@ from vasp_brain.intent import route_intent
 from vasp_brain.model import RunFeedback
 from vasp_brain.observe import observe_calculation
 from vasp_brain.retrieve import DocumentRecord, KnowledgeIndex
-from vasp_brain.structure import parse_kpoints_text, parse_poscar_text, parse_pseudopotential_metadata
-
+from vasp_brain.structure import (
+    parse_kpoints_text,
+    parse_poscar_text,
+    parse_pseudopotential_metadata,
+)
 
 POSCAR = "FeO\n1\n1 0 0\n0 1 0\n0 0 1\nFe O\n1 1\nDirect\n0 0 0\n0.5 0.5 0.5\n"
 
@@ -96,18 +99,17 @@ class AuditRepairs(unittest.TestCase):
         self.assertTrue({"surface", "free_energy"}.issubset({b["workflow"] for b in thermo.evidence_bundles}))
 
     def test_long_page_match_and_internal_exclusion(self):
-        with tempfile.TemporaryDirectory() as folder:
-            with KnowledgeIndex(Path(folder) / "index.db") as index:
-                index.add(DocumentRecord(title="Known issues", path="issues", body="intro " * 4000 + "FERWE corrected state order version 6.6.0"))
-                index.add(DocumentRecord(title="capabilities", path="references/capability-matrix.json", body="FERWE"))
-                index.commit()
-                rows = index.query("FERWE")
-                self.assertEqual(len(rows), 1)
-                self.assertIn("FERWE", rows[0]["body"])
-                self.assertLessEqual(len(rows[0]["body"]), 1800)
-                self.assertEqual(index.query_routes(route_intent("xyzzy")), [])
-                continuation = index.read_document(rows[0]["doc_id"], offset=24000, limit=400)
-                self.assertIn("FERWE", continuation["body"])
+        with tempfile.TemporaryDirectory() as folder, KnowledgeIndex(Path(folder) / "index.db") as index:
+            index.add(DocumentRecord(title="Known issues", path="issues", body="intro " * 4000 + "FERWE corrected state order version 6.6.0"))
+            index.add(DocumentRecord(title="capabilities", path="references/capability-matrix.json", body="FERWE"))
+            index.commit()
+            rows = index.query("FERWE")
+            self.assertEqual(len(rows), 1)
+            self.assertIn("FERWE", rows[0]["body"])
+            self.assertLessEqual(len(rows[0]["body"]), 1800)
+            self.assertEqual(index.query_routes(route_intent("xyzzy")), [])
+            continuation = index.read_document(rows[0]["doc_id"], offset=24000, limit=400)
+            self.assertIn("FERWE", continuation["body"])
 
 
 if __name__ == "__main__":

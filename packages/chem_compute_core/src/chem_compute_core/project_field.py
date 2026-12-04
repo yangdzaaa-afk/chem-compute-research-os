@@ -168,7 +168,7 @@ def field_sampling(
     return FieldSampling(original, reduced, indices, max_points, limits)
 
 
-def numeric_line(raw: bytes):
+def numeric_line(raw: bytes) -> Any:
     import numpy as np
 
     try:
@@ -183,7 +183,7 @@ def numeric_line(raw: bytes):
 def read_scalar_block(
     stream: BinaryIO, dimensions: Sequence[int], *, sampling: FieldSampling | None = None,
     file_axes: Sequence[int] = (0, 1, 2), values_per_voxel: int = 1, component_index: int = 0,
-):
+) -> Any:
     """Scan a block without allocating its original grid.
 
     Only two sampled float/int arrays plus bounded line buffers are allocated.
@@ -210,6 +210,7 @@ def read_scalar_block(
         if offset + len(values) > count:
             raise ProjectFieldError("field_grid_extra_values")
         if selected is not None:
+            assert result is not None
             left = int(np.searchsorted(selected, offset))
             right = int(np.searchsorted(selected, offset + len(values)))
             if right > left:
@@ -217,13 +218,14 @@ def read_scalar_block(
         offset += len(values)
     if result is None:
         return None
-    shaped = result.reshape([sampling.dimensions[axis] for axis in file_axes])
+    assert sampling is not None
+    shaped = result.reshape(tuple(sampling.dimensions[axis] for axis in file_axes))
     inverse = [list(file_axes).index(axis) for axis in range(3)]
     return shaped.transpose(inverse)
 
 
 def field_grid_payload(
-    *, sampling: FieldSampling, values, origin: Sequence[float], cell: Sequence[Sequence[float]],
+    *, sampling: FieldSampling, values: Any, origin: Sequence[float], cell: Sequence[Sequence[float]],
     structure: dict[str, Any], component: str, available_components: Sequence[str], unit: str,
     **metadata: Any,
 ) -> dict[str, Any]:

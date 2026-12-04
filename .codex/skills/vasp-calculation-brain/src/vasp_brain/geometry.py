@@ -18,9 +18,10 @@ from __future__ import annotations
 import itertools
 import math
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 from .structure import parse_poscar_text
 
@@ -176,7 +177,7 @@ def parse_structure_text(text: str) -> Structure:
         cursor += 1
     cartesian = lines[cursor].lower().startswith(("c", "k"))
     cursor += 1
-    species = [element_of(s) for s, n in zip(meta.species, meta.counts) for _ in range(n)]
+    species = [element_of(s) for s, n in zip(meta.species, meta.counts, strict=True) for _ in range(n)]
     frac: list[list[float]] = []
     flags: list[tuple[bool, bool, bool]] | None = [] if meta.selective_dynamics else None
     for row in lines[cursor:cursor + meta.atom_count]:

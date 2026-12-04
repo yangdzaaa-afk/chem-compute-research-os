@@ -60,6 +60,8 @@ class AdapterRunEntry(BaseModel):
             validate_runner_submit_result(self.result, request=request)
         if self.dispatch_request is not None:
             dispatch = _checked_recovery_dispatch_request(self.dispatch_request)
+            if dispatch.authorization_ref is None:
+                raise ValueError("runner adapter dispatch authorization reference missing")
             expected_authority_id = dispatch.authorization_ref.ref_id
             if self.authorization_binding is not None:
                 if self.materialized_dispatch_sha256 is None:

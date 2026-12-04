@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -765,6 +765,7 @@ def stage_receipt_from_payload(
         queue_attempt_id = _first_string(values, "attempt_id")
         if not all((queue_task_id, queue_run_id, queue_attempt_id)):
             raise ValueError("legacy queue completion receipt requires outer task/run/attempt identity")
+        assert queue_task_id is not None and queue_run_id is not None and queue_attempt_id is not None
         if (resolved_stage_id, resolved_attempt_id) != (queue_task_id, queue_attempt_id):
             raise ValueError("legacy queue completion identity does not match the outer task")
         queue_fields = _legacy_queue_completion_fields(
@@ -775,6 +776,7 @@ def stage_receipt_from_payload(
         )
 
     side_effect_level = _legacy_side_effect(response, values, preview=preview)
+    assert resolved_workflow_id is not None and resolved_stage_id is not None and resolved_attempt_id is not None
     output_refs = _legacy_output_refs(values.get("output_refs"), resolved_workflow_id,
                                       resolved_recipe_id, resolved_stage_id, resolved_attempt_id)
     input_refs = _legacy_input_refs(values.get("input_refs"))
@@ -876,7 +878,7 @@ def _side_effect_from_step(values: Mapping[str, Any]) -> SideEffectLevel:
     if explicit is not None:
         if explicit not in {"none", "read_only", "local_write", "remote_write", "process_execution"}:
             raise ValueError("unknown side-effect level")
-        return explicit
+        return cast(SideEffectLevel, explicit)
     tool_name = str(values.get("tool_name", ""))
     if tool_name.endswith(("_submit", "_advance", "_adopt", "_recover")):
         return "remote_write"
@@ -902,7 +904,7 @@ def _legacy_side_effect(
     if explicit is not None:
         if explicit not in {"none", "read_only", "local_write", "remote_write", "process_execution"}:
             raise ValueError("unknown side-effect level")
-        return explicit
+        return cast(SideEffectLevel, explicit)
     if preview:
         return "none"
     if (

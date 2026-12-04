@@ -7,7 +7,7 @@ from vasp_brain.retrieve import KnowledgeIndex, default_index_path
 
 class AdvancedSamplingRoutes(unittest.TestCase):
     def test_multiple_sampling_methods_keep_separate_requirements(self):
-        route = route_intent("比较 Blue moon 与 umbrella 和 metadynamics 的自由能，不要运行计算")
+        route = route_intent("比较 Blue moon 与 umbrella 和 metadynamics 的自由能\uff0c不要运行计算")
         refs = {r for b in route.evidence_bundles for r in b["references"]}
         for stem in ("blue-moon-estimator-and-barrier", "umbrella-overlap-and-cv-validation", "metadynamics-bias-and-reweighting"):
             self.assertIn(f"references/evidence/{stem}.md", refs)

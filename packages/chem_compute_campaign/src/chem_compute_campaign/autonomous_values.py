@@ -90,7 +90,7 @@ def _plan_id_for_request(request: AutonomousResearchRequest) -> str:
     if request.recipe_id is not None:
         # Persisted recipe identity uses only inputs that the MCP plan stores
         # and that the registered recipe consumes.
-        logical = {
+        logical: dict[str, Any] = {
             "research_question": request.research_question,
             "available_resources": request.available_resources,
             "recipe_id": request.recipe_id,

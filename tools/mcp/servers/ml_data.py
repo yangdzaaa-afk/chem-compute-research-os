@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+from copy import deepcopy
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from chem_compute_core.durable_state import durable_state_payload_sha256
@@ -122,6 +124,11 @@ def tools() -> list[ToolSpec]:
 
 
 def _dataset_schema(field: str, model: type[BaseModel]) -> JsonDict:
+    return deepcopy(_dataset_schema_template(field, model))
+
+
+@lru_cache(maxsize=128)
+def _dataset_schema_template(field: str, model: type[BaseModel]) -> JsonDict:
     request_schema = model.model_json_schema()
     definitions = request_schema.pop("$defs", {})
     schema = object_schema(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from chem_compute_ops.service_backends import service_action
@@ -35,7 +35,7 @@ ACTIONS = {
 }
 
 
-def _command(action):
+def _command(action: Any) -> Any:
     def command(
         project: Annotated[Path, typer.Option("--project", help="Existing project root.")] = Path(
             "."
@@ -47,7 +47,7 @@ def _command(action):
         probe: Annotated[
             bool, typer.Option(help="For status: check authentication, without writes.")
         ] = False,
-    ):
+    ) -> Any:
         # Reuse the existing host profile loader so CLI and Codex select the same
         # external project records. Explicit shell environment still wins.
         inherited = resolve_runtime_environment({})

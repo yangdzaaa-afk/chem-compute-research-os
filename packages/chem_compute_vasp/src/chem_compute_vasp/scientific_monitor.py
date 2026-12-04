@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import math
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -66,8 +66,8 @@ class ScientificEvidenceReference(_FrozenModel):
 class IntactAdsorbateMonitorProfile(_FrozenModel):
     """A task-specific, auditable criterion for retaining molecular identity."""
 
-    profile_id: Literal[PROFILE_ID]
-    profile_version: Literal[PROFILE_VERSION]
+    profile_id: Literal["vasp.intact-adsorbate-identity"]
+    profile_version: Literal["1.0.0"]
     task_intent: str = Field(min_length=1, max_length=1000)
     workdir: str = Field(min_length=1, max_length=4096)
     adsorbate_atoms: tuple[AdsorbateAtom, ...] = Field(min_length=2, max_length=512)
@@ -94,11 +94,11 @@ class IntactAdsorbateMonitorProfile(_FrozenModel):
         evidence_ids = {item.evidence_id for item in self.evidence_refs}
         if len(evidence_ids) != len(self.evidence_refs):
             raise ValueError("science_profile_evidence_refs_invalid")
-        adjacency = {index: set() for index in atoms}
+        adjacency: dict[int, set[int]] = {index: set() for index in atoms}
         for bond in self.required_bonds:
             if bond.atom_i not in atoms or bond.atom_j not in atoms:
                 raise ValueError("science_profile_bond_outside_adsorbate_atom_map")
-            edge = tuple(sorted((bond.atom_i, bond.atom_j)))
+            edge = (min(bond.atom_i, bond.atom_j), max(bond.atom_i, bond.atom_j))
             if edge in edges:
                 raise ValueError("science_profile_required_bond_duplicate")
             if bond.evidence_ref not in evidence_ids:
@@ -132,12 +132,12 @@ def validate_profile(
     return profile
 
 
-def _parse_poscar(text: str):
+def _parse_poscar(text: str) -> Any:
     from io import StringIO
 
     from ase.io import read
 
-    atoms = read(StringIO(text), format="vasp")
+    atoms: Any = read(StringIO(text), format="vasp")
     if not math.isfinite(float(atoms.cell.volume)) or float(atoms.cell.volume) <= 1e-9:
         raise ValueError("science_structure_cell_invalid")
     if not all(math.isfinite(float(value)) for row in atoms.positions for value in row):
@@ -145,7 +145,7 @@ def _parse_poscar(text: str):
     return atoms, tuple(atoms.get_chemical_symbols())
 
 
-def _species_components(atoms, indices: tuple[int, ...], scale: float) -> list[list[int]]:
+def _species_components(atoms: Any, indices: tuple[int, ...], scale: float) -> list[list[int]]:
     """Return conservative covalent components for the declared adsorbate atoms.
 
     Only atoms in the caller's adsorbate map participate, so metal-surface
@@ -156,7 +156,7 @@ def _species_components(atoms, indices: tuple[int, ...], scale: float) -> list[l
     from ase.data import covalent_radii
 
     selected = sorted(set(indices))
-    adjacency = {index: set() for index in selected}
+    adjacency: dict[int, set[int]] = {index: set() for index in selected}
     for offset, atom_i in enumerate(selected):
         for atom_j in selected[offset + 1 :]:
             radius_i = float(covalent_radii[atoms[atom_i].number])

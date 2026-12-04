@@ -8,8 +8,16 @@ import unittest
 from pathlib import Path
 
 from vasp_brain.geometry import (
-    Structure, cart_to_frac, close_contacts, compare_bond_identity, compare_to_parent, deduplicate,
-    element_of, lattice_automorphisms, parse_structure_text, presubmit_geometry_gate,
+    Structure,
+    cart_to_frac,
+    close_contacts,
+    compare_bond_identity,
+    compare_to_parent,
+    deduplicate,
+    element_of,
+    lattice_automorphisms,
+    parse_structure_text,
+    presubmit_geometry_gate,
 )
 from vasp_brain.runtime import estimate_walltime, measure_outcar_timing, review_force_history
 
@@ -33,7 +41,6 @@ def cu111_with_pyridines(n_mol=3, rotate=False, shift=(0.0, 0.0)):
                 species.append("Cu")
                 flags.append((False,) * 3 if layer < 2 else (True,) * 3)
     top_z = 2.0 + (layers - 1) * dz
-    top = [(i + stack[(layers - 1) % 3][0]) / nx for i in range(nx)]
     # Molecule template (Cartesian, N at origin, ring in xz plane, tilted ~80 deg handled as upright here).
     ring = [("N", 0.0, 0.0, 0.0), ("C", 1.14, 0.0, 0.69), ("C", 1.19, 0.0, 2.08), ("C", 0.0, 0.0, 2.80),
             ("C", -1.19, 0.0, 2.08), ("C", -1.14, 0.0, 0.69), ("C", 0.0, 0.0, 4.30),
@@ -63,7 +70,7 @@ def mol(species, frac, lattice=CELL, flags=None):
 
 class SubstrateDeclarationTests(unittest.TestCase):
     def test_undeclared_metal_slab_cannot_pass(self):
-        slab, ncu = cu111_with_pyridines()
+        slab, _ncu = cu111_with_pyridines()
         report = close_contacts(slab)
         self.assertEqual(report["status"], "blocked")
         self.assertIn("SUBSTRATE_UNDECLARED", {f["code"] for f in report["findings"]})
@@ -79,7 +86,7 @@ class SubstrateDeclarationTests(unittest.TestCase):
     def test_substrate_by_index_keeps_oxide_adsorbate_bonds_intramolecular(self):
         # Ti O support + N O adsorbate; by element the N-O break would look like an anchor change.
         ref = mol(["Ti", "O", "N", "O"], [[0, 0, 0.1], [0.2, 0, 0.1], [0.5, 0.5, 0.3], [0.5, 0.5, 0.34]])
-        cand = mol(ref.species, ref.frac[:3] + [[0.5, 0.5, 0.384]])
+        cand = mol(ref.species, [*ref.frac[:3], [0.5, 0.5, 0.384]])
         by_index = compare_bond_identity(ref, cand, substrate_atoms=[1, 2])
         self.assertIn("INTRAMOLECULAR_BOND_BROKEN", {f["code"] for f in by_index["findings"]})
 
@@ -119,8 +126,8 @@ class ContactAndBondTests(unittest.TestCase):
 
     def test_anchor_hysteresis_ignores_small_step(self):
         cu = [[0, 0, 0.1], [0.25, 0, 0.1], [0, 0.25, 0.1], [0.25, 0.25, 0.1]]
-        a = mol(["Cu"] * 4 + ["O"], cu + [[0, 0, 0.1 + 2.36 / 30]])
-        b = mol(a.species, cu + [[0, 0, 0.1 + 2.39 / 30]])
+        a = mol(["Cu"] * 4 + ["O"], [*cu, [0, 0, 0.1 + 2.36 / 30]])
+        b = mol(a.species, [*cu, [0, 0, 0.1 + 2.39 / 30]])
         self.assertNotIn("SURFACE_ANCHOR_CHANGED", {f["code"] for f in compare_bond_identity(a, b, substrate_species=["Cu"])["findings"]})
 
 
@@ -184,7 +191,7 @@ class EquivalenceTests(unittest.TestCase):
         self.assertEqual(deduplicate({"a": a, "b": b})["unique_count"], 2)
 
     def test_realistic_translation_duplicate_and_distinct_candidate(self):
-        base, ncu = cu111_with_pyridines()
+        base, _ncu = cu111_with_pyridines()
         shifted, _ = cu111_with_pyridines(shift=(0.25, 0.25))
         rotated, _ = cu111_with_pyridines(rotate=True)
         start = time.time()
@@ -243,7 +250,7 @@ class RuntimeRegressionTests(unittest.TestCase):
             out = subprocess.run(cmd, capture_output=True, text=True)
             self.assertIn('"completed_ionic_steps": 0', out.stdout, out.stderr)
             self.assertIn('"first_scf_steps_used": 70', out.stdout)
-            cont = subprocess.run(cmd[:3] + ["--continuing", str(p), "--expected-ionic-steps", "40"], capture_output=True, text=True)
+            cont = subprocess.run([*cmd[:3], "--continuing", str(p), "--expected-ionic-steps", "40"], capture_output=True, text=True)
             self.assertIn('"completed_ionic_steps": 3', cont.stdout, cont.stderr)
 
     def test_site_limit_gives_chain_required_not_block(self):
@@ -276,7 +283,7 @@ class RuntimeRegressionTests(unittest.TestCase):
 
     def test_single_spike_is_warning(self):
         r = review_force_history([0.5, 0.3, 0.2, 0.15, 0.5], target=0.02)
-        spike = [f for f in r["findings"] if f["code"] == "FORCE_SPIKE"][0]
+        spike = next(f for f in r["findings"] if f["code"] == "FORCE_SPIKE")
         self.assertEqual(spike["severity"], "warning")
 
     def test_invalid_inputs_raise_and_cli_exit_3(self):

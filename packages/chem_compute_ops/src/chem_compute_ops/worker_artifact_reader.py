@@ -24,7 +24,7 @@ class LocalWorkerArtifactReader:
         *,
         project_root: Path,
         artifact_read_root: Path | None = None,
-    ):
+    ) -> None:
         profile = ObjectStoreProfile.model_validate(profile.model_dump())
         self._delegate = LocalArtifactStoreAdapter(profile)
         self.profile_id = self._delegate.profile_id

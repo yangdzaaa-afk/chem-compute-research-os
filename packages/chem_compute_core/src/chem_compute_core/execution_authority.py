@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -462,7 +463,7 @@ def active_execution_attempt() -> ExecutionAttemptRecord | None:
 
 
 @contextmanager
-def execution_attempt_scope(attempt: ExecutionAttemptRecord | None):
+def execution_attempt_scope(attempt: ExecutionAttemptRecord | None) -> Iterator[None]:
     """Expose one router-verified record without sharing mutable nested refs."""
     snapshot = _execution_attempt_snapshot(attempt) if attempt is not None else None
     token = _ACTIVE_EXECUTION_ATTEMPT.set(snapshot)
@@ -477,7 +478,7 @@ def internal_execution_scope_active() -> bool:
 
 
 @contextmanager
-def decision_authority_scope(context: object, receipt: JsonDict | None = None):
+def decision_authority_scope(context: object, receipt: JsonDict | None = None) -> Iterator[None]:
     context_token = _ACTIVE_DECISION_CONTEXT.set(context)
     receipt_token = _ACTIVE_DECISION_AUTHORITY_RECEIPT.set(
         deepcopy(receipt) if receipt is not None else None
@@ -490,7 +491,7 @@ def decision_authority_scope(context: object, receipt: JsonDict | None = None):
 
 
 @contextmanager
-def internal_execution_scope():
+def internal_execution_scope() -> Iterator[None]:
     token = _INTERNAL_EXECUTION_SCOPE.set(True)
     try:
         yield

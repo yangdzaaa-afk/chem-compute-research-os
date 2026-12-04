@@ -7,6 +7,7 @@ import math
 import os
 import subprocess
 from pathlib import Path
+from typing import Any, cast
 
 from chem_compute_core.local_installation import read_local_installation
 from chem_compute_core.local_process import local_science_environment, run_local_process
@@ -15,7 +16,7 @@ from chem_compute_core.runtime_support import ToolSpec, object_schema
 from chem_compute_gaussian.toolkit import render_gaussian_input
 
 
-def tools():
+def tools() -> Any:
     return [
         ToolSpec(
             name="gaussian_prepare_conformers",
@@ -42,19 +43,20 @@ def tools():
     ]
 
 
-def _digest(path):
+def _digest(path: Any) -> Any:
     with Path(path).open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def prepare_conformers(arguments):
+def prepare_conformers(arguments: Any) -> Any:
     try:
         return _prepare_conformers(arguments)
     except (ValueError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
         return {"status": "failed", "blockers": [str(exc)], "publication_ready": False}
 
 
-def _prepare_conformers(arguments):
+def _prepare_conformers(arguments: Any) -> Any:
+    from ase import Atoms
     from ase.geometry import distance
     from ase.io import read, write
 
@@ -65,7 +67,7 @@ def _prepare_conformers(arguments):
         raise ValueError("conformer_paths_must_be_within_project")
     if workdir.exists() or not workdir.parent.is_dir():
         raise ValueError("conformer_workdir_must_be_new_with_existing_parent")
-    molecule = read(source)
+    molecule = cast(Atoms, read(source))
     if any(molecule.pbc) or not 1 <= len(molecule) <= 128:
         raise ValueError("conformer_preparation_requires_nonperiodic_1_to_128_atoms")
     charge, multiplicity = arguments["charge"], arguments["multiplicity"]
@@ -149,7 +151,7 @@ def _prepare_conformers(arguments):
     xtb_dir.mkdir()
     write(xtb_dir / "input.xyz", molecule, format="xyz")
 
-    def execute(name, command, directory):
+    def execute(name: Any, command: Any, directory: Any) -> Any:
         completed = run_local_process(
             command, timeout=timeout, cwd=directory, env=local_science_environment()
         )
@@ -182,15 +184,15 @@ def _prepare_conformers(arguments):
         if "CREST TERMINATED NORMALLY" not in crest_stdout.upper():
             raise ValueError("crest_normal_termination_not_found")
         best = crest_dir / "crest_conformers.xyz"
-    frames = read(best, index=":")
-    retained = []
+    frames = cast(list[Atoms], read(best, index=":"))
+    retained: list[Atoms] = []
     for frame in frames:
-        if frame.get_chemical_symbols() != molecule.get_chemical_symbols():
+        if list(frame.symbols) != list(molecule.symbols):
             raise ValueError("native_conformer_changed_atom_order_or_composition")
         if any(not math.isfinite(float(value)) for row in frame.positions for value in row):
             raise ValueError("native_conformer_nonfinite_geometry")
         if all(
-            distance(frame, other, permute=False) / math.sqrt(len(frame)) >= threshold
+            cast(Any, distance)(frame, other, permute=False) / math.sqrt(len(frame)) >= threshold
             for other in retained
         ):
             frame.info.update({"charge": charge, "spin": multiplicity})
@@ -204,7 +206,7 @@ def _prepare_conformers(arguments):
         for index, frame in enumerate(retained):
             coordinates = "\n".join(
                 f"{s} {x:.12f} {y:.12f} {z:.12f}"
-                for s, (x, y, z) in zip(frame.get_chemical_symbols(), frame.positions, strict=True)
+                for s, (x, y, z) in zip(frame.symbols, frame.positions, strict=True)
             )
             rendered = render_gaussian_input(
                 "opt",

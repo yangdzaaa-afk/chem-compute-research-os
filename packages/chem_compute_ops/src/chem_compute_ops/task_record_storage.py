@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from copy import deepcopy
+from typing import Any, cast
 
 from chem_compute_core.runtime_support import JsonDict
 
@@ -119,7 +120,7 @@ def meaningful_task_change(previous: JsonDict, record: JsonDict, result: JsonDic
 def stored_result(result: JsonDict) -> JsonDict:
     """Retain operation context while redacting credentials and raw diagnosis logs."""
 
-    def clean(value):
+    def clean(value: Any) -> Any:
         if isinstance(value, dict):
             return {
                 key: "[redacted]"
@@ -142,4 +143,4 @@ def stored_result(result: JsonDict) -> JsonDict:
             )
         return value
 
-    return clean(result)
+    return cast(dict[str, Any], clean(result))

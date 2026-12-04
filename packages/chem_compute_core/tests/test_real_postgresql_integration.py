@@ -3,32 +3,23 @@
 This test module runs against a real PostgreSQL instance to verify that
 PostgreSQL-backed queue consumer and runner registry implementations work correctly.
 
-Prerequisites:
-- PostgreSQL running on localhost:5432
-- Database 'chem_compute' exists
-- User 'postgres' with trust authentication
+Set CHEM_COMPUTE_TEST_DURABLE_STATE_DSN to an isolated test database.
 """
 
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlunsplit
 
 import pytest
 
 # Skip the module (instead of failing collection) when psycopg2 is not installed.
 psycopg2 = pytest.importorskip("psycopg2")
 
-from chem_compute_core.authorization import (
-    AuthorizationDecisionEvaluationModel,
-    SideEffectLevel,
-    _build_authorization_evidence_receipt_from_gate,
-)
+from chem_compute_core.authorization import AuthorizationTicketModel, SideEffectLevel
 from chem_compute_core.contracts import (
     DomainRef,
-    GateResult,
-    GateStatus,
     RunnerQueueState,
     SecretRef,
     SecretScope,
@@ -45,65 +36,39 @@ from chem_compute_core.queue_consumer import (
     QueueTaskState,
 )
 
-# Check PostgreSQL availability
+# Only probe the explicitly configured test database.
+TEST_DSN = os.environ.get("CHEM_COMPUTE_TEST_DURABLE_STATE_DSN", "").strip()
+TEST_PARAMETERS = psycopg2.extensions.parse_dsn(TEST_DSN) if TEST_DSN else {}
 try:
-    conn = psycopg2.connect(
-        host="localhost",
-        port=5432,
-        user=os.environ.get("CHEM_COMPUTE_TEST_DB_USER", "postgres"),
-        password=os.environ.get("CHEM_COMPUTE_TEST_DB_PASSWORD", ""),
-        database="chem_compute",
-        connect_timeout=3,
-    )
+    if not TEST_DSN:
+        raise RuntimeError("PostgreSQL test DSN not configured")
+    conn = psycopg2.connect(TEST_DSN, connect_timeout=3)
     conn.close()
     POSTGRESQL_AVAILABLE = True
 except Exception:
     POSTGRESQL_AVAILABLE = False
 
 
-def _mock_authorization_evaluation(*args: Any, **kwargs: Any) -> AuthorizationDecisionEvaluationModel:
-    """Mock authorization evaluation that always passes for tests."""
-    gate = GateResult(
-        gate_id="test.gate.001",
-        status=GateStatus.PASS,
-        message="Test authorization passed",
-        blockers=[],
+def _queue_ticket(ref: DomainRef) -> AuthorizationTicketModel:
+    return AuthorizationTicketModel(
+        authorization_ticket_id=ref.ref_id,
+        approval_decision_ref="decision.postgresql.fixture",
+        side_effect_level=SideEffectLevel.P1,
+        allowed_actions=["queue.enqueue", "queue.dispatch"],
+        runner_profile_refs=["local.mock"],
+        resource_limits={"max_cpus": 1, "max_walltime_minutes": 5},
+        target_environment="test",
+        stop_conditions=["Only mutate this test schema; never submit an engine job."],
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
     )
-    
-    # Use the proper receipt building function to ensure correct SHA256
-    receipt = _build_authorization_evidence_receipt_from_gate(
-        authorization_ticket_ref=None,
-        approval_decision_ref=None,
-        side_effect_level=None,
-        action=kwargs.get("action", "queue.enqueue"),
-        target_environment=kwargs.get("target_environment", "test"),
-        operator=kwargs.get("operator", "test_operator"),
-        purpose=kwargs.get("purpose", "test purpose"),
-        authoritative_refs=kwargs.get("authoritative_refs", []),
-        runner_profile_ref=kwargs.get("runner_profile_ref"),
-        command=kwargs.get("command"),
-        requested_resources=kwargs.get("requested_resources"),
-        gate=gate,
-        created_at=datetime.now(UTC),
-    )
-    
-    return AuthorizationDecisionEvaluationModel(gate=gate, receipt=receipt)
 
 
 @pytest.mark.skipif(
     not POSTGRESQL_AVAILABLE,
-    reason="PostgreSQL not available on localhost:5432",
+    reason="Configured PostgreSQL test database unavailable",
 )
 class TestRealPostgresqlIntegration:
     """Real PostgreSQL integration tests for queue and runner."""
-
-    @pytest.fixture(autouse=True)
-    def mock_authorization(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Mock authorization evaluation to always pass for tests."""
-        monkeypatch.setattr(
-            "chem_compute_core.postgresql_queue_consumer.evaluate_authorization_ticket_for_side_effect",
-            _mock_authorization_evaluation,
-        )
 
     @pytest.fixture
     def test_schema(self) -> str:
@@ -112,16 +77,19 @@ class TestRealPostgresqlIntegration:
         return f"test_campaign_queue_{timestamp}"
 
     @pytest.fixture
-    def test_profile(self, test_schema: str) -> MetadataStoreProfile:
+    def test_profile(self, test_schema: str, monkeypatch: pytest.MonkeyPatch) -> MetadataStoreProfile:
         """Create test metadata store profile for PostgreSQL."""
         # Set environment variables for SecretRef
-        os.environ.setdefault("CHEM_COMPUTE_TEST_DB_USER", "postgres")
-        os.environ.setdefault("CHEM_COMPUTE_TEST_DB_PASSWORD", "")
+        monkeypatch.setenv("CHEM_COMPUTE_TEST_DB_USER", TEST_PARAMETERS.get("user", "postgres"))
+        monkeypatch.setenv("CHEM_COMPUTE_TEST_DB_PASSWORD", TEST_PARAMETERS.get("password", ""))
+        host = TEST_PARAMETERS.get("host", "localhost")
+        authority = f"[{host}]" if ":" in host else host
+        authority += ":" + TEST_PARAMETERS.get("port", "5432")
 
         return MetadataStoreProfile(
             profile_id="test.postgresql.queue.real",
             backend=MetadataStoreBackend.POSTGRESQL,
-            database_uri="postgresql://localhost:5432/chem_compute",
+            database_uri=urlunsplit(("postgresql", authority, "/" + TEST_PARAMETERS["dbname"], "", "")),
             authorization_ref="auth.test.postgresql.real",
             target_environment="test",
             storage_plane=StoragePlane.POSTGRESQL,
@@ -148,10 +116,14 @@ class TestRealPostgresqlIntegration:
     @pytest.fixture
     def queue(self, test_profile: MetadataStoreProfile) -> PostgresqlQueueConsumer:
         """Create PostgreSQL queue consumer with test profile."""
-        queue = PostgresqlQueueConsumer(profile=test_profile)
-        yield queue
-        # Cleanup: drop test schema after test
-        # (PostgresqlQueueConsumer should handle schema creation)
+        queue = PostgresqlQueueConsumer(profile=test_profile, authorization_ticket_resolver=_queue_ticket)
+        try:
+            yield queue
+        finally:
+            for connection in queue._connections:
+                connection.close()
+            with psycopg2.connect(TEST_DSN) as connection, connection.cursor() as cursor:
+                cursor.execute(psycopg2.sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(psycopg2.sql.Identifier(test_profile.schema_name)))
 
     def test_postgresql_queue_enqueue_and_fetch(
         self,
@@ -215,7 +187,7 @@ class TestRealPostgresqlIntegration:
         queue.enqueue_task(spec)
 
         # Mark as dispatched
-        queue.mark_dispatched(
+        dispatched = queue.mark_dispatched(
             task_id="pg-test-task-002",
             run_id="run-002",
             runner_profile_ref="local.mock",
@@ -225,12 +197,16 @@ class TestRealPostgresqlIntegration:
         queue.update_runner_state(
             task_id="pg-test-task-002",
             runner_state=RunnerQueueState.RUNNING,
+            expected_run_id=dispatched.run_id,
+            expected_attempt_id=dispatched.attempt_id,
         )
 
         # Mark as completed
         queue.mark_completed(
             task_id="pg-test-task-002",
             evidence_refs=("evidence.001", "evidence.002"),
+            expected_run_id=dispatched.run_id,
+            expected_attempt_id=dispatched.attempt_id,
         )
 
         # Verify final state (get_ready_tasks should not return completed tasks)
@@ -284,7 +260,7 @@ class TestRealPostgresqlIntegration:
         assert "pg-test-task-dependent" not in ready_ids
 
         # Complete prerequisite
-        queue.mark_dispatched(
+        dispatched = queue.mark_dispatched(
             task_id="pg-test-task-prereq",
             run_id="run-prereq",
             runner_profile_ref="local.mock",
@@ -292,10 +268,14 @@ class TestRealPostgresqlIntegration:
         queue.update_runner_state(
             task_id="pg-test-task-prereq",
             runner_state=RunnerQueueState.RUNNING,
+            expected_run_id=dispatched.run_id,
+            expected_attempt_id=dispatched.attempt_id,
         )
         queue.mark_completed(
             task_id="pg-test-task-prereq",
             evidence_refs=("evidence.prereq",),
+            expected_run_id=dispatched.run_id,
+            expected_attempt_id=dispatched.attempt_id,
         )
 
         # Now dependent task should be ready

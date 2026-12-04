@@ -13,12 +13,12 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from chem_compute_core.durable_state import (
     DurableStateKey,
@@ -54,6 +54,9 @@ def utc_now() -> str:
 
 
 class ProjectApplicationPort(Protocol):
+    durable_store: DurableStateStorePort
+    authority_context: dict[str, Any]
+
     def call(self, action: str, arguments: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -286,6 +289,7 @@ class WorkbenchService:
 
             if row.get("directory_identity"):
                 assert_project_directory(root, row["directory_identity"])
+            assert self.project_factory is not None
             project = self.project_factory(row)
             project.assert_identity()
             backend = project.application.durable_store
@@ -381,7 +385,8 @@ class WorkbenchService:
 
     def task_overview(self, *, limit_per_project: int = 10000) -> dict[str, Any]:
         """Project stored authority fields without source hashing or remote reads."""
-        rows, errors = [], list(self.catalog_errors)
+        rows: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = list(self.catalog_errors)
         for item in self.project_summaries():
             project_id = item["project_id"]
             if item["availability"] != "available":
@@ -662,7 +667,8 @@ class WorkbenchService:
 
 def _task_overview_row(payload: dict[str, Any], recorded_at: str, monitor_seconds: float) -> dict[str, Any] | None:
     """Keep the response small; no input, output, parser-array or log hydration."""
-    record = payload.get("record") if isinstance(payload.get("record"), dict) else payload
+    raw_record = payload.get("record")
+    record = raw_record if isinstance(raw_record, dict) else payload
     task_id = record.get("task_id") or payload.get("task_id")
     if not task_id:
         return None
@@ -704,10 +710,10 @@ def _task_overview_row(payload: dict[str, Any], recorded_at: str, monitor_second
                 "exit_code": raw_job.get("ExitCode") or "Not provided"}}
 
 
-def _authority_task_entries(store, prefix: str, limit: int):
+def _authority_task_entries(store: DurableStateStorePort, prefix: str, limit: int) -> Iterator[Any]:
     reader = getattr(store, "read_scope_page", None)
     if reader is None:
-        yield from store.read_scope("daily_task", entity_prefix=prefix, limit=limit)
+        yield from cast(Any, store).read_scope("daily_task", entity_prefix=prefix, limit=limit)
         return
     after, count = prefix, 0
     while True:

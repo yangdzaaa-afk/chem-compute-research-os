@@ -103,7 +103,7 @@ def observe_projects(service: WorkbenchService) -> None:
             )
 
 
-def _legacy_worker_is_live(project, monitor_id: str) -> bool:
+def _legacy_worker_is_live(project: Any, monitor_id: str) -> bool:
     """Read the existing worker heartbeat; registration alone is not liveness."""
     evidence = getattr(project.application, "authority_context", {}).get("evidence_root")
     if not evidence or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", monitor_id):
@@ -128,7 +128,7 @@ def _legacy_worker_is_live(project, monitor_id: str) -> bool:
     return True
 
 
-def _defer_legacy_monitor(service, project, task_id: str, monitor_id: str) -> None:
+def _defer_legacy_monitor(service: Any, project: Any, task_id: str, monitor_id: str) -> None:
     # An active worker is left alone. Dead/missing workers are observed by the
     # ordinary service sampler, without restarting or stopping the old worker.
     store = service.operations[project.id].store

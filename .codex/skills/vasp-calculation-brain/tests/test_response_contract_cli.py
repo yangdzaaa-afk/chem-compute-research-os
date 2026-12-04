@@ -4,7 +4,6 @@ import sys
 import unittest
 from pathlib import Path
 
-
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 CHECKER = SKILL_ROOT / "scripts" / "check_response_contract.py"
 

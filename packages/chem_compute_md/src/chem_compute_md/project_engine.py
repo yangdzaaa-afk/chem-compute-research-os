@@ -7,7 +7,7 @@ be a system builder; source ``.mdp/.gro/.top/.itp`` changes require a new TPR.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from chem_compute_core.project_engine import NativeProjectEngine, project_source, resource_blockers
 from chem_compute_core.project_runtime_ports import project_runtime_scope
@@ -18,7 +18,7 @@ from chem_compute_md import daily_runtime
 class MdProjectEngine(NativeProjectEngine):
     engine_id = "md"
     adapter_version = "chem.compute.md.prepared-tpr.v1"
-    capabilities: ClassVar[dict] = {
+    capabilities: ClassVar[dict[str, Any]] = {
         "input_mode": "already_prepared_tpr",
         "supported_task_families": ["gromacs_prepared_run", "existing_energy_msd_rdf_analysis"],
         "limitations": ["Does not build a system or recompile MDP/topology changes into a TPR.",
@@ -26,7 +26,7 @@ class MdProjectEngine(NativeProjectEngine):
             "The selected remote GROMACS module/executable must be configured and probed."],
     }
 
-    def sources(self, arguments):
+    def sources(self, arguments: Any) -> Any:
         selected = arguments.get("tpr_path") or arguments.get("input_file") or arguments.get("input_path")
         if not selected:
             raise ValueError("gromacs_tpr_path_required")
@@ -35,7 +35,7 @@ class MdProjectEngine(NativeProjectEngine):
             raise ValueError("gromacs_prepared_tpr_required")
         return {path.name: path}
 
-    def check(self, contents, arguments):
+    def check(self, contents: Any, arguments: Any) -> Any:
         names = list(contents)
         blockers = [] if len(names) == 1 and names[0].lower().endswith(".tpr") else ["gromacs_prepared_tpr_required"]
         resources = resource_blockers(arguments)
@@ -45,7 +45,7 @@ class MdProjectEngine(NativeProjectEngine):
         "input_file": names[0] if names else None, "engine_adapter_version": self.adapter_version,
         "requires_recompile_on_source_change": True}
 
-    def call(self, action, arguments):
+    def call(self, action: Any, arguments: Any) -> Any:
         if action not in {"submit", "analyze"}:
             return super().call(action, arguments)
         args = {**arguments, "engine": self.engine_id, "operation": action, "project_operation": action,
@@ -68,17 +68,17 @@ class MdProjectEngine(NativeProjectEngine):
             result["scheduler_identity"] = self.runtime.capture_scheduler_identity(args, result["job_id"])
         return {**result, "submit_executed": result.get("submission_performed", False)}
 
-    def script(self, arguments):
+    def script(self, arguments: Any) -> Any:
         raise ValueError("gromacs_uses_existing_daily_submit_handler")
 
-    def output_names(self, arguments):
+    def output_names(self, arguments: Any) -> Any:
         deffnm = str(arguments.get("deffnm") or Path(arguments.get("input_file") or "run.tpr").stem)
         return [deffnm + suffix for suffix in (".log", ".edr", ".xtc", ".gro", ".cpt")] + ["stdout", "stderr"]
 
-    def log_names(self, arguments):
+    def log_names(self, arguments: Any) -> Any:
         return [self.output_names(arguments)[0], "stdout", "stderr"]
 
-    def progress(self, logs, arguments):
+    def progress(self, logs: Any, arguments: Any) -> Any:
         return {"status": "observed", "percentage": None,
                 "source_files": [item.get("name") for item in logs],
                 "qualification": "md_progress_requires_explicit_step_observation"}

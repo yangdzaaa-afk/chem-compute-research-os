@@ -7,7 +7,7 @@ appropriate runners based on engine family and runner profile.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Protocol, TypeVar, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,12 +40,11 @@ class RunnerResponseBindingError(ValueError):
     """A response cannot be bound to the requested execution."""
 
 
-_RunnerResponse = TypeVar("_RunnerResponse", bound=BaseModel)
 
 
-def _checked_runner_response(
-    response: object, response_type: type[_RunnerResponse], *, blocker: str
-) -> _RunnerResponse:
+def _checked_runner_response[RunnerResponse: BaseModel](
+    response: object, response_type: type[RunnerResponse], *, blocker: str
+) -> RunnerResponse:
     if not isinstance(response, response_type):
         raise RunnerResponseBindingError(blocker)
     try:
@@ -456,7 +455,7 @@ class EngineRunnerPort(Protocol):
         task_id: str,
         runner_profile_ref: str,
         task_payload: dict[str, Any],
-        authorization_ref: DomainRef,
+        authorization_ref: DomainRef | None,
         resource_hints: dict[str, Any],
     ) -> str:
         """Submit a task for execution.

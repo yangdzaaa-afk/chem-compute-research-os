@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 
-def read_local_installation():
+def read_local_installation() -> Any:
     explicit = os.environ.get("CHEM_LOCAL_MODELS_CONFIG")
     install = os.environ.get("CHEM_COMPUTE_INSTALL_ROOT")
     installed = Path(install) / "config" / "local-models.json" if install else None

@@ -426,7 +426,7 @@ def _as_substrate_snapshot(snapshot: LocalStructureSnapshot) -> LocalStructureSn
         fractional_coordinates=snapshot.fractional_coordinates,
         pbc=snapshot.pbc,
         constraints=snapshot.constraints,
-        atom_identity=identities,
+        atom_identity=tuple(identities),
     )
 
 
@@ -478,5 +478,5 @@ def _snapshot_after_adsorbate_addition(
         fractional_coordinates=converted.fractional_coordinates,
         pbc=converted.pbc,
         constraints=base_snapshot.constraints,
-        atom_identity=identities,
+        atom_identity=tuple(identities),
     )

@@ -131,7 +131,7 @@ class DurableMaterializationStagingCleanupError(RuntimeError):
 
 
 class DurableMaterializationStagingCleaner:
-    def __init__(self, *, store: DurableStateStorePort, state_namespace: str = "vasp_submission"):
+    def __init__(self, *, store: DurableStateStorePort, state_namespace: str = "vasp_submission") -> None:
         self.materializer = DurableArtifactMaterializer(
             store=store, state_namespace=state_namespace
         )

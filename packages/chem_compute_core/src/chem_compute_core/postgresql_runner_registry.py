@@ -300,7 +300,18 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
         passed to the runner as part of the dispatch payload; runners must not
         construct a replacement authorization.
         """
-        ticket = self._resolve_authorization_ticket(request.authorization_ref)
+        authorization_ref = request.authorization_ref
+        decision_package_ref = request.decision_package_ref
+        if authorization_ref is None or decision_package_ref is None:
+            return RunnerDispatchFailure(
+                task_id=request.task_id,
+                engine_family=request.engine_family,
+                runner_profile_ref=request.runner_profile_ref,
+                failure_kind="authorization_denied",
+                failure_message="Authorization and decision package references are required",
+                retryable=False,
+            )
+        ticket = self._resolve_authorization_ticket(authorization_ref)
         if ticket is None:
             return RunnerDispatchFailure(
                 task_id=request.task_id,
@@ -309,7 +320,7 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
                 failure_kind="authorization_denied",
                 failure_message=(
                     "Authorization ticket could not be resolved from "
-                    f"{request.authorization_ref.ref_id}"
+                    f"{authorization_ref.ref_id}"
                 ),
                 retryable=False,
             )
@@ -323,8 +334,8 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
             authoritative_refs=[
                 request.campaign_id,
                 request.task_id,
-                request.authorization_ref.ref_id,
-                request.decision_package_ref.ref_id,
+                authorization_ref.ref_id,
+                decision_package_ref.ref_id,
             ],
             runner_profile_ref=request.runner_profile_ref,
             requested_resources=self._requested_resources(request.resource_hints),
@@ -442,7 +453,7 @@ class PostgresqlRunnerRegistry(RunnerDispatcherPort):
                             request.runner_profile_ref,
                             initial_state.value,
                             json.dumps(request.task_payload),
-                            json.dumps(request.authorization_ref.model_dump()),
+                            json.dumps(authorization_ref.model_dump()),
                             json.dumps(request.resource_hints),
                             now,
                         ),

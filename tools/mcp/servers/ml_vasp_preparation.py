@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from functools import lru_cache
 
 from chem_compute_core.durable_state import durable_state_payload_sha256 as sha
 from chem_compute_core.execution_mode import (
@@ -35,6 +37,11 @@ from servers.vasp_modeling_tools import _daily_render_schema
 
 
 def _schema(*, artifact_scope: bool = False) -> JsonDict:
+    return deepcopy(_schema_template(artifact_scope=artifact_scope))
+
+
+@lru_cache(maxsize=2)
+def _schema_template(*, artifact_scope: bool = False) -> JsonDict:
     from servers.ml_train import _artifact_scope_schema, _ranking_schema
 
     schema = _ranking_schema(restore=True)
@@ -115,6 +122,11 @@ def tools() -> list[ToolSpec]:
 
 
 def _state_plan_schema(*, artifact_scope: bool = False) -> JsonDict:
+    return deepcopy(_state_plan_schema_template(artifact_scope=artifact_scope))
+
+
+@lru_cache(maxsize=2)
+def _state_plan_schema_template(*, artifact_scope: bool = False) -> JsonDict:
     preparation = _schema(artifact_scope=artifact_scope)
     definitions = preparation.pop("$defs")
     preparation["properties"].pop("project_root")

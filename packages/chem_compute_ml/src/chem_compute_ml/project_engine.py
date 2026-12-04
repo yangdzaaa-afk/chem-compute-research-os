@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from chem_compute_core.project_engine import NativeProjectEngine, project_source
 from chem_compute_core.project_runtime_ports import project_runtime_scope
@@ -15,7 +15,7 @@ from chem_compute_ml import mlip_runtime
 class MlProjectEngine(NativeProjectEngine):
     engine_id = "ml"
     adapter_version = "chem.compute.ml.manifest-batch.v1"
-    capabilities: ClassVar[dict] = {
+    capabilities: ClassVar[dict[str, Any]] = {
         "input_mode": "existing_chem_mlip_batch_manifest_v1",
         "supported_task_families": ["existing_mlip_score_relax_batch"],
         "limitations": ["Uses the existing remote CPU batch process; this is not general ML training or a Slurm job.",
@@ -23,7 +23,7 @@ class MlProjectEngine(NativeProjectEngine):
             "The manifest output paths must bind this run; runtime availability and scientific validity remain separate."],
     }
 
-    def sources(self, arguments):
+    def sources(self, arguments: Any) -> Any:
         selected = arguments.get("manifest_path") or arguments.get("input_path")
         if not selected:
             raise ValueError("mlip_manifest_path_required")
@@ -32,7 +32,7 @@ class MlProjectEngine(NativeProjectEngine):
             raise ValueError("mlip_manifest_json_required")
         return {path.name: path}
 
-    def check(self, contents, arguments):
+    def check(self, contents: Any, arguments: Any) -> Any:
         name = next(iter(contents), None)
         if not name:
             return {"blockers": ["mlip_manifest_path_required"]}
@@ -71,7 +71,7 @@ class MlProjectEngine(NativeProjectEngine):
                 "engine_adapter_version": self.adapter_version,
                 "manifest_summary": {key: manifest.get(key) for key in ("model", "weight_ref", "operation")}}
 
-    def call(self, action, arguments):
+    def call(self, action: Any, arguments: Any) -> Any:
         if action == "prepare":
             return super().call(action, arguments)
         try:
@@ -114,11 +114,11 @@ class MlProjectEngine(NativeProjectEngine):
             return {"status": "blocked", "blockers": [str(exc)], "can_submit": False}
         return {"status": "blocked", "blockers": ["mlip_project_action_not_supported"]}
 
-    def output_names(self, arguments):
+    def output_names(self, arguments: Any) -> Any:
         name = str(arguments.get("input_file") or "manifest.json")
         return [name + ".results.jsonl", name + ".summary.json"]
 
-    def parse(self, workdir: Path, arguments):
+    def parse(self, workdir: Path, arguments: Any) -> Any:
         names = self.output_names(arguments)
         summary = json.loads((workdir / names[1]).read_text(encoding="utf-8"))
         rows = [json.loads(line) for line in (workdir / names[0]).read_text(encoding="utf-8").splitlines() if line.strip()]

@@ -18,7 +18,7 @@ from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.transport_observation import (
     TransportExecutionLocation,
@@ -371,7 +371,7 @@ def parse_gaussian_module_probe(execution: JsonDict, *, utilities: list[str]) ->
     records = [line for line in lines if line.startswith(marker)]
     done_count = lines.count("__CHEM_GAUSSIAN_PROBE_DONE__")
     try:
-        exit_code = int(execution.get("exit_code"))
+        exit_code = int(cast(Any, execution.get("exit_code")))
     except (TypeError, ValueError):
         exit_code = None
 
@@ -755,7 +755,7 @@ def run_process(
         "stderr": subprocess.PIPE,
     }
     if os.name == "nt":
-        run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        run_kwargs["creationflags"] = cast(Any, subprocess).CREATE_NEW_PROCESS_GROUP
     else:
         run_kwargs["start_new_session"] = True
     try:
@@ -1131,7 +1131,7 @@ def run_remote_snapshot_process(
         "stderr": subprocess.PIPE,
     }
     if os.name == "nt":
-        run_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        run_kwargs["creationflags"] = cast(Any, subprocess).CREATE_NEW_PROCESS_GROUP
     else:
         run_kwargs["start_new_session"] = True
     try:

@@ -5,6 +5,7 @@ import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.durable_state import (
     DurableStateKey,
@@ -399,7 +400,7 @@ class SqliteDurableStateStore:
         return sqlite3.connect(self.database_path, timeout=30.0)
 
 
-def _validate_recent_page(scope, entity_prefix, payload_equals, before, limit):
+def _validate_recent_page(scope: Any, entity_prefix: Any, payload_equals: Any, before: Any, limit: Any) -> None:
     DurableStateKey(scope=scope, entity_id=entity_prefix)
     if type(limit) is not int or not 1 <= limit <= 1000:
         raise ValueError("durable state page limit invalid")

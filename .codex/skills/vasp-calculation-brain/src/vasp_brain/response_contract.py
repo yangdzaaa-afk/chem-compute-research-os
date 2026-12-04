@@ -93,12 +93,13 @@ def validate_response(response: dict[str, Any]) -> list[str]:
             or not all(isinstance(value, str) and _has_explicit_version_scope(value) for value in item["vasp_versions"])
         ):
             errors.append(f"recommendations[{index}].vasp_versions must contain a version or explicit version-independent/unknown/not_applicable scope")
-        if isinstance(item.get("basis"), str) and item.get("basis") in _EVIDENCE_BASED and isinstance(item.get("evidence_ids"), list):
-            if not item["evidence_ids"] or not all(
-                isinstance(value, str) and value.strip().casefold() not in _EMPTY_VALUES | {"unknown", "n/a", "not_applicable"}
-                for value in item["evidence_ids"]
-            ):
-                errors.append(f"recommendations[{index}].evidence_ids must contain traceable identifiers")
+        if (isinstance(item.get("basis"), str) and item.get("basis") in _EVIDENCE_BASED
+                and isinstance(item.get("evidence_ids"), list)
+                and (not item["evidence_ids"] or not all(
+                    isinstance(value, str) and value.strip().casefold() not in _EMPTY_VALUES | {"unknown", "n/a", "not_applicable"}
+                    for value in item["evidence_ids"]
+                ))):
+            errors.append(f"recommendations[{index}].evidence_ids must contain traceable identifiers")
     # These labels are deliberately explicit so callers can surface them in a
     # UI and so a retrieval candidate cannot be mistaken for acceptance.
     forbidden = str(sections.get("answer", "")).casefold()

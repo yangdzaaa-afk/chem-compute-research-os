@@ -9,13 +9,14 @@ import heapq
 import json
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.runtime_support import JsonDict
 
@@ -31,23 +32,23 @@ from chem_compute_ops.task_record_storage import (
 )
 
 
-def _no_thread_identity():
+def _no_thread_identity() -> Any:
     return None
 
 
-def _no_monitor(arguments, result):
+def _no_monitor(arguments: dict[str, Any], result: dict[str, Any]) -> Any:
     return {"status": "skipped", "reason": "independent_service_owns_monitoring"}
 
 
-def _no_engine_tools(executor, *, facade=None):
+def _no_engine_tools(executor: Any, *, facade: Any=None) -> Any:
     return []
 
 
-def _no_layout_operations():
+def _no_layout_operations() -> None:
     raise ValueError("project_layout_migration_not_configured")
 
 
-def _no_geometry_recovery(arguments, source, record, executor):
+def _no_geometry_recovery(arguments: dict[str, Any], source: Any, record: Any, executor: Any) -> Any:
     return {"status": "blocked", "blockers": ["geometry_recovery_adapter_not_configured"]}
 
 
@@ -55,11 +56,11 @@ def _no_geometry_recovery(arguments, source, record, executor):
 class TaskIntegrations:
     """Optional host integrations; ordinary services have no Codex dependency."""
 
-    thread_identity: Callable = _no_thread_identity
-    register_monitor: Callable = _no_monitor
-    engine_tools: Callable = _no_engine_tools
-    layout_operations: Callable = _no_layout_operations
-    recover_geometry: Callable = _no_geometry_recovery
+    thread_identity: Callable[[], Any] = _no_thread_identity
+    register_monitor: Callable[[dict[str, Any], dict[str, Any]], Any] = _no_monitor
+    engine_tools: Callable[..., Any] = _no_engine_tools
+    layout_operations: Callable[[], Any] = _no_layout_operations
+    recover_geometry: Callable[[dict[str, Any], Any, Any, Any], Any] = _no_geometry_recovery
 
 
 _DEFAULT_INTEGRATIONS = TaskIntegrations()
@@ -79,7 +80,7 @@ def task_integrations() -> TaskIntegrations:
 
 
 @contextmanager
-def task_integrations_scope(integrations: TaskIntegrations | None = None):
+def task_integrations_scope(integrations: TaskIntegrations | None = None) -> Iterator[None]:
     token = _TASK_INTEGRATIONS.set(integrations or TaskIntegrations())
     try:
         yield
@@ -306,7 +307,7 @@ def _observed_task_stage(record: JsonDict, result: JsonDict) -> str:
         ):
             return "completed"
         if status in {"failed", "cancelled", "timeout"}:
-            return status
+            return str(status)
         accounting = result.get("accounting")
         if record.get("scheduler_terminal_confirmed") and isinstance(accounting, dict) and accounting:
             stages = [_scheduler_terminal_stage(item.get("state")) for item in accounting.values()]
@@ -457,7 +458,7 @@ def _safe_background_monitor(value: object) -> JsonDict | None:
     return result
 
 
-def _safe_failure_diagnosis(value: object, *, job_ids: list[object]) -> JsonDict:
+def _safe_failure_diagnosis(value: object, *, job_ids: Sequence[object]) -> JsonDict:
     from chem_compute_ops.workbench_result_notes import safe_failure_diagnosis
 
     return safe_failure_diagnosis(value, job_ids=job_ids)
@@ -479,7 +480,7 @@ def _calculation_id(record: JsonDict) -> str | None:
     batch = record.get("mlip_batch") or {}
     if not jobs and not inputs and not batch:
         return None
-    identity = {
+    identity: JsonDict = {
         "version": "chem.compute.calculation-identity.v1",
         "project": record.get("project_root_sha256"),
         "task": record.get("task_id"),
@@ -538,7 +539,7 @@ def _task_authority_dsn() -> str | None:
     return value or None
 
 
-def _task_authority_store(arguments: JsonDict, *, read_only: bool = False):
+def _task_authority_store(arguments: JsonDict, *, read_only: bool = False) -> Any:
     dsn = _task_authority_dsn()
     if dsn:
         from chem_compute_ops.postgresql_durable_state_store import PostgresqlDurableStateStore
@@ -559,7 +560,7 @@ def _task_authority_available(arguments: JsonDict) -> bool:
     return bool(_task_authority_dsn()) or _task_authority_database(arguments).is_file()
 
 
-def _task_authority_key(arguments: JsonDict):
+def _task_authority_key(arguments: JsonDict) -> Any:
     from chem_compute_core.durable_state import DurableStateKey
 
     context = configured_authorization_context(arguments)
@@ -649,7 +650,8 @@ def _assessment_matches_record(record: JsonDict, assessment: object) -> bool:
 
 def _authority_payload(record: JsonDict) -> JsonDict:
     """Reduce a detailed task event to safe state needed for recovery."""
-    context = record.get("context") if isinstance(record.get("context"), dict) else {}
+    raw_context = record.get("context")
+    context = raw_context if isinstance(raw_context, dict) else {}
     identity = _safe_input_identity(record)
     job_ids = record.get("job_ids")
     if not isinstance(job_ids, list):
@@ -1234,7 +1236,7 @@ def _submission_prepare_request_identity(arguments: JsonDict, record: JsonDict) 
     if not source:
         return None
     project = Path(record["project_root"])
-    paths = []
+    paths: list[Path] = []
     bundle_arguments = source.get("input_bundle_arguments") or {}
     bundle = source.get("local_bundle_dir") or bundle_arguments.get("workdir") or (
         record.get("preparation_plan") or {}
@@ -1247,7 +1249,7 @@ def _submission_prepare_request_identity(arguments: JsonDict, record: JsonDict) 
         for key in ("poscar_path", "potcar_path", "structure_path"):
             if options.get(key):
                 paths.append(Path(options[key]))
-    files = {}
+    files: dict[str, str | None] = {}
     try:
         for path in paths:
             path = path if path.is_absolute() else project / path
@@ -1308,7 +1310,7 @@ def _same_submission_request(arguments: JsonDict, record: JsonDict) -> bool:
     return True
 
 
-def project_task_call(handler, *, action_name: str | None = None):
+def project_task_call(handler: Any, *, action_name: str | None = None) -> Any:
     """Compatibility boundary for the shared durable action wrapper."""
     from chem_compute_ops.project_task_tracking import project_task_call as track
 
@@ -1325,7 +1327,7 @@ def _record_workbench_projection(arguments: JsonDict, *, action: str, result: Js
 
 
 
-def project_task_tools(executor, *, facade=None):
+def project_task_tools(executor: Any, *, facade: Any=None) -> Any:
     """Compatibility import for callers that historically used the store module."""
     from chem_compute_ops.project_task_catalog import project_task_tools as catalog
 

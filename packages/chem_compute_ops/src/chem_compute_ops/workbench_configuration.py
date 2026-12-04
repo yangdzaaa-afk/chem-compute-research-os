@@ -52,15 +52,15 @@ _LEASE_FIELDS = {
 }
 
 
-def public_profile(project) -> dict[str, Any]:
+def public_profile(project: Any) -> dict[str, Any]:
     return {key: value for key, value in project.defaults.items() if key in _PROFILE_FIELDS}
 
 
-def _project_evidence(project, fallback):
+def _project_evidence(project: Any, fallback: Any) -> Any:
     return getattr(project.application, "authority_context", {}).get("evidence_root", fallback)
 
 
-def configuration_snapshot(project, evidence_root) -> dict[str, Any]:
+def configuration_snapshot(project: Any, evidence_root: Any) -> dict[str, Any]:
     arguments = {
         **project.defaults,
         "project_root": str(project.root),
@@ -103,7 +103,7 @@ def configuration_snapshot(project, evidence_root) -> dict[str, Any]:
     }
 
 
-def configure_project(service, project, action: str, supplied: dict[str, Any]) -> dict[str, Any]:
+def configure_project(service: Any, project: Any, action: str, supplied: dict[str, Any]) -> dict[str, Any]:
     arguments = {
         **project.defaults,
         "project_root": str(project.root),
@@ -196,7 +196,7 @@ def configure_project(service, project, action: str, supplied: dict[str, Any]) -
         }
 
 
-def restore_profile(service, project) -> None:
+def restore_profile(service: Any, project: Any) -> None:
     if project.defaults.get("project_lease_path"):
         return
     store = service.operations[project.id].store

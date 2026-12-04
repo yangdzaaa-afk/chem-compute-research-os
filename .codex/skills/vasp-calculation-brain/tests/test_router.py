@@ -7,7 +7,7 @@ class IntentRouterTests(unittest.TestCase):
     def test_bilingual_routes(self):
         cases = {
             "结构优化后静态能": "relax_static",
-            "DFT+U 能带不收敛，VASP 6.5.0": "spin_u_soc",
+            "DFT+U 能带不收敛\uff0cVASP 6.5.0": "spin_u_soc",
             "表面吸附功函数": "surface_adsorption",
             "带电空位缺陷形成能": "defect",
             "NEB transition state barrier": "neb",

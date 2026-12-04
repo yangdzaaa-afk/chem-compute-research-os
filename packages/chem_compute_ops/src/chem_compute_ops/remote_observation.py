@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from chem_compute_core.runtime_support import (
     JsonDict,
@@ -30,7 +31,7 @@ def remote_text_or_fixture(
             "command_preview": remote_command,
         }
     runner = arguments.get("_executor") or (run_remote_snapshot_process if preserve_stdout else run_remote_process)
-    call = dict(
+    call: dict[str, Any] = dict(
         target=normalize_remote_target(optional_string(arguments.get("target"))),
         remote_command=remote_command,
         timeout_seconds=int(arguments.get("timeout_seconds") or 60),

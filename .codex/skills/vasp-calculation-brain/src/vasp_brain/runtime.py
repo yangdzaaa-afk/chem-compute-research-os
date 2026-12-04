@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
+from itertools import pairwise
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 # VASP prints fixed-width fields; large values can lose the separating blank.
 NUM = r"([-+0-9.Ee*]+)"
@@ -198,9 +200,9 @@ def review_force_history(force_max: Sequence[float], *, target: float, window: i
         return {"status": "below_target", "findings": [], "last": last, "steps": len(values),
                 "recommendation": "Below the force target; still check SCF, ionic stop marker, identity and constraints before acceptance."}
     recent = values[-window:]
-    deltas = [b - a for a, b in zip(recent, recent[1:])]
-    big = [d for d, a, b in zip(deltas, recent, recent[1:]) if abs(d) > min_relative_swing * max(a, b)]
-    reversals = sum(1 for a, b in zip(big, big[1:]) if a * b < 0)
+    deltas = [b - a for a, b in pairwise(recent)]
+    big = [d for d, (a, b) in zip(deltas, pairwise(recent), strict=True) if abs(d) > min_relative_swing * max(a, b)]
+    reversals = sum(1 for a, b in pairwise(big) if a * b < 0)
     no_progress = len(recent) >= 4 and recent[-1] >= progress_ratio * recent[0]
     if len(recent) >= 4 and reversals >= oscillation_reversals and no_progress:
         findings.append({"code": "FORCE_OSCILLATION", "severity": "error",

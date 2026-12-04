@@ -11,6 +11,7 @@ import hashlib
 import json
 import posixpath
 import re
+from typing import Any
 
 from chem_compute_core.runtime_support import quote_linux_args, remote_read_path_blocker
 
@@ -80,7 +81,7 @@ def build_remote_log_tail_command(*, workdir: str, names: list[str], remote_root
     )
 
 
-def decode_remote_log_tails(stdout: str, *, names: list[str]) -> list[dict]:
+def decode_remote_log_tails(stdout: str, *, names: list[str]) -> list[dict[str, Any]]:
     """Reject incomplete, changed or oversized transport frames before domain use."""
     if len(stdout.encode("utf-8")) > LOG_TAIL_MAX_FILES * (LOG_TAIL_MAX_BYTES * 2 + 1024):
         raise ValueError("log_tail_response_too_large")

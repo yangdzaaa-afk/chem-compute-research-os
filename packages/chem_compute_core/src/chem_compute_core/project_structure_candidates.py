@@ -11,7 +11,7 @@ import json
 import math
 from collections.abc import Mapping
 from hashlib import sha256
-from typing import Any
+from typing import Any, TypedDict, cast
 
 from chem_compute_core.project_scientific import (
     ScientificEditError,
@@ -22,7 +22,16 @@ from chem_compute_core.project_scientific import (
 
 PROTOCOL_VERSION = "chem_compute.structure.candidate.v1"
 _MAX_ATOMS = 20000
-_ADSORBATE_CONTACT_PROFILE = {
+class _AdsorbateContactProfile(TypedDict):
+    protocol_version: str
+    default_minimum_distance: float
+    default_screening_cutoff: float
+    maximum_screening_cutoff: float
+    output_limit: int
+    max_nbins: int
+
+
+_ADSORBATE_CONTACT_PROFILE: _AdsorbateContactProfile = {
     "protocol_version": "chem_compute.structure.adsorbate_contacts.v1",
     "default_minimum_distance": 0.5,
     "default_screening_cutoff": 3.0,
@@ -47,11 +56,11 @@ def serialize_structure_candidate(
     geometry: Mapping[str, Any],
     target_format: str,
     *,
-    acknowledged_losses=(),
+    acknowledged_losses: Any=(),
     source_content: bytes | None = None,
     engine: str | None = None,
     require_ack: bool = True,
-    adapter=None,
+    adapter: Any=None,
 ) -> dict[str, Any]:
     from chem_compute_core.project_structure_conversion import (
         serialize_structure_candidate as serialize,
@@ -102,12 +111,12 @@ def preview_structure_candidate(
         raise ScientificEditError("candidate_elements_invalid") from exc
     if any(atoms.pbc) and atoms.cell.rank != 3:
         raise ScientificEditError("periodic_candidate_requires_full_rank_cell")
-    atoms.new_array("candidate_parent_index", np.arange(len(atoms), dtype=int))
+    cast(Any, atoms.new_array)("candidate_parent_index", np.arange(len(atoms), dtype=int))
     warnings = []
     regeneration = ["input_bundle_check"]
     constraints = copy.deepcopy(proposed["constraints"])
     properties = copy.deepcopy(proposed["site_properties"])
-    effective = copy.deepcopy(parameters)
+    effective: dict[str, Any] = copy.deepcopy(dict(parameters))
     new_adsorbate = None
 
     if operation == "supercell":
@@ -128,7 +137,7 @@ def preview_structure_candidate(
             raise ScientificEditError(
                 "sheared_supercell_partial_fractional_constraints_require_explicit_remapping"
             )
-        atoms = make_supercell(atoms, matrix, wrap=False, order="cell-major")
+        atoms = cast(Any, make_supercell)(atoms, matrix, wrap=False, order="cell-major")
         effective = {"matrix": matrix.tolist(), "wrap": False, "order": "cell-major"}
         regeneration.extend(["kpoints", "per_atom_parameters", "restart_files"])
     elif operation == "center":
@@ -136,7 +145,7 @@ def preview_structure_candidate(
         axes = _integers(parameters.get("axis"), None, "center_axis", minimum=0, maximum=2)
         if not axes or len(set(axes)) != len(axes):
             raise ScientificEditError("center_unique_axes_required")
-        atoms.center(vacuum=vacuum, axis=axes)
+        cast(Any, atoms.center)(vacuum=vacuum, axis=axes)
         effective = {"vacuum": vacuum, "axis": axes, "vacuum_definition": "angstrom_on_each_side"}
         regeneration.extend(["cell_dependent_parameters", "kpoints", "restart_files"])
     elif operation == "surface":
@@ -158,7 +167,7 @@ def preview_structure_candidate(
         periodic = parameters.get("periodic", True)
         if type(periodic) is not bool:
             raise ScientificEditError("surface_periodic_boolean_required")
-        atoms = surface(atoms, miller, layers, vacuum=vacuum, periodic=periodic)
+        atoms = cast(Any, surface)(atoms, miller, layers, vacuum=vacuum, periodic=periodic)
         effective = {
             "miller": miller,
             "layers": layers,
@@ -182,7 +191,7 @@ def preview_structure_candidate(
         if operation == "vacancy":
             if len(selected) == len(atoms):
                 raise ScientificEditError("candidate_cannot_remove_all_atoms")
-            del atoms[selected]
+            cast(Any, atoms).__delitem__(selected)
             regeneration.extend(
                 ["stoichiometry_charge_spin", "per_atom_parameters", "restart_files"]
             )
@@ -211,7 +220,7 @@ def preview_structure_candidate(
             if np.linalg.norm(axis) <= 1e-14:
                 raise ScientificEditError("rotation_axis_nonzero_required")
             group = atoms[selected]
-            group.rotate(angle, axis, center=center, rotate_cell=False)
+            cast(Any, group.rotate)(angle, axis, center=center, rotate_cell=False)
             atoms.positions[selected] = group.positions
             effective = {
                 "site_ids": parameters["site_ids"],
@@ -247,12 +256,12 @@ def preview_structure_candidate(
     else:
         raise ScientificEditError("candidate_operation_not_supported")
 
-    return _finish_candidate_preview(source, proposed, operation, effective, atoms=atoms,
+    return cast(dict[str, Any], _finish_candidate_preview(source, proposed, operation, effective, atoms=atoms,
         constraints=constraints, properties=properties, new_adsorbate=new_adsorbate,
-        warnings=warnings, regeneration=regeneration)
+        warnings=warnings, regeneration=regeneration))
 
 
-def _place_adsorbate_candidate(atoms, parameters, proposed, *, warnings, regeneration):
+def _place_adsorbate_candidate(atoms: Any, parameters: Any, proposed: Any, *, warnings: Any, regeneration: Any) -> Any:
     import numpy as np
     from ase import Atoms
     from ase.build import add_adsorbate
@@ -290,7 +299,7 @@ def _place_adsorbate_candidate(atoms, parameters, proposed, *, warnings, regener
         direction = _vector(direction, "adsorbate_direction")
         if np.linalg.norm(molecule_axis) <= 1e-14 or np.linalg.norm(direction) <= 1e-14:
             raise ScientificEditError("adsorbate_orientation_vectors_must_be_nonzero")
-        adsorbate.rotate(
+        cast(Any, adsorbate.rotate)(
             molecule_axis,
             direction,
             center=adsorbate.positions[index].copy(),
@@ -316,8 +325,8 @@ def _place_adsorbate_candidate(atoms, parameters, proposed, *, warnings, regener
         raise ScientificEditError("adsorbate_contact_threshold_exceeds_local_screening_limit")
     if len(atoms) + len(adsorbate) > _MAX_ATOMS:
         raise ScientificEditError("candidate_atom_budget_exceeded")
-    adsorbate.new_array("candidate_parent_index", -np.arange(1, len(adsorbate) + 1, dtype=int))
-    add_adsorbate(atoms, adsorbate, height, position=position, mol_index=index)
+    cast(Any, adsorbate.new_array)("candidate_parent_index", -np.arange(1, len(adsorbate) + 1, dtype=int))
+    cast(Any, add_adsorbate)(atoms, adsorbate, height, position=position, mol_index=index)
     effective = {
         **parameters,
         "position_xy": position,
@@ -343,8 +352,8 @@ def _place_adsorbate_candidate(atoms, parameters, proposed, *, warnings, regener
     return effective, new_adsorbate
 
 
-def _finish_candidate_preview(source, proposed, operation, effective, *, atoms,
-                              constraints, properties, new_adsorbate, warnings, regeneration):
+def _finish_candidate_preview(source: Any, proposed: Any, operation: Any, effective: Any, *, atoms: Any,
+                              constraints: Any, properties: Any, new_adsorbate: Any, warnings: Any, regeneration: Any) -> Any:
     parents = atoms.get_array("candidate_parent_index").tolist()
     digest = _digest(
         {
@@ -449,7 +458,7 @@ def _adsorbate_contacts(
 
     profile = _ADSORBATE_CONTACT_PROFILE
     cutoff = max(profile["default_screening_cutoff"], minimum_distance)
-    i, j, distances, shifts = neighbor_list(
+    i, j, distances, shifts = cast(Any, neighbor_list)(
         "ijdS", atoms, cutoff=cutoff, self_interaction=False, max_nbins=profile["max_nbins"]
     )
     cross = (i < substrate_count) & (j >= substrate_count)

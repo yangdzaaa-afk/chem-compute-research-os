@@ -5,7 +5,6 @@ from pathlib import Path
 from vasp_brain.intent import route_intent
 from vasp_brain.retrieve import KnowledgeIndex, default_index_path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -17,7 +16,7 @@ class TeachingSupportTests(unittest.TestCase):
             raise unittest.SkipTest("packaged knowledge index is missing")
 
     def test_real_confusion_query_recalls_ediff_definition(self):
-        route = route_intent("我看不懂你的输出，EDIFF 是啥")
+        route = route_intent("我看不懂你的输出\uff0cEDIFF 是啥")
         self.assertEqual(route.intent_id, "terminology_lookup")
         self.assertEqual(route.response_mode, "teaching")
         self.assertIn("references/terminology.md", route.references)

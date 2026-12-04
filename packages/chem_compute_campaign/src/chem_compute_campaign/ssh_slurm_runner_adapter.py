@@ -174,7 +174,7 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         task_id: str,
         runner_profile_ref: str,
         task_payload: dict[str, Any],
-        authorization_ref: DomainRef,
+        authorization_ref: DomainRef | None,
         resource_hints: dict[str, Any],
         dispatch_request: RunnerDispatchRequest | None = None,
     ) -> str:
@@ -408,13 +408,15 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
         task_id: str,
         runner_profile_ref: str,
         task_payload: dict[str, Any],
-        authorization_ref: DomainRef,
+        authorization_ref: DomainRef | None,
     ) -> tuple[RunnerSubmitRequest, CollectionPackage]:
         """Reconstruct the original materialized context without checking new authority."""
         if runner_profile_ref not in self._supported_profiles:
             raise ValueError(f"Profile '{runner_profile_ref}' not supported")
 
         authorization = self._resolve_authorization(task_payload, authorization_ref)
+        if authorization_ref is None:
+            raise ValueError("authorization_reference_invalid")
         execution_package = self._payload_model(
             task_payload,
             "execution_package",
@@ -601,9 +603,11 @@ class SshSlurmEngineRunnerAdapter(EngineRunnerPort):
     def _resolve_authorization(
         self,
         task_payload: dict[str, Any],
-        authorization_ref: DomainRef,
+        authorization_ref: DomainRef | None,
     ) -> ComputeAuthorization:
         """Require the authorization already resolved by the dispatch authority."""
+        if authorization_ref is None:
+            raise ValueError("authorization_reference_invalid")
         raw_authorization = task_payload.get("authorization")
         if raw_authorization is None:
             raise ValueError(

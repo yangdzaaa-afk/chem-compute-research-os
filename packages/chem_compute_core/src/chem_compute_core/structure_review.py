@@ -7,7 +7,7 @@ from decimal import ROUND_HALF_EVEN, Decimal
 from enum import StrEnum
 from hashlib import sha256
 from math import isfinite
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -27,7 +27,6 @@ from chem_compute_core.evidence_resolution import (
 STRUCTURE_REVIEW_CONTRACT_VERSION = "chem_compute_core.structure_review.v1"
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 _QUANTIZATION = Decimal("10000000000")
-_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
 class _StrictModel(BaseModel):
@@ -1652,11 +1651,11 @@ def _exact_set_blockers(
     return blockers
 
 
-def _checked_envelope(
+def _checked_envelope[ModelT: BaseModel](
     envelope: ResolvedEvidenceEnvelope[Any],
     object_type: str,
-    content_type: type[_ModelT],
-) -> ResolvedEvidenceEnvelope[_ModelT]:
+    content_type: type[ModelT],
+) -> ResolvedEvidenceEnvelope[ModelT]:
     checked = ResolvedEvidenceEnvelope[content_type].model_validate(  # type: ignore[valid-type]
         envelope.model_dump(mode="python")
     )

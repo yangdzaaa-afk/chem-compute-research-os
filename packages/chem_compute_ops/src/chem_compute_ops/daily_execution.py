@@ -11,6 +11,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.runtime_support import JsonDict, optional_string, quote_linux
 
@@ -91,7 +92,7 @@ def record_daily_execution(
     return {"status": "ok", "record_ref": f"chem-execution://{key.entity_id}", "record": payload}
 
 
-def daily_automation_mode(arguments):
+def daily_automation_mode(arguments: dict[str, Any]) -> Any:
     from chem_compute_core.execution_mode import (
         ExecutionMode,
         active_execution_mode,
@@ -187,7 +188,7 @@ def call_with_output_guard(handler: Callable[..., JsonDict], arguments: JsonDict
         }
         staged_realpath = os.path.realpath(staged)
 
-        def remap(value):
+        def remap(value: Any) -> Any:
             if isinstance(value, dict):
                 return {key: remap(item) for key, item in value.items()}
             if isinstance(value, list):
@@ -268,8 +269,8 @@ def local_output_block(tool: str, arguments: JsonDict) -> JsonDict | None:
 
 
 def daily_input_guard(
-    remote_root, workdir, input_hashes, protected_outputs, protected_symlink_paths=()
-):
+    remote_root: Any, workdir: Any, input_hashes: Any, protected_outputs: Any, protected_symlink_paths: Any=()
+) -> Any:
     return [
         "set -euo pipefail",
         f"root=$(readlink -f -- {quote_linux(remote_root)})",

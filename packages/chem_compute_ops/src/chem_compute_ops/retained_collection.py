@@ -6,6 +6,7 @@ import hashlib
 import re
 from copy import deepcopy
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from chem_compute_core.execution_mode import (
     ExecutionMode,
@@ -28,13 +29,13 @@ _NAME = re.compile(
 )
 
 
-def _daily_mode(value=None):
+def _daily_mode(value: Any=None) -> Any:
     return normalize_execution_mode(
         value, default=active_execution_mode() or configured_execution_mode()
     ) in {ExecutionMode.ASSIST, ExecutionMode.REPRODUCIBLE}
 
 
-def _trusted_task(arguments):
+def _trusted_task(arguments: dict[str, Any]) -> Any:
     from chem_compute_ops.project_task_store import latest_task, read_task_authority
 
     try:
@@ -57,7 +58,7 @@ def _trusted_task(arguments):
     return record
 
 
-def _relative_path(project, value, *, allow_root=False, check_filesystem=True):
+def _relative_path(project: Any, value: Any, *, allow_root: bool=False, check_filesystem: bool=True) -> Any:
     if allow_root and value == ".":
         if check_filesystem:
             assert_no_reparse_path(project, project)
@@ -81,7 +82,7 @@ def _relative_path(project, value, *, allow_root=False, check_filesystem=True):
     return path
 
 
-def _canonical_collection(project, binding):
+def _canonical_collection(project: Any, binding: Any) -> Any:
     directory = _relative_path(project, binding.get("directory_relative"), allow_root=True)
     if not directory.is_dir():
         raise ValueError("retained_vasp_collection_directory_missing")
@@ -143,7 +144,7 @@ def _canonical_collection(project, binding):
     return directory, collection
 
 
-def retain_vasp_collection(record, previous, action, result, project_root, *, execution_mode=None):
+def retain_vasp_collection(record: Any, previous: Any, action: Any, result: dict[str, Any], project_root: Any, *, execution_mode: Any=None) -> Any:
     """Derive a private binding solely from a verified current collection result."""
     from chem_compute_ops.project_task_store import _calculation_id
 
@@ -213,7 +214,7 @@ def retain_vasp_collection(record, previous, action, result, project_root, *, ex
     return binding
 
 
-def load_retained_vasp_collection(arguments):
+def load_retained_vasp_collection(arguments: dict[str, Any]) -> Any:
     """Load only an authority-indexed event's exact current calculation source."""
     from chem_compute_ops.project_task_store import _calculation_id
 
@@ -276,7 +277,7 @@ def load_retained_vasp_collection(arguments):
     return directory, collection, binding
 
 
-def assert_retained_vasp_collection_unchanged(arguments, binding):
+def assert_retained_vasp_collection_unchanged(arguments: dict[str, Any], binding: Any) -> None:
     try:
         current = load_retained_vasp_collection(arguments)
     except (ValueError, OSError) as exc:

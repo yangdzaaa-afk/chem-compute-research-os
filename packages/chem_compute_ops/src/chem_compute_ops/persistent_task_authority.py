@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, Literal, cast
 
 from chem_compute_core.contracts import ScientificDecisionBinding, ScientificDecisionConsumption
 from chem_compute_core.durable_state import (
@@ -37,8 +37,6 @@ from chem_compute_ops.task_center import (
     admit_task_graph_to_task_center,
     build_task_center_admission_transition,
 )
-
-T = TypeVar("T", bound=BaseModel)
 
 RESEARCH_DECISION_PACKAGE_SCOPE = "research_decision_package"
 TASK_CENTER_SCOPE = "task_center_admission"
@@ -524,7 +522,7 @@ class PersistentTaskAuthority:
             recorded_at=recorded_at,
         )
 
-    def read_research_decision_package(
+    def read_research_decision_package[T: BaseModel](
         self,
         package_id: str,
         *,
@@ -1363,7 +1361,7 @@ def _typed_payload(
     return payload
 
 
-def _restore_typed_model(
+def _restore_typed_model[T: BaseModel](
     record: DurableStateRecord,
     *,
     model_type: type[T],
@@ -1385,7 +1383,7 @@ def _restore_typed_model(
         ) from exc
 
 
-def _restore_payload(
+def _restore_payload[T: BaseModel](
     envelope: dict[str, Any],
     field_name: str,
     model_type: type[T],

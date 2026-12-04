@@ -6,6 +6,7 @@ import math
 import posixpath
 import re
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from chem_compute_core.runtime_support import (
     REMOTE_DEFAULT_TARGET,
@@ -171,7 +172,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
     resolved_analysis_index = None
     rdf_parameters = None
     msd_parameters = None
-    energy_window = {}
+    energy_window: dict[str, Any] = {}
     if operation == "analyze":
         if analysis_kind not in GROMACS_ANALYSIS_KINDS:
             blockers.append("gromacs_analysis_kind_required")
@@ -259,7 +260,7 @@ def _gromacs_run_plan(arguments: JsonDict, *, run_id: str) -> tuple[JsonDict, li
             )
         except ValueError as exc:
             blockers.append(str(exc))
-    plan = {
+    plan: JsonDict = {
         "run_id": run_id,
         "operation": operation,
         "target": target,

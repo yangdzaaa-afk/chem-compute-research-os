@@ -7,6 +7,7 @@ import hashlib
 import re
 import uuid
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from chem_compute_core.runtime_support import quote_linux
 
@@ -19,7 +20,7 @@ from chem_compute_ops.project_authorization import (
 )
 
 
-def scoped_paths(arguments, *paths):
+def scoped_paths(arguments: dict[str, Any], *paths: Any) -> Any:
     root = str(arguments.get("remote_root") or "")
     target = str(arguments.get("target") or "")
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", target):
@@ -37,15 +38,15 @@ def scoped_paths(arguments, *paths):
 
 
 def mutation(
-    arguments,
-    executor,
-    command,
+    arguments: dict[str, Any],
+    executor: Any,
+    command: Any,
     *,
-    paths,
-    operation="prepare",
-    engine="vasp",
-    action="daily_vasp_prepare",
-):
+    paths: Any,
+    operation: str="prepare",
+    engine: str="vasp",
+    action: str="daily_vasp_prepare",
+) -> Any:
     """Validate the project lease and append correlated events around transport."""
     resources = arguments.get("resources")
     if resources is not None and not isinstance(resources, dict):
@@ -154,7 +155,7 @@ def mutation(
         return result
 
 
-def stage_new_remote_files(arguments, executor, files, *, engine, action):
+def stage_new_remote_files(arguments: dict[str, Any], executor: Any, files: Any, *, engine: Any, action: Any) -> Any:
     """Stage bounded inputs or safely reuse an exact existing input directory."""
     workdir = str(arguments.get("remote_workdir") or "")
     root = scoped_paths(arguments, workdir)
@@ -163,7 +164,7 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
     run_path(root, workdir, remote=True)
     project = Path(arguments["project_root"]).resolve()
     writes, expected = [], {}
-    local_cache = {}
+    local_cache: dict[Path, tuple[bytes, str, int]] = {}
     if not files:
         raise ValueError("local_input_files_required")
     for name, source in files.items():
@@ -201,13 +202,13 @@ def stage_new_remote_files(arguments, executor, files, *, engine, action):
     ]
     existing_summaries, new_summaries = [], []
     for name, identity in expected.items():
-        path = quote_linux(workdir + "/" + name)
+        remote_path = quote_linux(workdir + "/" + name)
         expected_size = quote_linux(str(identity["size"]))
-        expected_digest = quote_linux(identity["sha256"])
+        expected_digest = quote_linux(str(identity["sha256"]))
         summary = [
-            f"size=$(wc -c < {path})",
+            f"size=$(wc -c < {remote_path})",
             "size=${size//[[:space:]]/}",
-            f"digest=$(sha256sum -- {path})",
+            f"digest=$(sha256sum -- {remote_path})",
             "digest=${digest%% *}",
             (
                 "printf '__CHEM_INPUT__\\t%s\\t%s\\t%s\\n' "

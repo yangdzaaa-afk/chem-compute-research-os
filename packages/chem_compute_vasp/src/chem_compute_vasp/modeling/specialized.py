@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from io import StringIO
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
 import numpy as np
@@ -22,7 +23,7 @@ from chem_compute_vasp.modeling.structures import LocalStructureSnapshot
 SPECIALIZED_POLICY = "static-specialized-series.v1"
 
 
-def build_specialized_series(kind: str, request: dict, parameters: dict) -> list[dict]:
+def build_specialized_series(kind: str, request: dict[str, Any], parameters: dict[str, Any]) -> list[dict[str, Any]]:
     """Derive a bounded, ordered series. Inputs cannot supply their own task graph."""
     if parameters.get("policy") != SPECIALIZED_POLICY:
         raise ValueError("specialized_policy_must_be_explicit_static-specialized-series.v1")
@@ -34,7 +35,7 @@ def build_specialized_series(kind: str, request: dict, parameters: dict) -> list
     }[kind]
     if set(parameters) - allowed:
         raise ValueError("specialized_analysis_parameters_unsupported_or_supplied_results")
-    models = {"phonon": PhononDisplacementRequest, "elastic": ElasticStrainRequest,
+    models: dict[str, Any] = {"phonon": PhononDisplacementRequest, "elastic": ElasticStrainRequest,
               "defect": DefectModelingRequest}
     model = models[kind].model_validate(request)
     source = model.source_structure
@@ -78,7 +79,7 @@ def build_specialized_series(kind: str, request: dict, parameters: dict) -> list
         snapshot = candidate.structure
         if not snapshot.species:
             raise ValueError("specialized_series_empty_defect_structure")
-        metadata = {"role": "candidate", "index": index,
+        metadata: dict[str, Any] = {"role": "candidate", "index": index,
                     "candidate_id": candidate.candidate_id, "candidate": candidate.model_dump(mode="json")}
         if kind == "defect":
             site = candidate.metadata.get("site_index")
@@ -120,7 +121,7 @@ def build_specialized_series(kind: str, request: dict, parameters: dict) -> list
     return series
 
 
-def _entry(key, snapshot, metadata):
+def _entry(key: Any, snapshot: Any, metadata: Any) -> Any:
     from ase.io.vasp import write_vasp
 
     output = StringIO()
@@ -130,14 +131,15 @@ def _entry(key, snapshot, metadata):
             "poscar": output.getvalue(), "metadata": metadata}
 
 
-def read_specialized_observation(directory: str, entry: dict) -> dict:
+def read_specialized_observation(directory: str, entry: dict[str, Any]) -> dict[str, Any]:
     """Read complete final-step data, never borrow a prior step's missing array.
 
     VASP XML forces are eV/Angstrom; XML stress is compressive kbar. The existing
     elastic analyzer consumes tensile GPa, hence the explicit -0.1 conversion.
     All v1 calculations are static and must retain their prescribed geometry.
     """
-    from pymatgen.io.vasp import Poscar, Vasprun
+    from pymatgen.io.vasp.inputs import Poscar
+    from pymatgen.io.vasp.outputs import Vasprun
 
     root = Path(directory)
     expected = LocalStructureSnapshot.model_validate(entry["structure"])
@@ -194,8 +196,8 @@ def read_specialized_observation(directory: str, entry: dict) -> dict:
             "energy_ev": float(energy), "energy_kind": "e_0_energy", "energy_unit": "eV"}
 
 
-def specialized_analysis_calls(kind: str, request: dict, parameters: dict,
-                               observations: list[dict]) -> list[tuple[str, dict]]:
+def specialized_analysis_calls(kind: str, request: dict[str, Any], parameters: dict[str, Any],
+                               observations: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
     """Construct existing public analysis inputs in generated candidate order."""
     source = request["source_structure"]
     base = {"request_id": request["request_id"] + ".analysis", "source_structure": source}

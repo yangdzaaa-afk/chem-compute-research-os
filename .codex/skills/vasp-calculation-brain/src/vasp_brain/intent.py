@@ -7,9 +7,9 @@ workflow/search terms and tells the caller which evidence card to read.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
 import re
-from typing import Iterable
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ _INTENTS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], bool], ...] = 
     ("evidence_integrity", "output_assessment", ("原子角色", "氧原子分组", "角色映射", "空集合", "空列表", "位移覆盖", "位移清单", "重复位移", "缺失位移", "atom role", "role mapping", "empty selection", "displacement coverage", "displacement ledger", "missing displacement", "duplicate displacement"), ("references/evidence/role-mapping-and-displacement-evidence.md", "references/evidence/partial-hessian-and-displacement-restart.md", "references/reaction-state-audit.md"), True),
     ("irc_path_validation", "advanced_md", ("intrinsic reaction coordinate", "intrinsic-reaction-coordinate", "irc_direction", "irccar", "irc_stop", "irc_vnorm0", "irc路径", "irc 双向", "irc终点", "irc 终点", "内禀反应坐标", "本征反应坐标"), ("references/evidence/irc-path-validation.md", "references/neb.md"), True),
     ("mlff_metadynamics_failure", "advanced_md", ("mlff metadynamics", "metadynamics mlff", "mlff metadyn", "mlff meta", "spilling factor 1", "spilling reaches 1", "sff=1", "sff 1", "元动力学 机器学习势", "元动力学 mlff", "元动力学 力场外推"), ("references/evidence/mlff-metadynamics-failure-boundaries.md", "references/evidence/vasp-mlff-production-gates.md"), True),
-    ("committor_validation", "advanced_md", ("committor", "承诺概率", "承诺函数", "分界面验证", "分界面检验", "打靶轨迹", "shooting trajectories", "50:50", "50：50"), ("references/evidence/committor-dividing-surface-validation.md", "references/evidence/blue-moon-estimator-and-barrier.md"), False),
+    ("committor_validation", "advanced_md", ("committor", "承诺概率", "承诺函数", "分界面验证", "分界面检验", "打靶轨迹", "shooting trajectories", "50:50", "50\uff1a50"), ("references/evidence/committor-dividing-surface-validation.md", "references/evidence/blue-moon-estimator-and-barrier.md"), False),
     ("infrequent_metadynamics_rates", "advanced_md", ("infrequent metadynamics", "infrequent metad", "imetad", "st-imetad", "低频元动力学", "稀疏元动力学", "元动力学速率", "首次通过时间", "first-passage", "first passage", "acceleration_rfile"), ("references/evidence/infrequent-metadynamics-rate-validation.md", "references/evidence/metadynamics-bias-and-reweighting.md"), True),
     ("hamiltonian_ti_audit", "advanced_md", ("hamiltonian ti", "hamiltonian thermodynamic integration", "coupling parameter", "lambda grid", "耦合参数", "耦合端点", "谐振参考", "谐波参考", "tilambda", "scalee", "dynmatfull", "hessemat", "ti端点", "ti 端点"), ("references/evidence/hamiltonian-ti-reference-and-endpoints.md", "references/evidence/free-energy-method-selection.md"), True),
     ("blue_moon_estimator", "advanced_md", ("blue moon", "blue-moon", "蓝月", "约束力积分", "平均约束力", "b_m>", "slow growth", "slow-growth", "慢增长", "increm", "fixman"), ("references/evidence/blue-moon-estimator-and-barrier.md", "references/advanced-workflows.md"), True),
@@ -102,7 +102,7 @@ _ERROR_TERMS = (
 def _normalise(text: str) -> str:
     if not isinstance(text, str):
         raise TypeError("task text must be a string")
-    value = text.casefold().replace("＋", "+").replace("－", "-")
+    value = text.casefold().replace("\uff0b", "+").replace("\uff0d", "-")
     return re.sub(r"\s+", " ", value).strip()
 
 
@@ -145,7 +145,7 @@ def _canonical_terms(text: str, intent: str) -> list[str]:
     for phrase in ("charge spilling", "velocity autocorrelation", "equilibration", "energy drift", "work function", "magnetocrystalline anisotropy", "projected force", "finite displacement", "input set", "magnetic ordering", "optical dielectric"):
         if phrase in text:
             anchors.append(phrase)
-    terms = anchors + [intent]
+    terms = [*anchors, intent]
     if any(term in text for term in _ERROR_TERMS):
         terms.extend(("diagnostic", "error", "convergence"))
     if any(term in text for term in ("oom", "out of memory", "内存不足")):
@@ -444,13 +444,13 @@ def _route_active_intent(text: str, *, vasp_version: str = "unknown") -> IntentR
                 *candidate_refs,
             )))
         if any(word in normalised for word in ("magnetic restart", "磁性续算", "磁性重启", "istart", "md chgcar", "md后能带", "抽帧能带", "lmaxmix")):
-            query_terms = ["restart state provenance", "MAGMOM", "ISTART", "LMAXMIX", "extrapolated"] + query_terms
+            query_terms = ["restart state provenance", "MAGMOM", "ISTART", "LMAXMIX", "extrapolated", *query_terms]
         if any(word in normalised for word in ("差分电荷密度", "电荷密度差分", "charge density difference", "density subtraction", "chgcar subtraction", "恒电位", "恒电荷", "constant potential", "constant charge", "cp-vasp")):
-            query_terms = ["density difference reference integrity", "electrode ensemble", "constant potential", "CHGCAR"] + query_terms
+            query_terms = ["density difference reference integrity", "electrode ensemble", "constant potential", "CHGCAR", *query_terms]
         if candidate_workflow == "free_energy" and any(w in normalised for w in ("adsorption", "gibbs", "che", "标准态", "吸附")):
-            query_terms = ["Gibbs", "thermochemistry", "standard state", "hindered", "coverage", "CHE"] + query_terms
+            query_terms = ["Gibbs", "thermochemistry", "standard state", "hindered", "coverage", "CHE", *query_terms]
         elif candidate_workflow == "aimd" and any(w in normalised for w in ("diffusion", "msd", "扩散")):
-            query_terms = ["AIMD", "diffusion", "MSD", "unwrapped", "uncertainty"] + query_terms
+            query_terms = ["AIMD", "diffusion", "MSD", "unwrapped", "uncertainty", *query_terms]
         elif candidate_workflow == "response" and "xas" in normalised:
             query_terms = ["XAS", "core hole", "multiplet", "L-edge", "BSE"]
         elif candidate_workflow == "response" and any(w in normalised for w in ("nmr", "核磁")):
@@ -467,13 +467,13 @@ def _route_active_intent(text: str, *, vasp_version: str = "unknown") -> IntentR
                 query_terms = ["POTCAR", "TITEL", "LEXCH", "PAW", "ENMAX", "ZVAL", "functional provenance", "meta-GGA"]
                 candidate_refs = tuple(dict.fromkeys(("references/evidence/paw-functional-provenance.md", *candidate_refs)))
             if any(term in normalised for term in ("quacc", "ase", "custodian", "preset precedence", "co-pilot", "effective incar", "automatic mutation", "restart directory", "stale output")):
-                query_terms = ["quacc", "effective VASP input", "preset", "co-pilot", "automatic mutation", "Custodian", "protocol drift", "ASE", "directory", "restart", "stale output", "provenance"] + query_terms
+                query_terms = ["quacc", "effective VASP input", "preset", "co-pilot", "automatic mutation", "Custodian", "protocol drift", "ASE", "directory", "restart", "stale output", "provenance", *query_terms]
         elif candidate_workflow == "elastic" and any(term in normalised for term in ("elastic", "elastic constants", "应变", "弹性")):
-            query_terms = ["advanced-workflows", "elastic constants", "strain", "stress", "Pulay", "elastic"] + query_terms
+            query_terms = ["advanced-workflows", "elastic constants", "strain", "stress", "Pulay", "elastic", *query_terms]
         elif candidate_workflow == "convergence":
             query_terms = [word for word in _ERROR_TERMS if _phrase_matches(word, normalised)] + query_terms
         if any(word in normalised for word in ("auto_ismear", "auto_ispin", "vasp_incar_updates", "参数被覆盖", "自动修复参数", "生成器覆盖", "custodian handler", "input generator override")):
-            query_terms = ["generated input precedence", "automatic recovery provenance", "VASP_INCAR_UPDATES", "auto_ismear"] + query_terms
+            query_terms = ["generated input precedence", "automatic recovery provenance", "VASP_INCAR_UPDATES", "auto_ismear", *query_terms]
         if candidate_workflow in {"free_energy", "surface_adsorption", "output_assessment"}:
             candidate_refs = tuple(dict.fromkeys((*candidate_refs, "references/reaction-state-audit.md")))
         bundles.append({"workflow": candidate_workflow, "query": " ".join(query_terms), "references": candidate_refs, "matched_phrases": phrases, "acceptance": "method-specific evidence and provenance required; retrieval is not scientific acceptance"})

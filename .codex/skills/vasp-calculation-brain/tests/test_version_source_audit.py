@@ -3,14 +3,15 @@ import json
 import ssl
 import sys
 import unittest
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-import urllib.error
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import audit_version_sources
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import audit_version_sources
 
 
 class VersionSourceAuditTests(unittest.TestCase):
@@ -54,13 +55,12 @@ class VersionSourceAuditTests(unittest.TestCase):
     def test_curl_fallback_does_not_hide_other_network_errors(self):
         network_error = urllib.error.URLError("connection reset")
         with patch.object(audit_version_sources.urllib.request, "urlopen", side_effect=network_error), \
-             patch.object(audit_version_sources.subprocess, "run") as mocked_run:
-            with self.assertRaises(urllib.error.URLError):
-                audit_version_sources._wiki_snapshot({"page_title": "Known_issues"})
+             patch.object(audit_version_sources.subprocess, "run") as mocked_run, \
+             self.assertRaises(urllib.error.URLError):
+            audit_version_sources._wiki_snapshot({"page_title": "Known_issues"})
         mocked_run.assert_not_called()
 
     def test_evidence_hash_mismatch_fails_closed(self):
-        state = ROOT / "references/version-source-state.json"
         with patch.object(audit_version_sources, "hashlib") as mocked_hashlib:
             mocked_hashlib.sha256.return_value.hexdigest.return_value = "bad"
             result = audit_version_sources.audit(ROOT, today=dt.date(2026, 10, 24))

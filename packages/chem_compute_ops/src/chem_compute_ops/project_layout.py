@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
 
@@ -39,7 +40,7 @@ PURPOSES = {
 }
 
 
-def replace_text(path, text):
+def replace_text(path: Any, text: Any) -> None:
     """Publish a changed current document; historical evidence is never edited."""
     path = Path(path)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
@@ -54,13 +55,13 @@ def replace_text(path, text):
         temporary.unlink(missing_ok=True)
 
 
-def project_key(arguments, component="bindings"):
+def project_key(arguments: dict[str, Any], component: str="bindings") -> Any:
     root = Path(arguments["project_root"]).expanduser().resolve()
     digest = hashlib.sha256(str(root).encode()).hexdigest()
     return DurableStateKey(scope=SCOPE, entity_id=digest + ":" + component)
 
 
-def layout_state(arguments, component="bindings", *, read_only=False):
+def layout_state(arguments: dict[str, Any], component: str="bindings", *, read_only: bool=False) -> Any:
     from chem_compute_ops.project_task_store import _task_authority_available, _task_authority_store
 
     key = project_key(arguments, component)
@@ -88,7 +89,7 @@ def layout_state(arguments, component="bindings", *, read_only=False):
     return backend, key, backend.read(key)
 
 
-def save_layout_state(backend, key, current, payload):
+def save_layout_state(backend: Any, key: Any, current: Any, payload: dict[str, Any]) -> Any:
     receipt = backend.compare_and_set(
         DurableStateWriteRequest(
             key=key, schema_ref=SCHEMA, expected_revision=current.revision if current else 0,
@@ -98,7 +99,7 @@ def save_layout_state(backend, key, current, payload):
     return receipt.status.value != "conflict"
 
 
-def directory_path(root, value, *, role=None, remote=False):
+def directory_path(root: Any, value: Any, *, role: Any=None, remote: bool=False) -> Any:
     """Check directory depth at allocation and creation, including hidden paths."""
     cls = PurePosixPath if remote else Path
     base = cls(root)
@@ -108,13 +109,13 @@ def directory_path(root, value, *, role=None, remote=False):
     path = raw if raw.is_absolute() else base / raw
     if not remote:
         # A project path may not escape through an existing symlink either.
-        base = base.resolve()
+        base = Path(base).resolve()
         for parent in (path, *path.parents):
             if parent == base:
                 break
             if parent.is_symlink():
                 raise ValueError("layout_symlink_directory_forbidden")
-        path = path.resolve()
+        path = Path(path).resolve()
     try:
         parts = path.relative_to(base).parts
     except ValueError as exc:
@@ -127,7 +128,7 @@ def directory_path(root, value, *, role=None, remote=False):
     return path
 
 
-def material_path(root, value, *, remote=False):
+def material_path(root: Any, value: Any, *, remote: bool=False) -> Any:
     cls = PurePosixPath if remote else Path
     path = cls(value)
     if not path.is_absolute():
@@ -138,7 +139,7 @@ def material_path(root, value, *, remote=False):
     return path
 
 
-def run_path(root, value, *, remote=False):
+def run_path(root: Any, value: Any, *, remote: bool=False) -> Any:
     path = directory_path(root, value, role="calculations" if remote else "03_计算", remote=remote)
     parts = path.relative_to(PurePosixPath(root) if remote else Path(root).resolve()).parts
     readable_base(path.name)
@@ -147,7 +148,7 @@ def run_path(root, value, *, remote=False):
     return path
 
 
-def remote_directory_commands(root):
+def remote_directory_commands(root: Any) -> Any:
     from chem_compute_core.runtime_support import quote_linux
 
     lines = []
@@ -157,7 +158,7 @@ def remote_directory_commands(root):
     return lines
 
 
-def readable_base(value):
+def readable_base(value: Any) -> Any:
     value = re.sub(r"(?:^|[_-])(?:[0-9a-f]{20,}|20\d{6}(?:[_-]?\d{6})?)(?=$|[_-])", "", value)
     value = re.sub(r"^(?:[TAM]\d+)[_-]+", "", value, flags=re.I)
     value = re.sub(r"[_-](?:版本)?\d{1,3}$", "", value)
@@ -171,7 +172,7 @@ def readable_base(value):
     return value
 
 
-def run_names(arguments):
+def run_names(arguments: dict[str, Any]) -> Any:
     base = readable_base(str(arguments.get("display_name") or arguments.get("logical_task_id")
                              or arguments.get("task_id") or ""))
     purpose = str(arguments.get("task_family") or "calculation")
@@ -196,7 +197,7 @@ def run_names(arguments):
     return base, remote
 
 
-def _remote_path_key(target, path):
+def _remote_path_key(target: Any, path: Any) -> Any:
     if not path:
         return None
     target = str(target or "").strip()
@@ -208,8 +209,8 @@ def _remote_path_key(target, path):
 
 
 def _assert_remote_path_available(
-    bindings, identity, *, target, path, path_field="remote_workdir", name_field="remote_name"
-):
+    bindings: Any, identity: Any, *, target: Any, path: Any, path_field: str="remote_workdir", name_field: str="remote_name"
+) -> None:
     candidate = _remote_path_key(target, path)
     if candidate is None:
         return
@@ -228,7 +229,7 @@ def _assert_remote_path_available(
             raise ValueError("layout_legacy_remote_name_collision_requires_review")
 
 
-def allocate_run(arguments, *, persist=True, read_authority=True, revise_remote=False):
+def allocate_run(arguments: dict[str, Any], *, persist: bool=True, read_authority: bool=True, revise_remote: bool=False) -> Any:
     root = Path(arguments["project_root"]).resolve()
     identity = str(arguments["task_id"])
     local_base, remote_base = run_names(arguments)
@@ -306,7 +307,7 @@ def allocate_run(arguments, *, persist=True, read_authority=True, revise_remote=
     raise ValueError("layout_allocation_conflict")
 
 
-def ensure_project(root):
+def ensure_project(root: Any) -> None:
     root = Path(root).resolve()
     for name in LOCAL_DIRECTORIES:
         directory_path(root, name).mkdir(exist_ok=True)
@@ -321,7 +322,7 @@ def ensure_project(root):
             write_new_bytes(overview, (f"# {root.name}\n\n文献 PDF 由 Zotero 管理, 项目保存引用与链接。\n").encode())
 
 
-def bind_project_paths(arguments, *, action, record=None, persist=True, read_authority=True):
+def bind_project_paths(arguments: dict[str, Any], *, action: Any, record: Any=None, persist: bool=True, read_authority: bool=True) -> Any:
     """New writes follow the layout; old jobs remain observable during migration."""
     args = dict(arguments)
     root = Path(args["project_root"]).resolve()
@@ -404,11 +405,11 @@ def bind_project_paths(arguments, *, action, record=None, persist=True, read_aut
     return args
 
 
-def analysis_request_key(source, parameters):
+def analysis_request_key(source: Any, parameters: dict[str, Any]) -> Any:
     return hashlib.sha256(json.dumps([source, parameters], sort_keys=True).encode()).hexdigest()
 
 
-def analysis_directory(arguments, *, persist=True, remote=False):
+def analysis_directory(arguments: dict[str, Any], *, persist: bool=True, remote: bool=False) -> Any:
     root = Path(arguments["project_root"]).resolve()
     parameters = {k: v for k, v in arguments.items() if k.startswith(("analysis_", "dos_", "rdf_", "msd_"))}
     source = {k: arguments.get(k) for k in ("task_id", "remote_workdir", "log_path", "vasp_output_dir", "parser")}
@@ -477,7 +478,7 @@ def analysis_directory(arguments, *, persist=True, remote=False):
                 break
             n += 1
         path = directory_path(root, Path("04_分析") / f"{base}_版本{n:02d}", role="04_分析")
-        entry = {"local": str(path), "sources": source, "parameters": parameters}
+        entry: dict[str, Any] = {"local": str(path), "sources": source, "parameters": parameters}
         if remote_path:
             if not english:
                 raise ValueError("stable_english_remote_name_required")
@@ -492,7 +493,7 @@ def analysis_directory(arguments, *, persist=True, remote=False):
     raise ValueError("layout_allocation_conflict")
 
 
-def recovery_paths(source, arguments):
+def recovery_paths(source: Any, arguments: dict[str, Any]) -> Any:
     args = {**source, "task_id": arguments["new_task_id"]}
     args.setdefault("display_name", run_names(source)[0])
     for name in ("workdir", "local_bundle_dir", "remote_workdir", "job_id", "job_ids"):
@@ -502,7 +503,7 @@ def recovery_paths(source, arguments):
     return bind_project_paths(args, action="prepare", persist=arguments.get("execute") is True)
 
 
-def next_stage_paths(source, arguments, stage):
+def next_stage_paths(source: Any, arguments: dict[str, Any], stage: Any) -> Any:
     args = dict(source)
     previous = str(args.get("task_family") or "")
     name = str(args.get("display_name") or run_names(source)[0])
@@ -523,7 +524,7 @@ def next_stage_paths(source, arguments, stage):
     return recovery_paths(args, arguments)
 
 
-def _update_overview_locked(arguments):
+def _update_overview_locked(arguments: dict[str, Any]) -> Any:
     """Replace only the machine-owned block, preserving all human prose."""
     from chem_compute_ops.project_task_store import (
         _task_authority_available,
@@ -541,11 +542,12 @@ def _update_overview_locked(arguments):
     records = [item["payload"]["record"] for item in entries
                if isinstance(item["payload"].get("record"), dict)]
     ended = [r for r in records if r.get("scheduler_terminal_confirmed")]
-    recent = max(ended, key=lambda r: r["recorded_at_ns"], default={}).get("task_id")
+    recent_record: dict[str, Any] = max(ended, key=lambda r: r["recorded_at_ns"], default={})
+    recent = recent_record.get("task_id")
     begin, end = "<!-- chem-compute:begin -->", "<!-- chem-compute:end -->"
     from chem_compute_ops.research_plan_store import ResearchPlanStore, objective_card
 
-    def cell(value):
+    def cell(value: Any) -> Any:
         return str(value).replace("|", "\\|").replace("\n", " ")
 
     lines = [begin, "## 科研目标", ""]
@@ -607,7 +609,7 @@ def _update_overview_locked(arguments):
         replace_text(path, text)
 
 
-def update_overview(arguments):
+def update_overview(arguments: dict[str, Any]) -> None:
     from chem_compute_ops.research_plan_store import ResearchPlanStore
 
     # Goals exist before the first task or execution evidence configuration.

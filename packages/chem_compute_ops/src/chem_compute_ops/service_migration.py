@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from typing import Any
 
-from chem_compute_core.service_backends import ProjectServices
+from chem_compute_core.service_backends import ProjectServices, SearchSnapshot
 
 from chem_compute_ops.service_backends import ServiceRuntime, digest, file_digest
 from chem_compute_ops.service_files import project_path, put_file, verify_location
 from chem_compute_ops.service_search import (
-    SearchSnapshot,
     install_snapshot,
     source_snapshot,
 )
 
 
-def inventory(source: Path, runtime):
+def inventory(source: Path, runtime: ServiceRuntime) -> list[dict[str, Any]]:
     paths = sorted(source.rglob("*")) if source.is_dir() else [source]
     return [
         {
@@ -31,7 +31,7 @@ def inventory(source: Path, runtime):
     ]
 
 
-def public_migration(state):
+def public_migration(state: dict[str, Any]) -> dict[str, Any]:
     return {
         **{
             key: value
@@ -45,7 +45,7 @@ def public_migration(state):
     }
 
 
-def migration_action(runtime: ServiceRuntime, action: str, arguments: dict):
+def migration_action(runtime: ServiceRuntime, action: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if action == "plan":
         source = project_path(runtime, arguments["source"])
         kind = arguments.get("kind", "files")
@@ -57,7 +57,7 @@ def migration_action(runtime: ServiceRuntime, action: str, arguments: dict):
         items = inventory(source, runtime)
         if not items:
             raise ValueError("migration_source_empty")
-        state = {
+        state: dict[str, Any] = {
             "migration_id": "migration." + uuid.uuid4().hex,
             "phase": "planned",
             "kind": kind,
@@ -145,7 +145,7 @@ def migration_action(runtime: ServiceRuntime, action: str, arguments: dict):
             runtime.save("service_migration", state["migration_id"], state)
             result = (
                 {"revision": current.revision}
-                if already_switched
+                if already_switched and current is not None
                 else runtime.configure(
                     target.model_dump(mode="json"), expected_revision=state["previous_revision"]
                 )
@@ -180,7 +180,7 @@ def migration_action(runtime: ServiceRuntime, action: str, arguments: dict):
     raise ValueError("unknown_migration_action")
 
 
-def verify_migration(runtime, state, target):
+def verify_migration(runtime: ServiceRuntime, state: dict[str, Any], target: ProjectServices) -> None:
     if state["kind"] == "files":
         expected = {"local", "minio"} if target.artifacts == "mirror" else {target.artifacts}
         for item in state["inventory"]:
@@ -198,7 +198,7 @@ def verify_migration(runtime, state, target):
             for location in locations:
                 verify_location(runtime, location, item["sha256"])
     else:
-        record = runtime.read("service_index", target.index_id)
+        record = runtime.read("service_index", target.index_id) if target.index_id else None
         if record is None or "index." + digest(record.payload["snapshot"]) != target.index_id:
             raise ValueError("migration_index_hash_mismatch")
         if target.retrieval != "local":

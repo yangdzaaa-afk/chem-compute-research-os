@@ -83,7 +83,7 @@ def parse_potcar_metadata_bytes(raw: bytes) -> JsonDict:
     )
     dataset_end_count = len(re.findall(r"(?im)^\s*End of Dataset\s*$", text))
     if not symbols and titles:
-        symbols = [re.match(r"[A-Za-z]+", name).group(0) for _, name in titles]
+        symbols = [match.group(0) for _, name in titles if (match := re.match(r"[A-Za-z]+", name)) is not None]
     families = sorted({family.upper() for family, _ in titles})
     family = families[0] if len(families) == 1 else None
     mapping = None

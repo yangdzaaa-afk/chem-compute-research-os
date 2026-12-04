@@ -70,11 +70,11 @@ def read_catalog() -> dict[str, Any]:
     }
 
 
-def select_local_model(arguments: dict[str, Any], *, symbols=None, pbc=None) -> dict[str, Any]:
+def select_local_model(arguments: dict[str, Any], *, symbols: Any=None, pbc: Any=None) -> dict[str, Any]:
     catalog = read_catalog()
     reference = arguments.get("weight_ref")
     model = arguments.get("model") or arguments.get("model_id")
-    model = {"aimnet": "aimnet2", "m3gnet": "matgl"}.get(model, model)
+    model = {"aimnet": "aimnet2", "m3gnet": "matgl"}.get(str(model), model)
     task = str(arguments.get("task") or "").lower()
     kind = arguments.get("system_kind")
     if pbc is not None:
@@ -153,11 +153,11 @@ def select_local_model(arguments: dict[str, Any], *, symbols=None, pbc=None) -> 
                 raise ValueError("reference_level_not_supported_by_selected_model")
         else:
             reference = defaults.get(
-                model,
+                str(model),
                 {
                     "pbe": "mace/matpes-pbe",
                     "r2scan": "mace/matpes-r2scan",
-                }.get(reference_level, "mace/mh-1"),
+                }.get(str(reference_level), "mace/mh-1"),
             )
         if model is None and arguments.get("purpose") in {"dynamics", "surface", "interface"}:
             reference = "pet-mad-m-v1.6.0"
@@ -220,7 +220,7 @@ def verify_recipe(recipe: dict[str, Any]) -> dict[str, str]:
 def configuration_from_handoff(path: Path) -> dict[str, Any]:
     """Generate machine configuration once; directory digests are not recomputed by discovery."""
     facts = json.loads(path.read_text(encoding="utf-8"))
-    models = []
+    models: list[dict[str, Any]] = []
     for item in facts.get("other_preexisting_model_files", []):
         source = Path(item["path"])
         if "chgnet" in source.parts:

@@ -45,7 +45,7 @@ def test_fixed_state_recovery_is_a_callable_source_tool():
 
 def test_submission_and_continuation_derive_the_same_application_profile(monkeypatch):
     load_chem_mcp_server()
-    import chem_mcp_server
+    import mcp_remote_profile
     from chem_compute_ops.ssh_slurm_runner import SshSlurmTransportProfile
     from servers import ml_state_reconciliation, ml_state_submission
 
@@ -60,7 +60,7 @@ def test_submission_and_continuation_derive_the_same_application_profile(monkeyp
         source_profile_ref="synthetic.application",
     )
     monkeypatch.setattr(
-        chem_mcp_server,
+        mcp_remote_profile,
         "remote_cluster_profile",
         lambda: {"status": "ok", "runner_transport_profile": profile.model_dump(mode="json")},
     )

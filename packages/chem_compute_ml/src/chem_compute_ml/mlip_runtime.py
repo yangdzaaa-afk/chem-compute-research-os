@@ -588,7 +588,7 @@ def project_batch_receipt(
     job_context: JsonDict,
     *,
     execution_performed: bool,
-    blockers: list,
+    blockers: list[Any],
     manifest_path: str | None = None,
 ) -> JsonDict:
     """One completion rule shared by both project application adapters."""

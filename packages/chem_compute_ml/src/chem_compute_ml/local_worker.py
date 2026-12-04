@@ -8,10 +8,11 @@ import json
 import os
 import sys
 import traceback
+from typing import Any, cast
 
 
-def _calculator(payload):
-    import torch
+def _calculator(payload: Any) -> Any:
+    torch = importlib.import_module("torch")
 
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "2")))
     model_id = payload["model_id"]
@@ -24,7 +25,7 @@ def _calculator(payload):
     if device == "mps" and not torch.backends.mps.is_available():
         raise RuntimeError("local_mlip_mps_device_unavailable")
     if model_id == "sevennet":
-        from sevenn.calculator import SevenNetCalculator
+        SevenNetCalculator = importlib.import_module("sevenn.calculator").SevenNetCalculator
 
         calculator = SevenNetCalculator(
             model=weights_path,
@@ -34,8 +35,8 @@ def _calculator(payload):
         )
         distribution = "sevenn"
     elif model_id == "chgnet":
-        from chgnet.model import CHGNet
-        from chgnet.model.dynamics import CHGNetCalculator
+        CHGNet = importlib.import_module("chgnet.model").CHGNet
+        CHGNetCalculator = importlib.import_module("chgnet.model.dynamics").CHGNetCalculator
 
         compatibility = {}
         if version := payload.get("chgnet_model_version"):
@@ -44,8 +45,9 @@ def _calculator(payload):
         calculator = CHGNetCalculator(model=model, use_device=device)
         distribution = "chgnet"
     elif model_id == "mattersim":
-        from mattersim.forcefield import MatterSimCalculator
-        from mattersim.forcefield.potential import M3Gnet, Potential
+        MatterSimCalculator = importlib.import_module("mattersim.forcefield").MatterSimCalculator
+        M3Gnet = importlib.import_module("mattersim.forcefield.potential").M3Gnet
+        Potential = importlib.import_module("mattersim.forcefield.potential").Potential
 
         checkpoint = torch.load(weights_path, map_location=device, weights_only=True)
         if not isinstance(checkpoint, dict) or checkpoint.get("model_name") != "m3gnet":
@@ -68,7 +70,7 @@ def _calculator(payload):
         )
         distribution = "mattersim"
     elif model_id == "mace":
-        from mace import calculators
+        calculators = importlib.import_module("mace.calculators")
 
         kwargs = {"device": device, "default_dtype": dtype}
         if payload.get("head"):
@@ -85,8 +87,8 @@ def _calculator(payload):
             calculator = loader(model=weights_path, **kwargs)
         distribution = "mace-torch"
     elif model_id == "matgl":
-        import matgl
-        from matgl.ext.ase import PESCalculator
+        matgl = importlib.import_module("matgl")
+        PESCalculator = importlib.import_module("matgl.ext.ase").PESCalculator
 
         potential = matgl.load_model(weights_path)
         if hasattr(potential, "to"):
@@ -94,7 +96,8 @@ def _calculator(payload):
         calculator = PESCalculator(potential=potential, stress=False)
         distribution = "matgl"
     elif model_id == "aimnet2":
-        from aimnet.calculators import AIMNet2ASE, AIMNet2Calculator
+        AIMNet2ASE = importlib.import_module("aimnet.calculators").AIMNet2ASE
+        AIMNet2Calculator = importlib.import_module("aimnet.calculators").AIMNet2Calculator
 
         base = AIMNet2Calculator(
             payload["model_argument"],
@@ -106,8 +109,8 @@ def _calculator(payload):
         calculator = AIMNet2ASE(base, charge=payload["charge"], mult=payload["multiplicity"])
         distribution = "aimnet"
     elif model_id == "orb":
-        from orb_models.forcefield import pretrained
-        from orb_models.forcefield.inference.calculator import ORBCalculator
+        pretrained = importlib.import_module("orb_models.forcefield.pretrained")
+        ORBCalculator = importlib.import_module("orb_models.forcefield.inference.calculator").ORBCalculator
 
         loader = {
             "orb_v3": pretrained.orb_v3_conservative_inf_omat,
@@ -127,7 +130,7 @@ def _calculator(payload):
         )
         distribution = "orb-models"
     elif model_id == "upet":
-        from upet.ase import UPETCalculator
+        UPETCalculator = importlib.import_module("upet.ase").UPETCalculator
 
         calculator = UPETCalculator(
             checkpoint_path=weights_path,
@@ -163,7 +166,7 @@ def main() -> int:
         return 1
 
 
-def _run_payload(payload):
+def _run_payload(payload: Any) -> Any:
     from ase import Atoms
     from ase.constraints import FixAtoms
     from ase.io import read
@@ -174,7 +177,7 @@ def _run_payload(payload):
     for candidate in payload["candidates"]:
         structure = candidate.get("structure")
         if structure is not None:
-            atoms = Atoms(
+            atoms: Any = Atoms(
                 symbols=structure["species"],
                 scaled_positions=structure["fractional_coordinates"],
                 cell=structure["lattice_angstrom"],
@@ -182,7 +185,7 @@ def _run_payload(payload):
             )
             fixed = sorted({index for group in structure["constraints"] for index in group})
             if fixed:
-                atoms.set_constraint(FixAtoms(indices=fixed))
+                cast(Any, atoms.set_constraint)(cast(Any, FixAtoms)(indices=fixed))
         else:
             atoms = read(candidate["path"], index=candidate.get("frame", -1))
         for key, value in (
@@ -208,14 +211,14 @@ def _run_payload(payload):
                 )
             )
             optimizer_steps = int(getattr(optimizer, "nsteps", 0))
-        energy = float(atoms.get_potential_energy())
-        forces = atoms.get_forces(apply_constraint=False).tolist()
+        energy = float(cast(Any, atoms.get_potential_energy)())
+        forces = cast(Any, atoms.get_forces)(apply_constraint=False).tolist()
         record = {
             "candidate_id": candidate["candidate_id"],
             "energy_ev": energy,
             "forces_ev_per_angstrom": forces,
             "geometry": {
-                "species": atoms.get_chemical_symbols(),
+                "species": cast(Any, atoms.get_chemical_symbols)(),
                 "positions_angstrom": atoms.positions.tolist(),
                 "cell_angstrom": atoms.cell.tolist(),
                 "pbc": atoms.pbc.tolist(),
@@ -224,7 +227,7 @@ def _run_payload(payload):
         if optimizer_id != "none":
             record.update(
                 {
-                    "fractional_coordinates": atoms.get_scaled_positions(wrap=False).tolist(),
+                    "fractional_coordinates": cast(Any, atoms.get_scaled_positions)(wrap=False).tolist(),
                     "optimizer_converged": optimizer_converged,
                     "optimizer_steps": optimizer_steps,
                 }

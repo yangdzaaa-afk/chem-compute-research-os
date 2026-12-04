@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.service_backends import ProjectServices
 
@@ -13,7 +14,7 @@ from chem_compute_ops.s3_artifact_store import S3FileTransfer
 from chem_compute_ops.service_backends import ServiceRuntime, file_digest
 
 
-def project_path(runtime: ServiceRuntime, value: str, *, existing=True) -> Path:
+def project_path(runtime: ServiceRuntime, value: str, *, existing: bool = True) -> Path:
     candidate = Path(value)
     candidate = candidate if candidate.is_absolute() else runtime.project / candidate
     resolved = candidate.resolve(strict=existing)
@@ -24,7 +25,7 @@ def project_path(runtime: ServiceRuntime, value: str, *, existing=True) -> Path:
     return resolved
 
 
-def copy_file(source: Path, destination: Path, expected: str):
+def copy_file(source: Path, destination: Path, expected: str) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
         if file_digest(destination) != expected:
@@ -42,12 +43,12 @@ def copy_file(source: Path, destination: Path, expected: str):
         temporary.unlink(missing_ok=True)
 
 
-def put_file(runtime: ServiceRuntime, source: Path, settings: ProjectServices):
+def put_file(runtime: ServiceRuntime, source: Path, settings: ProjectServices) -> dict[str, Any]:
     runtime.store(write=True)
     sha = file_digest(source)
     artifact_id = "file." + sha
     old = runtime.read("service_file", artifact_id)
-    receipt = (
+    receipt: dict[str, Any] = (
         old.payload
         if old
         else {
@@ -61,11 +62,14 @@ def put_file(runtime: ServiceRuntime, source: Path, settings: ProjectServices):
     relative = source.relative_to(runtime.project).as_posix()
     if relative not in receipt["sources"]:
         receipt["sources"].append(relative)
-    failures = []
+    failures: list[dict[str, str]] = []
     for backend in ["local", "minio"] if settings.artifacts == "mirror" else [settings.artifacts]:
         try:
             if backend == "local":
-                path = runtime.directory / "objects" / sha[:2] / sha
+                directory = runtime.directory
+                if directory is None:
+                    raise ValueError("CHEM_COMPUTE_EVIDENCE_ROOT_required")
+                path = directory / "objects" / sha[:2] / sha
                 copy_file(source, path, sha)
                 location = {"backend": "local", "path": str(path)}
             else:
@@ -101,7 +105,7 @@ def put_file(runtime: ServiceRuntime, source: Path, settings: ProjectServices):
     }
 
 
-def verify_location(runtime, location, sha):
+def verify_location(runtime: ServiceRuntime, location: dict[str, Any], sha: str) -> None:
     if location["backend"] == "local":
         if file_digest(Path(location["path"])) != sha:
             raise ValueError("local_object_hash_mismatch")
@@ -116,7 +120,7 @@ def verify_location(runtime, location, sha):
             client.close()
 
 
-def file_action(runtime: ServiceRuntime, action: str, arguments: dict):
+def file_action(runtime: ServiceRuntime, action: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if action == "put":
         source = project_path(runtime, arguments["source"])
         if not source.is_file():
@@ -140,7 +144,7 @@ def file_action(runtime: ServiceRuntime, action: str, arguments: dict):
     descriptor, name = tempfile.mkstemp(dir=destination.parent, prefix=".download-")
     os.close(descriptor)
     temporary = Path(name)
-    failures = []
+    failures: list[dict[str, str]] = []
     try:
         for location in record.payload["locations"]:
             try:
@@ -161,8 +165,8 @@ def file_action(runtime: ServiceRuntime, action: str, arguments: dict):
                 if file_digest(temporary) != record.payload["sha256"]:
                     raise ValueError("download_hash_mismatch")
                 # Exclusive creation preserves a file created during the download.
-                with destination.open("xb") as output, temporary.open("rb") as source:
-                    shutil.copyfileobj(source, output)
+                with destination.open("xb") as output, temporary.open("rb") as content:
+                    shutil.copyfileobj(content, output)
                 return {
                     "status": "ok",
                     "destination": str(destination),

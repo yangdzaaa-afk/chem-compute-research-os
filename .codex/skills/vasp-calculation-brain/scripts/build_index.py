@@ -4,21 +4,21 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import gzip
+import hashlib
 import json
 import re
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
-SRC_ROOT = Path(__file__).resolve().parents[1] / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
+if str(Path(__file__).resolve().parents[1] / "src") not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from vasp_brain.retrieve import DocumentRecord, KnowledgeIndex, iter_text_documents
 
+SRC_ROOT = Path(__file__).resolve().parents[1] / "src"
 FORBIDDEN_NAMES = {"potcar", "potcar.spec", "vasp_std", "vasp_gam", "vasp_ncl"}
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_REFERENCES = PACKAGE_ROOT / "references"
@@ -129,7 +129,6 @@ def refresh_duplicate_implementation(index: KnowledgeIndex, digest: str, metadat
         return False
     doc_id = int(row["doc_id"])
     old_source_id = row["source_id"]
-    new_path = str(row["path"])
     new_source_id = metadata.get("source_id") or old_source_id
     url = metadata.get("url") or ""
     source_type = "implementation_evidence"
@@ -407,7 +406,7 @@ def build(args: argparse.Namespace) -> dict[str, int | str]:
         "database_bytes": output.stat().st_size,
         "database_sha256": digest.hexdigest(),
         "database_content_sha256": database_content_sha256(output),
-        "built_at": datetime.now(timezone.utc).isoformat(),
+        "built_at": datetime.now(UTC).isoformat(),
         "redistribution": "internal-use; review source terms before redistribution",
     }
     manifest_path = output.with_name(output.stem + ".manifest.json")

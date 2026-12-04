@@ -21,7 +21,7 @@ def planar_charge_difference(
     from pymatgen.io.vasp.outputs import Chgcar
 
     system, slab, adsorbate = (
-        Chgcar.from_file(path) for path in (system_path, slab_path, adsorbate_path)
+        Chgcar.from_file(str(path)) for path in (system_path, slab_path, adsorbate_path)
     )
     matrix = system.structure.lattice.matrix
     volume = system.structure.volume
@@ -106,7 +106,7 @@ def charge_difference_fragment_plan(
     from pymatgen.io.vasp.outputs import Chgcar
 
     if fft_grid is None:
-        parent = Chgcar.from_file(system_path)
+        parent = Chgcar.from_file(str(system_path))
         poscar = parent.poscar
         mesh = tuple(map(int, parent.data["total"].shape))
     else:
@@ -127,7 +127,7 @@ def charge_difference_fragment_plan(
         **dict(zip(("NGXF", "NGYF", "NGZF"), mesh, strict=True)),
     }
     fragments = {}
-    partitions = (
+    partitions: tuple[tuple[str, list[int]], ...] = (
         ("slab", sorted(set(range(n_atoms)) - selected)),
         ("adsorbate", sorted(selected)),
     )
@@ -210,7 +210,7 @@ def charge_difference_fragment_inputs(
 
     parent_order = plan["parent_species_order"]
     parent_counts = plan["parent_species_counts"]
-    potentials = Potcar.from_file(reference / "POTCAR")
+    potentials = Potcar.from_file(str(reference / "POTCAR"))
     if len(set(parent_order)) != len(parent_order) or parent_order != [p.element for p in potentials]:
         raise ValueError("charge_reference_requires_matching_unique_paw_species_order")
     incar = Incar.from_file(reference / "INCAR")

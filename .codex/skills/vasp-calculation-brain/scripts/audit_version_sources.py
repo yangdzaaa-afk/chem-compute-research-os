@@ -59,7 +59,7 @@ def _wiki_snapshot(record: dict, timeout: float = 20.0) -> tuple[int, str]:
             timeout=timeout + 2,
         )
         if len(completed.stdout.encode("utf-8")) > 5_000_000:
-            raise ValueError("official API response exceeded the 5 MB safety limit")
+            raise ValueError("official API response exceeded the 5 MB safety limit") from exc
         payload = json.loads(completed.stdout)
     pages = payload.get("query", {}).get("pages", [])
     if not pages or not pages[0].get("revisions"):

@@ -460,7 +460,7 @@ def test_post_acceptance_source_drift_reports_the_accepted_queue_state(
 
 
 def test_current_application_profile_is_the_only_executable_source(submission_case, monkeypatch):
-    import chem_mcp_server
+    import mcp_remote_profile
 
     c = submission_case
     profile = c["profile"].model_copy(
@@ -469,12 +469,12 @@ def test_current_application_profile_is_the_only_executable_source(submission_ca
         }
     )
     monkeypatch.setattr(
-        chem_mcp_server,
+        mcp_remote_profile,
         "remote_cluster_profile",
         lambda: {"status": "ok", "runner_transport_profile": profile.model_dump(mode="json")},
     )
     assert c["module"]._application_profile(include_manifest=False) == profile
-    monkeypatch.setattr(chem_mcp_server, "remote_cluster_profile", lambda: {"status": "BLOCK"})
+    monkeypatch.setattr(mcp_remote_profile, "remote_cluster_profile", lambda: {"status": "BLOCK"})
     with pytest.raises(ValueError, match="unavailable"):
         c["module"]._application_profile(include_manifest=False)
 

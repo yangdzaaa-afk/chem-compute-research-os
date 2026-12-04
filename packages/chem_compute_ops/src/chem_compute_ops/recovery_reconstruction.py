@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from hashlib import sha256
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -32,9 +32,6 @@ _RECOVERY_STATES = {
     LifecycleEventState.COLLECTED,
     LifecycleEventState.COMPLETED,
 }
-_T = TypeVar("_T")
-
-
 class DurableRecoveryReconstructionRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -582,7 +579,7 @@ def _disposition(
     return RecoveryDisposition.FAILED_BLOCKED
 
 
-def _unique(values: list[_T]) -> list[_T]:
+def _unique[T](values: list[T]) -> list[T]:
     return list(dict.fromkeys(values))
 
 

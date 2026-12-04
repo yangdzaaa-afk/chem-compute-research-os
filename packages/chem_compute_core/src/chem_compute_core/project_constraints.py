@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.project_scientific import ScientificEditError, checked_constraints
 
@@ -45,11 +45,11 @@ def apply_geometry_constraints(
         if all(item["mask"]):
             fixed.append(index)
         elif item["basis"] == "cartesian":
-            result.append(FixCartesian(index, mask=item["mask"]))
+            result.append(cast(Any, FixCartesian)(index, mask=item["mask"]))
         else:
             if atoms.cell.rank != 3:
                 raise ScientificEditError("fractional_constraints_require_full_rank_cell")
-            result.append(FixScaled(index, mask=item["mask"]))
+            result.append(cast(Any, FixScaled)(index, mask=item["mask"]))
     if fixed:
-        result.append(FixAtoms(indices=fixed))
+        result.append(cast(Any, FixAtoms)(indices=fixed))
     atoms.set_constraint(result)

@@ -2,7 +2,13 @@ import json
 import unittest
 
 from vasp_brain.errors import ContractError
-from vasp_brain.model import CalculationPlan, Evidence, ParameterRecommendation, RunFeedback, StepSpec
+from vasp_brain.model import (
+    CalculationPlan,
+    Evidence,
+    ParameterRecommendation,
+    RunFeedback,
+    StepSpec,
+)
 
 
 class ContractTests(unittest.TestCase):

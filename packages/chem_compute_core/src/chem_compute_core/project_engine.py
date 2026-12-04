@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 
-def project_source(arguments: dict, value: str) -> Path:
+def project_source(arguments: dict[str, Any], value: str) -> Path:
     root = Path(arguments["project_root"]).resolve()
     path = Path(value).expanduser()
     if ".." in path.parts:
@@ -19,7 +19,7 @@ def project_source(arguments: dict, value: str) -> Path:
     return candidate
 
 
-def resource_blockers(arguments: dict) -> list[str]:
+def resource_blockers(arguments: dict[str, Any]) -> list[str]:
     resources = arguments.get("resources") or {}
     blockers = []
     for name in ("nodes", "ntasks"):
@@ -51,14 +51,14 @@ class NativeProjectEngine:
     engine_id: str
     adapter_version: str
 
-    def __init__(self, runtime: Any):
+    def __init__(self, runtime: Any) -> None:
         self.runtime = runtime
 
-    def call(self, action: str, arguments: dict) -> dict:
+    def call(self, action: str, arguments: dict[str, Any]) -> dict[str, Any]:
         args = {**arguments, "engine": self.engine_id}
         try:
             if action == "prepare":
-                return self.runtime.prepare(args, self.sources(args), self.check)
+                return cast(dict[str, Any], self.runtime.prepare(args, self.sources(args), self.check))
             if action == "submit":
                 errors = resource_blockers(args)
                 plan = args.get("_project_preparation_plan") or {}
@@ -70,54 +70,54 @@ class NativeProjectEngine:
                 expected_script = plan.get("check", {}).get("slurm_script_sha256")
                 if expected_script and hashlib.sha256(script.encode()).hexdigest() != expected_script:
                     return {"status": "blocked", "blockers": ["submission_script_changed_check_stale"], "can_submit": False}
-                return self.runtime.submit(args, script, self.output_names(args))
+                return cast(dict[str, Any], self.runtime.submit(args, script, self.output_names(args)))
             if action == "status":
                 result = self.runtime.observe(args, self.log_names(args))
                 if result.get("logs"):
                     result["progress"] = self.progress(result["logs"], args)
-                return result
+                return cast(dict[str, Any], result)
             if action == "collect":
                 requested = args.get("artifact_names") or self.output_names(args)
                 if not isinstance(requested, list) or any(name not in self.output_names(args) for name in requested):
                     return {"status": "blocked", "blockers": ["artifact_not_in_engine_allowlist"]}
-                return self.runtime.collect(args, requested)
+                return cast(dict[str, Any], self.runtime.collect(args, requested))
             if action == "analyze":
-                return self.runtime.analyze(args, self.parse)
+                return cast(dict[str, Any], self.runtime.analyze(args, self.parse))
         except (ValueError, OSError, KeyError, TypeError) as exc:
             return {"status": "blocked", "blockers": [str(exc)], "can_submit": False,
                     "engine": self.engine_id, "engine_adapter_version": self.adapter_version}
         return {"status": "blocked", "blockers": ["engine_project_action_not_supported"]}
 
-    def sources(self, arguments: dict) -> dict[str, Path]:
+    def sources(self, arguments: dict[str, Any]) -> dict[str, Path]:
         raise NotImplementedError
 
-    def check(self, contents: dict[str, bytes], arguments: dict) -> dict:
+    def check(self, contents: dict[str, bytes], arguments: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 
-    def script(self, arguments: dict) -> str:
+    def script(self, arguments: dict[str, Any]) -> str:
         raise NotImplementedError
 
-    def output_names(self, arguments: dict) -> list[str]:
+    def output_names(self, arguments: dict[str, Any]) -> list[str]:
         raise NotImplementedError
 
-    def log_names(self, arguments: dict) -> list[str]:
+    def log_names(self, arguments: dict[str, Any]) -> list[str]:
         return self.output_names(arguments)[:4]
 
-    def progress(self, logs: list[dict], arguments: dict) -> dict:
+    def progress(self, logs: list[dict[str, Any]], arguments: dict[str, Any]) -> dict[str, Any]:
         return {"status": "not_provided", "percentage": None}
 
-    def parse(self, workdir: Path, arguments: dict) -> dict:
+    def parse(self, workdir: Path, arguments: dict[str, Any]) -> dict[str, Any]:
         raise NotImplementedError
 
-    def recover_geometry(self, arguments: dict, source: dict, record: dict) -> dict:
+    def recover_geometry(self, arguments: dict[str, Any], source: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
         """Create one new native input from a verified parent artifact."""
         try:
-            return self.runtime.recover_geometry(arguments, source, record, self)
+            return cast(dict[str, Any], self.runtime.recover_geometry(arguments, source, record, self))
         except (ValueError, OSError, KeyError, TypeError) as exc:
             return {"status": "blocked", "blockers": getattr(exc, "blockers", [str(exc)]), "can_submit": False}
 
-    def recovery_artifact_name(self, arguments: dict) -> str:
+    def recovery_artifact_name(self, arguments: dict[str, Any]) -> str:
         raise ValueError("native_final_geometry_recovery_not_supported_for_engine")
 
-    def final_geometry_inputs(self, inputs: dict[str, bytes], output: Path, arguments: dict) -> dict[str, bytes]:
+    def final_geometry_inputs(self, inputs: dict[str, bytes], output: Path, arguments: dict[str, Any]) -> dict[str, bytes]:
         raise ValueError("native_final_geometry_recovery_not_supported_for_engine")

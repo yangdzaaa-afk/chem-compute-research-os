@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal, cast
 
 from chem_compute_core.contracts import (
     CanonicalStructure,
@@ -42,10 +42,10 @@ from pydantic import (
 )
 
 from chem_compute_vasp.incar_annotations import (
-    DEFAULT_VASP_VERSION,
     missing_task_parameter_reasons,
     render_annotated_incar,
 )
+from chem_compute_vasp.incar_catalog import DEFAULT_VASP_VERSION
 from chem_compute_vasp.task_families import (
     ForbiddenSideEffectError,
     QualificationBoundaryError,
@@ -61,9 +61,9 @@ _FORBIDDEN_OUTPUTS = {
     "capability_promoted",
     "final_success",
 }
-_DAILY_RENDERING_V1 = "chem.compute.vasp.daily-input-rendering.v1"
-_DAILY_RENDERING_V2 = "chem.compute.vasp.daily-input-rendering.v2"
-_DAILY_RENDERING_V3 = "chem.compute.vasp.daily-input-rendering.v3"
+_DAILY_RENDERING_V1: Final = "chem.compute.vasp.daily-input-rendering.v1"
+_DAILY_RENDERING_V2: Final = "chem.compute.vasp.daily-input-rendering.v2"
+_DAILY_RENDERING_V3: Final = "chem.compute.vasp.daily-input-rendering.v3"
 HISTORICAL_DAILY_VASP_RENDERING_VERSIONS = (_DAILY_RENDERING_V2, _DAILY_RENDERING_V1)
 _INCAR_CONTEXT_FIELDS = {"parameter_reasons", "task_family", "vasp_version"}
 _FORBIDDEN_SIDE_EFFECTS = {
@@ -437,7 +437,11 @@ def replay_daily_vasp_input_bundle(
         json.dumps(payload, allow_nan=False)
     )
     return VaspDailyInputRenderingReceipt(
-        schema_version=schema_version,
+        schema_version=cast(Literal[
+            "chem.compute.vasp.daily-input-rendering.v1",
+            "chem.compute.vasp.daily-input-rendering.v2",
+            "chem.compute.vasp.daily-input-rendering.v3",
+        ], schema_version),
         request=request,
         request_sha256=_daily_payload_sha256(request.model_dump(mode="json")),
         rendered_files=_render_vasp_input_files(request, incar_receipt_version=schema_version),

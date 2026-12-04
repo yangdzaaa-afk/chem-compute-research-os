@@ -607,7 +607,9 @@ def assemble_gaussian_product_evidence(
     )
 
 
-def _check_runner_chain(request, *, run_id, blockers):
+def _check_runner_chain(
+    request: GaussianProductEvidenceRequest, *, run_id: str, blockers: list[str]
+) -> None:
     # Validate checkpoint chain
     if request.checkpoint_receipt_ref is None:
         _add_blocker(blockers, "checkpoint_receipt_required")
@@ -654,7 +656,9 @@ def _check_runner_chain(request, *, run_id, blockers):
         _add_blocker(blockers, "collection_status_run_id_mismatch")
 
 
-def _check_artifact_chain(request, *, run_id, blockers):
+def _check_artifact_chain(
+    request: GaussianProductEvidenceRequest, *, run_id: str, blockers: list[str]
+) -> dict[GaussianEvidenceArtifactKind, GaussianDurableArtifactEvidence]:
     # Validate artifact chain
     artifact_by_kind: dict[GaussianEvidenceArtifactKind, GaussianDurableArtifactEvidence] = {}
     for artifact in request.artifact_evidence:
@@ -687,10 +691,10 @@ def _check_artifact_chain(request, *, run_id, blockers):
     # agree with the durable write receipt on the content identity and role.
     collected_artifacts = request.collection_result.artifact_bundle.artifacts
     for kind in sorted(_RAW_OUTPUT_KINDS, key=lambda value: value.value):
-        artifact = artifact_by_kind.get(kind)
-        if artifact is None:
+        raw_artifact = artifact_by_kind.get(kind)
+        if raw_artifact is None:
             continue
-        receipt = artifact.write_receipt.artifact_receipt
+        receipt = raw_artifact.write_receipt.artifact_receipt
         if receipt is None:
             _add_blocker(blockers, f"collected_artifact_missing:{kind.value}")
             continue
@@ -716,7 +720,12 @@ def _check_artifact_chain(request, *, run_id, blockers):
     return artifact_by_kind
 
 
-def _check_parser_science_chain(request, *, artifact_by_kind, blockers):
+def _check_parser_science_chain(
+    request: GaussianProductEvidenceRequest,
+    *,
+    artifact_by_kind: dict[GaussianEvidenceArtifactKind, GaussianDurableArtifactEvidence],
+    blockers: list[str],
+) -> None:
     # Validate parser chain
     if request.parsed_result is None:
         _add_blocker(blockers, "parsed_result_required")
@@ -799,7 +808,12 @@ def _check_parser_science_chain(request, *, artifact_by_kind, blockers):
                 _add_blocker(blockers, f"{gate_name}_gate_parsed_result_ref_missing")
 
 
-def _check_authorization_chain(request, *, artifact_by_kind, blockers):
+def _check_authorization_chain(
+    request: GaussianProductEvidenceRequest,
+    *,
+    artifact_by_kind: dict[GaussianEvidenceArtifactKind, GaussianDurableArtifactEvidence],
+    blockers: list[str],
+) -> DomainRef | None:
     # One authorization receipt must bind the submit, observation, collection,
     # and durable object-store records. Optional lifecycle refs are allowed to be
     # absent, but a present ref may not silently switch authorization scope.

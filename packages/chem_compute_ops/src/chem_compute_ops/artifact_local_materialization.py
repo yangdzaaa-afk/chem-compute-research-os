@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import Annotated, Any, Final, Literal, Self, TypeVar
+from typing import Annotated, Any, Final, Literal, Self
 
 from chem_compute_core.authorization import (
     AuthorizationDecisionEvaluationModel,
@@ -39,9 +39,6 @@ ARTIFACT_MATERIALIZATION_PROFILE = "ops.artifact_materialization.v1"
 _VERSION: Final = "chem_compute_ops.artifact_local_materialization.v1"
 Digest = Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 IdentityInt = Annotated[int, Field(strict=True, ge=0)]
-_M = TypeVar("_M", bound=BaseModel)
-
-
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -225,7 +222,7 @@ def _digest(model: BaseModel) -> str:
     return durable_state_payload_sha256(model.model_dump(mode="json"))
 
 
-def _snapshot(model: _M) -> _M:
+def _snapshot[M: BaseModel](model: M) -> M:
     checked = type(model).model_validate_json(model.model_dump_json())
     if _digest(checked) != _digest(model):
         raise ValueError("materialization model JSON identity changed during validation")

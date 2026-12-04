@@ -6,7 +6,7 @@ import hashlib
 import os
 import sys
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from chem_compute_core.project_engine import NativeProjectEngine, project_source, resource_blockers
 from chem_compute_core.project_structure_io import read_xyz_structure
@@ -24,7 +24,7 @@ from chem_compute_gaussian.workbench_adapter import GaussianWorkbenchAdapter
 class GaussianProjectEngine(NativeProjectEngine):
     engine_id = "gaussian"
     adapter_version = "chem.compute.gaussian.native-project.v1"
-    capabilities: ClassVar[dict] = {
+    capabilities: ClassVar[dict[str, Any]] = {
         "input_mode": "existing_explicit_cartesian_gjf_com",
         "supported_task_families": ["single_point", "optimization", "frequency", "opt_freq"],
         "recovery_modes": ["original", "final_geometry"],
@@ -33,7 +33,7 @@ class GaussianProjectEngine(NativeProjectEngine):
             "Registration does not confirm a configured Gaussian executable or scientific qualification."],
     }
 
-    def sources(self, arguments):
+    def sources(self, arguments: Any) -> Any:
         selected = arguments.get("input_path") or arguments.get("input_file")
         if not selected:
             raise ValueError("gaussian_input_file_required")
@@ -48,7 +48,7 @@ class GaussianProjectEngine(NativeProjectEngine):
             sources[child.name] = child
         return sources
 
-    def check(self, contents, arguments):
+    def check(self, contents: Any, arguments: Any) -> Any:
         names = [name for name in contents if Path(name).suffix.lower() in {".gjf", ".com"}]
         if len(names) != 1:
             raise ValueError("one_gaussian_input_file_required")
@@ -68,7 +68,7 @@ class GaussianProjectEngine(NativeProjectEngine):
                 "input_file": name, "input_audit": audit, "engine_adapter_version": self.adapter_version,
                 "slurm_script_sha256": hashlib.sha256(script.encode()).hexdigest() if script else None}
 
-    def script(self, arguments):
+    def script(self, arguments: Any) -> Any:
         resources = arguments["resources"]
         name = Path(arguments["input_file"]).name
         module = str(arguments.get("module") or os.environ.get("CHEM_COMPUTE_GAUSSIAN_MODULE") or "")
@@ -82,17 +82,17 @@ class GaussianProjectEngine(NativeProjectEngine):
         script = script.replace("\ng16 <", "\n" + quote_linux(executable) + " <")
         return script
 
-    def output_names(self, arguments):
+    def output_names(self, arguments: Any) -> Any:
         stem = Path(arguments.get("input_file") or "input.gjf").stem
         return [stem + ".log", stem + ".chk", stem + ".fchk", "stdout", "stderr"]
 
-    def log_names(self, arguments):
+    def log_names(self, arguments: Any) -> Any:
         return [self.output_names(arguments)[0], "stdout", "stderr"]
 
-    def recovery_artifact_name(self, arguments):
+    def recovery_artifact_name(self, arguments: Any) -> Any:
         return self.output_names(arguments)[0]
 
-    def final_geometry_inputs(self, inputs, output, arguments):
+    def final_geometry_inputs(self, inputs: Any, output: Any, arguments: Any) -> Any:
         name = Path(str(arguments["input_file"])).name
         adapter = GaussianWorkbenchAdapter()
         original = adapter.read_structure(name, inputs[name])
@@ -113,15 +113,15 @@ class GaussianProjectEngine(NativeProjectEngine):
         observed["site_ids"] = original["site_ids"]
         return {**inputs, name: adapter.write_structure(name, inputs[name], observed)}
 
-    def progress(self, logs, arguments):
+    def progress(self, logs: Any, arguments: Any) -> Any:
         name = self.output_names(arguments)[0]
-        item = next((item for item in logs if item["name"] == name), {})
+        item: dict[str, Any] = next((item for item in logs if item["name"] == name), {})
         parsed = toolkit.parse_gaussian_text(item.get("text", ""), source=name)
         return {"status": "observed" if item.get("status") == "observed" else "unavailable",
                 "percentage": None, "parsed": parsed, "source_file": {
                     key: item[key] for key in ("name", "tail_sha256", "mtime_ns", "truncated") if key in item}}
 
-    def parse(self, workdir: Path, arguments):
+    def parse(self, workdir: Path, arguments: Any) -> Any:
         name = self.output_names(arguments)[0]
         parsed = toolkit.parse_gaussian_file({"path": str(workdir / name),
             "python": sys.executable, "use_cclib": True})

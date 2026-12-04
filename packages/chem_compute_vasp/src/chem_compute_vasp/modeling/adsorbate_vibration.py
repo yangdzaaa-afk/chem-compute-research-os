@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, cast
 
 
 def adsorbate_vibration_policy(
@@ -21,7 +21,7 @@ def adsorbate_vibration_policy(
     if not np.allclose(bare["lattice"], system["lattice"], rtol=0, atol=1e-6):
         raise ValueError("adsorbate_vibration_lattice_mismatch")
 
-    _, distances = get_distances(
+    _, distances = cast(Any, get_distances)(
         system["cartesian"], bare["cartesian"], cell=system["lattice"], pbc=True
     )
     pairs = sorted(

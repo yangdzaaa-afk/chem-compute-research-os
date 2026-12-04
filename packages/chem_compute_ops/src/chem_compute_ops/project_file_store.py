@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import builtins
 import errno
 import hashlib
 import json
@@ -23,7 +24,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, cast
 
 from chem_compute_core.durable_state import (
     DurableStateKey,
@@ -154,7 +155,7 @@ class ProjectFileStore:
 
     def list(self, path: str = "") -> list[dict[str, Any]]:
         model = self.get(path, type="directory")
-        return model["content"]
+        return cast(builtins.list[dict[str, Any]], model["content"])
 
     @contextmanager
     def lock(self) -> Iterator[None]:
@@ -382,7 +383,7 @@ class ProjectFileStore:
             PurePosixPath(relative).name,
         )
 
-    def list_revisions(self, path: str) -> list[dict[str, Any]]:
+    def list_revisions(self, path: str) -> builtins.list[dict[str, Any]]:
         relative = self._relative(path, allow_root=False)
         self._assert_readable_content(relative)
         return list(self._state(relative)[0].get("revisions", []))
@@ -403,7 +404,7 @@ class ProjectFileStore:
         self._notify(result, "restore")
         return result
 
-    def list_checkpoints(self, path: str) -> list[dict[str, Any]]:
+    def list_checkpoints(self, path: str) -> builtins.list[dict[str, Any]]:
         relative = self._relative(path, allow_root=False)
         self._assert_readable_content(relative)
         return list(self._state(relative)[0].get("checkpoints", {}).values())
@@ -484,14 +485,14 @@ class ProjectFileStore:
     def preview_structure(
         self, path: str, request: Mapping[str, Any], *, engine: str | None = None
     ) -> dict[str, Any]:
-        return self._structure_preview(path, request, engine=engine, conversion=False)
+        return cast(dict[str, Any], self._structure_preview(path, request, engine=engine, conversion=False))
 
     def preview_conversion(
         self, path: str, request: Mapping[str, Any], *, engine: str | None = None
     ) -> dict[str, Any]:
-        return self._structure_preview(path, request, engine=engine, conversion=True)
+        return cast(dict[str, Any], self._structure_preview(path, request, engine=engine, conversion=True))
 
-    def _structure_preview(self, path, request, *, engine, conversion):
+    def _structure_preview(self, path: Any, request: Any, *, engine: Any, conversion: Any) -> Any:
         from .project_structure_operations import conversion as convert
         from .project_structure_operations import preview_operation
 
@@ -513,7 +514,7 @@ class ProjectFileStore:
     ) -> dict[str, Any]:
         return self._scientific_save(path, request, kind="parameters", engine=engine)
 
-    def reconcile(self) -> list[dict[str, Any]]:
+    def reconcile(self) -> builtins.list[dict[str, Any]]:
         """Complete file records after a crash or DB outage, without rollback."""
         results = []
         with self._locked():
@@ -1229,9 +1230,9 @@ class ProjectFileStore:
         max_entries: int = 10000,
         reject_symlinks: bool = False,
         use_cached_hash: bool = False,
-    ) -> list[dict[str, Any]]:
+    ) -> builtins.list[dict[str, Any]]:
         """Hash one bounded directory tree using the same no-follow reads."""
-        manifest = []
+        manifest: builtins.list[dict[str, Any]] = []
         pending = [(path, "")]
         while pending:
             current, relative_prefix = pending.pop()
@@ -1315,7 +1316,7 @@ class ProjectFileStore:
         return sorted(manifest, key=lambda item: item["path"])
 
     @staticmethod
-    def _manifest_hash(manifest: list[dict[str, Any]]) -> str:
+    def _manifest_hash(manifest: builtins.list[dict[str, Any]]) -> str:
         return _sha(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
 
     def _expect_hash(self, path: str, actual: str, base: Any) -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -34,7 +35,7 @@ class LocalStructureSnapshot(BaseModel):
     atom_identity: tuple[AtomIdentity, ...] = Field(default=())
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
-    def model_copy(self, *, update: dict[str, Any] | None = None, deep: bool = False) -> LocalStructureSnapshot:
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> LocalStructureSnapshot:
         updates = dict(update or {})
         payload_fields = {
             "structure_id",
@@ -82,7 +83,7 @@ class LocalStructureSnapshot(BaseModel):
 
         if not isinstance(value, dict) or "atom_identity" in value:
             return value
-        legacy_payload = {
+        legacy_payload: dict[str, Any] = {
             "structure_id": value.get("structure_id"),
             "species": tuple(value.get("species", ())),
             "lattice_angstrom": tuple(

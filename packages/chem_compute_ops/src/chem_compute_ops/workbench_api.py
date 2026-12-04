@@ -27,7 +27,7 @@ _MAX_REQUEST_BYTES = 24 * 1024 * 1024
 
 def create_workbench_app(service: WorkbenchService) -> Starlette:
     @asynccontextmanager
-    async def lifespan(_app: Starlette):
+    async def lifespan(_app: Starlette) -> Any:
         await run_in_threadpool(service.start)
         try:
             yield
@@ -229,11 +229,11 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
         project = service.project(request.path_params["project_id"])
         if request.method == "POST":
             payload = await _body(request)
-            task_id = str(payload.get("task_id") or "workbench-" + uuid.uuid4().hex[:16])
-            arguments = dict(payload.get("arguments") or {})
+            queued_task_id = str(payload.get("task_id") or "workbench-" + uuid.uuid4().hex[:16])
+            queued_arguments = dict(payload.get("arguments") or {})
             if "engine" in payload:
-                arguments["engine"] = payload["engine"]
-            result = service.enqueue(project, task_id, payload.get("action", "prepare"), arguments)
+                queued_arguments["engine"] = payload["engine"]
+            result = service.enqueue(project, queued_task_id, payload.get("action", "prepare"), queued_arguments)
             return JSONResponse(result, status_code=202)
         task_id = request.path_params.get("task_id")
         history = request.url.path.endswith("/history")
@@ -347,7 +347,7 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
         return JSONResponse(figure_capability_registry())
 
     async def events(request: Request) -> Response:
-        async def stream():
+        async def stream() -> Any:
             cursor = request.headers.get("last-event-id") or request.query_params.get("cursor")
             while not service._stop.is_set():
                 if await request.is_disconnected():
@@ -427,7 +427,7 @@ def create_workbench_app(service: WorkbenchService) -> Starlette:
     ]
     app = Starlette(routes=routes, lifespan=lifespan)
 
-    async def boundaries(request: Request, call_next):
+    async def boundaries(request: Request, call_next: Any) -> Any:
         # Host prevents DNS rebinding; same-origin writes prevent cross-site form/fetch mutations.
         host = request.url.hostname
         if host not in {"127.0.0.1", "localhost", "::1"}:

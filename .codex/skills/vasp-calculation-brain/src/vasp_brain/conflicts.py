@@ -1,6 +1,7 @@
 """Evidence-linked method conflicts with explicit context and uncertainty."""
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from pathlib import Path
@@ -12,12 +13,10 @@ from .predicates import evaluate, normalize_settings
 
 def declared_settings(active: str, settings: dict | None = None) -> dict:
     values = normalize_settings(settings)
-    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^\s,;，；]+)", active):
+    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^\s,;\uff0c\uff1b]+)", active):
         if match.group(1).upper() not in values:
-            try:
-                values[match.group(1).upper()] = parse_value(match.group(2).rstrip("。!?！？)"))
-            except ValueError:
-                pass
+            with contextlib.suppress(ValueError):
+                values[match.group(1).upper()] = parse_value(match.group(2).rstrip("。!?\uff01\uff1f)"))
     return values
 
 
@@ -89,7 +88,7 @@ def method_conflicts(text: str, semantics: dict, settings: dict | None = None, *
             checks = [evaluate(condition, values) for condition in rule.get("checks", [])]
             if False in checks:
                 continue
-            missing = [condition["tag"] for condition, result in zip(rule.get("checks", []), checks) if result is None]
+            missing = [condition["tag"] for condition, result in zip(rule.get("checks", []), checks, strict=True) if result is None]
             conflicts.append({**rule, "status": "alternative_branch_review" if rule["id"] in alternative_conflicts else "requires_resolution",
                               "basis": "structured_settings_and_task" if settings else "task_mentions_require_scope_check",
                               "matched_facts": rule["requires_all"], "missing_context": missing,
@@ -105,9 +104,8 @@ def compatibility_review(text: str, semantics: dict, settings: dict | None = Non
     gaps = []
     if as_int(values.get("IBRION")) in {5, 6} and context.get("finite_difference_subspace") not in {"partial", "full"}:
         gaps.append({"field": "finite_difference_subspace", "reason": "Full versus partial Hessian changes supported displacement/mask handling and mode-count interpretation", "source": "https://vasp.at/wiki/Phonons_from_finite_differences"})
-    if truthy(values.get("LPEAD")) or (as_int(values.get("ISMEAR"), 0) or 0) > 0:
-        if context.get("electronic_character") not in ("metal", "insulator"):
-            gaps.append({"field": "electronic_character", "reason": "PEAD/smearing adequacy depends on actual metallic or insulating character", "source": "https://vasp.at/wiki/LPEAD" if truthy(values.get("LPEAD")) else "https://vasp.at/wiki/ISMEAR"})
+    if (truthy(values.get("LPEAD")) or (as_int(values.get("ISMEAR"), 0) or 0) > 0) and context.get("electronic_character") not in ("metal", "insulator"):
+        gaps.append({"field": "electronic_character", "reason": "PEAD/smearing adequacy depends on actual metallic or insulating character", "source": "https://vasp.at/wiki/LPEAD" if truthy(values.get("LPEAD")) else "https://vasp.at/wiki/ISMEAR"})
     if truthy(values.get("LDIPOL")):
         if type(context.get("charge")) not in (int, float):
             gaps.append({"field": "charge", "reason": "NELECT alone does not establish net charge", "source": "https://vasp.at/wiki/LDIPOL"})

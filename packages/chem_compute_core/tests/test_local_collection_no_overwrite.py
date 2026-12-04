@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 
 
 @pytest.fixture
@@ -104,7 +104,7 @@ def test_hash_wrapper_existing_manifest_blocks_before_delegating_collection(
         return {"status": "BLOCK", "blockers": ["collection_should_not_have_started"]}
 
     monkeypatch.setattr(case.server, "remote_collect_vasp_artifacts", collect)
-    monkeypatch.setattr(case.server, "_collect_vasp_artifacts_after_authorization", collect)
+    monkeypatch.setattr(load_mcp_module("mcp_artifact_collection"), "_collect_vasp_artifacts_after_authorization", collect)
     monkeypatch.setattr(
         case.server,
         "admit_remote_mutation",

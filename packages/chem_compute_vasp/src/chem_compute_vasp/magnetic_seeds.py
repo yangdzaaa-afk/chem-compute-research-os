@@ -16,7 +16,7 @@ _TABLE_SHA256 = "16228fddc96a928459c340d4ea3ba2d6739829b73a2bf661a277e5b2e0e4b82
 
 
 def element_table_magmom(symbols: Sequence[str], counts: Sequence[int]) -> dict[str, Any]:
-    with files("chem_compute_vasp").joinpath(_TABLE).open(encoding="gbk", newline="") as stream:
+    with files("chem_compute_vasp").joinpath(_TABLE).open("r", encoding="gbk") as stream:
         rows = csv.DictReader(stream)
         moments: dict[str, str] = {}
         for row in rows:

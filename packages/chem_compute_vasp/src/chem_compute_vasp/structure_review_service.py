@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Protocol, TypeVar, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -40,7 +40,6 @@ _REVIEWER_ROLES = frozenset(
     }
 )
 _SCHEMA_VERSION = "1.0.0"
-_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
 class StructureReviewServiceError(RuntimeError):
@@ -446,14 +445,14 @@ class StructureReviewService:
             authority_evidence.append(resolved_authority)
         return tuple(review_evidence), tuple(authority_evidence)
 
-    def _write_and_resolve(
+    def _write_and_resolve[ModelT: BaseModel](
         self,
         content: BaseModel,
         *,
         object_type: str,
         schema_id: str,
-        content_type: type[_ModelT],
-    ) -> ResolvedEvidenceEnvelope[_ModelT]:
+        content_type: type[ModelT],
+    ) -> ResolvedEvidenceEnvelope[ModelT]:
         try:
             checked_content = _validate_model(content, content_type, object_type)
             object_ref = DomainRef.model_validate(
@@ -486,7 +485,7 @@ class StructureReviewService:
         return evidence
 
 
-def _validate_model(value: object, model_type: type[_ModelT], label: str) -> _ModelT:
+def _validate_model[ModelT: BaseModel](value: object, model_type: type[ModelT], label: str) -> ModelT:
     try:
         if not isinstance(value, BaseModel):
             raise TypeError(f"{label} must be a typed model")
@@ -495,15 +494,15 @@ def _validate_model(value: object, model_type: type[_ModelT], label: str) -> _Mo
         raise StructureReviewServiceError(f"{label} is invalid") from exc
 
 
-def _checked_evidence(
+def _checked_evidence[ModelT: BaseModel](
     value: object,
     *,
     object_type: str,
     schema_id: str,
-    content_type: type[_ModelT],
+    content_type: type[ModelT],
     expected_ref: DomainRef | None = None,
     expected_content: BaseModel | None = None,
-) -> ResolvedEvidenceEnvelope[_ModelT]:
+) -> ResolvedEvidenceEnvelope[ModelT]:
     if not isinstance(value, BaseModel):
         raise TypeError("resolved evidence must be a typed model")
     checked = ResolvedEvidenceEnvelope[content_type].model_validate(  # type: ignore[valid-type]

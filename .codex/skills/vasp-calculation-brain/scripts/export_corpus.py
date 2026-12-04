@@ -7,7 +7,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-
 INTERNAL_TITLES = {
     "evaluation", "contracts", "retrieval", "source-and-license-policy",
     "expanded-source-manifest", "acquisition-manifest", "source-manifest",

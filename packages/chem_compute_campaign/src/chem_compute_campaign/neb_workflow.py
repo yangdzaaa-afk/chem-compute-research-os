@@ -6,6 +6,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from chem_compute_core.workflow_envelope import OutputRef, StageReceipt
 
@@ -32,7 +33,7 @@ _BACKEND = "project.neb-lifecycle.v1"
 _PATH_REF = "vasp-neb-path:"
 
 
-def registered_neb_workflow():
+def registered_neb_workflow() -> Any:
     """Register adapters only; construction never reviews, writes or submits."""
     inputs = (
         "neb_path", "task_id", "workdir", "backend", "target", "remote_root",
@@ -45,12 +46,12 @@ def registered_neb_workflow():
         name: RecipeParameterSource(source="recipe_input", input_name=name) for name in inputs
     }
 
-    def previous(stage, name):
+    def previous(stage: Any, name: Any) -> Any:
         return {name: RecipeParameterSource(
             source="output_ref", predecessor_stage=stage, output_index=0
         )}
 
-    definitions = (
+    definitions: tuple[Any, ...] = (
         ("review", "chem_compute_project_workflow", "operation", "none", (), {}),
         ("prepare", "chem_compute_project_prepare", "prepare", "remote_write", ("review",),
          previous("review", "neb_path_review")),
@@ -87,7 +88,7 @@ def registered_neb_workflow():
     )
 
 
-def _checked_path(arguments):
+def _checked_path(arguments: Any) -> Any:
     from chem_compute_vasp.modeling import NebCandidatePath, review_neb_candidate_path
 
     path = NebCandidatePath.model_validate(arguments["neb_path"])
@@ -97,7 +98,7 @@ def _checked_path(arguments):
     return path, review
 
 
-def _path_ref(invocation, path, review, *, attempt_id=None):
+def _path_ref(invocation: Any, path: Any, review: Any, *, attempt_id: Any=None) -> Any:
     return OutputRef(
         workflow_id=invocation.workflow_id, recipe_id=invocation.recipe_id,
         stage_id="review", attempt_id=attempt_id or invocation.attempt_id,
@@ -107,7 +108,7 @@ def _path_ref(invocation, path, review, *, attempt_id=None):
     )
 
 
-def _blocked(invocation, exc, *, backend="local"):
+def _blocked(invocation: Any, exc: Any, *, backend: Any="local") -> Any:
     # Pydantic validation errors contain newlines. Keep their cause readable
     # within the receipt's printable-text contract instead of raising again.
     reason = " ".join("".join(char if char.isprintable() else " " for char in str(exc)).split())
@@ -116,7 +117,7 @@ def _blocked(invocation, exc, *, backend="local"):
     ))
 
 
-def _review_neb_path(invocation, _invoke_tool):
+def _review_neb_path(invocation: Any, _invoke_tool: Any) -> Any:
     try:
         path, review = _checked_path(invocation.arguments)
         _artifact_names(invocation.arguments)
@@ -131,7 +132,7 @@ def _review_neb_path(invocation, _invoke_tool):
     )
 
 
-def _prepare_neb_path(invocation, invoke_tool):
+def _prepare_neb_path(invocation: Any, invoke_tool: Any) -> Any:
     try:
         path, review = _checked_path(invocation.arguments)
         predecessor = _verified_handoff_ref(invocation, prefix=_PATH_REF)
@@ -180,7 +181,7 @@ def _prepare_neb_path(invocation, invoke_tool):
     blockers = () if state == "completed" else _result_blockers(
         result, "workflow_neb_prepare_readback_unverified" if not readback else "workflow_neb_prepare_blocked"
     )
-    outputs = ()
+    outputs: tuple[OutputRef, ...] = ()
     if state == "completed":
         outputs = (OutputRef(
             workflow_id=invocation.workflow_id, recipe_id=invocation.recipe_id,
@@ -198,7 +199,7 @@ def _prepare_neb_path(invocation, invoke_tool):
     )
 
 
-def _with_neb_task(invocation):
+def _with_neb_task(invocation: Any) -> Any:
     from dataclasses import replace
 
     arguments = {**invocation.arguments, "task_family": "neb"}
@@ -211,15 +212,15 @@ def _with_neb_task(invocation):
     return replace(invocation, arguments=arguments)
 
 
-def _submit_neb_path(invocation, invoke_tool):
+def _submit_neb_path(invocation: Any, invoke_tool: Any) -> Any:
     return _submit_vasp_candidate(_with_neb_task(invocation), invoke_tool)
 
 
-def _monitor_neb_path(invocation, invoke_tool):
+def _monitor_neb_path(invocation: Any, invoke_tool: Any) -> Any:
     return _monitor_vasp_candidate(_with_neb_task(invocation), invoke_tool)
 
 
-def _artifact_names(arguments):
+def _artifact_names(arguments: Any) -> Any:
     names = arguments.get("artifact_names")
     if not isinstance(names, list) or not names or len(set(names)) != len(names):
         raise ValueError("workflow_neb_artifact_names_required")
@@ -236,14 +237,14 @@ def _artifact_names(arguments):
     return names
 
 
-def _path_input_hashes(arguments):
+def _path_input_hashes(arguments: Any) -> Any:
     path, review = _checked_path(arguments)
     expected = {"neb-path.json": _payload_sha256(path.model_dump(mode="json"))}
     expected.update({image["image_id"] + "/POSCAR": image["sha256"] for image in review["images"]})
     return path, expected
 
 
-def _collection_arguments(invocation):
+def _collection_arguments(invocation: Any) -> Any:
     invocation = _with_neb_task(invocation)
     arguments = _project_lifecycle_arguments(invocation.arguments, project_root=invocation.project_root)
     arguments.pop("remote_root", None)
@@ -254,7 +255,7 @@ def _collection_arguments(invocation):
     }
 
 
-def _collect_neb_outputs(invocation, invoke_tool):
+def _collect_neb_outputs(invocation: Any, invoke_tool: Any) -> Any:
     try:
         predecessor = _verified_handoff_ref(invocation, prefix="scheduler-observation:")
         if OutputRef.model_validate(invocation.arguments["scheduler_observation"]) != predecessor:
@@ -306,7 +307,7 @@ def _collect_neb_outputs(invocation, invoke_tool):
     )
 
 
-def _parse_neb_outputs(invocation, invoke_tool):
+def _parse_neb_outputs(invocation: Any, invoke_tool: Any) -> Any:
     try:
         arguments = _collection_arguments(invocation)
         refs = _input_refs(invocation)
@@ -325,7 +326,7 @@ def _parse_neb_outputs(invocation, invoke_tool):
         and set(identity) == set(arguments["artifact_names"])
         and all(identity.get(ref.ref_id.removeprefix("artifact:"), {}).get("sha256") == ref.sha256 for ref in refs)
     )
-    outputs = ()
+    outputs: tuple[OutputRef, ...] = ()
     if parsed:
         digest = _payload_sha256({"analysis_result": result["analysis_result"], "output_identity": identity})
         outputs = (OutputRef(
@@ -342,10 +343,10 @@ def _parse_neb_outputs(invocation, invoke_tool):
     )
 
 
-def _qualify_neb_outputs(invocation, invoke_tool):
+def _qualify_neb_outputs(invocation: Any, invoke_tool: Any) -> Any:
     observed = {}
 
-    def qualify(tool, arguments):
+    def qualify(tool: Any, arguments: Any) -> Any:
         result = invoke_tool(tool, arguments)
         observed.update(result)
         return result

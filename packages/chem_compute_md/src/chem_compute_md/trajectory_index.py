@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, cast
+from typing import Any, TypeGuard, cast
 
 from chem_compute_core.contracts import (
     ArtifactReceipt,
@@ -292,11 +292,11 @@ _NUMERIC_METRICS = {
 }
 
 
-def _finite_metric(value: object) -> bool:
-    if type(value) not in {int, float}:
+def _finite_metric(value: object) -> TypeGuard[int | float]:
+    if not isinstance(value, (int, float)) or type(value) not in {int, float}:
         return False
     try:
-        return math.isfinite(value)
+        return math.isfinite(float(value))
     except OverflowError:
         return False
 
@@ -312,7 +312,7 @@ def _metric_value_valid(key: str, value: object) -> bool:
             and value[1] > value[0]
         )
     if key == "sampling_interval_ps":
-        return _finite_metric(value) and value > 0
+        return _finite_metric(value) and float(value) > 0
     if key in {"msd_slope_nm2_per_ps", "diffusion_coefficient_candidate_cm2_s"}:
-        return _finite_metric(value) and value >= 0
+        return _finite_metric(value) and float(value) >= 0
     return key not in _NUMERIC_METRICS or _finite_metric(value)

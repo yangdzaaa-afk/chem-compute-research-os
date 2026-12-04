@@ -8,6 +8,7 @@ import json
 import zlib
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
 
@@ -23,7 +24,7 @@ def _file_key(project_root: str, path: str) -> DurableStateKey:
     return DurableStateKey(scope=FILE_SCOPE, entity_id=project + ":" + identity)
 
 
-def _put(backend, key, payload):
+def _put(backend: Any, key: Any, payload: dict[str, Any]) -> Any:
     current = backend.read(key)
     if current and current.payload == payload:
         return False
@@ -42,7 +43,7 @@ def _put(backend, key, payload):
     return True
 
 
-def import_document(arguments: dict, path: Path, *, task_ids: list[str] | None = None) -> dict:
+def import_document(arguments: dict[str, Any], path: Path, *, task_ids: list[str] | None = None) -> dict[str, Any]:
     """Retain original bytes once per hash, plus path/time/task associations."""
     from chem_compute_ops.project_authorization import configured_authorization_context
     from chem_compute_ops.project_task_store import _task_authority_store
@@ -94,7 +95,7 @@ def import_document(arguments: dict, path: Path, *, task_ids: list[str] | None =
     }
 
 
-def read_imported_document(arguments: dict, reference: str) -> bytes:
+def read_imported_document(arguments: dict[str, Any], reference: str) -> bytes:
     from chem_compute_ops.project_authorization import configured_authorization_context
     from chem_compute_ops.project_task_store import _task_authority_store
 
@@ -126,7 +127,7 @@ def read_imported_document(arguments: dict, reference: str) -> bytes:
     return raw
 
 
-def related_documents(arguments: dict) -> list[dict]:
+def related_documents(arguments: dict[str, Any]) -> list[dict[str, Any]]:
     """References to migrated session evidence associated with the same task."""
     from chem_compute_ops.project_authorization import configured_authorization_context
     from chem_compute_ops.project_task_store import _task_authority_store
@@ -147,7 +148,7 @@ def related_documents(arguments: dict) -> list[dict]:
     ]
 
 
-def import_task_events(arguments: dict, paths: list[Path]) -> dict:
+def import_task_events(arguments: dict[str, Any], paths: list[Path]) -> dict[str, Any]:
     """Preserve original event IDs/times/hashes and upgrade the current task atomically."""
     from chem_compute_ops.project_authorization import configured_authorization_context
     from chem_compute_ops.project_task_store import (
@@ -163,7 +164,7 @@ def import_task_events(arguments: dict, paths: list[Path]) -> dict:
     backend = _task_authority_store(arguments)
     key = _task_authority_key(arguments)
     current = backend.read(key)
-    previous = {}
+    previous: dict[str, Any] = {}
     imported = 0
     for path in sorted(paths):
         record = _read_task_record(path, project)

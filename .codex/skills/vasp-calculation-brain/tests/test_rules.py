@@ -1,9 +1,7 @@
-import json
 import unittest
 from pathlib import Path
 
 from vasp_brain.rules import load_json_records, select_rules, validate_rules, validate_workflows
-
 
 ROOT = Path(__file__).resolve().parents[1]
 

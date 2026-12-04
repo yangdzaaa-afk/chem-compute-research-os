@@ -57,11 +57,11 @@ class S3FileTransfer:
     The caller supplies its selected project namespace and persists the receipt.
     """
 
-    def __init__(self, client, bucket: str):
+    def __init__(self, client: Any, bucket: str) -> None:
         self.client = client
         self.bucket = bucket
 
-    def ensure_bucket(self):
+    def ensure_bucket(self) -> None:
         try:
             self.client.head_bucket(Bucket=self.bucket)
         except ClientError as exc:
@@ -72,7 +72,7 @@ class S3FileTransfer:
                 "CreateBucketConfiguration": {"LocationConstraint": region}}
             self.client.create_bucket(Bucket=self.bucket, **options)
 
-    def put_file(self, source, *, key: str, expected_sha256: str):
+    def put_file(self, source: Any, *, key: str, expected_sha256: str) -> None:
         self.ensure_bucket()
         with source.open("rb") as handle:
             try:
@@ -83,7 +83,7 @@ class S3FileTransfer:
                     raise
         self.verify(key, expected_sha256)
 
-    def verify(self, key: str, expected_sha256: str):
+    def verify(self, key: str, expected_sha256: str) -> None:
         import hashlib
 
         response = self.client.get_object(Bucket=self.bucket, Key=key)
@@ -92,7 +92,7 @@ class S3FileTransfer:
         if actual != expected_sha256:
             raise ArtifactStoreIntegrityError("daily_object_hash_mismatch")
 
-    def download(self, key: str, destination, expected_sha256: str):
+    def download(self, key: str, destination: Any, expected_sha256: str) -> None:
         import hashlib
 
         self.client.download_file(self.bucket, key, str(destination))

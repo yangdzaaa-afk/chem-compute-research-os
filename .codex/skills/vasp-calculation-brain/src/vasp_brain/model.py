@@ -48,7 +48,7 @@ class Evidence:
         return _json_value(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Evidence":
+    def from_dict(cls, data: dict[str, Any]) -> Evidence:
         _require(data, ("evidence_id", "claim", "source_id", "source_type"), "Evidence")
         item = cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
         _raise_if_invalid(item.validate(), "Evidence")
@@ -79,7 +79,7 @@ class ParameterRecommendation:
         return _json_value(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ParameterRecommendation":
+    def from_dict(cls, data: dict[str, Any]) -> ParameterRecommendation:
         _require(data, ("name", "value", "role"), "ParameterRecommendation")
         item = cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
         _raise_if_invalid(item.validate(), "ParameterRecommendation")
@@ -108,7 +108,7 @@ class StepSpec:
         return _json_value(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "StepSpec":
+    def from_dict(cls, data: dict[str, Any]) -> StepSpec:
         _require(data, ("step_id",), "StepSpec")
         params = [ParameterRecommendation.from_dict(item) for item in data.get("parameters", [])]
         item = cls(
@@ -142,7 +142,7 @@ class TaskSpec:
         return _json_value(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "TaskSpec":
+    def from_dict(cls, data: dict[str, Any]) -> TaskSpec:
         _require(data, ("objective",), "TaskSpec")
         item = cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
         _raise_if_invalid(item.validate(), "TaskSpec")
@@ -184,7 +184,7 @@ class CalculationPlan:
         return _json_value(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "CalculationPlan":
+    def from_dict(cls, data: dict[str, Any]) -> CalculationPlan:
         _require(data, ("plan_id", "objective"), "CalculationPlan")
         item = cls(
             plan_id=data["plan_id"],
@@ -222,7 +222,7 @@ class RunFeedback:
         return _json_value(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "RunFeedback":
+    def from_dict(cls, data: dict[str, Any]) -> RunFeedback:
         _require(data, ("run_id",), "RunFeedback")
         item = cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
         _raise_if_invalid(item.validate(), "RunFeedback")
@@ -246,7 +246,7 @@ class Assessment:
         return _json_value(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Assessment":
+    def from_dict(cls, data: dict[str, Any]) -> Assessment:
         _require(data, ("run_id",), "Assessment")
         item = cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
         _raise_if_invalid(item.validate(), "Assessment")

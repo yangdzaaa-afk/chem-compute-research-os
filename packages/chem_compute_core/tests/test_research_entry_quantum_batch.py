@@ -3,7 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.autonomous_orchestration import (
     build_autonomous_research_plan,
 )
@@ -249,7 +249,7 @@ def test_failed_branch_only_releases_slot_after_confirmed_terminal(entry, monkey
             },
         }
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", invoke)
+    monkeypatch.setattr(load_mcp_module("mcp_research_execution"), "invoke_mcp_tool", invoke)
     values = {**request.model_dump(exclude={"execute_requested"}), "execute": True}
     result = server.chem_compute_research_orchestrate(values)
     assert result["status"] == ("partial_failed" if confirmed else "failed")

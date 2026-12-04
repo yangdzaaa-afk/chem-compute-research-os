@@ -11,8 +11,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from typing import Any
 
-from chem_compute_core.authorization import AuthorizationTicketModel
+from chem_compute_core.authorization import AuthorizationTicketModel, SideEffectLevel
 from chem_compute_core.engine_worker import WorkerExecutionRequest, worker_command_descriptor
 from chem_compute_core.file_output import write_new_bytes
 from chem_compute_core.local_engine_files import local_reference_path, verify_artifact_file
@@ -47,7 +48,7 @@ _STAGES = (
 )
 
 
-def registered_ml_compute_workflow():
+def registered_ml_compute_workflow() -> Any:
     stages = []
     for index, name in enumerate(_STAGES):
         sources = {"request": RecipeParameterSource(source="recipe_input", input_name="request")}
@@ -73,17 +74,17 @@ def registered_ml_compute_workflow():
     )
 
 
-def _bytes(value):
+def _bytes(value: Any) -> Any:
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
     ).encode("ascii")
 
 
-def _digest(raw):
+def _digest(raw: Any) -> Any:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _path(root, path):
+def _path(root: Any, path: Any) -> Any:
     path = Path(path)
     if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(root):
         raise ValueError("workflow_ml_path_outside_scope")
@@ -94,7 +95,7 @@ def _path(root, path):
     return path
 
 
-def _read(path, expected=None):
+def _read(path: Any, expected: Any=None) -> Any:
     if path.stat().st_size > 128_000_000:
         raise ValueError("workflow_ml_document_too_large")
     raw = path.read_bytes()
@@ -103,7 +104,7 @@ def _read(path, expected=None):
     return json.loads(raw)
 
 
-def _receipt(inv, state="completed", blockers=(), **facts):
+def _receipt(inv: Any, state: Any="completed", blockers: Any=(), **facts: Any) -> Any:
     return StageReceipt(
         **_base_receipt_values(inv, state=state, blockers=blockers, backend="local"),
         qualification_ceiling="engineering_validation",
@@ -111,7 +112,7 @@ def _receipt(inv, state="completed", blockers=(), **facts):
     )
 
 
-def _authority(config, *, profile, commands=(), store=False):
+def _authority(config: Any, *, profile: Any, commands: Any=(), store: Any=False) -> Any:
     # Explicit recipe authorization covers these two fixed worker kinds and
     # local archive writes. Bind the existing ticket model to the exact derived
     # command; keep the caller's expiry, caps and approval reference unchanged.
@@ -121,7 +122,7 @@ def _authority(config, *, profile, commands=(), store=False):
         authorization_ticket_id=config["authorization_ref"],
         approval_decision_ref=config["authorization_ref"],
         expires_at=config["authorization_expires_at"],
-        side_effect_level="P3" if store else "P4",
+        side_effect_level=SideEffectLevel.P3 if store else SideEffectLevel.P4,
         allowed_actions=["object_store.write" if store else "run.execute"],
         allowed_commands=list(commands),
         runner_profile_refs=[profile],
@@ -133,7 +134,7 @@ def _authority(config, *, profile, commands=(), store=False):
     ).model_dump(mode="json")
 
 
-def _worker(inv, config, context, directory, inference=False):
+def _worker(inv: Any, config: Any, context: Any, directory: Any, inference: Any=False) -> Any:
     spec = dict(config["inference_worker" if inference else "training_worker"])
     spec["project_root"] = inv.project_root
     payload = dict(spec["payload"])
@@ -195,7 +196,7 @@ def _worker(inv, config, context, directory, inference=False):
     }
 
 
-def _call(inv, invoke, server, tool, arguments):
+def _call(inv: Any, invoke: Any, server: Any, tool: Any, arguments: Any) -> Any:
     response = dict(
         invoke(
             _TOOL,
@@ -221,7 +222,7 @@ def _call(inv, invoke, server, tool, arguments):
     return result
 
 
-def _advance(inv, invoke):
+def _advance(inv: Any, invoke: Any) -> Any:
     root = Path(inv.project_root or "")
     if not root.is_absolute() or not root.is_dir():
         return _receipt(inv, "blocked", ("workflow_ml_project_required",))
@@ -280,10 +281,10 @@ def _advance(inv, invoke):
     )
 
 
-def _execute_stage(inv, invoke, config, context, directory):
+def _execute_stage(inv: Any, invoke: Any, config: Any, context: Any, directory: Any) -> Any:
     stage, root = inv.stage.stage_id, inv.project_root
 
-    def call(server, tool, arguments):
+    def call(server: Any, tool: Any, arguments: Any) -> Any:
         return _call(inv, invoke, server, tool, {**arguments, "project_root": root})
 
     if stage == "freeze":

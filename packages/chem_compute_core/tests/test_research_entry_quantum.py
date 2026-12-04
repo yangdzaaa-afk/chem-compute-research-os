@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
     AutonomousToolStep,
@@ -179,9 +179,9 @@ def test_generated_quantum_chain_uses_task_authority_after_saved_plan_restart(
     monkeypatch.setattr(gaussian_daily, "daily_gaussian_submit", daily)
     monkeypatch.setattr(vasp_daily, "daily_vasp_submit", daily)
     monkeypatch.setattr(
-        server,
+        load_mcp_module("mcp_project_preparation"),
         "_project_facade_vasp_prepare",
-        lambda *_args, **_kw: ({"result": {"status": "planned", "can_submit": True}}, [], None),
+        lambda *_args, **_kw: ({"result": {"status": "planned", "can_submit": True}}, {}, None),
     )
     status = {"terminal": False}
     observed = []
@@ -207,8 +207,8 @@ def test_generated_quantum_chain_uses_task_authority_after_saved_plan_restart(
             },
         }
 
-    original = server.invoke_mcp_tool
-    monkeypatch.setattr(server, "invoke_mcp_tool", invoke)
+    original = load_mcp_module("mcp_research_execution").invoke_mcp_tool
+    monkeypatch.setattr(load_mcp_module("mcp_research_execution"), "invoke_mcp_tool", invoke)
     request = quantum_request(
         engine,
         Path(args["project_root"]),
@@ -221,7 +221,7 @@ def test_generated_quantum_chain_uses_task_authority_after_saved_plan_restart(
     )
     values = {**request.model_dump(exclude={"execute_requested"}), "execute": True}
     first = server.chem_compute_research_orchestrate(values)
-    assert first["status"] == "waiting", first.get("blockers")
+    assert first["status"] == "waiting", first["completed_steps"]
     saved = ResearchPlanStore(args["project_root"]).read(first["plan_id"])
     assert saved["redacted_step_ids"] == ["prepare"]
     calls_before = len(calls)

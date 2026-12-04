@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from importlib.metadata import version as distribution_version
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -602,7 +603,7 @@ def test_pymatgen_adapter_replays_traceable_official_neb_fixture() -> None:
     )
 
     assert analysis.backend_id == "pymatgen.analysis.transition_state.NEBAnalysis"
-    assert analysis.backend_version == "2026.5.4"
+    assert analysis.backend_version == distribution_version("pymatgen")
     assert analysis.reaction_coordinates_angstrom == pytest.approx(
         (0.0, 1.3957038208243058, 2.792027063255357)
     )

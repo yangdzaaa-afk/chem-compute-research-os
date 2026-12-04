@@ -8,15 +8,16 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
+if str(Path(__file__).resolve().parents[1] / "src") not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from vasp_brain.intent import route_intent
 from vasp_brain.planner import ALIASES, build_workflow_plan
 from vasp_brain.retrieve import KnowledgeIndex
 from vasp_brain.rules import validate_workflows
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
 
 
 def audit(root: Path) -> dict[str, object]:

@@ -241,8 +241,8 @@ class ResearchPlanStore:
                     else:
                         payload["branch_states"][ref] = state
             for update in branch_updates or []:
-                ref = update.get("branch_ref")
-                state = payload["branch_states"].get(ref)
+                update_ref = update.get("branch_ref")
+                state = payload["branch_states"].get(update_ref)
                 if (
                     state is None
                     or update.get("research_question_ref") != state["research_question_ref"]
@@ -315,7 +315,7 @@ class ResearchPlanStore:
         with self._locked(reference, "store"):
             objective = self.read_objective(reference)
             state = (objective or {}).get("branch_states", {}).get(record.get("branch_ref"))
-            if state is None or state["research_question_ref"] != record.get(
+            if objective is None or state is None or state["research_question_ref"] != record.get(
                 "research_question_ref"
             ):
                 raise ResearchPlanStoreError("research_branch_reference_mismatch")
@@ -743,7 +743,7 @@ def _scope_manifest(value: Mapping[str, Any] | None) -> dict[str, Any]:
     encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
     if len(encoded.encode("utf-8")) > MAX_SCOPE_BYTES:
         raise ResearchPlanStoreError("research_scope_too_large")
-    result = json.loads(encoded)
+    result: dict[str, Any] = json.loads(encoded)
     branches = result.get("branches")
     if not isinstance(branches, list):
         raise ResearchPlanStoreError("research_scope_branches_required")

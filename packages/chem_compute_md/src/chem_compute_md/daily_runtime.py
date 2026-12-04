@@ -510,7 +510,7 @@ def md_engine_gromacs_run(arguments: JsonDict) -> JsonDict:
             started = authorization_record_execution({**record_arguments, "status": "started"})
     except Exception as exc:
         started = {"status": "failed", "error": type(exc).__name__}
-    if started.get("status") != "ok":
+    if started is None or started.get("status") != "ok":
         return md_engine_boundary_payload(
             {
                 "status": "BLOCK",

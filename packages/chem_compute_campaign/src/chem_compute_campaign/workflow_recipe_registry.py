@@ -154,7 +154,7 @@ class WorkflowRecipe(BaseModel):
     stages: tuple[WorkflowRecipeStage, ...]
 
     @model_serializer(mode="wrap")
-    def serialize_recipe(self, handler):
+    def serialize_recipe(self, handler: Any) -> Any:
         payload = handler(self)
         if not self.input_defaults:
             payload.pop("input_defaults", None)
@@ -903,9 +903,9 @@ def _result_blockers(result: Mapping[str, Any], fallback: str) -> tuple[str, ...
 def _base_receipt_values(
     invocation: WorkflowStepInvocation,
     *,
-    state: Literal["completed", "failed", "blocked"],
+    state: str,
     blockers: tuple[str, ...] = (),
-    backend: str,
+    backend: str | None,
 ) -> dict[str, Any]:
     inputs = _input_refs(invocation)
     return {
@@ -933,12 +933,12 @@ def _validate_vasp_inputs(
     workdir = arguments.get("workdir")
     local_dir = arguments.get("local_dir")
     artifact_names = arguments.get("artifact_names")
-    required_values = (task_id, workdir, local_dir)
+    required_values: tuple[Any, ...] = (task_id, workdir, local_dir)
     if require_remote_context:
         required_values += (target, remote_workdir)
     if any(not isinstance(item, str) or not item.strip() for item in required_values):
         raise ValueError("workflow_vasp_collection_inputs_invalid")
-    if not Path(local_dir).is_absolute():
+    if not isinstance(local_dir, str) or not Path(local_dir).is_absolute():
         raise ValueError("workflow_vasp_collection_dir_must_be_absolute")
     if not isinstance(artifact_names, list) or not artifact_names:
         raise ValueError("workflow_vasp_artifact_names_required")
@@ -1224,7 +1224,7 @@ def _analyze_vasp_outputs(
     analysis_result = result.get("analysis_result")
     collected_origin = not requires_collected_origin or result.get("output_origin") == "collected"
     parsed = isinstance(analysis_result, Mapping) and output_matches and collected_origin
-    blockers = ()
+    blockers: tuple[str, ...] = ()
     if state == "completed" and not collected_origin:
         state = "blocked"
         blockers = ("workflow_vasp_analysis_collection_origin_unverified",)
@@ -1233,7 +1233,7 @@ def _analyze_vasp_outputs(
         blockers = ("workflow_vasp_analysis_output_identity_mismatch",)
     elif state in {"blocked", "failed"}:
         blockers = _result_blockers(result, "workflow_vasp_analysis_failed")
-    output_refs = ()
+    output_refs: tuple[OutputRef, ...] = ()
     if parsed:
         digest = _payload_sha256(
             {
@@ -1269,7 +1269,7 @@ def _payload_sha256(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _checked_vasp_candidate_preview(arguments: Mapping[str, Any], *, saved_checkpoint: bool = False):
+def _checked_vasp_candidate_preview(arguments: Mapping[str, Any], *, saved_checkpoint: bool = False) -> Any:
     preview = VaspCandidatePreparePreview.model_validate(arguments["candidate_prepare_preview"])
     rebuilt = build_vasp_candidate_prepare_preview(
         manifest=preview.source_manifest,
@@ -1292,8 +1292,8 @@ def _checked_vasp_candidate_preview(arguments: Mapping[str, Any], *, saved_check
 
 def _candidate_preview_ref(
     invocation: WorkflowStepInvocation,
-    preview,
-    candidate,
+    preview: Any,
+    candidate: Any,
     *,
     stage_id: str | None = None,
     attempt_id: str | None = None,
@@ -1342,7 +1342,7 @@ def _validate_vasp_candidate_handoff(
     )
 
 
-def _candidate_source_payload(preview, candidate) -> dict[str, Any]:
+def _candidate_source_payload(preview: Any, candidate: Any) -> dict[str, Any]:
     poscar_text = candidate.poscar_preview.replace("\r\n", "\n").replace("\r", "\n")
     if not poscar_text.endswith("\n"):
         poscar_text += "\n"

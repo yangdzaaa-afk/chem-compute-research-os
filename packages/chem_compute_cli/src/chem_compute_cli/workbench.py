@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 import webbrowser
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 import typer
 
@@ -119,7 +119,7 @@ def service_health(state: dict[str, Any] | None) -> dict[str, Any] | None:
             )
         ):
             return None
-        return payload
+        return cast(dict[str, Any], payload)
     except (OSError, ValueError, urllib.error.URLError):
         return None
 
@@ -142,7 +142,7 @@ def _add_running_project(state: dict[str, Any], root: str) -> dict[str, Any]:
         data=json.dumps({"path": root}).encode("utf-8"), headers={"Content-Type": "application/json"}, method="POST")
     try:
         with opener.open(request, timeout=30) as response:
-            return json.load(response)
+            return cast(dict[str, Any], json.load(response))
     except urllib.error.HTTPError as exc:
         try:
             detail = json.load(exc).get("error", "workbench_project_add_failed")
@@ -151,7 +151,7 @@ def _add_running_project(state: dict[str, Any], root: str) -> dict[str, Any]:
         raise ValueError(str(detail)) from exc
 
 
-def build_project(root: Path, *, configuration: dict[str, Any], catalog_entry: dict[str, Any] | None = None):
+def build_project(root: Path, *, configuration: dict[str, Any], catalog_entry: dict[str, Any] | None = None) -> Any:
     """Compose a project independently, preserving its original authority root."""
     from chem_compute_campaign.project_fields import build_project_field_registry
     from chem_compute_campaign.project_scientific import build_scientific_adapters
@@ -180,7 +180,7 @@ def build_project(root: Path, *, configuration: dict[str, Any], catalog_entry: d
         # directory. Supplying its ticket root prevents re-scoping that exact
         # recorded pointer, and ignores an unrelated machine-wide ticket root.
         defaults["ticket_root"] = str(Path(defaults["evidence_root"]) / "authorization_tickets")
-    runtime = ProjectExecutionRuntime()
+    runtime = cast(Any, ProjectExecutionRuntime)()
     application = ProjectApplication(root, configuration={key: value for key, value in defaults.items()
         if key in {"evidence_root", "ticket_root", "execution_mode"}}, engines=build_project_engines(runtime, defaults))
     # Recover only this project's own last recorded backend defaults. A seed's
@@ -213,15 +213,15 @@ def build_project(root: Path, *, configuration: dict[str, Any], catalog_entry: d
         fields=ProjectFieldStore(files, build_project_field_registry()))
 
 
-def build_service(configuration: dict[str, Any]):
+def build_service(configuration: dict[str, Any]) -> Any:
     from chem_compute_ops.workbench_catalog import discover_projects
     from chem_compute_ops.workbench_service import WorkbenchService
 
     evidence = Path(configuration["evidence_root"])
     os.environ["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(evidence)
-    diagnostics = []
+    diagnostics: list[dict[str, Any]] = []
 
-    def discover_catalog():
+    def discover_catalog() -> Any:
         diagnostics.clear()
         return discover_projects(evidence, errors=diagnostics)
 
@@ -279,7 +279,7 @@ def serve_config(config_path: Path) -> None:
             )
         )
         class WorkbenchServer(uvicorn.Server):
-            def handle_exit(self, sig, frame):
+            def handle_exit(self, sig: Any, frame: Any) -> Any:
                 super().handle_exit(sig, frame)
                 # Uvicorn re-raises captured signals after graceful shutdown.
                 # The launcher owns the process lifecycle and must reach its
@@ -302,9 +302,9 @@ def serve_config(config_path: Path) -> None:
         server.run(sockets=[sock])
     finally:
         sock.close()
-        state = _read_state(config_path)
-        if state and state.get("instance_id") == service.instance_id:
-            _write_json(config_path, {**state, "status": "stopped"})
+        final_state = _read_state(config_path)
+        if final_state and final_state.get("instance_id") == service.instance_id:
+            _write_json(config_path, {**final_state, "status": "stopped"})
 
 
 def start_service(
@@ -329,7 +329,7 @@ def start_service(
     with project_file_lock(state_path):
         previous = _read_state(state_path)
         health = service_health(previous)
-        if health:
+        if health and previous is not None:
             if previous.get("runtime_identity") != _runtime_identity():
                 raise ValueError("workbench_runtime_changed_stop_and_restart_required")
             if (
@@ -352,7 +352,7 @@ def start_service(
         saved_port = previous.get("port", 0) if previous else 0
         if not port and type(saved_port) is int and 0 < saved_port < 65536:
             port = saved_port
-        configuration = {
+        configuration: dict[str, Any] = {
             "projects": roots,
             "evidence_root": str(evidence_root),
             "profile": profile or {},
@@ -392,7 +392,7 @@ def start_service(
     while time.monotonic() < deadline:
         state = _read_state(state_path)
         health = service_health(state)
-        if health:
+        if health and state is not None:
             return {
                 "status": "running",
                 "url": state["url"],
@@ -411,7 +411,7 @@ def start_service(
 def stop_service(evidence_root: Path) -> dict[str, Any]:
     path = _state_path(evidence_root)
     state = _read_state(path)
-    if not service_health(state):
+    if state is None or not service_health(state):
         return {"status": "not_running", "signal_sent": False}
     os.kill(int(state["pid"]), signal.SIGTERM)
     return {"status": "stop_requested", "pid": state["pid"], "signal_sent": True}
@@ -496,5 +496,7 @@ def open_workbench(evidence_root: Annotated[Path | None, typer.Option()] = None)
         environment["CHEM_COMPUTE_EVIDENCE_ROOT"] = str(evidence)
         start_service([], evidence_root=evidence, profile=profile, detach=True, runtime_environment=environment)
         state = _read_state(_state_path(evidence))
+    if state is None:
+        raise ValueError("workbench_state_missing_after_start")
     webbrowser.open(state["url"])
     _emit({"status": "opened", "url": state["url"]})

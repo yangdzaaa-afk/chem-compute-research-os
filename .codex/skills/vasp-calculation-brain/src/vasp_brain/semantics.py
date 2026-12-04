@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-
 TARGETS = {
     "committor_validation": ("committor", "承诺概率", "承诺函数", "分界面验证", "分界面检验", "打靶轨迹"),
     "infrequent_metadynamics_rates": ("infrequent metadynamics", "infrequent metad", "imetad", "低频元动力学", "稀疏元动力学", "元动力学速率"),
@@ -56,7 +55,7 @@ def analyze_task(text: str) -> dict[str, Any]:
     alternative_groups = []
     routing = list(text)
     # Do not split decimal version strings or file names at periods.
-    clauses = list(re.finditer(r"(?:(?![.,，;；。\n!?！？](?:\s|$)|[,，;；。\n!?！？]).)+", text))
+    clauses = list(re.finditer(r"(?:(?![.,\uff0c;\uff1b。\n!?\uff01\uff1f](?:\s|$)|[,\uff0c;\uff1b。\n!?\uff01\uff1f]).)+", text))
     negative = re.compile(
         r"\b(?:do\s+not|don't|never|skip|omit|exclude|without|no\s+need\s+(?:to|for))\b"
         r"|\bno\s+(?:new\s+)?(?:phonons?|neb|soc|dos|relaxation|gw|bse|g0w0)\b"
@@ -67,7 +66,7 @@ def analyze_task(text: str) -> dict[str, Any]:
     previous_end = 0
     for clause_match in clauses:
         clause = clause_match.group()
-        if re.search(r"[.;；。\n!?！？]", text[previous_end:clause_match.start()]):
+        if re.search(r"[.;\uff1b。\n!?\uff01\uff1f]", text[previous_end:clause_match.start()]):
             conditional_scope = False
         previous_end = clause_match.end()
         # Conditional and double-negative clauses need model interpretation;
@@ -102,7 +101,7 @@ def analyze_task(text: str) -> dict[str, Any]:
             scope = clause[neg.start():scope_end]
             targets = mentions(scope)
             if not targets:
-                assignments = list(re.finditer(r"\b([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^\s,;，；]+)", scope))
+                assignments = list(re.finditer(r"\b([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^\s,;\uff0c\uff1b]+)", scope))
                 if assignments:
                     for assignment in assignments:
                         constraints.append({"action": "exclude_setting_value", "target": assignment.group(1).upper(), "value": assignment.group(2), "text": scope.strip(), "scope": "explicit_clause"})
@@ -144,7 +143,7 @@ def analyze_task(text: str) -> dict[str, Any]:
         clause = clause_match.group()
         if re.search(r"已有|现有|已完成|已算好|existing|already\s+(?:computed|calculated)|provided\s+results", clause, re.IGNORECASE):
             targets = {m["target"] for m in mentions(clause)}
-            # In phrases such as “不想重算声子，只想用已有结果…”, the
+            # In phrases such as “不想重算声子,只想用已有结果…”, the
             # existing artifact is the object named by the preceding scoped
             # exclusion. Preserve that identity instead of attaching the
             # evidence only to the downstream free-energy objective.
@@ -163,19 +162,19 @@ def analyze_task(text: str) -> dict[str, Any]:
             for target in sorted(flattened):
                 constraints.append({"action": "use_existing_evidence", "target": target, "text": clause.strip(), "scope": "evidence_only"})
     active_text = "".join(routing)
-    for reference in re.finditer(r"沿用(?:上[述一]|前[述一])[^，,。;；\n]*|其余(?:设置|参数)?不变|前者|后者|上述方案|\b(?:same settings|as above|the former|the latter|previous stage)\b", active_text, re.IGNORECASE):
+    for reference in re.finditer(r"沿用(?:上[述一]|前[述一])[^\uff0c,。;\uff1b\n]*|其余(?:设置|参数)?不变|前者|后者|上述方案|\b(?:same settings|as above|the former|the latter|previous stage)\b", active_text, re.IGNORECASE):
         ambiguities.append({"code": "REFERENCE_SCOPE_REQUIRES_BINDING", "reference_text": reference.group(),
                             "start": reference.start(), "end": reference.end(),
                             "text": "bind the referenced stage explicitly; do not copy the nearest settings implicitly"})
     assignments = {}
-    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^\s,;，；]+)", active_text):
+    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^\s,;\uff0c\uff1b]+)", active_text):
         assignments.setdefault(match.group(1).upper(), set()).add(match.group(2).casefold())
     for tag, values in assignments.items():
         if len(values) > 1:
             ambiguities.append({"code": "SETTING_SCOPE_REQUIRES_BINDING", "tag": tag,
                                 "values": sorted(values), "text": "multiple values may belong to different stages or revisions; do not select the first value"})
     ordering = []
-    for match in re.finditer(r"(?:先|first\b)(.+?)(?:随后|然后|再|后|\bthen\b)(.+?)(?:[。;；!?！？]|$)", active_text, re.IGNORECASE):
+    for match in re.finditer(r"(?:先|first\b)(.+?)(?:随后|然后|再|后|\bthen\b)(.+?)(?:[。;\uff1b!?\uff01\uff1f]|$)", active_text, re.IGNORECASE):
         before = sorted({m["target"] for m in mentions(match.group(1))})
         after = sorted({m["target"] for m in mentions(match.group(2))})
         if before and after:

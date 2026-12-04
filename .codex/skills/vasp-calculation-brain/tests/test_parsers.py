@@ -1,7 +1,11 @@
 import unittest
 
 from vasp_brain.incar import parse_incar_text
-from vasp_brain.structure import parse_kpoints_text, parse_poscar_text, parse_pseudopotential_metadata
+from vasp_brain.structure import (
+    parse_kpoints_text,
+    parse_poscar_text,
+    parse_pseudopotential_metadata,
+)
 
 
 class ParserTests(unittest.TestCase):

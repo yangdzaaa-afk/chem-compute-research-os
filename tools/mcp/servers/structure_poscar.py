@@ -74,8 +74,8 @@ def _parse_poscar_bytes(source: bytes) -> JsonDict:
         raise ValueError("poscar_coordinate_count_mismatch")
     atom_symbols = [
         symbol
-        for symbol, count in zip(symbols, counts)
-        for _ in range(count)  # noqa: B905
+        for symbol, count in zip(symbols, counts, strict=True)
+        for _ in range(count)
     ]
     coordinates: list[list[float]] = []
     selective_flags = []

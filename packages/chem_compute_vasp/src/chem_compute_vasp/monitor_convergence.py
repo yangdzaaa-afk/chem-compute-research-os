@@ -10,6 +10,7 @@ import re
 import time
 from pathlib import Path
 from textwrap import dedent
+from typing import Any
 
 from chem_compute_vasp.daily_science import compare_geometry_text, incar_values
 from chem_compute_vasp.force_metrics import ForceMetrics, poscar_mask_text
@@ -18,10 +19,10 @@ from chem_compute_vasp.text_output import OUTCAR_ERROR_PATTERNS, ElectronicCycle
 EVIDENCE_SCHEMA = "chem.compute.vasp.monitor-convergence.v1"
 
 
-def _read_convergence(workdir: str, patterns: list) -> dict:
+def _read_convergence(workdir: str, patterns: list[Any]) -> dict[str, Any]:
     """Also runs remotely with stdlib only; source parsers are embedded unchanged."""
     root = Path(workdir)
-    result: dict = {"schema": "chem.compute.vasp.monitor-convergence.v1", "workdir": workdir, "status": "unknown"}
+    result: dict[str, Any] = {"schema": "chem.compute.vasp.monitor-convergence.v1", "workdir": workdir, "status": "unknown"}
 
     def regular(name: str) -> Path:
         path = root / name
@@ -29,7 +30,7 @@ def _read_convergence(workdir: str, patterns: list) -> dict:
             raise ValueError("convergence_file_missing_or_symlink:" + name)
         return path
 
-    def identity(path: Path) -> tuple:
+    def identity(path: Path) -> tuple[Any, ...]:
         stat = path.stat()
         return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
@@ -56,7 +57,7 @@ def _read_convergence(workdir: str, patterns: list) -> dict:
         cycles = ElectronicCycleTracker()
         digest = hashlib.sha256()
         compiled = [(name, re.compile(pattern, flags)) for name, pattern, flags in patterns]
-        errors = set()
+        errors: set[str] = set()
         accuracy, completed = False, False
         started = time.monotonic()
         with outcar.open("rb") as handle:
@@ -90,22 +91,22 @@ def _read_convergence(workdir: str, patterns: list) -> dict:
 def remote_convergence_program() -> str:
     """Reuse the local parsers on cluster Python 3.6+ without extra packages."""
     class ClusterSource(ast.NodeTransformer):
-        def visit_FunctionDef(self, node):
+        def visit_FunctionDef(self, node: Any) -> Any:
             self.generic_visit(node)
             node.returns = None
             return node
 
-        def visit_arg(self, node):
+        def visit_arg(self, node: Any) -> Any:
             node.annotation = None
             return node
 
-        def visit_AnnAssign(self, node):
+        def visit_AnnAssign(self, node: Any) -> Any:
             return ast.copy_location(
                 ast.Assign(targets=[node.target], value=node.value)
                 if node.value is not None else ast.Pass(), node,
             )
 
-        def visit_Call(self, node):
+        def visit_Call(self, node: Any) -> Any:
             self.generic_visit(node)
             if isinstance(node.func, ast.Name) and node.func.id == "zip":
                 node.func.id = "_monitor_zip"
@@ -145,9 +146,9 @@ def remote_convergence_program() -> str:
     ])
 
 
-def assess_monitor_convergence(evidence: dict, *, identity: dict | None = None, require_identity: bool = False) -> dict:
+def assess_monitor_convergence(evidence: dict[str, Any], *, identity: dict[str, Any] | None = None, require_identity: bool = False) -> dict[str, Any]:
     """A monitoring qualification, distinct from the full result/claim assessment."""
-    result: dict = {"status": "unknown", "scope": "monitoring_convergence", "blockers": []}
+    result: dict[str, Any] = {"status": "unknown", "scope": "monitoring_convergence", "blockers": []}
     if evidence.get("schema") != EVIDENCE_SCHEMA or evidence.get("status") != "observed":
         return {**result, "blockers": [evidence.get("blocker") or "convergence_evidence_unavailable"]}
     result["outcar_sha256"] = evidence.get("outcar_sha256")

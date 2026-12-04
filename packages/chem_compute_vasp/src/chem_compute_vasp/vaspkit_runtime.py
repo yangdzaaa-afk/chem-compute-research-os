@@ -37,9 +37,9 @@ def local_vaspkit_pbe_library() -> JsonDict:
         pass
     root = None
     available = False
-    if value := settings.get("PBE_PATH"):
+    if configured_path := settings.get("PBE_PATH"):
         try:
-            candidate = Path(value).expanduser()
+            candidate = Path(configured_path).expanduser()
             if candidate.is_absolute():
                 root = candidate
                 available = any(
@@ -314,11 +314,11 @@ def run_local_vaspkit(
     if error := vaspkit_task_error(output_text):
         result.update(status="failed", failure_class=error, blockers=[error])
     if expected_outputs:
-        missing = len(result["artifacts"]) != len(expected_outputs) or any(
+        outputs_missing = len(result["artifacts"]) != len(expected_outputs) or any(
             not entry["exists"] or entry["size"] == 0 for entry in result["artifacts"]
         )
-        result["artifact_check_status"] = "missing" if missing else "observed"
-        if result["status"] == "completed" and missing:
+        result["artifact_check_status"] = "missing" if outputs_missing else "observed"
+        if result["status"] == "completed" and outputs_missing:
             result.update(status="failed", blockers=["expected_outputs_missing_or_empty"])
     return result
 
@@ -390,9 +390,9 @@ def run_local_interactive_process(
         tty_open = True
         while time.monotonic() < deadline:
             if not tty_open:
-                waited, status = os.waitpid(pid, os.WNOHANG)
+                waited, wait_status = os.waitpid(pid, os.WNOHANG)
                 if waited == pid:
-                    exit_status = status
+                    exit_status = wait_status
                     break
                 time.sleep(0.02)
                 continue

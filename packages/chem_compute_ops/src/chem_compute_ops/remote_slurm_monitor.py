@@ -327,10 +327,10 @@ def _observe_job(
     if controller is not None and controller_state in _ACTIVE_STATES:
         return _decorate_allocation(controller), accounting, None
 
-    if controller_state == "PREEMPTED" and str(controller.get("Requeue") or "") == "0":
+    if controller is not None and controller_state == "PREEMPTED" and str(controller.get("Requeue") or "") == "0":
         return _decorate_allocation(controller), accounting, None
 
-    if controller_state in _TRANSITION_STATES:
+    if controller is not None and controller_state in _TRANSITION_STATES:
         return _decorate_allocation({
             **controller,
             "ObservedJobState": controller_state,
@@ -354,7 +354,7 @@ def _observe_job(
     if accounting is not None and accounting_state in _ACTIVE_STATES:
         return accounting, accounting, None
 
-    if accounting_state in _TRANSITION_STATES:
+    if accounting is not None and accounting_state in _TRANSITION_STATES:
         return _decorate_allocation({
             **accounting,
             "ObservedJobState": accounting_state,
@@ -431,7 +431,7 @@ def remote_slurm_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             or _is_array_parent(job_id, controller_row, False)
         ):
             sacct_stdout = ""
-            sacct_execution = {
+            sacct_execution: JsonDict = {
                 "status": "not_run",
                 "failure_class": "unsupported_job_identity",
             }

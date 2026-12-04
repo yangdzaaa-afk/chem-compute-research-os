@@ -526,7 +526,7 @@ def _resolve_recipe_source(
     handoffs: Sequence[NextStageHandoff],
 ) -> Any:
     if source.source == "recipe_input":
-        if source.input_name not in inputs:
+        if source.input_name is None or source.input_name not in inputs:
             raise ValueError("workflow_recipe_input_missing")
         return inputs[source.input_name]
     stage_id = source.predecessor_stage

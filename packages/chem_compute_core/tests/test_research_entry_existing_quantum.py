@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _mcp_test_helpers import write_completed_vasp_task
 from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
@@ -71,7 +72,7 @@ def test_existing_local_output_runs_actual_parser_then_reopens_completed_plan(
         "execute": True,
     }
     calls = []
-    invoke = server.invoke_mcp_tool
+    invoke = load_mcp_module("mcp_research_execution").invoke_mcp_tool
 
     def observed(*positional, **kwargs):
         name = positional[1] if len(positional) > 1 else kwargs["requested_tool"]
@@ -79,7 +80,7 @@ def test_existing_local_output_runs_actual_parser_then_reopens_completed_plan(
             calls.append(name)
         return invoke(*positional, **kwargs)
 
-    monkeypatch.setattr(server, "invoke_mcp_tool", observed)
+    monkeypatch.setattr(load_mcp_module("mcp_research_execution"), "invoke_mcp_tool", observed)
     first = server.chem_compute_research_orchestrate(values)
     assert first["status"] == "completed", first
     assert calls == ["chem_compute_project_analyze"]
@@ -110,7 +111,7 @@ def test_joint_view_retains_ionic_and_dos_results_in_one_bound_analysis(project,
         " 1 F= -10.1 E0= -10.0 d E = -0.1\n 2 F= -10.05 E0= -9.95 d E = 0.05\n"
     )
     (source / "vasprun.xml").write_text("<fixture-oracle/>")
-    original_delegate = server.lifecycle_delegate_tool
+    original_delegate = load_mcp_module("mcp_project_results").lifecycle_delegate_tool
     delegated = []
 
     def oracle(*, server: str, tool: str, arguments):
@@ -134,7 +135,7 @@ def test_joint_view_retains_ionic_and_dos_results_in_one_bound_analysis(project,
             },
         }
 
-    monkeypatch.setattr(server, "lifecycle_delegate_tool", oracle)
+    monkeypatch.setattr(load_mcp_module("mcp_project_results"), "lifecycle_delegate_tool", oracle)
     values = {
         "research_question": "Check convergence and plot DOS from existing VASP output",
         "available_resources": {

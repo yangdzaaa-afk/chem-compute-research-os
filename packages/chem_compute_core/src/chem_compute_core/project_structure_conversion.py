@@ -6,7 +6,7 @@ import copy
 import io
 from collections.abc import Mapping, Sequence
 from hashlib import sha256
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.project_constraints import apply_geometry_constraints, constraints_from_ase
 from chem_compute_core.project_scientific import (
@@ -126,7 +126,7 @@ def serialize_structure_candidate(
         )
         apply_geometry_constraints(atoms, expected["constraints"], expected["site_ids"])
         for key, values in expected["site_properties"].items():
-            atoms.new_array(key, np.asarray(values))
+            cast(Any, atoms.new_array)(key, np.asarray(values))
         if format == "cif":
             content, dto, cif_losses = _serialize_cif(engine or source["engine"], atoms, expected)
             losses.extend(cif_losses)
@@ -248,7 +248,7 @@ def _read_candidate(engine: str, format: str, content: bytes) -> dict[str, Any]:
         return read_xyz_structure(engine, "candidate." + format, content)
     from ase.io.vasp import read_vasp_configuration
 
-    atoms = read_vasp_configuration(io.StringIO(content.decode()))
+    atoms = cast(Any, read_vasp_configuration)(io.StringIO(content.decode()))
     constraints = constraints_from_ase(atoms, source_site_ids(content, len(atoms)))
     for item in constraints:
         item["basis"] = "fractional"
@@ -274,7 +274,7 @@ def _serialize_cif(
     engine: str, atoms: Any, geometry: Mapping[str, Any]
 ) -> tuple[bytes, dict[str, Any], list[str]]:
     import numpy as np
-    from pymatgen.core import Structure
+    from pymatgen.core.structure import Structure
     from pymatgen.io.cif import CifWriter
 
     from chem_compute_core.project_cif_io import read_cif_structure

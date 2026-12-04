@@ -7,16 +7,15 @@ import argparse
 import hashlib
 import json
 import sqlite3
+import sys
 from pathlib import Path
 
-import sys
-
-PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "src"
-if str(PACKAGE_ROOT) not in sys.path:
-    sys.path.insert(0, str(PACKAGE_ROOT))
+if str(Path(__file__).resolve().parents[1] / "src") not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from vasp_brain.rules import load_json_records, validate_rules, validate_workflows
 
+PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "src"
 
 REQUIRED = (
     "SKILL.md",

@@ -172,7 +172,7 @@ def materialization_id_for(request: ArtifactMaterializationRequest) -> str:
 
 
 class DurableArtifactMaterializer:
-    def __init__(self, *, store: DurableStateStorePort, state_namespace: str = "vasp_submission"):
+    def __init__(self, *, store: DurableStateStorePort, state_namespace: str = "vasp_submission") -> None:
         if not isinstance(store, DurableStateStorePort):
             raise ValueError("durable materialization requires a DurableStateStorePort")
         DurableStateKey(scope=state_namespace, entity_id="namespace-check")

@@ -6,6 +6,7 @@ import hashlib
 from io import StringIO
 from typing import Any, Literal
 
+from chem_compute_core.structure_review import StructureReviewImageRole
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from chem_compute_core import (
@@ -181,7 +182,9 @@ def _review_validated_path(checked: NebCandidatePath) -> dict[str, Any]:
     resolved_images = []
     for index, snapshot in enumerate(snapshots):
         image_id = f"{index:02d}"
-        role = "initial" if index == 0 else "final" if index == len(snapshots) - 1 else "internal"
+        role: Literal["initial", "final", "internal"] = (
+            "initial" if index == 0 else "final" if index == len(snapshots) - 1 else "internal"
+        )
         poscar = _render_poscar(snapshot)
         digest = hashlib.sha256(poscar.encode("utf-8")).hexdigest()
         semantic = StructureSemantic(
@@ -197,7 +200,7 @@ def _review_validated_path(checked: NebCandidatePath) -> dict[str, Any]:
         resolved_images.append(
             ResolvedStructureReviewImage(
                 image_id=image_id,
-                role=role,
+                role=StructureReviewImageRole(role),
                 source_ref=DomainRef(
                     ref_id=snapshot.structure_id,
                     ref_type="structure_review_input",

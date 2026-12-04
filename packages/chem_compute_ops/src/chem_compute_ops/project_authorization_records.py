@@ -9,6 +9,7 @@ import shlex
 import stat
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import yaml
 from chem_compute_core.runtime_support import JsonDict, optional_string
@@ -163,7 +164,7 @@ def record_project_execution(arguments: JsonDict) -> JsonDict:
 
 
 
-def _ssh_submit_command_blockers(command, *, target, workdir, resources, dry_run):
+def _ssh_submit_command_blockers(command: Any, *, target: Any, workdir: Any, resources: Any, dry_run: Any) -> Any:
     from chem_compute_ops.project_authorization import (
         parse_resource_memory_mb,
         parse_walltime_seconds,
@@ -385,7 +386,7 @@ def _validate_ssh_fallback_record(
     remote_paths = [normalize_path_text(item) for item in ticket.get("remote_paths") or []]
     if workdir and workdir not in remote_paths:
         blockers.append("authorization_remote_path_out_of_scope")
-    resource_result = {"request": {}, "limits": {}, "blockers": []}
+    resource_result: JsonDict = {"request": {}, "limits": {}, "blockers": []}
 
     lease_path = Path(str(ticket.get("project_lease_path") or ""))
     try:
@@ -524,6 +525,7 @@ def authorization_record_execution(arguments: JsonDict) -> JsonDict:
                     "ticket_root_policy_id": ticket_root_policy_id,
                     **fallback_error,
                 }
+            assert fallback_fields is not None
             authorization = fallback_fields["authorization"]
         elif execution_source == "mcp":
             authorization = evaluate_authorization_ticket(

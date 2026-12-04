@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 _NAME = re.compile(
     r"(?:[A-Za-z0-9_.-]{1,128}|[0-9]{2,3}/(?:POSCAR|CONTCAR|OUTCAR|OSZICAR|vasprun\.xml|vasp\.err))"
@@ -21,9 +22,9 @@ _DIGEST = re.compile(r"[a-fA-F0-9]{64}")
 _MAX_BYTES = 128_000_000
 
 
-def safe_file_identity(value: object) -> dict[str, dict]:
+def safe_file_identity(value: object) -> dict[str, dict[str, Any]]:
     """Keep only portable names and content facts, never paths or arbitrary text."""
-    safe = {}
+    safe: dict[str, dict[str, Any]] = {}
     if not isinstance(value, Mapping):
         return safe
     for name, item in value.items():
@@ -67,7 +68,7 @@ def _read(path: Path, *, max_bytes: int = _MAX_BYTES) -> bytes:
     return data
 
 
-def collected_file_identity(collection: dict, *, project_root: Path) -> dict[str, dict]:
+def collected_file_identity(collection: dict[str, Any], *, project_root: Path) -> dict[str, dict[str, Any]]:
     """Verify existing collection receipts by streaming, including large trajectories."""
     identity = {}
     for item in collection.get("artifacts", []):
@@ -121,7 +122,7 @@ def collected_file_identity(collection: dict, *, project_root: Path) -> dict[str
 @dataclass(frozen=True)
 class OutputSnapshot:
     directory: Path
-    identity: dict[str, dict]
+    identity: dict[str, dict[str, Any]]
     origin: str
 
 
@@ -129,7 +130,7 @@ class OutputSnapshot:
 def verified_output_bytes_snapshot(
     contents: Mapping[str, bytes],
     *,
-    identity: Mapping[str, dict],
+    identity: Mapping[str, dict[str, Any]],
     max_bytes: int,
     max_total_bytes: int,
     temporary_root: Path | None = None,
@@ -193,7 +194,7 @@ def verified_output_bytes_snapshot(
 def verified_output_snapshot(
     paths: Sequence[Path],
     *,
-    collection: dict | None = None,
+    collection: dict[str, Any] | None = None,
     relative_root: Path | None = None,
     max_total_bytes: int | None = None,
 ) -> Iterator[OutputSnapshot]:
@@ -203,7 +204,7 @@ def verified_output_snapshot(
         path.relative_to(relative_root).as_posix() if relative_root is not None else path.name: path
         for path in paths
     }
-    selected: dict[str, tuple[Path, dict | None]] = {}
+    selected: dict[str, tuple[Path, dict[str, Any] | None]] = {}
     if collection is not None:
         if collection.get("collection_status") != "completed":
             raise ValueError("output_collection_incomplete")
@@ -233,7 +234,7 @@ def verified_output_snapshot(
             for name, path in candidates.items()
             if path.exists() or path.is_symlink()
         }
-    identity = {}
+    identity: dict[str, dict[str, Any]] = {}
     remaining = max_total_bytes
     with TemporaryDirectory(prefix="chem-output-parse-") as temporary:
         directory = Path(temporary)
@@ -263,7 +264,7 @@ def verified_output_snapshot(
         )
         for name, (path, _item) in selected.items():
             try:
-                recheck_limit = _MAX_BYTES if max_total_bytes is None else identity[name]["bytes"]
+                recheck_limit = _MAX_BYTES if max_total_bytes is None else int(identity[name]["bytes"])
                 digest = hashlib.sha256(_read(path, max_bytes=recheck_limit)).hexdigest()
             except (ValueError, OSError) as exc:
                 raise ValueError("output_changed_during_parse") from exc

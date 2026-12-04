@@ -7,8 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections import deque
 from pathlib import Path
-from typing import Any, Iterable
-
+from typing import Any
 
 FLOAT = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?"
 
@@ -44,7 +43,6 @@ def observe_outcar(path: str | Path, *, keep: int = 12, force_context: dict | No
     current_ionic_step = 0
     force_rows: list[list[float]] = []
     in_force_table = False
-    force_headers_seen = False
     line_count = 0
     convergence_markers = 0
     final_marker = None
@@ -68,7 +66,7 @@ def observe_outcar(path: str | Path, *, keep: int = 12, force_context: dict | No
             if kind == "finite_displacement_or_response":
                 record["residual_force_status"] = "not_equilibrium_residual"
             elif complete and kind == "relaxation" and valid_mask and bound:
-                active = [sum(row[j + 3] ** 2 for j in range(3) if flags[j]) ** 0.5 for row, flags in zip(force_rows, mask) if any(flags)]
+                active = [sum(row[j + 3] ** 2 for j in range(3) if flags[j]) ** 0.5 for row, flags in zip(force_rows, mask, strict=True) if any(flags)]
                 record["active_force_max"] = max(active) if active else None
                 record["residual_force_status"] = "active_cartesian_summary" if active else "no_active_dofs"
             record["context_requirement"] = "Verified atom order and Cartesian active-direction mask for this geometry; this summary alone is not ionic convergence or physical acceptance."
@@ -88,7 +86,7 @@ def observe_outcar(path: str | Path, *, keep: int = 12, force_context: dict | No
             if version_match:
                 version = version_match.group(1)
             for key in ("NELM", "NSW", "EDIFF", "EDIFFG", "ENCUT", "ISMEAR", "SIGMA", "IBRION", "ISIF"):
-                match = re.search(r"\b%s\s*=\s*([^\s]+)" % key, line, re.IGNORECASE)
+                match = re.search(rf"\b{key}\s*=\s*([^\s]+)", line, re.IGNORECASE)
                 if match:
                     interpreted[key] = match.group(1)
             header = re.search(r"Iteration\s+(\d+)\(\s*(\d+)\)", line, re.IGNORECASE)
@@ -116,14 +114,12 @@ def observe_outcar(path: str | Path, *, keep: int = 12, force_context: dict | No
                     current_ionic_step += 1
                 force_rows = []
                 in_force_table = True
-                force_headers_seen = False
                 continue
             if in_force_table:
                 if set(line.strip()) <= {"-", " "} and line.strip():
                     if force_rows:
                         finish_forces()
                         continue
-                    force_headers_seen = True
                     continue
                 if not line.strip():
                     finish_forces()
@@ -136,10 +132,10 @@ def observe_outcar(path: str | Path, *, keep: int = 12, force_context: dict | No
                         finish_forces()
                 elif force_rows:
                     finish_forces()
-            energy = re.search(r"free\s+energy\s+TOTEN\s*=\s*(%s)" % FLOAT, line, re.IGNORECASE)
+            energy = re.search(rf"free\s+energy\s+TOTEN\s*=\s*({FLOAT})", line, re.IGNORECASE)
             if energy:
                 _recent_append(energies, {"line": line_number, "kind": "free_energy_toten", "value": _number(energy.group(1)), "ionic_step": current_ionic_step}, keep)
-            sigma = re.search(r"energy\(sigma->0\)\s*=\s*(%s)" % FLOAT, line, re.IGNORECASE)
+            sigma = re.search(rf"energy\(sigma->0\)\s*=\s*({FLOAT})", line, re.IGNORECASE)
             if sigma:
                 _recent_append(energies, {"line": line_number, "kind": "energy_sigma0", "value": _number(sigma.group(1)), "ionic_step": current_ionic_step}, keep)
             stress = re.search(r"in kB\s+(%s)\s+(%s)\s+(%s)\s+(%s)\s+(%s)\s+(%s)" % ((FLOAT,) * 6), line, re.IGNORECASE)
@@ -185,7 +181,7 @@ def observe_oszicar(path: str | Path, *, keep: int = 12) -> dict[str, Any]:
         handle = source.open("r", encoding="utf-8", errors="replace")
     except OSError as exc:
         return {"path": str(source), "error": str(exc), "files": {"missing": [source.name]}}
-    pattern = re.compile(r"(?:^|\s)(\d+)\s+F=\s*(%s).*?E0=\s*(%s).*?d\s*E\s*=\s*(%s)" % (FLOAT, FLOAT, FLOAT), re.IGNORECASE)
+    pattern = re.compile(rf"(?:^|\s)(\d+)\s+F=\s*({FLOAT}).*?E0=\s*({FLOAT}).*?d\s*E\s*=\s*({FLOAT})", re.IGNORECASE)
     electronic_pattern = re.compile(
         r"^\s*(DAV|RMM|Damped|CG):\s*(\d+)\s+(%s)\s+(%s)\s+(%s)\s+(\d+)\s+(%s)(?:\s+(%s))?\s*$"
         % ((FLOAT,) * 5), re.IGNORECASE

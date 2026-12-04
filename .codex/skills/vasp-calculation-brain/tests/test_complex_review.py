@@ -12,16 +12,16 @@ def stage(task, **updates):
 
 class ComplexReviewTests(unittest.TestCase):
     def test_conditions_are_not_global_exclusions(self):
-        for text in ("如果出现虚频，则不要计算自由能", "Unless the modes are stable, do not calculate free energy", "不是不做声子", "Do not skip phonons"):
+        for text in ("如果出现虚频\uff0c则不要计算自由能", "Unless the modes are stable, do not calculate free energy", "不是不做声子", "Do not skip phonons"):
             with self.subTest(text=text):
                 semantics = analyze_task(text)
                 self.assertEqual(semantics["excluded_targets"], [])
                 self.assertIn("MODEL_REVIEW_REQUIRED", {a["code"] for a in semantics["ambiguities"]})
 
     def test_historical_settings_and_multiple_values(self):
-        result = analyze_task("以前使用 HSE ICHARG=11；现在做 PBE DOS ICHARG=2")
+        result = analyze_task("以前使用 HSE ICHARG=11\uff1b现在做 PBE DOS ICHARG=2")
         self.assertNotIn("HSE", result["routing_text"])
-        result = analyze_task("弛豫 LSORBIT=.FALSE.；能带 LSORBIT=.TRUE.")
+        result = analyze_task("弛豫 LSORBIT=.FALSE.\uff1b能带 LSORBIT=.TRUE.")
         self.assertIn("SETTING_SCOPE_REQUIRES_BINDING", {a["code"] for a in result["ambiguities"]})
 
     def test_new_rules_have_typed_three_valued_conditions(self):
@@ -59,7 +59,7 @@ class ComplexReviewTests(unittest.TestCase):
         self.assertIn("HYBRID_FIXED_CHARGE", {f["id"] for f in review_interpretation(task, {"stages": stages})["method_conflicts"]})
 
     def test_model_claim_cannot_certify_conditions_or_reuse(self):
-        task = "如果声子稳定，再计算自由能"
+        task = "如果声子稳定\uff0c再计算自由能"
         s = stage(task, condition="modes are stable", condition_satisfied=True)
         result = review_interpretation(task, {"stages": [s], "unresolved": []})
         self.assertEqual(result["status"], "requires_review")

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from chem_compute_core.contracts import CanonicalStructure, CoordinateSet, DomainRef
 from pydantic import BaseModel, ConfigDict
@@ -167,7 +167,7 @@ def snapshot_from_pymatgen_supercell(
                 zip(source_snapshot.species, source_snapshot.fractional_coordinates, strict=True)
             )
             if source_symbol == symbol
-            and _periodic_coordinates_match(source_coordinates, source_fractional)
+            and _periodic_coordinates_match(cast(tuple[float, float, float], source_coordinates), source_fractional)
         ]
         if len(matches) != 1:
             raise ValueError("pymatgen supercell atom cannot be bound uniquely to its source")
@@ -216,7 +216,7 @@ def _normalize_supercell_matrix(
     scaling_matrix: tuple[int, int, int] | tuple[tuple[int, int, int], ...],
 ) -> tuple[tuple[int, int, int], ...]:
     if len(scaling_matrix) == 3 and all(type(value) is int for value in scaling_matrix):
-        vector = scaling_matrix
+        vector = cast(tuple[int, int, int], scaling_matrix)
         return (
             (vector[0], 0, 0),
             (0, vector[1], 0),
@@ -228,7 +228,8 @@ def _normalize_supercell_matrix(
         and all(type(value) is int for value in row)
         for row in scaling_matrix
     ):
-        return tuple(tuple(int(value) for value in row) for row in scaling_matrix)
+        matrix = cast(tuple[tuple[int, int, int], ...], scaling_matrix)
+        return tuple(cast(tuple[int, int, int], tuple(int(value) for value in row)) for row in matrix)
     raise ValueError("supercell scaling matrix must be a three-vector or 3x3 integer matrix")
 
 
@@ -264,7 +265,7 @@ def snapshot_to_ase(snapshot: LocalStructureSnapshot) -> Any:
     if fixed_indices:
         from ase.constraints import FixAtoms
 
-        atoms.set_constraint(FixAtoms(indices=sorted(fixed_indices)))
+        cast(Any, atoms.set_constraint)(cast(Any, FixAtoms)(indices=sorted(fixed_indices)))
     return atoms
 
 

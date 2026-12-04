@@ -6,6 +6,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
+from typing import Any, cast
 
 from chem_compute_core.workflow_envelope import OutputRef, StageReceipt
 
@@ -49,7 +50,7 @@ _STAGES = (
 )
 
 
-def registered_molecular_workflows():
+def registered_molecular_workflows() -> Any:
     recipes, adapters = [], []
     for recipe_id in (GAUSSIAN_LIFECYCLE_RECIPE_ID, MD_GROMACS_LIFECYCLE_RECIPE_ID):
         backend = "project." + recipe_id
@@ -57,7 +58,7 @@ def registered_molecular_workflows():
         for stage, tool, kind, effect, previous, argument in _STAGES:
             sources = {name: RecipeParameterSource(source="recipe_input", input_name=name)
                        for name in ("request", "submit_authorized", "qualification_arguments")}
-            if previous:
+            if previous and argument:
                 sources[argument] = RecipeParameterSource(
                     source="output_ref", predecessor_stage=previous, output_index=0
                 )
@@ -72,7 +73,7 @@ def registered_molecular_workflows():
             parents = ("parse", "collect") if stage == "qualify" else ((previous,) if previous else ())
             spec = WorkflowRecipeStage(
                 stage_id=stage, tool_name=tool, backend=backend, stage_kind=kind,
-                depends_on=parents, side_effect_level=effect,
+                depends_on=parents, side_effect_level=cast(Any, effect),
                 argument_sources=sources,
             )
             stages.append(spec)
@@ -85,11 +86,11 @@ def registered_molecular_workflows():
     return tuple(recipes), tuple(adapters)
 
 
-def _engine(invocation):
+def _engine(invocation: Any) -> Any:
     return "gaussian" if invocation.recipe_id == GAUSSIAN_LIFECYCLE_RECIPE_ID else "md"
 
 
-def _request(invocation):
+def _request(invocation: Any) -> Any:
     request = invocation.arguments.get("request")
     engine = _engine(invocation)
     if not isinstance(request, Mapping) or set(request) - (_COMMON | (_GAUSSIAN if engine == "gaussian" else _MD)):
@@ -116,18 +117,18 @@ def _request(invocation):
         if request.get("analysis_kind") != "energy":
             raise ValueError("workflow_gromacs_recipe_energy_analysis_required")
         source = request.get("analysis_source_path")
-        if source not in names or not source.endswith(".edr"):
+        if not isinstance(source, str) or source not in names or not source.endswith(".edr"):
             raise ValueError("workflow_gromacs_collected_energy_source_required")
         if Path(request["analysis_dir"]).resolve() == Path(request["local_dir"]).resolve():
             raise ValueError("workflow_gromacs_analysis_directory_must_be_distinct")
     return request
 
 
-def _context(request):
+def _context(request: Any) -> Any:
     return {key: request[key] for key in ("task_id", "target", "remote_workdir")}
 
 
-def _ref(invocation, prefix, payload, media="application/json"):
+def _ref(invocation: Any, prefix: Any, payload: Any, media: Any="application/json") -> Any:
     return OutputRef(
         workflow_id=invocation.workflow_id, recipe_id=invocation.recipe_id,
         stage_id=invocation.stage.stage_id, attempt_id=invocation.attempt_id,
@@ -135,7 +136,7 @@ def _ref(invocation, prefix, payload, media="application/json"):
     )
 
 
-def _prior(invocation, argument, prefix):
+def _prior(invocation: Any, argument: Any, prefix: Any) -> Any:
     refs = _input_refs(invocation)
     supplied = OutputRef.model_validate(invocation.arguments[argument])
     if not refs or supplied != refs[0] or not supplied.ref_id.startswith(prefix):
@@ -143,7 +144,7 @@ def _prior(invocation, argument, prefix):
     return supplied
 
 
-def _identity(value):
+def _identity(value: Any) -> Any:
     if not isinstance(value, Mapping) or not value:
         raise ValueError("workflow_molecular_input_identity_missing")
     result = {}
@@ -155,17 +156,17 @@ def _identity(value):
     return result
 
 
-def _receipt(invocation, state="completed", blockers=(), **facts):
+def _receipt(invocation: Any, state: Any="completed", blockers: Any=(), **facts: Any) -> Any:
     return StageReceipt(
         **_base_receipt_values(invocation, state=state, blockers=blockers, backend="remote"),
         qualification_ceiling="engineering_validation", **facts,
     )
 
 
-def _advance(invocation, invoke_tool):
+def _advance(invocation: Any, invoke_tool: Any) -> Any:
     called = False
 
-    def observed(tool, arguments):
+    def observed(tool: Any, arguments: Any) -> Any:
         nonlocal called
         called = True
         return invoke_tool(tool, arguments)
@@ -180,7 +181,7 @@ def _advance(invocation, invoke_tool):
         return _receipt(invocation, "blocked", (" ".join(str(exc).split())[:600] or type(exc).__name__,))
 
 
-def _advance_checked(invocation, invoke_tool):
+def _advance_checked(invocation: Any, invoke_tool: Any) -> Any:
     request = _request(invocation)
     engine, stage = _engine(invocation), invocation.stage.stage_id
     arguments = {key: value for key, value in request.items()
@@ -351,7 +352,7 @@ def _advance_checked(invocation, invoke_tool):
                     output_refs=(output,), scientific_qualification_passed=False)
 
 
-def _md_analysis_summary(request, result, source_ref):
+def _md_analysis_summary(request: Any, result: Any, source_ref: Any) -> Any:
     identity = _identity(result.get("output_identity"))
     name = request["analysis_output_name"]
     if result.get("output_origin") != "collected" or set(identity) != {name}:
@@ -386,7 +387,7 @@ def _md_analysis_summary(request, result, source_ref):
     }
 
 
-def _validate_md_analysis_summary(value, request):
+def _validate_md_analysis_summary(value: Any, request: Any) -> Any:
     if not isinstance(value, Mapping) or value.get("schema_version") != "chem.compute.md.lifecycle-analysis-summary.v1":
         raise ValueError("workflow_gromacs_analysis_summary_missing")
     output = value.get("analysis_output")
@@ -420,7 +421,7 @@ def _validate_md_analysis_summary(value, request):
     }
 
 
-def _verify_identity_file(directory, identity):
+def _verify_identity_file(directory: Any, identity: Any) -> Any:
     name, expected = identity["name"], identity["sha256"]
     if PurePosixPath(name).name != name:
         raise ValueError("workflow_molecular_artifact_name_invalid")
@@ -432,7 +433,7 @@ def _verify_identity_file(directory, identity):
             raise ValueError("workflow_gromacs_analysis_output_hash_mismatch")
 
 
-def _md_qualification_observation(summary):
+def _md_qualification_observation(summary: Any) -> Any:
     diagnostic = summary["sampling_diagnostics"]
     reason = str(diagnostic.get("reason") or diagnostic.get("status") or "not_evaluated")
     limitations = list(diagnostic.get("limitations") or [])
@@ -463,7 +464,7 @@ def _md_qualification_observation(summary):
     }
 
 
-def _verify_files(directory, refs):
+def _verify_files(directory: Any, refs: Any) -> Any:
     for ref in refs:
         name = ref.ref_id.removeprefix("artifact:")
         if PurePosixPath(name).name != name:
@@ -476,7 +477,7 @@ def _verify_files(directory, refs):
                 raise ValueError("workflow_molecular_collected_hash_mismatch")
 
 
-def _collected_refs(invocation, request, result):
+def _collected_refs(invocation: Any, request: Any, result: Any) -> Any:
     identity = _identity(result.get("output_identity"))
     if result.get("output_origin") != "collected" or set(identity) != set(request["artifact_names"]):
         raise ValueError("workflow_molecular_collection_identity_incomplete")

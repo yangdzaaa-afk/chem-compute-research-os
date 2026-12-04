@@ -91,7 +91,7 @@ def restore_recipe_context(plan: Mapping[str, Any], store: DurableStateStorePort
             "resource_scope": {"project_root": plan["resource_scope"].get("project_root")},
         }
 
-        def redacted(value):
+        def redacted(value: Any) -> Any:
             if isinstance(value, Mapping):
                 if any(
                     any(
@@ -135,10 +135,10 @@ class RegisteredRecipeRunner:
         *,
         plan: Mapping[str, Any],
         registry: WorkflowRecipeRegistry,
-        queue,
+        queue: Any,
         state_store: DurableStateStorePort,
         invoke_tool: ToolInvoker,
-    ):
+    ) -> None:
         self.plan = plan
         self.registry = registry
         self.recipe = registry.recipe(str(plan["recipe_id"]), mode="execute", inputs=plan.get("recipe_inputs") or {})
@@ -152,7 +152,7 @@ class RegisteredRecipeRunner:
     def _key(self, run_id: str) -> DurableStateKey:
         return DurableStateKey(scope="campaign.recipe_stage", entity_id=run_id)
 
-    def _read(self, run_id: str):
+    def _read(self, run_id: str) -> Any:
         record = self.store.read(self._key(run_id))
         if record is None or record.schema_ref != SCHEMA:
             raise ValueError("workflow_queue_run_missing")
@@ -204,7 +204,7 @@ class RegisteredRecipeRunner:
             },
         )
 
-    def _execute(self, run_id: str, revision: int, payload: dict[str, Any], *, resumed=None):
+    def _execute(self, run_id: str, revision: int, payload: dict[str, Any], *, resumed: Any=None) -> Any:
         stage = self.stages[payload["stage_id"]]
         completed = {}
         for parent in stage.depends_on:
@@ -224,7 +224,7 @@ class RegisteredRecipeRunner:
         self._save(run_id, revision, {**payload, "state": "executing"})
         tool_invoked = False
 
-        def invoke_tracked(tool_name: str, arguments: dict[str, Any]):
+        def invoke_tracked(tool_name: str, arguments: dict[str, Any]) -> Any:
             nonlocal tool_invoked
             tool_invoked = True
             return self.invoke_tool(tool_name, arguments)
@@ -309,10 +309,10 @@ class RegisteredRecipeRunner:
         self._execute(run_id, 0, payload)
         return run_id
 
-    def submit_task(self, **kwargs):
+    def submit_task(self, **kwargs: Any) -> Any:
         raise RunnerSubmissionRejectedError("workflow_queue_requires_dispatch_context")
 
-    def recover_accepted_submission(self, request: RunnerDispatchRequest):
+    def recover_accepted_submission(self, request: RunnerDispatchRequest) -> Any:
         run_id = "recipe-run." + durable_state_payload_sha256({"task": request.task_id})[:32]
         record = self.store.read(self._key(run_id))
         if record is None:
@@ -341,7 +341,7 @@ class RegisteredRecipeRunner:
             "blocked": RunnerQueueState.FAILED,
             "cancelled": RunnerQueueState.CANCELLED,
             "waiting": RunnerQueueState.RUNNING,
-        }.get(result.get("status"), RunnerQueueState.OBSERVED)
+        }.get(str(result.get("status") or ""), RunnerQueueState.OBSERVED)
         return RunnerQueueStatus(run_id=run_id, state=state)
 
     def observe_waiting(self, run_id: str) -> None:
@@ -364,7 +364,7 @@ class RegisteredRecipeRunner:
             raise ValueError("workflow_queue_output_refs_missing")
         return (receipt.receipt_ref, *(ref.ref_id for ref in receipt.output_refs))
 
-    def cancel(self, run_id: str):
+    def cancel(self, run_id: str) -> Any:
         raise ValueError("workflow_queue_cancel_not_supported")
 
     def get_capabilities(self) -> RunnerCapabilities:
@@ -379,12 +379,12 @@ class RegisteredRecipeRunner:
 
 def advance_queued_recipe(
     *,
-    plan,
-    registry,
-    queue,
-    state_store,
-    invoke_tool,
-    operation_authorizer,
+    plan: Any,
+    registry: Any,
+    queue: Any,
+    state_store: Any,
+    invoke_tool: Any,
+    operation_authorizer: Any,
     limit: int = 1,
     reconcile_only: bool = False,
 ) -> dict[str, Any]:
@@ -491,8 +491,8 @@ def advance_queued_recipe(
                 "failure_observation": result.get("failure_observation") if result else None,
             }
         )
-    results = [runner.result(task.run_id) for task in records if task.run_id]
-    results = [result for result in results if result]
+    possible_results = [runner.result(task.run_id) for task in records if task.run_id]
+    results = [result for result in possible_results if result is not None]
     finished = all(task.state == QueueTaskState.COMPLETED for task in records)
     failed = any(
         task.state in {QueueTaskState.FAILED, QueueTaskState.CANCELLED, QueueTaskState.BLOCKED}
@@ -570,7 +570,7 @@ def advance_queued_recipe(
 
 
 def _build_next_action_handoffs(
-    *, plan, recipe, receipts: list[StageReceipt], resume_token: str | None
+    *, plan: Any, recipe: Any, receipts: list[StageReceipt], resume_token: str | None
 ) -> list[dict[str, Any]]:
     """Project callable follow-ups from real receipts without granting authority.
 
@@ -681,7 +681,7 @@ def _build_next_action_handoffs(
     return actions
 
 
-def _output_hash(refs) -> str:
+def _output_hash(refs: Any) -> str:
     from chem_compute_core.workflow_envelope import output_refs_sha256
 
     return output_refs_sha256(refs)

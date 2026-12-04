@@ -91,7 +91,7 @@ def build_stage_response(
     backend_name = {
         "ase_emt": "ase.emt",
         "local.fake_runner": "local.fake",
-    }.get(backend_name, backend_name)
+    }.get(backend_name or "", backend_name)
     backend_unknown = backend_name is not None and backend_name not in _BACKENDS
     if backend_unknown:
         reasons.append("unknown_backend")

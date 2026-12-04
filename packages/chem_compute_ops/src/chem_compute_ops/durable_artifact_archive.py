@@ -132,7 +132,7 @@ def archive_id_for(request: SshSlurmArtifactArchiveRequest) -> str:
 
 
 class DurableArtifactArchiver:
-    def __init__(self, *, store: DurableStateStorePort, state_namespace: str = "vasp_submission"):
+    def __init__(self, *, store: DurableStateStorePort, state_namespace: str = "vasp_submission") -> None:
         if not isinstance(store, DurableStateStorePort):
             raise ValueError("durable archive requires a DurableStateStorePort")
         DurableStateKey(scope=state_namespace, entity_id="namespace-check")

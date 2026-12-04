@@ -11,7 +11,6 @@ from .graph import dependency_layers
 from .intent import IntentRoute, route_intent
 from .versioning import validate_build_identity
 
-
 ALIASES = {"bands": "bands_dos", "magnetism": "spin_u_soc", "surface": "surface_adsorption",
            "bader": "bader_charge", "bse_optics": "optical", "dispersion_meta_gga": "electronic_settings",
            "defect_charge_correction": "defect", "nmr": "response", "work_function": "surface_adsorption"}
@@ -327,9 +326,9 @@ def build_workflow_plan(task: str | IntentRoute, *, settings: dict | None = None
                 nodes[terminals[target]]["depends_on"].append(bias_audit)
         blockers.append("validated_mlff_bias_time_alignment: align model validity, trajectory frames, and accumulated bias before interpreting a combined MLFF/metadynamics run")
 
-    if "free_energy" in terminals and any(w in terminals for w in ("neb", "dimer")):
-        if re.search(r"rate|prefactor|速率|振动熵|transition.state|过渡态|能垒", active_text):
-            nodes[terminals["free_energy"]]["depends_on"].extend(terminals[w] for w in ("neb", "dimer") if w in terminals)
+    if ("free_energy" in terminals and any(w in terminals for w in ("neb", "dimer"))
+            and re.search(r"rate|prefactor|速率|振动熵|transition.state|过渡态|能垒", active_text)):
+        nodes[terminals["free_energy"]]["depends_on"].extend(terminals[w] for w in ("neb", "dimer") if w in terminals)
     for order in semantics.get("ordering_constraints", []):
         for before in order["before"]:
             for after in order["after"]:
@@ -338,9 +337,10 @@ def build_workflow_plan(task: str | IntentRoute, *, settings: dict | None = None
                 if before in terminals and after in terminals and before != after:
                     nodes[terminals[after]]["depends_on"].append(terminals[before])
                     for item in nodes.values():
-                        if item["workflow"] == after and item["id"] != terminals[before] and item["kind"] != "artifact_gate":
-                            if not any(nodes.get(dep, {}).get("workflow") == after for dep in item["depends_on"]):
-                                item["depends_on"].append(terminals[before])
+                        if (item["workflow"] == after and item["id"] != terminals[before]
+                                and item["kind"] != "artifact_gate"
+                                and not any(nodes.get(dep, {}).get("workflow") == after for dep in item["depends_on"])):
+                            item["depends_on"].append(terminals[before])
     # Alternatives are named branches, never a request to execute all candidate methods.
     alternatives = []
     for number, group in enumerate(semantics.get("alternatives", []), 1):
@@ -475,9 +475,7 @@ def assess_plan_readiness(plan: dict, completed: dict | None = None) -> dict:
                 state = "blocked_conflict"
             elif item["kind"] == "method_decision" and item["status"] == "unresolved":
                 state = "needs_method_choice"
-            elif item["kind"] == "method_decision" and item["status"] == "bound" and dependencies_ok:
-                state = "satisfied"
-            elif (item["status"] == "satisfied_external" or claimed) and dependencies_ok:
+            elif (item["kind"] == "method_decision" and item["status"] == "bound" and dependencies_ok) or ((item["status"] == "satisfied_external" or claimed) and dependencies_ok):
                 state = "satisfied"
             elif not dependencies_ok:
                 state = "waiting_dependencies"

@@ -26,7 +26,6 @@ def classify_license(source_type: str, value: str | None, url: str | None) -> st
 
 def audit(root: Path) -> dict[str, object]:
     path = root / "index/vasp_knowledge.sqlite3"
-    errors: list[str] = []
     license_counts: Counter[str] = Counter()
     retrieval_counts: Counter[str] = Counter()
     review_queue: list[dict[str, str]] = []

@@ -5,7 +5,6 @@ from pathlib import Path
 from vasp_brain.intent import route_intent
 from vasp_brain.retrieve import KnowledgeIndex, default_index_path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

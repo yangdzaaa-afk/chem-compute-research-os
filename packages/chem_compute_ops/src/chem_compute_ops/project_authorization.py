@@ -6,11 +6,13 @@ import math
 import os
 import stat
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import yaml
 from chem_compute_core.runtime_support import (
@@ -106,7 +108,7 @@ class AuthorizationTicketRootPolicyError(ValueError):
 
 
 @contextmanager
-def project_authorization_scope(project_root: str | None, *, read_only: bool = False):
+def project_authorization_scope(project_root: str | None, *, read_only: bool = False) -> Iterator[None]:
     """Carry explicit project identity through nested ticket checks without global env changes."""
     token = _ACTIVE_PROJECT_ROOT.set(project_root or _ACTIVE_PROJECT_ROOT.get())
     read_token = _READ_ONLY_ROOTS.set(read_only or _READ_ONLY_ROOTS.get())
@@ -117,11 +119,11 @@ def project_authorization_scope(project_root: str | None, *, read_only: bool = F
         _READ_ONLY_ROOTS.reset(read_token)
 
 
-def project_authorization_call(handler):
+def project_authorization_call(handler: Any) -> Any:
     """Keep facade-selected project identity available to nested operation checks."""
 
     @wraps(handler)
-    def scoped(arguments):
+    def scoped(arguments: dict[str, Any]) -> Any:
         with project_authorization_scope(optional_string(arguments.get("project_root"))):
             return handler(arguments)
 
@@ -408,7 +410,7 @@ _PROJECT_RESOURCE_MINIMUMS = {
 
 def validate_project_execution_limits(arguments: JsonDict) -> JsonDict:
     """Optional explicit caps; never infer GPU, storage or profiles from text."""
-    result = {}
+    result: JsonDict = {}
     if "resource_limits" in arguments:
         limits = arguments["resource_limits"]
         if not isinstance(limits, dict) or set(limits) != set(_PROJECT_RESOURCE_MINIMUMS):
@@ -459,6 +461,7 @@ def authorization_create_project_lease(arguments: JsonDict) -> JsonDict:
             raise AuthorizationTicketRootPolicyError("project_lease_end_invalid")
         ttl_seconds = int((expires_at - created_at).total_seconds())
     else:
+        assert ttl_value is not None
         try:
             ttl_seconds = int(ttl_value)
         except (TypeError, ValueError) as error:
@@ -663,7 +666,7 @@ def authorization_check_project_lease(arguments: JsonDict) -> JsonDict:
         if not remote_path_allowed:
             blockers.append("project_lease_remote_path_out_of_scope")
     resources = arguments.get("resources")
-    resource_scope = {"request": {}, "limits": {}, "blockers": []}
+    resource_scope: JsonDict = {"request": {}, "limits": {}, "blockers": []}
     if isinstance(resources, dict):
         resource_scope = evaluate_resource_scope(lease, resources)
         blockers.extend(resource_scope["blockers"])
@@ -828,15 +831,15 @@ def record_project_execution(arguments: JsonDict) -> JsonDict:
 
 def project_operation_ticket_id(
     *,
-    lease_id,
-    lease_sha256,
-    action,
-    operation,
-    target,
-    remote_paths,
-    expected_artifacts,
-    command_candidates,
-    resource_limits=None,
+    lease_id: Any,
+    lease_sha256: Any,
+    action: Any,
+    operation: Any,
+    target: Any,
+    remote_paths: Any,
+    expected_artifacts: Any,
+    command_candidates: Any,
+    resource_limits: Any=None,
 ) -> str:
     """Original issuer identity, also used by read-only application projections."""
     descriptor = {
@@ -859,7 +862,7 @@ def project_operation_ticket_id(
     return f"internal.{safe_filename(str(lease_id or 'project'))}.{digest}"
 
 
-def project_operation_allowed_commands(*, action, operation, command_candidates) -> list[str]:
+def project_operation_allowed_commands(*, action: Any, operation: Any, command_candidates: Any) -> list[str]:
     """Preserve the original issuer command vocabulary, including exact descriptors."""
     command_map = {
         "prepare": ["mkdir", "scp", "rsync", "sha256sum", "test"],
@@ -1341,7 +1344,7 @@ def resolve_bound_ticket(
     return candidate, root, ticket_root_policy_id, ticket
 
 
-def read_current_project_operation_ticket(context: JsonDict, ticket_path: str):
+def read_current_project_operation_ticket(context: JsonDict, ticket_path: str) -> Any:
     """Read a current internal ticket/parent pair without creating authority roots.
 
     Byte snapshots detect changes observed during projection, not an atomic

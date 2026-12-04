@@ -8,9 +8,22 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: chem_compute
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chem_compute"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       # The portable installer refuses interpreters inside the source tree.
       UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/../ci-venv
+      CHEM_COMPUTE_TEST_DURABLE_STATE_DSN: postgresql://postgres@127.0.0.1:5432/chem_compute
+      CHEM_COMPUTE_TEST_DB_USER: postgres
     steps:
       - uses: actions/checkout@v7
       - name: Install uv
@@ -20,12 +33,36 @@ jobs:
       - name: Check lockfile
         run: uv lock --check
       - name: Sync
-        run: uv sync --locked --all-packages --dev --extra structure --extra structure-review --extra sampling --extra random-forest-archive
+        run: >-
+          uv sync --locked --all-packages --dev --extra structure --extra structure-review
+          --extra sampling --extra random-forest-archive --extra phonon --extra search
       - name: Verify repository contracts
         run: uv run python tools/verify_repo_contracts.py
       - name: Test
-        run: uv run pytest
+        run: uv run pytest -n 2 --dist loadfile
       - name: Lint
         run: uv run ruff check .
       - name: Typecheck
         run: uv run mypy
+  workbench:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/research_workbench
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/research_workbench/package-lock.json
+      - name: Install locked frontend dependencies
+        run: npm ci
+      - name: Test frontend
+        run: npm test
+      - name: Typecheck frontend
+        run: npm run typecheck
+      - name: Install browser test runtime
+        run: npx playwright install --with-deps chromium
+      - name: Test browser integration
+        run: npm run test:integration

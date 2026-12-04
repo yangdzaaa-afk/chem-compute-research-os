@@ -12,7 +12,7 @@ PRODUCT_PATH = (
     / ("chem_compute_gaussian")
     / "postprocess.py"
 )
-MCP_PATH = ROOT / "tools" / "mcp" / "servers" / "gaussian.py"
+MCP_PATH = ROOT / "tools" / "mcp" / "servers" / "gaussian_input_tools.py"
 
 
 def _call_name(node: ast.expr) -> str:

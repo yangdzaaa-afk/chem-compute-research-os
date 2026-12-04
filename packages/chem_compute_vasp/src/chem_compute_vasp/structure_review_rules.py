@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any, SupportsFloat, SupportsIndex, SupportsInt, TypeVar, cast
+from typing import Any, SupportsFloat, SupportsIndex, SupportsInt, cast
 
 from PIL import Image
 
@@ -57,7 +57,6 @@ else:
     )
 
 
-_T = TypeVar("_T")
 _QUANTIZATION = Decimal("10000000000")
 _SEMANTIC_FIELDS = {
     "schema_version",
@@ -1320,10 +1319,10 @@ def _is_integer(value: str) -> bool:
     return True
 
 
-def _unchecked_triple(values: Iterable[_T]) -> tuple[_T, _T, _T]:
+def _unchecked_triple[T](values: Iterable[T]) -> tuple[T, T, T]:
     # Shape is validated by StructureSemanticRecord.__post_init__, which must still see
     # wrong-length input to raise its specific semantic error.
-    return cast("tuple[_T, _T, _T]", tuple(values))
+    return cast("tuple[T, T, T]", tuple(values))
 
 
 def _coerce_int(value: object) -> int:

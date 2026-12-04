@@ -6,11 +6,11 @@ import hashlib
 import json
 import re
 import sqlite3
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any
 from urllib.parse import quote
-
 
 DEFAULT_BODY_LIMIT = 1800
 KNOWLEDGE_TIER_SQL = "CASE d.source_type WHEN 'official' THEN 'verified' WHEN 'official_guideline' THEN 'verified' WHEN 'official_tutorial' THEN 'verified' WHEN 'method_paper' THEN 'verified' WHEN 'maintainer_project' THEN 'verified' WHEN 'maintainer_project_plus_inferred' THEN 'verified' WHEN 'reviewed_guideline' THEN 'verified' WHEN 'implementation_evidence' THEN 'implementation' WHEN 'raw_context' THEN 'context' WHEN 'author_document' THEN 'context' WHEN 'author_observation' THEN 'context' WHEN 'research_group_note' THEN 'context' WHEN 'community_case' THEN 'context' WHEN 'forum' THEN 'context' ELSE 'reviewed' END"
@@ -172,7 +172,7 @@ def _query_terms(query: str) -> list[str]:
                     terms.append(part)
     folded_query = query.casefold()
     # Common Chinese teaching requests use “先优化结构” for the card whose
-    # precise wording is “先确认结构，再算静态性质”.  Add the conceptual
+    # precise wording is “先确认结构,再算静态性质”.  Add the conceptual
     # aliases without changing the user's original query or the FTS route.
     if any(phrase in folded_query for phrase in ("先优化结构", "优化结构", "结构优化")):
         terms.extend(("确认结构", "静态性质"))
@@ -252,7 +252,7 @@ class KnowledgeIndex:
     def close(self) -> None:
         self.connection.close()
 
-    def __enter__(self) -> "KnowledgeIndex":
+    def __enter__(self) -> KnowledgeIndex:
         return self
 
     def __exit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> None:

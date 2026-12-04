@@ -259,6 +259,7 @@ def test_unsupported_or_unverified_runtime_cannot_bind_even_existing_output(monk
 
 
 def test_failed_engine_diagnostics_survive_project_facade(monkeypatch, tmp_path):
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path.parent / (tmp_path.name + "-evidence")))
     from _mcp_router_helpers import router_stub_result
 
     server = load_chem_mcp_server()
@@ -318,6 +319,7 @@ def test_failed_engine_diagnostics_survive_project_facade(monkeypatch, tmp_path)
             "execute": True,
         }
     )
+    assert "gromacs_execution" in result, result
     assert result["gromacs_execution"]["exit_code"] == 66
     assert "2025+" in result["gromacs_execution"]["stderr"]
     assert result["analysis_result"]["gromacs_version"] == "2022.2"

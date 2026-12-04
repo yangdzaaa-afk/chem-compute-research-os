@@ -41,9 +41,11 @@ def enumerate_defect_candidates(
 ) -> tuple[LocalModelCandidate, ...]:
     """Generate geometry candidates; formation energies remain outside this adapter."""
     request.validate_decisions()
+    from pymatgen.core.structure import Structure
+
     structure = snapshot_to_pymatgen(request.source_structure)
     generator_name = "pymatgen.StructureEditor"
-    generated_structures: list[tuple[object, int | None, str]] = []
+    generated_structures: list[tuple[Structure, int | None, str]] = []
     try:
         from pymatgen.analysis.defects.generators import (
             SubstitutionGenerator,

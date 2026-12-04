@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import re
 from pathlib import PurePosixPath
+from typing import Any, cast
 
 from chem_compute_core.project_field import (
     MAX_HEADER_BYTES,
@@ -30,7 +31,7 @@ class GaussianCubeFieldReader:
     def supports(self, path: str) -> bool:
         return PurePosixPath(path).suffix.lower() in {".cube", ".cub"}
 
-    def read_field(self, path, stream, *, component, max_points, resolution):
+    def read_field(self, path: Any, stream: Any, *, component: Any, max_points: Any, resolution: Any) -> Any:
         import numpy as np
         from ase.io.cube import read_cube
         from ase.units import Bohr
@@ -88,11 +89,11 @@ class GaussianCubeFieldReader:
         normalized.extend(f"{number} 0 " + " ".join(map(str, position / Bohr)) + "\n"
                           for number, position in atoms)
         try:
-            structure = read_cube(io.StringIO("".join(normalized)), read_data=False)["atoms"]
+            structure = cast(Any, read_cube)(io.StringIO("".join(normalized)), read_data=False)["atoms"]
         except (ValueError, IndexError, KeyError) as exc:
             raise ProjectFieldError("gaussian_cube_invalid_atomic_geometry") from exc
         structure.pbc = False  # The cube format does not encode periodicity.
-        labels = []
+        labels: list[int] = []
         if signed_atoms < 0:
             tokens = _tokens(stream)
             try:
@@ -121,7 +122,7 @@ class GaussianCubeFieldReader:
         while raw := bounded_line(stream):
             if raw.strip():
                 raise ProjectFieldError("gaussian_cube_trailing_data")
-        return field_grid_payload(sampling=sampling, values=values, origin=origin, cell=cell,
+        return field_grid_payload(sampling=sampling, values=values, origin=origin, cell=cell.tolist(),
             component=selected, available_components=available, unit="Not provided",
             structure={"symbols": structure.get_chemical_symbols(), "positions": structure.positions.tolist(),
                 "cell": cell.tolist(), "pbc": [False, False, False]}, format="gaussian_cube",
@@ -132,7 +133,7 @@ class GaussianCubeFieldReader:
             source_file_axes=["xyz"[axis] for axis in axes], parser_version="gaussian-cube-workbench-fields.v1")
 
 
-def _tokens(stream, *, expected=()):
+def _tokens(stream: Any, *, expected: Any=()) -> Any:
     raw = bounded_line(stream)
     tokens = raw.split()
     if not tokens or (expected and len(tokens) not in expected):
@@ -140,7 +141,7 @@ def _tokens(stream, *, expected=()):
     return tokens
 
 
-def _axes(comment):
+def _axes(comment: Any) -> Any:
     upper = comment.upper()
     if b"OUTER LOOP" not in upper:
         return [0, 1, 2]

@@ -9,7 +9,6 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-
 FORBIDDEN = ("potcar", "vasp_std", "vasp_gam", "vasp_ncl")
 
 

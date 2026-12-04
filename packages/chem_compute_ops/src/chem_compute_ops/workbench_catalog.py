@@ -79,7 +79,7 @@ def register_project(
     for _ in range(12):
         current = store.read(key)
         previous = current.payload if current else {}
-        if previous and (
+        if current is not None and previous and (
             previous.get("root") != str(root)
             or not directory_identity_matches(
                 identity, previous.get("directory_identity"), current.recorded_at
@@ -540,7 +540,8 @@ def _evidence_pointer(
 ) -> tuple[Path, str]:
     if scoped is not None:
         return scoped, "authority_location"
-    context = record.get("context") if isinstance(record.get("context"), Mapping) else {}
+    raw_context = record.get("context")
+    context = raw_context if isinstance(raw_context, Mapping) else {}
     for candidate in (record.get("evidence_root"), context.get("evidence_root")):
         if isinstance(candidate, str) and Path(candidate).is_absolute():
             return _absolute_path(candidate), "task_context"

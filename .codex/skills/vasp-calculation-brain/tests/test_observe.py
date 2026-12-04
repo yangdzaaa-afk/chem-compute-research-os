@@ -2,7 +2,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from vasp_brain.observe import observe_calculation, observe_oszicar, observe_outcar, observe_vasprun_xml
+from vasp_brain.observe import (
+    observe_calculation,
+    observe_oszicar,
+    observe_outcar,
+    observe_vasprun_xml,
+)
 
 
 class ObserveTests(unittest.TestCase):

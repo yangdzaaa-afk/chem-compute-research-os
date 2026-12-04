@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from itertools import combinations
+from typing import Any, cast
 
 import numpy as np
 from ase.data import atomic_numbers, covalent_radii
@@ -13,8 +14,8 @@ from pymatgen.io.vasp.inputs import Poscar
 
 
 def assess_adsorption_policy(
-    poscar: str, policy: dict, *, parent_poscar: str | None = None, review: dict | None = None,
-) -> dict:
+    poscar: str, policy: dict[str, Any], *, parent_poscar: str | None = None, review: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Apply only explicit project thresholds; no universal bond cutoff is inferred."""
     if not isinstance(policy, dict) or not str(policy.get("version") or "").strip():
         raise ValueError("adsorption_scientific_policy_version_required")
@@ -55,10 +56,10 @@ def assess_adsorption_policy(
     lattice = np.asarray(structure.lattice.matrix)
 
     def distance(first: int, second: int) -> float:
-        _, value = find_mic(positions[first] - positions[second], lattice, pbc=[True, True, False])
+        _, value = cast(Any, find_mic)(positions[first] - positions[second], lattice, pbc=[True, True, False])
         return float(value)
 
-    def positive(value, name: str) -> float:
+    def positive(value: Any, name: str) -> float:
         if isinstance(value, bool):
             raise ValueError("adsorption_scientific_policy_threshold_invalid:" + name)
         number = float(value)
@@ -82,6 +83,7 @@ def assess_adsorption_policy(
             value = distance(first, second)
             if value < minimum:
                 blockers.append(f"adsorption_policy_contact_too_short:{first}:{second}")
+            assert limit is not None
             if value <= limit:
                 contacts.append({"adsorbate_index": first, "slab_index": second, "distance_angstrom": value, "maximum_angstrom": float(limit)})
                 if first not in anchors:
@@ -141,7 +143,7 @@ def assess_adsorption_policy(
     if policy.get("require_all_hydrogen_parents") is True and {int(i) for i in parents} != {i for i in adsorbate if symbols[i] == "H"}:
         blockers.append("adsorption_policy_hydrogen_parent_coverage_missing")
     if fixed:
-        flags = parsed.selective_dynamics
+        flags = None if parsed.selective_dynamics is None else np.asarray(parsed.selective_dynamics).tolist()
         if flags is None or any(any(flags[i]) for i in fixed):
             blockers.append("adsorption_policy_fixed_layer_not_fixed")
         if policy.get("require_exact_fixed_mask") is True:
@@ -166,9 +168,9 @@ def assess_adsorption_policy(
             raise ValueError("adsorption_scientific_policy_parent_indices_invalid")
         if [parent[i].specie.symbol for i in parent_indices] != [symbols[i] for i in slab] or not np.allclose(parent.lattice.matrix, lattice, atol=1e-8, rtol=0):
             blockers.append("adsorption_policy_parent_identity_mismatch")
-        deltas, _ = find_mic(positions[slab] - parent.cart_coords[parent_indices], lattice, pbc=[True, True, False])
+        deltas, _ = cast(Any, find_mic)(positions[slab] - parent.cart_coords[parent_indices], lattice, pbc=[True, True, False])
         translation = np.median(deltas, axis=0) if policy.get("allow_common_translation") is True else np.zeros(3)
-        residual, _ = find_mic(deltas - translation, lattice, pbc=[True, True, False])
+        residual, _ = cast(Any, find_mic)(deltas - translation, lattice, pbc=[True, True, False])
         displacement = float(np.linalg.norm(residual, axis=1).max())
         limit = positive(policy.get("max_parent_displacement_angstrom"), "max_parent_displacement_angstrom")
         if displacement > limit:

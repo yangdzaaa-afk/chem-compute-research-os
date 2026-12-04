@@ -9,7 +9,7 @@ import re
 from collections.abc import Mapping
 from hashlib import sha256
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, cast
 
 from chem_compute_core.project_cif_io import read_cif_structure
 from chem_compute_core.project_constraints import apply_geometry_constraints, constraints_from_ase
@@ -286,7 +286,7 @@ def _read_poscar(content: bytes) -> tuple[Any, list[str], dict[str, Any]]:
     lines = text.splitlines(keepends=True)
     try:
         layout = _layout(lines)
-        atoms = read_vasp_configuration(io.StringIO(text))
+        atoms = cast(Any, read_vasp_configuration)(io.StringIO(text))
         if not len(atoms) or len(lines) < layout["start"] + len(atoms):
             raise ValueError("incomplete POSCAR")
         if not all(math.isfinite(float(value)) for value in atoms.positions.flat) or not all(

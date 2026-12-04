@@ -200,6 +200,7 @@ class MdWorkbenchAdapter:
                 raise ScientificEditError("duplicate_mdp_parameter_requires_raw_edit")
             if matches:
                 index, match = matches[0]
+                assert match is not None
                 body = match.group(2)
                 lines[index] = (
                     match.group(1)

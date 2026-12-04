@@ -9,6 +9,7 @@ import uuid
 from contextlib import suppress
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from chem_compute_core.runtime_support import JsonDict
 
@@ -22,7 +23,7 @@ from chem_compute_ops.task_record_storage import (
 )
 
 
-def _event_result(result, previous):
+def _event_result(result: dict[str, Any], previous: Any) -> Any:
     result = stored_result(result)
     if "failure_diagnosis" in result:
         result["failure_diagnosis"] = tasks._safe_failure_diagnosis(
@@ -36,7 +37,7 @@ def _event_result(result, previous):
     return result
 
 
-def _has_prepared_inputs(action, arguments, result):
+def _has_prepared_inputs(action: Any, arguments: dict[str, Any], result: dict[str, Any]) -> Any:
     prepared_inputs = (action == "prepare" and not result.get("blockers")) or (
         action == "submit"
         and (result.get("prepare_stages") or {}).get("readback_verified") is True
@@ -52,7 +53,7 @@ def _has_prepared_inputs(action, arguments, result):
     return prepared_inputs
 
 
-def _event_context(action, arguments, result, previous, prepared_inputs):
+def _event_context(action: Any, arguments: dict[str, Any], result: dict[str, Any], previous: Any, prepared_inputs: Any) -> Any:
     request = tasks._submission_request_arguments(arguments) if action == "submit" else arguments
     context = {
         **previous.get("context", {}),
@@ -84,7 +85,7 @@ def _event_context(action, arguments, result, previous, prepared_inputs):
     return context
 
 
-def _retain_input_snapshots(directory, result, previous):
+def _retain_input_snapshots(directory: Any, result: dict[str, Any], previous: Any) -> Any:
     identity = deepcopy(result.get("input_identity") or previous.get("input_identity", {}))
     # Copy trusted engine snapshots into the durable task record directory.
     for name, details in identity.items():
@@ -112,7 +113,7 @@ def _retain_input_snapshots(directory, result, previous):
     return identity
 
 
-def _base_task_record(action, arguments, result, previous, project, context, job_ids, identity, thread_id):
+def _base_task_record(action: Any, arguments: dict[str, Any], result: dict[str, Any], previous: Any, project: Any, context: dict[str, Any], job_ids: Any, identity: Any, thread_id: Any) -> Any:
     record = {
         **tasks.validate_research_references(arguments, previous),
         "version": "chem.compute.daily-task.v1",
@@ -162,7 +163,7 @@ def _base_task_record(action, arguments, result, previous, project, context, job
     return record
 
 
-def _preparation_values(record, previous, arguments, result, *, action, prepared_inputs):
+def _preparation_values(record: Any, previous: Any, arguments: dict[str, Any], result: dict[str, Any], *, action: Any, prepared_inputs: Any) -> None:
     context = record["context"]
     intent = tasks._safe_task_intent(arguments.get("task_intent"))
     if not intent:
@@ -186,7 +187,7 @@ def _preparation_values(record, previous, arguments, result, *, action, prepared
         record["model_identity"] = previous["model_identity"]
 
 
-def _capture_current_inputs(record, previous, result, project, *, action, prepared_inputs):
+def _capture_current_inputs(record: Any, previous: Any, result: dict[str, Any], project: Any, *, action: Any, prepared_inputs: Any) -> None:
     context = record["context"]
     refresh_local_inputs = action == "recover_inputs" or (
         action == "submit_intent" and not previous.get("preparation_plan")
@@ -229,7 +230,7 @@ def _capture_current_inputs(record, previous, result, project, *, action, prepar
                 }
 
 
-def _submission_values(record, previous, arguments, result, *, action, prepared_inputs):
+def _submission_values(record: Any, previous: Any, arguments: dict[str, Any], result: dict[str, Any], *, action: Any, prepared_inputs: Any) -> None:
     context = record["context"]
     bundle = (result.get("prepare_stages") or {}).get("local_bundle_dir")
     if prepared_inputs and bundle:
@@ -258,7 +259,7 @@ def _submission_values(record, previous, arguments, result, *, action, prepared_
     record["calculation_id"] = tasks._calculation_id(record)
 
 
-def _observation_values(record, previous, result, *, action, same_calculation):
+def _observation_values(record: Any, previous: Any, result: dict[str, Any], *, action: Any, same_calculation: Any) -> None:
     if (
         same_calculation
         and previous.get("scheduler_terminal_confirmed") is True
@@ -294,7 +295,7 @@ def _observation_values(record, previous, result, *, action, same_calculation):
         record["background_monitor"] = background_monitor
 
 
-def _analysis_values(record, previous, result, *, action, same_calculation):
+def _analysis_values(record: Any, previous: Any, result: dict[str, Any], *, action: Any, same_calculation: Any) -> None:
     record["output_identity"] = safe_file_identity(
         result.get("output_identity")
         if "output_identity" in result
@@ -351,7 +352,7 @@ def _analysis_values(record, previous, result, *, action, same_calculation):
         record["analysis_id"] = None
 
 
-def _qualification_values(record, previous, result, *, same_calculation):
+def _qualification_values(record: Any, previous: Any, result: dict[str, Any], *, same_calculation: Any) -> None:
     previous_stage = tasks._canonical_task_stage(
         previous.get("lifecycle_stage") or tasks._observed_task_stage(previous, {})
     )
@@ -401,7 +402,7 @@ def _qualification_values(record, previous, result, *, same_calculation):
     record["lifecycle_stage"] = stage
 
 
-def _history_values(record, previous, arguments, result, *, action, thread_id):
+def _history_values(record: Any, previous: Any, arguments: dict[str, Any], result: dict[str, Any], *, action: Any, thread_id: Any) -> Any:
     if action == "supplement":
         record["supplements"] = {
             **previous.get("supplements", {}),
@@ -433,7 +434,7 @@ def _history_values(record, previous, arguments, result, *, action, thread_id):
     return meaningful
 
 
-def _append_catalog_warning(returned_result, authority_receipt):
+def _append_catalog_warning(returned_result: Any, authority_receipt: Any) -> None:
     if authority_receipt.get("catalog_warning"):
         warnings = returned_result.get("warnings")
         if not isinstance(warnings, list):

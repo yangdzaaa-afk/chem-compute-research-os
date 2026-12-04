@@ -39,7 +39,7 @@ class QueueTaskAuthorizationBinding(BaseModel):
     def validate_tasks(self) -> QueueTaskAuthorizationBinding:
         ids = [s.task_id for s in self.task_specs]
         if len(ids) != len(set(ids)) or any(
-            s.authorization_ref.ref_type != "authorization" for s in self.task_specs
+            s.authorization_ref is None or s.authorization_ref.ref_type != "authorization" for s in self.task_specs
         ):
             raise ValueError("bound queue tasks must be unique and retain authorization sources")
         return self

@@ -7,6 +7,7 @@ import json
 import os
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 from chem_compute_core.workflow_envelope import OutputRef, StageReceipt
 from chem_compute_vasp.modeling import (
@@ -39,7 +40,7 @@ BACKEND = "project.adsorption-screening-lifecycle.v1"
 INPUTS = ("group", "models", "relaxation", "selection", "execution")
 
 
-def _configuration(inputs):
+def _configuration(inputs: Any) -> Any:
     if set(inputs) != set(INPUTS):
         raise ValueError("workflow_recipe_inputs_invalid")
     group, models = inputs["group"], inputs["models"]
@@ -83,7 +84,7 @@ def _configuration(inputs):
     return len(models)
 
 
-def _frozen_bundle(invocation, selection):
+def _frozen_bundle(invocation: Any, selection: Any) -> Any:
     execution = invocation.arguments["execution"]
     template = execution.get("frozen_input_template")
     if template is None:
@@ -126,12 +127,12 @@ def _frozen_bundle(invocation, selection):
             "expected_input_identity": {name: {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)} for name, data in contents.items()}}
 
 
-def expand_adsorption_recipe(inputs=None):
+def expand_adsorption_recipe(inputs: Any=None) -> Any:
     count = _configuration(inputs) if inputs is not None else 2
     sources = {name: RecipeParameterSource(source="recipe_input", input_name=name) for name in INPUTS}
     stages = []
 
-    def stage(key, *, kind="operation", tool="chem_compute_project_structure_screen", effect="local_write", parents=(), refs=None):
+    def stage(key: Any, *, kind: Any="operation", tool: Any="chem_compute_project_structure_screen", effect: Any="local_write", parents: Any=(), refs: Any=None) -> Any:
         bindings = {name: RecipeParameterSource(source="output_ref", predecessor_stage=parent, output_index=0)
                     for name, parent in (refs or {}).items()}
         stages.append(WorkflowRecipeStage(stage_id=key, tool_name=tool, backend=BACKEND,
@@ -173,12 +174,12 @@ def expand_adsorption_recipe(inputs=None):
     return WorkflowRecipe(recipe_id=RECIPE_ID, input_names=INPUTS, stages=tuple(stages))
 
 
-def registered_adsorption_workflow():
+def registered_adsorption_workflow() -> Any:
     recipe = expand_adsorption_recipe()
     return recipe, tuple(WorkflowStepAdapter(tool, BACKEND, _dispatch) for tool in sorted({stage.tool_name for stage in recipe.stages}))
 
 
-def _path(invocation, stage):
+def _path(invocation: Any, stage: Any) -> Any:
     root = os.environ.get("CHEM_COMPUTE_EVIDENCE_ROOT")
     if not root or not Path(root).is_absolute():
         raise ValueError("adsorption_checkpoint_evidence_root_required")
@@ -186,7 +187,7 @@ def _path(invocation, stage):
     return Path(root) / "adsorption-workflows" / project / invocation.workflow_id / (stage + ".json")
 
 
-def _save(invocation, payload):
+def _save(invocation: Any, payload: Any) -> Any:
     data = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     path = _path(invocation, invocation.stage.stage_id)
     if path.exists():
@@ -202,7 +203,7 @@ def _save(invocation, payload):
                      ref_id="adsorption-checkpoint:" + digest, sha256=digest, media_type="application/json")
 
 
-def _load(invocation, ref):
+def _load(invocation: Any, ref: Any) -> Any:
     if isinstance(ref, dict):
         ref = OutputRef.model_validate(ref)
     if ref not in _input_refs(invocation) or ref.workflow_id != invocation.workflow_id:
@@ -214,7 +215,7 @@ def _load(invocation, ref):
     return json.loads(data)
 
 
-def _completed(invocation, payload):
+def _completed(invocation: Any, payload: Any) -> Any:
     ref = _save(invocation, payload)
     process = invocation.stage.side_effect_level == "process_execution"
     return StageReceipt(**_base_receipt_values(invocation, state="completed", backend="local"),
@@ -225,7 +226,7 @@ def _completed(invocation, payload):
                                         "checkpoint_sha256": ref.sha256}, qualification_ceiling="engineering_validation")
 
 
-def _screen(invocation, invoke, model, *, manifest=None, source=None, relax=False, top_k=1):
+def _screen(invocation: Any, invoke: Any, model: Any, *, manifest: Any=None, source: Any=None, relax: Any=False, top_k: Any=1) -> Any:
     spec = {**model["local_mlip"], **(invocation.arguments["relaxation"] if relax else {})}
     result = invoke("chem_compute_project_structure_screen", {
         "project_root": invocation.project_root, **({"manifest": manifest} if manifest is not None else source),
@@ -253,7 +254,7 @@ def _screen(invocation, invoke, model, *, manifest=None, source=None, relax=Fals
             "model_provenance": result.get("model_provenance"), "preview": preview}
 
 
-def _consensus(invocation, invoke, records, top_k):
+def _consensus(invocation: Any, invoke: Any, records: Any, top_k: Any) -> Any:
     rows = []
     for record in records:
         for score in record["preview"]["screening_receipt"]["candidate_scores"]:
@@ -270,7 +271,7 @@ def _consensus(invocation, invoke, records, top_k):
     return result
 
 
-def _manifest_subset(manifest, candidate_ids, name):
+def _manifest_subset(manifest: Any, candidate_ids: Any, name: Any) -> Any:
     checked = CandidateStructureManifest.model_validate(manifest)
     source_ref = "campaign:" + name
     entries = [entry.model_copy(update={"source_ref": source_ref + "/candidate:" + entry.candidate_id})
@@ -281,13 +282,13 @@ def _manifest_subset(manifest, candidate_ids, name):
                                              source_ref=source_ref, candidates=entries).model_dump(mode="json")
 
 
-def _dispatch(invocation, invoke_tool):
-    def invoke(tool, arguments):
+def _dispatch(invocation: Any, invoke_tool: Any) -> Any:
+    def invoke(tool: Any, arguments: Any) -> Any:
         try:
             result = invoke_tool(tool, arguments)
         except Exception as exc:
             # Preserve the runner's side-effect uncertainty instead of replaying a tool.
-            exc.adsorption_tool_invocation = True
+            cast(Any, exc).adsorption_tool_invocation = True
             raise
         if tool == "chem_compute_call_tool" and "call_status" in result:
             if result.get("call_status") != "ok":
@@ -303,7 +304,7 @@ def _dispatch(invocation, invoke_tool):
         return StageReceipt(**_base_receipt_values(invocation, state="blocked", blockers=(str(exc),), backend="local"))
 
 
-def _advance(invocation, invoke):
+def _advance(invocation: Any, invoke: Any) -> Any:
     original_invocation = invocation
     args = invocation.arguments
     key = invocation.stage.stage_id
@@ -379,7 +380,7 @@ def _advance(invocation, invoke):
     if frozen:
         _save(original_invocation, {"selected": args["selection_output"], **frozen})
 
-        def prepare_frozen(tool, values):
+        def prepare_frozen(tool: Any, values: Any) -> Any:
             values = {name: value for name, value in values.items() if name != "input_bundle_arguments"}
             values.update(local_bundle_dir=frozen["local_bundle_dir"],
                           expected_input_identity=frozen["expected_input_identity"])

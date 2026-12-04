@@ -9,8 +9,8 @@ boolean result at the call site. No phonopy package is imported.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 
 def check_forces(forces: Sequence[Sequence[float]], num_atom: int, filename: str | Path, verbose: bool = True) -> bool:

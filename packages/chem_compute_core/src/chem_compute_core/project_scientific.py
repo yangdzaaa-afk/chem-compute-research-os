@@ -101,7 +101,7 @@ def checked_geometry(geometry: Mapping[str, Any]) -> dict[str, Any]:
     pbc = geometry.get("pbc")
     if not isinstance(pbc, list) or len(pbc) != 3 or not all(type(x) is bool for x in pbc):
         raise ScientificEditError("geometry_pbc_invalid")
-    result = {
+    result: dict[str, Any] = {
         "symbols": symbols.copy(),
         "positions": positions,
         "cell": cell,
@@ -195,7 +195,7 @@ def structure_dto(
     capabilities: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     blocked = list(blockers)
-    result = {
+    result: dict[str, Any] = {
         "engine": engine,
         "path": path,
         "format": format,

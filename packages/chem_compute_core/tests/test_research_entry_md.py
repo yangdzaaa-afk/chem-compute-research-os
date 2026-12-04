@@ -6,6 +6,9 @@ from chem_compute_campaign.autonomous_orchestration import (
     AutonomousResearchRequest,
     build_autonomous_research_plan,
 )
+from chem_compute_core.runtime_support import REMOTE_DEFAULT_TARGET
+
+from chem_compute_md import daily_runtime
 
 
 @pytest.fixture
@@ -14,7 +17,8 @@ def md_entry(tmp_path, monkeypatch):
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(tmp_path))
     monkeypatch.setenv("CHEM_COMPUTE_EXECUTION_MODE", "assist")
     calls = []
-    engine = server.load_server_module("md-engine")
+    server.load_server_module("md-engine")
+    engine = daily_runtime
 
     def no_remote(**_kwargs):
         pytest.fail("prepare preview must not access the cluster")
@@ -32,7 +36,7 @@ def md_entry(tmp_path, monkeypatch):
         "task_id": "short-md",
         "engine": "md",
         "backend": "remote",
-        "target": engine.REMOTE_DEFAULT_TARGET,
+        "target": REMOTE_DEFAULT_TARGET,
         "remote_workdir": engine.REMOTE_PROJECT_ROOT + "/md/prepared-input",
         "tpr_path": "short.tpr",
         "resources": {"nodes": 1, "cpus_per_task": 1, "walltime": "00:01:00"},

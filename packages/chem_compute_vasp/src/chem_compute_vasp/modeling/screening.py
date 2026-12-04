@@ -5,7 +5,7 @@ import json
 import math
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from chem_compute_core.workflow_envelope import OutputRef
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -96,7 +96,7 @@ class CandidateStructureManifest(BaseModel):
         source_ref: str,
         candidates: tuple[CandidateManifestEntry, ...] | list[CandidateManifestEntry],
     ) -> CandidateStructureManifest:
-        payload = {
+        payload: dict[str, Any] = {
             "schema_version": "chem.compute.candidate-structure-manifest.v1",
             "manifest_id": manifest_id,
             "source_kind": source_kind,
@@ -438,7 +438,7 @@ class CandidateScreeningReceipt(BaseModel):
             )
             for rank, (candidate_id, score) in enumerate(ordered, start=1)
         )
-        payload = {
+        payload: dict[str, Any] = {
             "schema_version": "chem.compute.candidate-screening-receipt.v1",
             "manifest_id": manifest.manifest_id,
             "manifest_sha256": manifest.content_sha256,
@@ -584,7 +584,7 @@ class VaspCandidatePreparePreview(BaseModel):
         input_hash = _digest(
             {"manifest_sha256": manifest.content_sha256, "screening_receipt_sha256": receipt.output_sha256}
         )
-        payload = {
+        payload: dict[str, Any] = {
             "schema_version": "chem.compute.vasp.candidate-prepare-preview.v1",
             "manifest_id": manifest.manifest_id,
             "manifest_sha256": manifest.content_sha256,
@@ -627,7 +627,7 @@ def prescreen_candidate_manifest(
             if request.backend == "ase_emt":
                 from ase.calculators.emt import EMT
 
-                atoms.calc = EMT()
+                atoms.calc = cast(Any, EMT)()
             elif calculator_factory is None:
                 raise ValueError("local_mlip_calculator_factory_required")
             else:
@@ -776,7 +776,7 @@ def _cluster_scored_geometries(
         for cluster in clusters:
             if cluster["compatibility"] != compatibility:
                 continue
-            mapping = matcher.get_mapping(cluster["reference_structure"], structure)
+            mapping = cast(Any, matcher.get_mapping)(cluster["reference_structure"], structure)
             if mapping is None:
                 continue
             representative_fixed = cluster["fixed_indices"]
@@ -1019,8 +1019,8 @@ def _candidate_prepare_preview(
         "Direct",
     ]
     for row in row_bindings:
-        flags = " ".join("T" if enabled else "F" for enabled in row.selective_dynamics)
-        lines.append(f"{' '.join(_number(value) for value in row.fractional_coordinates)} {flags}")
+        flag_text = " ".join("T" if enabled else "F" for enabled in row.selective_dynamics)
+        lines.append(f"{' '.join(_number(value) for value in row.fractional_coordinates)} {flag_text}")
     return CandidatePreparePreview(
         candidate_id=entry.candidate_id,
         candidate_rank=score.rank,

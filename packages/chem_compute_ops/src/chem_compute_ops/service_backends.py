@@ -10,10 +10,14 @@ import tempfile
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast, overload
 from urllib.parse import urlsplit
 
-from chem_compute_core.durable_state import DurableStateKey, DurableStateWriteRequest
+from chem_compute_core.durable_state import (
+    DurableStateKey,
+    DurableStateRecord,
+    DurableStateWriteRequest,
+)
 from chem_compute_core.service_backends import ProjectServices, ServiceConnection
 from pydantic import ValidationError
 
@@ -34,7 +38,7 @@ def file_digest(path: Path) -> str:
 
 
 class ServiceRuntime:
-    def __init__(self, project_root: str | Path, *, config_path: str | Path | None = None):
+    def __init__(self, project_root: str | Path, *, config_path: str | Path | None = None) -> None:
         self.project = Path(project_root).expanduser().resolve(strict=True)
         if not self.project.is_dir():
             raise ValueError("project_root_requires_directory")
@@ -44,7 +48,7 @@ class ServiceRuntime:
             or os.environ.get("CHEM_COMPUTE_SERVICES_CONFIG")
             or Path.home() / ".config/chem-compute/services.json"
         ).expanduser()
-        self.catalog = {}
+        self.catalog: dict[str, Any] = {}
         if self.config_path.is_file():
             self.catalog = json.loads(self.config_path.read_text(encoding="utf-8"))
             if self.catalog.get("schema_version") != "chem_compute.local_services.v1":
@@ -56,7 +60,13 @@ class ServiceRuntime:
         self.directory = self.root / "services" / self.project_id if self.root else None
         self.database = self.directory / "state.sqlite3" if self.directory else None
 
-    def store(self, *, write=False):
+    @overload
+    def store(self, *, write: Literal[True]) -> SqliteDurableStateStore: ...
+
+    @overload
+    def store(self, *, write: Literal[False] = False) -> SqliteDurableStateStore | None: ...
+
+    def store(self, *, write: bool = False) -> SqliteDurableStateStore | None:
         if self.database is None:
             if write:
                 raise ValueError("CHEM_COMPUTE_EVIDENCE_ROOT_required")
@@ -65,11 +75,11 @@ class ServiceRuntime:
             return None
         return SqliteDurableStateStore(database_path=self.database, read_only=not write)
 
-    def read(self, scope: str, key: str):
+    def read(self, scope: str, key: str) -> DurableStateRecord | None:
         store = self.store()
         return store.read(DurableStateKey(scope=scope, entity_id=key)) if store else None
 
-    def save(self, scope: str, key: str, payload: dict, *, expected_revision=None):
+    def save(self, scope: str, key: str, payload: dict[str, Any], *, expected_revision: int | None = None) -> int:
         store = self.store(write=True)
         identity = DurableStateKey(scope=scope, entity_id=key)
         current = store.read(identity)
@@ -87,11 +97,11 @@ class ServiceRuntime:
             raise ValueError("service_state_changed_concurrently")
         return receipt.current_revision
 
-    def settings(self):
+    def settings(self) -> ProjectServices:
         record = self.read("service_settings", "current")
         return ProjectServices.model_validate(record.payload) if record else ProjectServices()
 
-    def configure(self, patch: dict, *, expected_revision=None):
+    def configure(self, patch: dict[str, Any], *, expected_revision: int | None = None) -> dict[str, Any]:
         selected = ProjectServices.model_validate({**self.settings().model_dump(), **patch})
         for service, used in (
             ("minio", selected.artifacts != "local"),
@@ -108,7 +118,7 @@ class ServiceRuntime:
         )
         return {"status": "ok", "revision": revision, "settings": selected.model_dump(mode="json")}
 
-    def connect(self, service: str, supplied: dict, *, profile="default"):
+    def connect(self, service: str, supplied: dict[str, Any], *, profile: str = "default") -> dict[str, Any]:
         if service not in {"minio", "qdrant", "redis"} or not profile.strip():
             raise ValueError("invalid_service_or_profile_name")
         connection = ServiceConnection.model_validate(supplied)
@@ -140,7 +150,7 @@ class ServiceRuntime:
             "project_settings_changed": False,
         }
 
-    def connection(self, service: str, profile="default") -> ServiceConnection:
+    def connection(self, service: str, profile: str = "default") -> ServiceConnection:
         if profile == "default":
             item = self.catalog.get("services", {}).get(service)
         else:
@@ -153,7 +163,7 @@ class ServiceRuntime:
             raise ValueError("service_endpoint_scheme_mismatch")
         return result
 
-    def verified_use(self, service: str, profile: str, operation: str, ref: str):
+    def verified_use(self, service: str, profile: str, operation: str, ref: str) -> None:
         connection = self.connection(service, profile)
         self.save(
             "service_feature",
@@ -166,7 +176,7 @@ class ServiceRuntime:
             },
         )
 
-    def credentials(self, connection: ServiceConnection) -> dict:
+    def credentials(self, connection: ServiceConnection) -> dict[str, Any]:
         value = connection.credentials_file or self.catalog.get("credentials_file")
         if not value:
             return {}
@@ -175,11 +185,11 @@ class ServiceRuntime:
             path = self.config_path.parent / path
         if os.name != "nt" and path.stat().st_mode & 0o077:
             raise ValueError("service_credentials_file_requires_private_permissions")
-        return json.loads(path.read_text(encoding="utf-8"))
+        return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
 
-    def s3(self, profile="default"):
-        import boto3
-        from botocore.config import Config
+    def s3(self, profile: str = "default") -> Any:
+        import boto3  # type: ignore[import-untyped]
+        from botocore.config import Config  # type: ignore[import-untyped]
 
         connection = self.connection("minio", profile)
         credentials = self.credentials(connection)
@@ -199,7 +209,7 @@ class ServiceRuntime:
             ),
         )
 
-    def qdrant(self, profile="default"):
+    def qdrant(self, profile: str = "default") -> closing[Any]:
         from qdrant_client import QdrantClient
 
         connection = self.connection("qdrant", profile)
@@ -212,7 +222,7 @@ class ServiceRuntime:
             )
         )
 
-    def redis(self, profile="default"):
+    def redis(self, profile: str = "default") -> Any:
         import redis
 
         connection = self.connection("redis", profile)
@@ -224,10 +234,10 @@ class ServiceRuntime:
             socket_connect_timeout=connection.timeout_seconds,
         )
 
-    def status(self, *, probe=False):
+    def status(self, *, probe: bool = False) -> dict[str, Any]:
         settings = self.settings()
         current = self.read("service_settings", "current")
-        result = {
+        result: dict[str, Any] = {
             "status": "ok",
             "project_root": str(self.project),
             "config_path": str(self.config_path),
@@ -242,7 +252,7 @@ class ServiceRuntime:
                 "qdrant": settings.retrieval != "local",
                 "redis": settings.cache != "off",
             }[name]
-            item = {
+            item: dict[str, Any] = {
                 "configured": False,
                 "running": None,
                 "authenticated": None,
@@ -294,7 +304,7 @@ class ServiceRuntime:
         return result
 
 
-def service_action(action: str, arguments: dict) -> dict:
+def service_action(action: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """One implementation for installed MCP and CLI; exceptions never expose credentials."""
     try:
         runtime = ServiceRuntime(

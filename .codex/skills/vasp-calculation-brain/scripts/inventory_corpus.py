@@ -14,7 +14,6 @@ import collections
 import gzip
 import hashlib
 import json
-import re
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlparse
@@ -151,8 +150,7 @@ def _corpus_transform_snapshot(package_root: Path) -> dict:
 def build_report(package_root: Path, research_root: Path | None = None) -> dict:
     refs = package_root / "references"
     index = _index_snapshot(package_root / "index/vasp_knowledge.sqlite3")
-    corpus_manifest = _read_json(package_root / "assets/corpus.jsonl.manifest.json")
-    corpus_records = int(corpus_manifest.get("documents", 0))
+    _read_json(package_root / "assets/corpus.jsonl.manifest.json")
     expanded = _records(refs / "expanded-source-manifest.json")
     cases = _read_json(refs / "cases/curated-cases.json")
     workflows = _read_json(refs / "workflows/catalog.json")

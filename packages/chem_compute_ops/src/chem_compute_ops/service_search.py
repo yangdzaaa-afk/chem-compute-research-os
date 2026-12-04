@@ -9,8 +9,16 @@ import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
-from chem_compute_core.service_backends import EmbeddingSettings, SearchRecord, SearchSnapshot
+from chem_compute_core.authorization import SideEffectLevel
+from chem_compute_core.contracts import SecretRef
+from chem_compute_core.service_backends import (
+    EmbeddingSettings,
+    ProjectServices,
+    SearchRecord,
+    SearchSnapshot,
+)
 
 from chem_compute_core import (
     AuthorizationTicketModel,
@@ -46,7 +54,7 @@ def embed(texts: list[str], settings: EmbeddingSettings) -> list[list[float]]:
 
 
 def source_snapshot(
-    runtime: ServiceRuntime, source: Path, kind: str, embedding=None
+    runtime: ServiceRuntime, source: Path, kind: str, embedding: dict[str, Any] | None = None
 ) -> SearchSnapshot:
     settings = EmbeddingSettings.model_validate(embedding) if embedding else None
     records = []
@@ -135,11 +143,11 @@ def source_snapshot(
     return SearchSnapshot(records=records, embedding=settings)
 
 
-def install_snapshot(runtime: ServiceRuntime, snapshot: SearchSnapshot, settings):
+def install_snapshot(runtime: ServiceRuntime, snapshot: SearchSnapshot, settings: ProjectServices) -> dict[str, Any]:
     payload = snapshot.model_dump(mode="json")
     index_id = "index." + digest(payload)
     record = runtime.read("service_index", index_id)
-    state = (
+    state: dict[str, Any] = (
         record.payload if record else {"index_id": index_id, "snapshot": payload, "qdrant": None}
     )
     # The local projection is retained for comparison, reconstruction and rollback.
@@ -169,7 +177,7 @@ def install_snapshot(runtime: ServiceRuntime, snapshot: SearchSnapshot, settings
         ticket = AuthorizationTicketModel(
             authorization_ticket_id=authorization_id,
             approval_decision_ref=profile.authorization_ref,
-            side_effect_level="P4",
+            side_effect_level=SideEffectLevel.P4,
             allowed_actions=["vector_index.rebuild"],
             runner_profile_refs=[alias],
             allowed_commands=[f"vector_index.rebuild:{alias}:{index_id}"],
@@ -229,13 +237,13 @@ def install_snapshot(runtime: ServiceRuntime, snapshot: SearchSnapshot, settings
     }
 
 
-def url_is_loopback(url):
+def url_is_loopback(url: str) -> bool:
     from urllib.parse import urlsplit
 
     return urlsplit(url).hostname in {"127.0.0.1", "localhost", "::1"}
 
 
-def verify_qdrant_snapshot(runtime, state):
+def verify_qdrant_snapshot(runtime: ServiceRuntime, state: dict[str, Any]) -> None:
     selected = state.get("qdrant")
     if not selected:
         raise ValueError("selected_index_not_migrated_to_qdrant")
@@ -256,7 +264,8 @@ def verify_qdrant_snapshot(runtime, state):
             )
             for point in points:
                 payload = point.payload or {}
-                row = expected.get(payload.get("vector_id"))
+                vector_id = payload.get("vector_id")
+                row = expected.get(vector_id) if isinstance(vector_id, str) else None
                 if row is None or payload.get("authoritative_source_ref") != state["index_id"]:
                     raise ValueError("qdrant_source_reference_mismatch")
                 if payload.get("metadata", {}).get("record") != row.model_dump_json():
@@ -279,8 +288,8 @@ def verify_qdrant_snapshot(runtime, state):
         raise ValueError("qdrant_record_count_mismatch")
 
 
-def _api_key_ref():
-    from chem_compute_core.contracts import SecretRef, SecretScope
+def _api_key_ref() -> SecretRef:
+    from chem_compute_core.contracts import SecretScope
 
     return SecretRef(
         secret_id="services.qdrant.api-key",
@@ -289,7 +298,7 @@ def _api_key_ref():
     )
 
 
-def query_snapshot(runtime, arguments):
+def query_snapshot(runtime: ServiceRuntime, arguments: dict[str, Any]) -> dict[str, Any]:
     settings = runtime.settings()
     index_id = arguments.get("index_id") or settings.index_id
     index = runtime.read("service_index", index_id) if index_id else None
@@ -316,11 +325,12 @@ def query_snapshot(runtime, arguments):
     cached, cache_status = _cache(runtime, settings, key)
     if cached is not None:
         return {**cached, "cache_status": "hit"}
-    local = []
+    local: list[dict[str, Any]] = []
     for row in snapshot.records:
         if mode == "semantic":
             if not row.embedding:
                 continue
+            assert vector is not None
             denominator = math.sqrt(sum(x * x for x in vector) * sum(x * x for x in row.embedding))
             score = sum(x * y for x, y in zip(vector, row.embedding, strict=True)) / denominator
         else:
@@ -331,7 +341,7 @@ def query_snapshot(runtime, arguments):
                 continue
         local.append({"score": score, **row.model_dump(exclude={"embedding"}, mode="json")})
     local.sort(key=lambda row: (-row["score"], row["vector_id"]))
-    result = {
+    result: dict[str, Any] = {
         "status": "ok",
         "index_id": index_id,
         "mode": mode,
@@ -387,7 +397,7 @@ def query_snapshot(runtime, arguments):
     return result
 
 
-def _cache(runtime, settings, key, value=None):
+def _cache(runtime: ServiceRuntime, settings: ProjectServices, key: str, value: dict[str, Any] | None = None) -> tuple[dict[str, Any] | None, str]:
     if settings.cache == "off":
         return None, "disabled"
     try:
@@ -404,7 +414,7 @@ def _cache(runtime, settings, key, value=None):
         return None, "unavailable_uncached"
 
 
-def search_action(runtime: ServiceRuntime, action: str, arguments: dict):
+def search_action(runtime: ServiceRuntime, action: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if action == "query":
         return query_snapshot(runtime, arguments)
     if action == "import":

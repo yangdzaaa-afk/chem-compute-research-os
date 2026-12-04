@@ -6,7 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from chem_compute_core.contracts import ArtifactReceipt
 from chem_compute_core.project_engine import NativeProjectEngine, project_source, resource_blockers
@@ -25,7 +25,7 @@ from chem_compute_vasp.text_output import stream_outcar_summary
 class VaspProjectEngine(NativeProjectEngine):
     engine_id = "vasp"
     adapter_version = "chem.compute.vasp.native-project.v1"
-    capabilities: ClassVar[dict] = {
+    capabilities: ClassVar[dict[str, Any]] = {
         "input_mode": "complete_local_native_bundle",
         "supported_task_families": ["static", "single_point", "relax", "optimization"],
         "recovery_modes": ["original", "final_geometry"],
@@ -34,7 +34,7 @@ class VaspProjectEngine(NativeProjectEngine):
             "Engine software availability is not established by registration."],
     }
 
-    def sources(self, arguments):
+    def sources(self, arguments: Any) -> Any:
         source = arguments.get("source_directory")
         selected = arguments.get("input_path") or arguments.get("input_file")
         if source:
@@ -58,7 +58,7 @@ class VaspProjectEngine(NativeProjectEngine):
             files[path.name] = path
         return files
 
-    def check(self, contents, arguments):
+    def check(self, contents: Any, arguments: Any) -> Any:
         from pymatgen.io.vasp.inputs import Incar, Kpoints, Poscar
 
         required = {"POSCAR", "INCAR", "KPOINTS", "POTCAR"}
@@ -91,7 +91,7 @@ class VaspProjectEngine(NativeProjectEngine):
                 "potential_metadata": {key: potential[key] for key in ("symbols", "dataset_end_count", "potential_family")},
                 "slurm_script_sha256": hashlib.sha256(script.encode()).hexdigest() if script else None}
 
-    def script(self, arguments):
+    def script(self, arguments: Any) -> Any:
         resources = arguments["resources"]
         name = str(arguments.get("job_name") or arguments["task_id"])
         module = str(arguments.get("module") or os.environ.get("CHEM_COMPUTE_VASP_MODULE") or "")
@@ -118,16 +118,16 @@ class VaspProjectEngine(NativeProjectEngine):
             script = script.replace("set -euo pipefail\n", "set -euo pipefail\nexport I_MPI_PMI_LIBRARY=" + quote_linux(arguments["mpi_library"]) + "\n")
         return script
 
-    def output_names(self, arguments):
+    def output_names(self, arguments: Any) -> Any:
         return ["OUTCAR", "OSZICAR", "CONTCAR", "vasprun.xml", "vasp.out", "vasp.err", "DOSCAR", "EIGENVAL"]
 
-    def log_names(self, arguments):
+    def log_names(self, arguments: Any) -> Any:
         return ["OSZICAR", "OUTCAR", "vasp.out", "vasp.err"]
 
-    def recovery_artifact_name(self, arguments):
+    def recovery_artifact_name(self, arguments: Any) -> Any:
         return "CONTCAR"
 
-    def final_geometry_inputs(self, inputs, output, arguments):
+    def final_geometry_inputs(self, inputs: Any, output: Any, arguments: Any) -> Any:
         import numpy as np
         from pymatgen.io.vasp.inputs import Incar, Poscar
 
@@ -158,12 +158,12 @@ class VaspProjectEngine(NativeProjectEngine):
             raise ValueError("vasp_final_geometry_electronic_restart_requires_specialized_route")
         return {**inputs, "POSCAR": observed_bytes}
 
-    def progress(self, logs, arguments):
+    def progress(self, logs: Any, arguments: Any) -> Any:
         from chem_compute_vasp.daily_science import incar_values
         from chem_compute_vasp.oszicar_electronic import parse_oszicar_electronic_history
 
         texts = {item["name"]: item.get("text", "") for item in logs}
-        oszicar = next((item for item in logs if item.get("name") == "OSZICAR"), {})
+        oszicar: dict[str, Any] = next((item for item in logs if item.get("name") == "OSZICAR"), {})
         history = {"status": "unavailable", "reason": "oszicar_not_observed"}
         if oszicar.get("status") == "observed":
             text = texts.get("OSZICAR", "")
@@ -191,7 +191,7 @@ class VaspProjectEngine(NativeProjectEngine):
                 "source_files": [{key: item[key] for key in ("name", "tail_sha256", "mtime_ns", "truncated") if key in item} for item in logs],
                 "observed_incar": incar_values(texts.get("OUTCAR", ""))}
 
-    def parse(self, workdir: Path, arguments):
+    def parse(self, workdir: Path, arguments: Any) -> Any:
         package = parse_vasp_real_output_directory(VaspRealOutputDirectoryRequest(
             task_id=arguments["task_id"], run_label=workdir.name, output_directory=str(workdir)))
         payload = package.model_dump(mode="json")
