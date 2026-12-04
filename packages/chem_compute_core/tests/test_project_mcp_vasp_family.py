@@ -11,6 +11,7 @@ import pytest
 from _mcp_test_helpers import (
     ROOT,
     call_mcp_tool,
+    import_vasp_server,
     initialize_mcp,
     mcp_request,
     start_mcp_server,
@@ -275,9 +276,12 @@ def test_vasp_local_parsers_refuse_remote_posix_paths_before_windows_localizatio
         read_calls.append("called")
         raise AssertionError("remote POSIX parser input must not be read locally")
 
-    monkeypatch.setattr(vasp, "WINDOWS_PATHS", True, raising=False)
-    monkeypatch.setattr(vasp, "Path", forbidden_path)
-    monkeypatch.setattr(vasp, "read_bounded", forbidden_read)
+    parser_inputs = importlib.import_module("servers.vasp_parser_snapshots")
+    convergence = importlib.import_module("servers.vasp_convergence")
+    monkeypatch.setattr(parser_inputs, "WINDOWS_PATHS", True)
+    monkeypatch.setattr(parser_inputs, "Path", forbidden_path)
+    monkeypatch.setattr(convergence, "stream_outcar_summary", forbidden_read)
+    monkeypatch.setattr(convergence, "stream_vasprun_summary", forbidden_read)
     remote_path = "/home/gengzi/yzw/vasp/projects/run/OUTCAR"
 
     for parser in (
@@ -340,7 +344,8 @@ def test_vasp_remote_parsers_snapshot_before_local_parse(
             "execution": {"status": "completed"},
         }
 
-    monkeypatch.setattr(vasp, "snapshot_remote_single_vasp_workdir", fake_snapshot)
+    campaign_paths = importlib.import_module("servers.vasp_campaign_paths")
+    monkeypatch.setattr(campaign_paths, "snapshot_remote_single_vasp_workdir", fake_snapshot)
     arguments = {
         "backend": "remote",
         "target": "yzw-cluster",
@@ -386,8 +391,10 @@ def test_vasp_neb_remote_snapshot_parser_never_localizes_posix_workdir(
         path_calls.append(str(value))
         raise AssertionError("remote_workdir must not enter local Path")
 
-    monkeypatch.setattr(vasp, "WINDOWS_PATHS", True, raising=False)
-    monkeypatch.setattr(vasp, "Path", forbidden_path)
+    neb_observation = importlib.import_module("servers.vasp_neb_observation")
+    values = importlib.import_module("servers.vasp_values")
+    monkeypatch.setattr(values, "WINDOWS_PATHS", True)
+    monkeypatch.setattr(neb_observation, "Path", forbidden_path)
 
     payload = vasp.vasp_parse_neb(
         {
@@ -539,7 +546,8 @@ def test_vasp_neb_remote_handlers_reject_invalid_path_modes_before_path_or_snaps
         path_calls.append(str(value))
         raise AssertionError("invalid remote input must not enter local Path")
 
-    monkeypatch.setattr(vasp, "Path", forbidden_path)
+    neb_observation = importlib.import_module("servers.vasp_neb_observation")
+    monkeypatch.setattr(neb_observation, "Path", forbidden_path)
     monkeypatch.setattr(
         remote_cluster,
         "remote_vasp_monitor_snapshot",
@@ -711,7 +719,8 @@ def test_vasp_neb_remote_parser_rejects_snapshot_target_mismatch(monkeypatch: An
         def model_validate(_payload: object) -> object:
             return type("Snapshot", (), {"target": "other-cluster"})()
 
-    monkeypatch.setattr(vasp, "MonitorSnapshotReceipt", TargetMismatchSnapshot)
+    neb_observation = importlib.import_module("servers.vasp_neb_observation")
+    monkeypatch.setattr(neb_observation, "MonitorSnapshotReceipt", TargetMismatchSnapshot)
 
     with pytest.raises(ValueError, match="target does not match"):
         vasp.vasp_parse_neb(
@@ -1240,7 +1249,7 @@ def test_vasp_acceptance_check_auto_remote_for_posix_workdir(
         return {"status": "failed", "files": [], "execution": {"status": "fixture"}}
 
     monkeypatch.setattr(
-        vasp_module,
+        importlib.import_module("servers.vasp_campaign_paths"),
         "snapshot_remote_single_vasp_workdir",
         fake_snapshot_remote_single_vasp_workdir,
     )
@@ -2367,11 +2376,15 @@ def test_vasp_required_task_family_tools_run_on_fixture(tmp_path: Path) -> None:
                 "task_family": "dos",
                 "poscar_path": str(tmp_path / "POSCAR"),
                 "potcar_path": str(tmp_path / "POTCAR"),
+                "parameter_reasons": {
+                    name: f"工具链烟测固定 {name} 为 DOS 模板值, 核对编译与交接行为。"
+                    for name in import_vasp_server().INCAR_PROFILE_DEFAULTS["dos"]
+                },
                 "write": True,
             },
             6,
         )
-        assert compiled["status"] == "compiled"
+        assert compiled["status"] == "compiled", compiled
         assert (tmp_path / "compiled" / "INCAR").exists()
         assert (tmp_path / "compiled" / "POSCAR").exists()
         assert (tmp_path / "compiled" / "POTCAR").exists()

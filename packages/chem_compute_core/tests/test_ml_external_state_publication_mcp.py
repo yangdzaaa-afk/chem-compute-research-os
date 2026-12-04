@@ -317,7 +317,7 @@ def test_source_drift_at_write_boundaries_preserves_files_and_resumes(
 ):
     case = external_publication_case
     from servers import ml_state_publication as module
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     source = _source_path(case, "model")
     original_bytes = source.read_bytes()
@@ -383,7 +383,7 @@ def test_partial_external_publication_reuses_exact_files(
     external_publication_case, monkeypatch, position, after
 ):
     case = external_publication_case
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     original = vasp.publish_new_bytes
     count = 0
@@ -418,7 +418,7 @@ def test_new_source_process_recovers_external_publication_without_models_or_queu
     external_publication_case, monkeypatch, partial
 ):
     case = external_publication_case
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     with monkeypatch.context() as context:
         if partial:

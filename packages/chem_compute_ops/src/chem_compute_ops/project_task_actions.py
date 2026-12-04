@@ -226,9 +226,10 @@ class _ProjectTaskActions:
         ):
             return {}
         with project_authorization_scope(arguments.get("project_root"), read_only=True):
-            records = read_task_authority_page(
+            page: dict[str, Any] = read_task_authority_page(
                 arguments, limit=4, codex_thread_id=session_id
-            )["entries"] if _task_authority_available(arguments) else []
+            ) if _task_authority_available(arguments) else {"entries": [], "total": 0}
+            records = page["entries"]
             bound = [
                 entry["payload"]
                 for entry in records
@@ -266,7 +267,7 @@ class _ProjectTaskActions:
                     objective = ResearchPlanStore(arguments["project_root"]).read_objective(card["objective_ref"])
                     if objective:
                         cards[-1]["objective_context"] = objective_card(objective)
-                cards[-1]["unexpanded_task_count"] = max(0, len(bound) - 4)
+                cards[-1]["unexpanded_task_count"] = max(0, page["total"] - 4)
             from chem_compute_ops.research_plan_store import ResearchPlanStore, objective_card
 
             represented = {card.get("objective_ref") for card in cards}

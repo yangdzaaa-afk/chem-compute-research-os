@@ -135,7 +135,8 @@ def outputs_case(raw_outputs_case, monkeypatch):
         review_factory.CONFIG_PATH_ENV, str(history.settings.structure_review_runtime_config_path)
     )
     monkeypatch.setenv(review_factory.IDENTITY_PATH_ENV, str(history.identity_path))
-    monkeypatch.setattr(factory, "WindowsDpapiProtector", runtime_cases._Protector)
+    runtime_bootstrap = sys.modules[_READ_RUNTIME_LOADER.__module__]
+    monkeypatch.setattr(runtime_bootstrap, "WindowsDpapiProtector", runtime_cases._Protector)
     monkeypatch.setattr(factory, "load_signed_runtime_config", _CONFIG_LOADER)
     monkeypatch.setattr(factory, "_resolve_project_submission_authority", _AUTHORITY_RESOLVER)
     monkeypatch.setattr(factory, "_select_project_submission_runtime", _PROFILE_SELECTOR)
@@ -228,7 +229,8 @@ class Protector:
         if not value.startswith(self.prefix):
             raise ValueError('invalid protected test identity')
         return bytes(item ^ 0x4D for item in value.removeprefix(self.prefix))
-factory.WindowsDpapiProtector=Protector
+runtime_bootstrap=sys.modules[factory._load_structure_review_runtime_for_read.__module__]
+runtime_bootstrap.WindowsDpapiProtector=Protector
 def forbidden(*args,**kwargs):
     raise AssertionError('signed local recovery attempted transport or persistent write')
 factory.OpenSshRemoteCommandExecutor=forbidden

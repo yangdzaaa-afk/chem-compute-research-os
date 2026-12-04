@@ -1661,6 +1661,7 @@ def assert_no_reparse_path(approved_root: Path, path: Path) -> None:
         # inside the approved tree.
         is_ancestor_alias = (
             resolved_current != canonical_approved_root
+            and not current.parent.resolve(strict=False).is_relative_to(canonical_approved_root)
             and canonical_approved_root.is_relative_to(resolved_current)
             and canonical_path.is_relative_to(resolved_current)
             and not resolved_current.is_relative_to(canonical_approved_root)

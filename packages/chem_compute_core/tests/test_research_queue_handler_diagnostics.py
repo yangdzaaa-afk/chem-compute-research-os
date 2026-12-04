@@ -98,7 +98,12 @@ def test_public_queue_preserves_mcp_handler_exception_and_replays_no_side_effect
             name=tool_name,
             description="Queue diagnostic fixture; never contacts a scheduler",
             input_schema=server.object_schema(
-                properties={"project_root": {"type": "string"}}
+                properties={
+                    name: {"type": "string"}
+                    for name in (
+                        "project_root", "objective_ref", "branch_ref", "research_question_ref"
+                    )
+                }
             ),
             handler=handler,
         )

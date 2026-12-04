@@ -146,7 +146,7 @@ def test_shared_recovery_and_later_callers_do_not_opt_in(external_inspection_cas
     plan = case.state_admission["plan_request"]["expected_plan"]
     monkeypatch.setattr(
         ml_state_collection,
-        "render_daily_vasp_input_bundle",
+        "replay_daily_vasp_input_bundle",
         lambda *a: pytest.fail("default recovery admitted external scope"),
     )
     with pytest.raises(ValueError, match="explicit caller opt-in"):

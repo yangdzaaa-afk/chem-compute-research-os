@@ -462,6 +462,8 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             is not None
         }
         transport_workdirs = [workdir for workdir in workdirs if workdir not in blockers]
+        if blockers and not transport_workdirs and not job_ids:
+            return _blocked_snapshot(target=target, observed_at=observed_at, blockers=blockers)
         run_snapshot_process = getattr(  # noqa: B009 - preserve the monkeypatch seam
             cluster, "run_remote_snapshot_process"
         )

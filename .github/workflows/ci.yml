@@ -45,7 +45,8 @@ jobs:
       - name: Typecheck
         run: uv run mypy
   workbench:
-    runs-on: ubuntu-latest
+    # Match the OS supported by the browser runtime in package-lock.json.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/research_workbench

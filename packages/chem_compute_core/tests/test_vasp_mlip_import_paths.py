@@ -236,7 +236,10 @@ def test_import_keeps_existing_domain_identity_checks(arguments, drift):
     elif drift == "structure":
         from chem_compute_vasp.modeling import LocalStructureSnapshot
 
-        source = {k: v for k, v in arguments["source_structure"].items() if k != "content_sha256"}
+        source = {
+            k: v for k, v in arguments["source_structure"].items()
+            if k not in {"content_sha256", "atom_identity"}
+        }
         arguments["source_structure"] = LocalStructureSnapshot.from_payload(
             **{**source, "species": ["Ni"]}
         ).model_dump(mode="json")

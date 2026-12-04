@@ -145,7 +145,7 @@ def test_project_publication_keeps_same_binding_after_parent_progress(
 
 def _at_boundary(monkeypatch, stage, change):
     from servers import ml_state_publication as module
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     if stage == "before-inputs":
         original = module._observe
@@ -245,7 +245,7 @@ def test_project_sources_revalidated_at_all_write_boundaries(
 def test_partial_files_resume_after_parent_progress_without_rewriting(
     external_publication_case, monkeypatch, position, after
 ):
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     case = external_publication_case
     original = vasp.publish_new_bytes
@@ -318,7 +318,7 @@ def test_historical_commitments_and_sources_still_reject_drift(
 def test_new_source_process_resumes_after_parent_progress_without_replanning(
     external_publication_case, monkeypatch, partial
 ):
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     case = external_publication_case
     with monkeypatch.context() as context:

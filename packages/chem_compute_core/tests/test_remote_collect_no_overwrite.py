@@ -6,7 +6,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from test_remote_collect_failed_download import (
     _archive,
     _assert_no_publication,
@@ -21,7 +21,7 @@ def _download_archive(case, monkeypatch, members):
         case["downloaded_snapshot"] = _snapshot(Path(arguments["local_path"]))
         return {"status": "completed"}
 
-    monkeypatch.setattr(case["server"], "remote_transfer_get", download)
+    monkeypatch.setattr(load_mcp_module(case["handler"].__module__), "remote_transfer_get", download)
 
 
 def _snapshot(path):
@@ -30,7 +30,8 @@ def _snapshot(path):
 
 def _list_first_member(case, monkeypatch):
     case["arguments"]["artifact_names"].append("new-first.txt")
-    run_remote = case["server"].run_remote_process
+    module = load_mcp_module(case["handler"].__module__)
+    run_remote = module.run_remote_process
 
     def list_members(**kwargs):
         result = run_remote(**kwargs)
@@ -38,7 +39,7 @@ def _list_first_member(case, monkeypatch):
             return result | {"stdout": "new-first.txt\n" + result["stdout"]}
         return result
 
-    monkeypatch.setattr(case["server"], "run_remote_process", list_members)
+    monkeypatch.setattr(module, "run_remote_process", list_members)
 
 
 def test_successful_download_cannot_overwrite_existing_output_or_publish_a_partial_archive(
@@ -335,10 +336,10 @@ def test_existing_local_archive_is_rejected_by_the_real_download_guard(collector
         case["transfers"].append(arguments)
         return transfer_get(arguments)
 
-    monkeypatch.setattr(case["server"], "remote_transfer_get", guarded_download)
+    monkeypatch.setattr(load_mcp_module(case["handler"].__module__), "remote_transfer_get", guarded_download)
     monkeypatch.setattr("mcp_transfer.remote_read_path_blocker", lambda *a, **kw: None)
     monkeypatch.setattr(
-        case["server"],
+        load_mcp_module("mcp_transfer_ports"),
         "run_process",
         lambda **kw: pytest.fail("existing archive reached the transfer process"),
     )
@@ -403,7 +404,7 @@ def test_gaussian_listed_output_must_be_a_regular_file_not_an_archive_directory(
         _archive_entries(Path(arguments["local_path"]), entries)
         return {"status": "completed"}
 
-    monkeypatch.setattr(case["server"], "remote_transfer_get", download)
+    monkeypatch.setattr(load_mcp_module(case["handler"].__module__), "remote_transfer_get", download)
     result = case["handler"](case["arguments"])
     assert not case["output"].exists(), result
     assert not case["manifest"].exists(), result

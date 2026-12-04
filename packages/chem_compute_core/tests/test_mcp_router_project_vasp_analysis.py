@@ -477,6 +477,7 @@ def test_compute_router_project_vasp_read_only_collect_blocks_transfer_size_drif
             "backend": "remote",
             "execution_mode": "assist",
             "target": "fixture-cluster",
+            "remote_root": "/scratch/vasp",
             "remote_workdir": "/scratch/vasp/size-drift",
             "artifact_names": ["OUTCAR"],
             "local_dir": "04_分析/vasp-size-drift",

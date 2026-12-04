@@ -224,6 +224,7 @@ def neb_collection(neb_facade, monkeypatch):
         "task_family": "neb",
         "backend": "remote",
         "target": "cluster.fixture",
+        "remote_root": "/validation",
         "remote_workdir": "/validation/fixture-neb-collection",
         "artifact_names": names,
         "local_dir": "03_计算/fixture_neb_01",

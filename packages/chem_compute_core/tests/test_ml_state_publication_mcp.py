@@ -223,7 +223,7 @@ def test_known_conflict_never_publishes_or_overwrites(tmp_path, queued_publicati
 def test_every_partial_publication_resumes_without_rewriting(
     tmp_path, queued_publication, monkeypatch, position, after
 ):
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     original = vasp.publish_new_bytes
     count = 0
@@ -327,7 +327,7 @@ def test_new_source_process_recovers_published_state(
     tmp_path, queued_publication, monkeypatch, partial
 ):
     from _mcp_test_helpers import call_mcp_tool, initialize_mcp, start_mcp_server
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     if partial:
         original = vasp.publish_new_bytes
@@ -423,7 +423,7 @@ def test_another_state_cannot_reuse_the_same_directory(tmp_path, queued_publicat
 def test_final_input_drift_cannot_report_a_verified_binding(
     tmp_path, queued_publication, monkeypatch, name
 ):
-    from servers import vasp
+    from servers import vasp_input_compiler as vasp
 
     original = vasp.publish_new_bytes
 

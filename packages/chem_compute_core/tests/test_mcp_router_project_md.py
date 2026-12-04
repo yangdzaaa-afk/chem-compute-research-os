@@ -416,6 +416,7 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
     tmp_path: Path,
 ) -> None:
     mcp_server = load_chem_mcp_server()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path / "evidence"))
     project_root = tmp_path / "project"
     project_root.mkdir()
     remote_workdir = "/home/gengzi/yzw/md/assist-analysis"
@@ -478,7 +479,7 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
                     "present": [
                         {
                             "name": "potential.xvg",
-                            "remote_path": f"{remote_workdir}/potential.xvg",
+                            "remote_path": f"{kwargs['arguments']['analysis_dir']}/potential.xvg",
                             "remote_sha256": xvg_sha256,
                         }
                     ],
@@ -522,7 +523,7 @@ def test_compute_router_project_md_assist_analyze_bypasses_lease_and_ticket(
         }
     )
 
-    assert result["status"] == "ok"
+    assert result["status"] == "ok", result
     assert result["execution_mode"] == "assist"
     assert result["analysis_feedback"]["can_promote_to_success"] is False
     assert result["gromacs_analysis"]["collection_status"] == "completed"
@@ -535,6 +536,7 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
     tmp_path: Path,
 ) -> None:
     mcp_server = load_chem_mcp_server()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path / "evidence"))
     project_root = tmp_path / "project"
     project_root.mkdir()
     evidence_root = tmp_path / "evidence"
@@ -586,7 +588,7 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
                     "present": [
                         {
                             "name": "potential.xvg",
-                            "remote_path": "/home/gengzi/yzw/md/controlled/potential.xvg",
+                            "remote_path": f"{kwargs['arguments']['analysis_dir']}/potential.xvg",
                             "remote_sha256": xvg_sha256,
                         }
                     ],
@@ -634,7 +636,7 @@ def test_compute_router_project_md_controlled_analyze_keeps_lease_and_ticket(
             }
         )
 
-    assert result["status"] == "ok"
+    assert result["status"] == "ok", result
     assert lease_calls == ["md", "md"]
     assert ticket_calls == []
     assert result["project_authorization"]["lease_path"] == lease_path
@@ -801,6 +803,7 @@ def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
     valid_curve: bool,
 ) -> None:
     mcp_server = load_chem_mcp_server()
+    monkeypatch.setenv("CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path / "evidence"))
     project_root = tmp_path / "project"
     project_root.mkdir()
     xvg_bytes = b'@ title "Energy"\n@ xaxis label "Time (ps)"\n@ yaxis label "Energy (kJ/mol)"\n@ s0 legend "Potential"\n0 -1.0\n0.5 -0.9\n'
@@ -867,7 +870,7 @@ def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
                     "present": [
                         {
                             "name": "potential.xvg",
-                            "remote_path": "/home/gengzi/yzw/md/task-1/potential.xvg",
+                            "remote_path": f"{kwargs['arguments']['analysis_dir']}/potential.xvg",
                             "remote_sha256": xvg_sha256,
                         }
                     ],
@@ -910,7 +913,7 @@ def test_compute_router_project_md_analyze_transfers_xvg_and_returns_feedback(
         }
     )
 
-    assert result["status"] == "ok"
+    assert result["status"] == "ok", result
     assert result["action"] == "analyze"
     assert result["execution_performed"] is True
     assert result["analysis_result"]["observations"] == ["energy_xvg_generated"]

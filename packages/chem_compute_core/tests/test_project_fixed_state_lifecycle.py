@@ -438,13 +438,16 @@ def test_reissued_current_ticket_cannot_bypass_parent_collection_limits(accepted
     # Reissue from the actual current parent: do not mistake a stale parent hash
     # or stale issuer ID denial for validation of the specific parent limit.
     issued = c["base"]["authorization"].issue_project_operation_ticket(
-        c["args"],
+        {
+            **c["args"],
+            **({"expected_artifacts": ["OUTCAR"]} if fault == "artifacts" else {}),
+        },
         action="run.collect",
         engine="vasp",
         operation="collect",
         target="synthetic.invalid",
         remote_paths=[c["handle"].remote_execution_binding.remote_workdir],
-        expected_artifacts=list(_COLLECT_FILES),
+        expected_artifacts=["OUTCAR"] if fault == "artifacts" else list(_COLLECT_FILES),
         command_candidates=c["commands"]["run.collect"],
     )
     assert issued["status"] == "authorized", issued

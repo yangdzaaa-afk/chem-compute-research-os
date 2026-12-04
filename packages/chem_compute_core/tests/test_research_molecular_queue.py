@@ -89,8 +89,28 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
             elif tool.endswith("_analyze"):
                 payload.update(output_identity=artifacts, output_parsed=True)
                 if engine == "md":
+                    from chem_compute_md.sampling_diagnostics import sampling_diagnostics
+
                     assert arguments["local_dir"] == request["analysis_dir"]
                     payload["analysis_input_identity"] = {"source": artifacts["md.edr"]}
+                    analysis_directory = Path(request["analysis_dir"])
+                    analysis_directory.mkdir()
+                    curve = b'@ xaxis label "Time (ps)"\n@ yaxis label "Potential (kJ/mol)"\n0 -1\n1 -2\n'
+                    (analysis_directory / request["analysis_output_name"]).write_bytes(curve)
+                    curve_sha256 = hashlib.sha256(curve).hexdigest()
+                    payload.update(
+                        output_origin="collected",
+                        output_identity={request["analysis_output_name"]: {"sha256": curve_sha256}},
+                        analysis_result={
+                            "plot_data": {"row_count": 2},
+                            "sampling_diagnostics": sampling_diagnostics(
+                                [[0.0, -1.0], [1.0, -2.0]], sample_count=2,
+                                source_sha256=curve_sha256,
+                                metadata={"xaxis": "Time (ps)", "yaxis": "Potential (kJ/mol)"},
+                                legends={0: "Potential"},
+                            ),
+                        },
+                    )
                 else:
                     assert arguments["backend"] == "local"
             elif tool.endswith("_qualify"):
@@ -150,7 +170,16 @@ def test_molecular_queue_restart_lineage_waiting_and_terminal_states(tmp_path, m
     elif terminal == "completed":
         assert [r.stage_id for r in receipts] == ["prepare", "submit", "monitor", "collect", "parse", "qualify"], result.get("blockers")
         assert receipts[-2].output_parsed is True
-        assert receipts[-1].state == ("completed" if qualification_pass else "blocked")
+        assert receipts[-1].state == (
+            "completed" if qualification_pass and engine == "gaussian" else "blocked"
+        )
+        if engine == "md":
+            assert receipts[-1].blockers == ("md_sampling_qualification_not_evaluated",)
+            assert not any(tool.endswith("_qualify") for tool, _ in calls)
+            assert receipts[-1].result_summary["status"] == "not_evaluated"
+            assert receipts[-1].result_summary["scientific_qualification_passed"] is False
+            assert receipts[-1].result_summary["claim_release_allowed"] is False
+            assert receipts[-1].result_summary["publication_ready"] is False
         assert receipts[-1].output_refs[0].ref_id == "molecular-qualification-observation:" + engine
         assert receipts[-1].scientific_qualification_passed is False
     else:

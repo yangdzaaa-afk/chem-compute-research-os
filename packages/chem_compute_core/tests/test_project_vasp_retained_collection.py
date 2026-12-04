@@ -32,6 +32,7 @@ def retained_case(request, monkeypatch, tmp_path):
         "backend": "remote",
         "execution_mode": request.param,
         "target": "cluster.fixture",
+        "remote_root": "/validation",
         "remote_workdir": "/validation/retained-vasp",
         "artifact_names": ["OUTCAR"],
         "local_dir": "03_计算/Cu111_static_01",

@@ -4,7 +4,7 @@ import hashlib
 import json
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_mcp_module
 from chem_compute_md.msd_profile import GromacsMsdParameters
 from chem_compute_ops.workbench_projection import record_project_operation_result
 from test_output_identity import manifest
@@ -27,7 +27,7 @@ def fitted_result(tmp_path, end=0.05):
         msd_fit_start_ps=0.01,
         msd_fit_end_ps=end,
     ).observation()
-    return load_chem_mcp_server()._project_facade_gromacs_plot_result(
+    return load_mcp_module("mcp_project_analysis")._project_facade_gromacs_plot_result(
         {
             "analysis_kind": "msd",
             "selection": "System",

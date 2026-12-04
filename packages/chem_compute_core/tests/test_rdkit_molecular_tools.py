@@ -56,7 +56,7 @@ def test_bridge_process_failure_is_explicit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     server = import_structure_server()
-    monkeypatch.setattr(server, "MAIN_PYTHON", str(tmp_path / "missing-python"))
+    monkeypatch.setattr(importlib.import_module("servers.structure_molecules"), "MAIN_PYTHON", str(tmp_path / "missing-python"))
     result = server.structure_from_smiles({"smiles": "O", "output_path": str(tmp_path / "w.xyz")})
     assert result["status"] == "BLOCK", json.dumps(result)
     assert result["execution"]["failure_class"] == "launch_error"

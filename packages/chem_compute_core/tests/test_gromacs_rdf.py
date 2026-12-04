@@ -145,6 +145,9 @@ def test_nested_rdf_facade_collects_bound_curve_and_explains_model(
     from chem_compute_md.rdf_profile import GromacsRdfParameters
 
     server = load_chem_mcp_server()
+    monkeypatch.setenv(
+        "CHEM_COMPUTE_EVIDENCE_ROOT", str(tmp_path.parent / (tmp_path.name + "-evidence"))
+    )
     xvg = b'@ title "Radial distribution"\n@ xaxis label "r (nm)"\n@ yaxis label "g(r)"\n@ s0 legend "O-O"\n0 0\n0.01 1.25\n'
     digest = hashlib.sha256(xvg).hexdigest()
     params = rdf_request()
@@ -186,7 +189,7 @@ def test_nested_rdf_facade_collects_bound_curve_and_explains_model(
                     "present": [
                         {
                             "name": "oxygen-rdf.xvg",
-                            "remote_path": "/home/gengzi/yzw/md/task-1/oxygen-rdf.xvg",
+                            "remote_path": f"{kwargs['arguments']['analysis_dir']}/oxygen-rdf.xvg",
                             "remote_sha256": digest,
                         }
                     ],
@@ -231,6 +234,7 @@ def test_nested_rdf_facade_collects_bound_curve_and_explains_model(
         assert not view["figures"]
         assert result["gromacs_analysis"]["collection_status"] != "completed"
     else:
+        assert view["figures"], result
         fig = view["figures"][0]
         assert fig["figure_type"] == "rdf"
         assert fig["x_axis_label"] == "r (nm)" and fig["y_axis_label"] == "g(r)"

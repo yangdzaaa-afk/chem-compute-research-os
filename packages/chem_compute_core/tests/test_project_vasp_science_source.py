@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 import test_daily_project_flow as project_cases
+from _mcp_router_helpers import load_mcp_module
 from test_daily_usability import STATIC_PARAMETER_REASONS, scientific_source
 
 project = project_cases.project
@@ -124,9 +125,9 @@ def science_source_case(request, project, monkeypatch):
         digest = hashlib.sha256(payloads[name]).hexdigest()
         return {"status": "completed", "stdout": f"{digest}  {values['path']}\n"}
 
-    monkeypatch.setattr(server, "resolve_remote_transfer_source", resolve)
-    monkeypatch.setattr(server, "remote_transfer_get", transfer)
-    monkeypatch.setattr(server, "remote_checksum", checksum)
+    monkeypatch.setattr(load_mcp_module("mcp_project_results"), "resolve_remote_transfer_source", resolve)
+    monkeypatch.setattr(load_mcp_module("mcp_project_results"), "remote_transfer_get", transfer)
+    monkeypatch.setattr(load_mcp_module("mcp_project_results"), "remote_checksum", checksum)
     return SimpleNamespace(
         server=server,
         arguments=arguments,
@@ -176,7 +177,7 @@ def _collect(case, monkeypatch):
         pytest.fail("scientific assessment or continuation attempted remote access")
 
     for name in ("resolve_remote_transfer_source", "remote_transfer_get", "remote_checksum"):
-        monkeypatch.setattr(case.server, name, forbidden)
+        monkeypatch.setattr(load_mcp_module("mcp_project_results"), name, forbidden)
 
 
 def test_public_assessment_revalidates_declared_model_in_prepared_task(project):

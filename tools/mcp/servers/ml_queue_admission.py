@@ -324,8 +324,10 @@ def ml_train_enqueue_candidate(arguments: JsonDict) -> JsonDict:
         if evaluation.gate.status != GateStatus.PASS:
             raise ValueError("local enqueue authorization denied")
         code_sha256 = _implementation_sha256()
+        # Require the configured base before creating project evidence children.
+        configured_authorization_context({"project_root": str(project)}, create_directories=False)
         # Existing context may create project evidence subdirectories. Mark the
-        # attempt before calling it; absent env still fails before any write.
+        # attempt before calling its mutating form.
         persistence_attempted = True
         context = configured_authorization_context({"project_root": str(project)})
         evidence = Path(context["evidence_root"])

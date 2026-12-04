@@ -6,6 +6,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 VASP_PACKAGE_ROOT = PROJECT_ROOT / "packages" / "chem_compute_vasp" / "src" / "chem_compute_vasp"
 VASP_MCP_SERVER = PROJECT_ROOT / "tools" / "mcp" / "servers" / "vasp.py"
+VASP_MCP_SERVICES = PROJECT_ROOT / "tools" / "mcp" / "servers" / "vasp_services.py"
 
 
 def _call_name(node: ast.expr) -> str:
@@ -42,7 +43,14 @@ def test_vasp_runner_submission_is_owned_only_by_submission_service() -> None:
 
 
 def test_vasp_mcp_submit_entrypoint_is_a_thin_service_adapter() -> None:
-    tree = _parse(VASP_MCP_SERVER)
+    host = _parse(VASP_MCP_SERVER)
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "servers.vasp_services"
+        and any(alias.name == "submit_canonical_vasp_task" for alias in node.names)
+        for node in host.body
+    )
+    tree = _parse(VASP_MCP_SERVICES)
     functions = {
         node.name: node
         for node in tree.body

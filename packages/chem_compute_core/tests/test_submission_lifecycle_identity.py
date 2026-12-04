@@ -6,6 +6,7 @@ import copy
 import json
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 from _submission_lifecycle_cases import (
     _assert_rejected_without_history_write as _assert_rejected_without_history_write,
 )
@@ -43,7 +44,7 @@ def test_native_submission_identity_reaches_sqlite_and_survives_authority_rebuil
     assert handle is not None
     assert handle.canonical_execution_context is None
     assert submitted.scheduler_job_id == handle.external_id == "123"
-    case.server._record_execution_lifecycle(_lifecycle_state(case), payload=payload)
+    load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(_lifecycle_state(case), payload=payload)
     persisted = case.authority.read_execution_attempt(case.attempt.attempt_ref.ref_id)
     assert persisted.stage is ExecutionLifecycleStage.SUBMITTED
     assert persisted.run_ref == DomainRef(ref_id=handle.run_id, ref_type="run")
@@ -59,7 +60,7 @@ def test_native_submission_identity_reaches_sqlite_and_survives_authority_rebuil
     history = rebuilt.read_execution_attempt_history(case.attempt.attempt_ref.ref_id)
     replay = _handler_submit(case)
     assert replay["status"] == "submitted", replay
-    case.server._record_execution_lifecycle(_lifecycle_state(case), payload=replay)
+    load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(_lifecycle_state(case), payload=replay)
     assert len(case.executor.calls) == 1
     assert (
         rebuilt.read_execution_attempt(case.attempt.attempt_ref.ref_id).run_ref == persisted.run_ref
@@ -149,7 +150,7 @@ def test_equivalent_alias_types_and_nulls_preserve_the_first_persisted_refs(subm
     job = {"ref_id": handle["external_id"], "ref_type": "job"}
     payload.update(run_ref=run, scheduler_job_ref=job, run_id=None, job_id=None)
     binding = case.binding | {"run_ref": run, "scheduler_job_ref": job}
-    case.server._record_execution_lifecycle(
+    load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(
         _lifecycle_state(case, binding=binding), payload=payload
     )
     persisted = case.authority.read_execution_attempt(case.attempt.attempt_ref.ref_id)
@@ -161,7 +162,7 @@ def test_equivalent_alias_types_and_nulls_preserve_the_first_persisted_refs(subm
         run_ref={"ref_id": handle["run_id"], "ref_type": "run"},
         scheduler_job_ref={"ref_id": handle["external_id"], "ref_type": "scheduler_job"},
     )
-    case.server._record_execution_lifecycle(_lifecycle_state(case), payload=replay)
+    load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(_lifecycle_state(case), payload=replay)
     current = case.authority.read_execution_attempt(case.attempt.attempt_ref.ref_id)
     assert current.run_ref == persisted.run_ref
     assert current.scheduler_job_ref == persisted.scheduler_job_ref
@@ -172,7 +173,7 @@ def test_equivalent_alias_types_and_nulls_preserve_the_first_persisted_refs(subm
 def test_original_persisted_run_and_job_cannot_drift_after_reconstruction(submission_case):
     case = submission_case
     original = _handler_submit(case)
-    case.server._record_execution_lifecycle(_lifecycle_state(case), payload=original)
+    load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(_lifecycle_state(case), payload=original)
     case.authority = PersistentTaskAuthority(
         store=SqliteDurableStateStore(database_path=case.database)
     )
@@ -222,7 +223,7 @@ def test_failed_result_without_a_handle_records_failure_without_inventing_a_run(
         {"scheduler_job_id": "999"},
     ):
         _assert_rejected_without_history_write(case, payload, binding=case.binding | additions)
-    case.server._record_execution_lifecycle(_lifecycle_state(case), payload=payload)
+    load_mcp_module("mcp_lifecycle_binding")._record_execution_lifecycle(_lifecycle_state(case), payload=payload)
     current = case.authority.read_execution_attempt(case.attempt.attempt_ref.ref_id)
     assert current.stage is ExecutionLifecycleStage.FAILED
     assert current.run_ref is None

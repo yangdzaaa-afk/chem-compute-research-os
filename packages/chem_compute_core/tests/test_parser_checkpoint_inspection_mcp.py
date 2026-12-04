@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from _mcp_router_helpers import load_chem_mcp_server
+from _mcp_router_helpers import load_chem_mcp_server, load_mcp_module
 from chem_compute_core.durable_state import durable_state_payload_sha256 as digest
 from jsonschema import Draft202012Validator
 from test_ml_vasp_parser_checkpoint import _result as ml_result
@@ -169,13 +169,21 @@ def test_checkpoint_inspection_all_modes_needs_no_research_or_lifecycle(
     def forbidden(*args, **kwargs):
         raise AssertionError("checkpoint inspect attempted authority or lifecycle access")
 
-    for name in (
-        "readback_decision_authority",
-        "_execution_lifecycle_authority",
-        "_ensure_controlled_authority",
-        "_prepare_execution_lifecycle",
+    for module_name, names in (
+        ("mcp_router_call", ("readback_decision_authority", "_ensure_controlled_authority")),
+        (
+            "mcp_invocation",
+            (
+                "readback_decision_authority",
+                "_execution_lifecycle_authority",
+                "_ensure_controlled_authority",
+                "_prepare_execution_lifecycle",
+            ),
+        ),
     ):
-        monkeypatch.setattr(server, name, forbidden)
+        module = load_mcp_module(module_name)
+        for name in names:
+            monkeypatch.setattr(module, name, forbidden)
     result = call(server, server_name, tool_name, {"checkpoint": checkpoint}, mode)
     assert result["execution_mode"] == mode
     assert_inspected(result, checkpoint, schema_version)
