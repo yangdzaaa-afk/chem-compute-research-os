@@ -73,7 +73,6 @@ REGISTERED_RECIPE_IDS = (
     "vasp.structure-screening.v1",
     "vasp.adsorbate-structure-screening.v1",
     "vasp.candidate-lifecycle.v1",
-    "vasp.adsorption-screening-lifecycle.v1",
     "vasp.neb-lifecycle.v1",
     "gaussian.lifecycle.v1",
     "md.gromacs-lifecycle.v1",
@@ -81,6 +80,7 @@ REGISTERED_RECIPE_IDS = (
     "vasp.phonon-lifecycle.v1",
     "vasp.elastic-lifecycle.v1",
     "vasp.defect-lifecycle.v1",
+    "vasp.adsorption-screening-lifecycle.v1",
 )
 
 
@@ -202,9 +202,12 @@ DAILY_COMPUTE_TOOL_NAMES = frozenset(
         "chem_compute_project_reconcile",
         "chem_compute_project_cancel",
         "chem_compute_project_adjust_queue",
+        "chem_compute_project_workflow",
+        "chem_compute_project_batch",
         "chem_compute_project_tasks",
         "chem_compute_project_rebuild_projection",
         "chem_compute_real_run_record",
+        "chem_compute_real_run_qualify",
         "chem_compute_research_orchestrate",
         "chem_compute_research_list_plans",
         "chem_compute_research_replan",

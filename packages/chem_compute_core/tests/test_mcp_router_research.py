@@ -73,7 +73,11 @@ def test_research_recipe_schema_matches_registered_recipe_registry() -> None:
 def test_daily_profile_exposes_continuation_for_registered_recipes(monkeypatch) -> None:
     monkeypatch.setenv("CHEM_COMPUTE_TOOL_PROFILE", "daily")
     tools = load_chem_mcp_server().build_tools("compute")
-    assert {"chem_compute_research_orchestrate", "chem_compute_research_continue"} <= set(tools)
+    assert {
+        "chem_compute_research_orchestrate", "chem_compute_research_continue",
+        "chem_compute_project_workflow", "chem_compute_project_batch",
+        "chem_compute_real_run_qualify",
+    } <= set(tools)
 
 
 def test_research_orchestration_executes_generated_steps_when_steps_are_omitted(
