@@ -1,5 +1,7 @@
 # Chem Compute 科研总目标保留、规划与持续执行修复方案
 
+> **执行版入口**：本文件保留问题调查和语义案例。实际实现请先阅读并执行 [`SCIENTIFIC_GOAL_CONTINUITY_EXECUTION_PLAN.md`](SCIENTIFIC_GOAL_CONTINUITY_EXECUTION_PLAN.md)，其中已明确 `ResearchPlanStore` 的 canonical source、任务引用关系、跨会话恢复入口和分阶段验收。
+
 本方案解决用户实际遇到的问题：用户已经说明科研目的，执行若干计算或恢复会话后，agent 却需要用户再次提醒要研究什么，或者把完整机理问题缩成一个局部计算。
 
 本方案是现有日常流程的缺陷修复，与 `docs/MAINTAINABILITY_PHASE2_PLAN.md` 的代码结构整理分别验收。使用已有项目任务存储、事件、概览、应用服务和执行入口；不扩展 campaign，不增加授权体系、数据库、知识库或常驻调度服务。
