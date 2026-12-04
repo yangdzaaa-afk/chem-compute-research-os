@@ -805,6 +805,8 @@ def test_compute_router_project_prepare_allows_external_poscar_source_but_not_po
     outside_root.mkdir()
     outside_poscar = outside_root / "POSCAR"
     outside_poscar.write_text("outside", encoding="utf-8")
+    local_potcar = project_root / "POTCAR.fixture"
+    local_potcar.write_bytes(b"synthetic potential path fixture\n")
     delegated: list[tuple[str, str, dict[str, object]]] = []
 
     def delegate_tool(*, server: str, tool: str, arguments: dict[str, object]):
@@ -833,6 +835,7 @@ def test_compute_router_project_prepare_allows_external_poscar_source_but_not_po
             "execute": False,
             "input_bundle_arguments": {
                 "poscar_path": str(outside_poscar),
+                "potcar_path": str(local_potcar),
             },
         }
     )

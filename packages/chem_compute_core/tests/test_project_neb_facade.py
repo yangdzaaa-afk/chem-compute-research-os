@@ -24,6 +24,8 @@ def neb_facade(monkeypatch, tmp_path):
     server = load_chem_mcp_server()
     project = tmp_path / "project"
     project.mkdir()
+    potcar = project / "POTCAR.fixture"
+    potcar.write_text("TITEL = PAW_PBE H 01Jan2000\nVRHFIN =H: s1\nEnd of Dataset\n")
     evidence = tmp_path / "evidence"
     evidence.mkdir()
     monkeypatch.setenv("CHEM_COMPUTE_PROJECT_ROOT", str(project))
@@ -61,7 +63,9 @@ def neb_facade(monkeypatch, tmp_path):
         "local_bundle_dir": str(bundle),
         "neb_path": path.model_dump(mode="json"),
         "execute": False,
-        "input_bundle_arguments": {"defer_potcar": True},
+        "input_bundle_arguments": {
+            "potcar_path": str(potcar), "defer_potcar": True, "prefer_vaspkit": False,
+        },
     }
     monkeypatch.setattr(
         load_mcp_module('mcp_project_preparation'),
@@ -86,6 +90,7 @@ def test_neb_prepare_preview_runs_real_compiler_and_review_without_input_writes(
     def capture_compiler(**kwargs):
         result = delegate(**kwargs)
         if kwargs["tool"] == "vasp_input_bundle_compile":
+            assert not result["result"].get("blockers"), result["result"].get("blockers")
             generated_incar.append(result["result"]["files"]["INCAR"]["content"])
         return result
 

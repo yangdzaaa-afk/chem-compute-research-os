@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from chem_compute_cli.main import app
+from click import unstyle
 from typer.testing import CliRunner
 
 
@@ -870,4 +871,4 @@ def test_campaign_dry_run_cli_requires_exactly_one_spec_source(tmp_path: Path) -
     )
 
     assert result.exit_code == 2
-    assert "provide exactly one of --spec or --spec-file" in result.output
+    assert "provide exactly one of --spec or --spec-file" in unstyle(result.output)

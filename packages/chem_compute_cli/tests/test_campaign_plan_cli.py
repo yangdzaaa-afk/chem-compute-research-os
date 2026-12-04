@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from chem_compute_cli.main import app
+from click import unstyle
 from typer.testing import CliRunner
 
 
@@ -115,7 +116,7 @@ def test_campaign_plan_cli_rejects_non_object_spec_file(tmp_path: Path) -> None:
     result = runner.invoke(app, ["campaign", "plan", "--spec-file", str(spec_file)])
 
     assert result.exit_code == 2
-    assert "--spec-file must contain a JSON object" in result.output
+    assert "--spec-file must contain a JSON object" in unstyle(result.output)
 
 
 def test_campaign_plan_example_spec_is_runnable() -> None:
@@ -232,4 +233,4 @@ def test_validate_campaign_spec_cli_requires_exactly_one_spec_source(tmp_path: P
     )
 
     assert result.exit_code == 2
-    assert "provide exactly one of --spec or --spec-file" in result.output
+    assert "provide exactly one of --spec or --spec-file" in unstyle(result.output)

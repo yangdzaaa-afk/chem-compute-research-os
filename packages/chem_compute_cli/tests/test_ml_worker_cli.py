@@ -18,6 +18,7 @@ from chem_compute_cli.main import app
 from chem_compute_core.authorization import AuthorizationTicketModel, SideEffectLevel
 from chem_compute_core.contracts import ArtifactBundle
 from chem_compute_core.engine_worker import WorkerExecutionRequest, worker_command_descriptor
+from click import unstyle
 from typer.testing import CliRunner
 
 HELPERS = runpy.run_path(
@@ -128,8 +129,8 @@ def _run_dir(case):
 def test_unified_cli_exposes_explicit_worker_command():
     result = CliRunner().invoke(app, ["worker", "execute", "--help"])
     assert result.exit_code == 0, result.output
-    assert "--request-file" in result.output
-    assert "--authorization-file" in result.output
+    assert "--request-file" in unstyle(result.output)
+    assert "--authorization-file" in unstyle(result.output)
 
 
 def test_inspect_emits_exact_scope_without_source_reads_or_execution(worker_case, monkeypatch):

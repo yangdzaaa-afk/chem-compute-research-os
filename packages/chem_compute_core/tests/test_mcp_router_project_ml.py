@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,10 +111,26 @@ def test_compute_router_project_ml_prepare_preserves_parameters_resources_and_ta
 
 def test_compute_router_project_ml_prepare_schema_accepts_model_and_weight_context(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
+    weight = project_root / "weights" / "mace.pt"
+    weight.parent.mkdir()
+    weight.write_bytes(b"synthetic model metadata fixture; never loaded")
+    handoff = tmp_path / "local-model-handoff.json"
+    handoff.write_text(json.dumps({
+        "environments": [{"id": "fixture", "python": sys.executable}],
+        "models": [{"id": "mace.fixture", "family": "mace", "subfamily": "generic",
+                    "environment": "fixture", "weight_path": str(weight),
+                    "weight_sha256": hashlib.sha256(weight.read_bytes()).hexdigest(),
+                    "installation_receipt": "synthetic-profile"}],
+        "native_tools": [],
+    }))
+    config = tmp_path / "local-models.json"
+    config.write_text(json.dumps({"handoff_path": str(handoff)}))
+    monkeypatch.setenv("CHEM_LOCAL_MODELS_CONFIG", str(config))
 
     result = mcp_server.chem_compute_project_prepare(
         {

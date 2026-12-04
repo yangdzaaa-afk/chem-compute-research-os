@@ -84,7 +84,13 @@ def test_compute_router_project_md_assist_submit_bypasses_lease_and_ticket(
 
 def test_compute_router_project_facade_reports_md_and_ml_capabilities_without_fake_success(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
+    from chem_compute_ml import mlip_runtime
+
+    runtime = tmp_path / "mlip-runtime"
+    runtime.mkdir()
+    monkeypatch.setattr(mlip_runtime, "REMOTE_RUNTIME_ROOT", str(runtime))
     mcp_server = load_chem_mcp_server()
     project_root = tmp_path / "project"
     project_root.mkdir()
@@ -134,10 +140,11 @@ def test_compute_router_project_facade_reports_md_and_ml_capabilities_without_fa
             "project_root": str(project_root),
             "task_id": "ml-01",
             "engine": "ml",
+            "backend": "remote",
             "target": "yzw-cluster",
         }
     )
-    assert ml_prepare["status"] in {"ok", "blocked"}
+    assert ml_prepare["status"] == "ok"
     assert ml_prepare["can_promote_to_success"] is False
 
     ml_submit = mcp_server.chem_compute_project_submit(

@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -24,12 +24,19 @@ jobs:
       UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/../ci-venv
       CHEM_COMPUTE_TEST_DURABLE_STATE_DSN: postgresql://postgres@127.0.0.1:5432/chem_compute
       CHEM_COMPUTE_TEST_DB_USER: postgres
+      QT_QPA_PLATFORM: offscreen
+      PYVISTA_OFF_SCREEN: 'true'
+      LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
       - uses: actions/checkout@v7
       - name: Install uv
         uses: astral-sh/setup-uv@v7
       - name: Set up Python
         run: uv python install 3.12
+      - name: Install headless rendering libraries
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libopengl0 libgl1 libegl1 libegl-mesa0 libgl1-mesa-dri libxrender1
       - name: Check lockfile
         run: uv lock --check
       - name: Sync
@@ -39,7 +46,7 @@ jobs:
       - name: Verify repository contracts
         run: uv run python tools/verify_repo_contracts.py
       - name: Test
-        run: uv run pytest -n 2 --dist loadfile
+        run: uv run pytest -n 4 --dist loadfile
       - name: Lint
         run: uv run ruff check .
       - name: Typecheck

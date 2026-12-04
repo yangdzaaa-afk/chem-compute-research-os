@@ -98,7 +98,10 @@ def test_project_client_uses_temporary_home_default_manager(monkeypatch, tmp_pat
 
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
-    root = home / "Library/Application Support/ChemCompute/manager"
+    monkeypatch.setenv("USERPROFILE", str(home))
+    for key in ("CHEM_COMPUTE_MANAGER_ROOT", "XDG_DATA_HOME", "LOCALAPPDATA", "APPDATA"):
+        monkeypatch.delenv(key, raising=False)
+    root = resolve_manager_root(home=home, environ={})
     root.mkdir(parents=True)
     python = tmp_path / "python"
     python.write_text("test", encoding="utf-8")
