@@ -164,7 +164,8 @@ def build_vasp_submit_structure_preflight_gate(
         structure_preflight_audit_status,
     )
 
-    required = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES
+    project_adsorption = arguments.get("adsorption_scientific_policy") is not None or arguments.get("adsorption_scientific_review") is not None
+    required = family in STRUCTURE_PACKAGE_REQUIRED_FAMILIES or project_adsorption
     if family_workdir is None:
         return {
             "status": "BLOCK" if required else "PASS",
@@ -184,7 +185,7 @@ def build_vasp_submit_structure_preflight_gate(
             "can_promote_to_success": False,
             "publication_ready": False,
         }
-    if family == "adsorption":
+    if family == "adsorption" or project_adsorption:
         contract_problems = adsorption_submit_contract_problems(arguments)
         if contract_problems:
             return {
@@ -208,9 +209,10 @@ def build_vasp_submit_structure_preflight_gate(
         family_workdir,
         {
             **arguments,
-            "task_family": family,
-            "stage": family,
+            "task_family": "adsorption" if project_adsorption else family,
+            "stage": "adsorption" if project_adsorption else family,
             "structure_preflight": True,
+            "_structure_input_only": True,
         },
     )
     if preflight is None:
@@ -242,6 +244,7 @@ def build_vasp_submit_structure_preflight_gate(
         "problems": preflight.get("problems", []),
         "warnings": preflight.get("warnings", []),
         "preflight": preflight,
+        **({"adsorption_scientific_review": preflight["adsorption_scientific_review"]} if preflight.get("adsorption_scientific_review") else {}),
         **({"adsorption_centering": preflight["adsorption_centering"]} if preflight.get("adsorption_centering") else {}),
         "evidence_ceiling": "developer_tool_structure_preflight_only",
         "qualification_boundary": (
@@ -256,6 +259,7 @@ def build_vasp_submit_structure_preflight_gate(
 
 def adsorption_submit_contract_problems(arguments: JsonDict) -> list[str]:
     problems: list[str] = []
+    scientific_policy = arguments.get("adsorption_scientific_policy") or {}
     policy = arguments.get("selective_dynamics_policy")
     if isinstance(policy, dict):
         groups = policy.get("groups")
@@ -268,7 +272,7 @@ def adsorption_submit_contract_problems(arguments: JsonDict) -> list[str]:
             problems.append("selective_dynamics_policy_adsorbate_group_required")
     else:
         for field in ["adsorbate_indices", "slab_indices", "fixed_layer_indices"]:
-            value = arguments.get(field)
+            value = arguments.get(field) or scientific_policy.get(field)
             if not isinstance(value, list) or not value:
                 problems.append(f"{field}_required")
     if policy is None and arguments.get("require_selective_dynamics") is not True:

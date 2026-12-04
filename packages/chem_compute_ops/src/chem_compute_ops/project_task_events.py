@@ -174,6 +174,10 @@ def _preparation_values(record, previous, arguments, result, *, action, prepared
         record["preparation_plan"] = deepcopy(plan)
         if "authorized_nodes" in plan:
             context["authorized_nodes"] = list(plan["authorized_nodes"])
+        for field in ("adsorption_scientific_policy", "adsorption_scientific_review",
+                      "xy_centering_policy", "xy_centering_reference", "xy_centering_anchor_indices"):
+            if plan.get(field) is not None:
+                context[field] = deepcopy(plan[field])
     elif (action != "prepare" or record["blockers"]) and previous.get("preparation_plan"):
         record["preparation_plan"] = previous["preparation_plan"]
     if prepared_inputs and result.get("model_identity"):

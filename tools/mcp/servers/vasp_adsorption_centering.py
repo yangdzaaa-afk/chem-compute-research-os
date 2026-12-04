@@ -17,10 +17,19 @@ def centered_adsorption_preflight(arguments, preflight):
     source = Path(preflight["structure_path"])
     incar_path = source.parent / "INCAR"
     try:
+        reference = arguments.get("xy_centering_reference", "adsorbate")
+        if reference not in {"adsorbate", "anchors"}:
+            raise ValueError("xy_centering_reference_invalid")
+        anchors = arguments.get("xy_centering_anchor_indices") or (
+            arguments.get("adsorption_scientific_policy") or {}
+        ).get("anchor_indices")
+        if reference == "anchors" and not anchors:
+            raise ValueError("xy_centering_anchor_indices_required")
         normalization = center_adsorption_inputs(
             source.read_bytes().decode(), preflight["adsorbate_indices"],
             arguments.get("adsorbate_bond_pairs") or [],
             incar_path.read_bytes().decode() if incar_path.is_file() else "",
+            center_indices=anchors if reference == "anchors" else None,
         )
         with tempfile.TemporaryDirectory(prefix="chem-adsorption-center-") as scratch:
             centered = Path(scratch) / "POSCAR"
@@ -30,10 +39,12 @@ def centered_adsorption_preflight(arguments, preflight):
             })
     except (ValueError, OSError) as exc:
         preflight["review_reasons"].append("adsorption_centering_unavailable:" + str(exc))
+        preflight["status"] = "review"
         return preflight
     normalization.update(
         source_structure_path=str(source), source_preflight_status=preflight["status"],
         original_periodic_representation=preflight["periodic_representation"],
+        policy=arguments.get("xy_centering_policy", "boundary_only"), center_reference=reference,
         rechecked=True, published=False,
     )
     rechecked.update(

@@ -73,6 +73,7 @@ REGISTERED_RECIPE_IDS = (
     "vasp.structure-screening.v1",
     "vasp.adsorbate-structure-screening.v1",
     "vasp.candidate-lifecycle.v1",
+    "vasp.adsorption-screening-lifecycle.v1",
     "vasp.neb-lifecycle.v1",
     "gaussian.lifecycle.v1",
     "md.gromacs-lifecycle.v1",

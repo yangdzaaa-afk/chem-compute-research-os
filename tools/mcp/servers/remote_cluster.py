@@ -129,7 +129,10 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
     if states:
         jobs = [job for job in jobs if str(job.get("state", "")).upper() in states]
     execution_ok = execution.get("status") in {"fixture", "completed"}
-    if not execution_ok:
+    truncated = bool(execution.get("stdout_truncated"))
+    if truncated:
+        status = "partial"
+    elif not execution_ok:
         status = classify_queue_transport_status(execution)
     elif scheduler_match_count is not None and int(scheduler_match_count) > 0 and not jobs:
         status = "scheduler_mismatch"
@@ -147,6 +150,9 @@ def remote_slurm_queue(arguments: JsonDict) -> JsonDict:
         status = "ok"
     return {
         "status": status,
+        "completeness": "partial" if truncated or parse_failures else (
+            "complete" if execution_ok and status != "scheduler_mismatch" else "unknown"
+        ),
         "target": optional_string(arguments.get("target")) or REMOTE_DEFAULT_TARGET,
         "filters": {
             "project_filter": project_filter,

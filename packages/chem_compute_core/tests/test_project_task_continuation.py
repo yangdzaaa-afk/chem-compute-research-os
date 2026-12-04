@@ -1193,6 +1193,38 @@ def test_cancel_does_not_widen_existing_submit_only_lease(project):
     assert result["blockers"]
 
 
+def test_batch_cancel_isolates_missing_task_and_skips_running_jobs(project):
+    server, args, _ = project
+    args = seed(args)
+    from servers.authorization import authorization_create_project_lease
+
+    lease = authorization_create_project_lease({
+        **args, "engines": ["vasp"], "allowed_operations": ["cancel"],
+        "resource_budget": "nodes<=1; ntasks<=2", "walltime_budget": "00:02:00",
+        "ttl_seconds": 600,
+    })
+    assert lease["status"] == "ok"
+    calls = []
+
+    def executor(**values):
+        calls.append(values)
+        return {"status": "completed", "stdout": "SKIPPED_NOT_PENDING\n"}
+
+    result = task_tool(server, "cancel", executor)({
+        "project_root": args["project_root"], "execute": True, "only_pending": True,
+        "tasks": [
+            {"task_id": "missing", "job_id": "999"},
+            {"task_id": args["task_id"], "job_id": "123"},
+        ],
+    })
+    assert result["status"] == "partial"
+    assert [row["status"] for row in result["tasks"]] == ["blocked", "skipped"]
+    assert result["side_effects_executed"] is False
+    assert len(calls) == 1
+    assert "--state=PENDING" in calls[0]["remote_command"]
+    assert "JOB_OWNER_OR_WORKDIR_MISMATCH" in calls[0]["remote_command"]
+
+
 def test_recovery_uses_new_directory_and_hash_verified_original_inputs(project):
     from project_tasks import latest_task
 

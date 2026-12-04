@@ -9,9 +9,10 @@ import os
 import re
 import shlex
 import uuid
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from chem_mcp_shared import JsonDict, quote_linux
+from servers.adsorption_policy_schema import adsorption_policy_schema_properties
 
 JOBSUB_SCHEMA = {
     "type": "object",
@@ -28,6 +29,8 @@ JOBSUB_SCHEMA = {
 }
 
 JOBSUB_TOOL_PROPERTIES = {
+    **{key: value for key, value in adsorption_policy_schema_properties().items() if key.startswith("adsorption_")},
+    "task_id": {"type": "string"},
     "run_id": {"type": "string"},
     "target": {"type": "string"},
     "action": {"type": "string", "enum": ["help", "list", "preview", "generate", "submit"]},
@@ -344,6 +347,44 @@ def remote_jobsub(arguments: JsonDict) -> JsonDict:
         raise ValueError("jobsub_input_hash_invalid")
     software = plan["profile"]["software"]
     engine = {"vasp-cpu": "vasp", "vasp-gpu": "vasp", "cp-vasp": "vasp", "gpumd": "md", "umlps": "ml"}.get(software, software)
+    admission = None
+    if action == "submit" and engine == "vasp":
+        if arguments.get("task_id") and arguments.get("project_root"):
+            from project_tasks import hydrate_task
+
+            try:
+                hydrated, _ = hydrate_task({**arguments, "target": target, "engine": engine, "remote_workdir": workdir})
+                for field in ("adsorption_scientific_policy", "adsorption_scientific_review"):
+                    if hydrated.get(field) is not None:
+                        arguments = {**arguments, field: hydrated[field]}
+            except ValueError as exc:
+                return {"status": "blocked", "blockers": [str(exc)], "submission_performed": False}
+        if arguments.get("adsorption_scientific_policy") is not None or arguments.get("adsorption_scientific_review") is not None:
+            from chem_compute_vasp.adsorption_policy import assess_adsorption_policy
+            from servers import vasp
+
+            try:
+                snapshot = vasp.vasp_validate_input_set({
+                    **arguments, "backend": "remote", "target": target, "workdir": workdir, "remote_root": root,
+                })
+                if snapshot.get("status") != "ok":
+                    raise ValueError("adsorption_policy_input_snapshot_invalid")
+                source = (Path(snapshot["snapshot_workdir"]) / "POSCAR").read_bytes()
+                source_hash = hashlib.sha256(source).hexdigest()
+                metadata = {row["name"]: row for row in (snapshot.get("remote") or {}).get("files", [])}
+                if hashes.get("POSCAR") != source_hash or (metadata.get("POSCAR") or {}).get("sha256") != source_hash:
+                    raise ValueError("adsorption_policy_final_poscar_hash_mismatch")
+                policy = arguments.get("adsorption_scientific_policy")
+                parent_path = policy.get("parent_structure_path") if isinstance(policy, dict) else None
+                admission = assess_adsorption_policy(
+                    source.decode(), policy,
+                    parent_poscar=Path(parent_path).read_bytes().decode() if parent_path else None,
+                    review=arguments.get("adsorption_scientific_review"),
+                )
+                if admission["status"] != "PASS":
+                    return {"status": "blocked", "blockers": admission["blockers"], "adsorption_scientific_review": admission, "submission_performed": False}
+            except (ValueError, TypeError, OSError, KeyError) as exc:
+                return {"status": "blocked", "blockers": [str(exc)], "submission_performed": False}
     effective = plan["resources"]
     # Project CPU ceilings include threads as well as MPI ranks.
     authorization_resources = {**effective, "ntasks": effective["ntasks"] * effective["cpus_per_task"]}
@@ -391,4 +432,5 @@ def remote_jobsub(arguments: JsonDict) -> JsonDict:
         "status": result["status"], "job_id": result.get("job_id"),
         "result_summary": "jobsub " + software + "/" + plan["profile"]["version"] + " " + plan["script_sha256"],
     })
-    return {**result, "target": target, "jobsub": plan, "execution_record": finished, "files_written": bool(plan["generated_files"])}
+    return {**result, "target": target, "jobsub": plan, "execution_record": finished, "files_written": bool(plan["generated_files"]),
+            **({"adsorption_scientific_review": admission} if admission else {})}

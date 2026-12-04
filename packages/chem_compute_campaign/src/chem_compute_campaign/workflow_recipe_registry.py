@@ -25,7 +25,7 @@ from chem_compute_vasp.modeling import (
     VaspCandidatePreparePreview,
     build_vasp_candidate_prepare_preview,
 )
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 _RECIPE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 PROJECT_TOOL_ALLOWLIST = frozenset(
@@ -150,7 +150,15 @@ class WorkflowRecipe(BaseModel):
 
     recipe_id: str
     input_names: tuple[str, ...] = ()
+    input_defaults: dict[str, Any] = Field(default_factory=dict)
     stages: tuple[WorkflowRecipeStage, ...]
+
+    @model_serializer(mode="wrap")
+    def serialize_recipe(self, handler):
+        payload = handler(self)
+        if not self.input_defaults:
+            payload.pop("input_defaults", None)
+        return payload
 
     @model_validator(mode="after")
     def validate_recipe(self) -> WorkflowRecipe:
@@ -160,6 +168,8 @@ class WorkflowRecipe(BaseModel):
             not name.strip() for name in self.input_names
         ):
             raise ValueError("recipe input names must be unique and non-empty")
+        if not set(self.input_defaults) <= set(self.input_names):
+            raise ValueError("recipe defaults reference undeclared inputs")
         stage_ids = [stage.stage_id for stage in self.stages]
         if not stage_ids or len(stage_ids) != len(set(stage_ids)):
             raise ValueError("recipe stages must be non-empty and unique")
@@ -260,6 +270,10 @@ class WorkflowRecipeRegistry:
         if recipe is None:
             raise ValueError("workflow_recipe_not_registered")
         if inputs is not None:
+            from chem_compute_campaign.adsorption_screening_workflow import (
+                RECIPE_ID as adsorption_recipe_id,
+            )
+            from chem_compute_campaign.adsorption_screening_workflow import expand_adsorption_recipe
             from chem_compute_campaign.specialized_vasp_workflow import (
                 SPECIALIZED_RECIPE_IDS,
                 expand_specialized_recipe,
@@ -267,6 +281,23 @@ class WorkflowRecipeRegistry:
 
             if recipe_id in SPECIALIZED_RECIPE_IDS:
                 recipe = expand_specialized_recipe(recipe_id, inputs)
+            # Keep the exact declaration/hash of pre-existing plans when none
+            # of the newly optional inputs was supplied. New plans declaring
+            # these inputs retain the full current binding graph.
+            if recipe.input_defaults and not (set(recipe.input_defaults) & set(inputs)):
+                defaults = set(recipe.input_defaults)
+                recipe = recipe.model_copy(update={
+                    "input_names": tuple(name for name in recipe.input_names if name not in defaults),
+                    "input_defaults": {},
+                    "stages": tuple(stage.model_copy(update={
+                        "argument_sources": {
+                            name: binding for name, binding in stage.argument_sources.items()
+                            if not (binding.source == "recipe_input" and binding.input_name in defaults)
+                        },
+                    }) for stage in recipe.stages),
+                })
+            elif recipe_id == adsorption_recipe_id:
+                recipe = expand_adsorption_recipe(inputs)
         for stage in recipe.stages:
             if (stage.tool_name, stage.backend) not in self._adapters:
                 raise ValueError("workflow_tool_or_backend_not_registered")
@@ -391,6 +422,7 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
         "manifest",
         "mode",
         "backend",
+        "local_mlip",
         "metric",
         "unit",
         "top_k",
@@ -432,12 +464,14 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
     screening_recipe = WorkflowRecipe(
         recipe_id=VASP_STRUCTURE_SCREENING_RECIPE_ID,
         input_names=screening_inputs,
+        input_defaults={"local_mlip": None},
         stages=(screening_manifest_stage, screening_stage),
     )
     adsorbate_screening_inputs = (
         "adsorbate_request",
         "mode",
         "backend",
+        "local_mlip",
         "metric",
         "unit",
         "top_k",
@@ -448,6 +482,7 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
     adsorbate_screening_recipe = WorkflowRecipe(
         recipe_id=VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
         input_names=adsorbate_screening_inputs,
+        input_defaults={"local_mlip": None},
         stages=(
             WorkflowRecipeStage(
                 stage_id="generate-screen-and-prepare-preview",
@@ -487,6 +522,11 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
         "artifact_names",
         "analysis_kind",
         "qualification_arguments",
+        "jobsub",
+        "expected_input_identity",
+        "remote_input_sources",
+        "adsorption_scientific_policy",
+        "adsorption_scientific_review",
     )
     candidate_input_sources = {
         "candidate_prepare_preview": RecipeParameterSource(
@@ -504,6 +544,12 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
     lifecycle_recipe = WorkflowRecipe(
         recipe_id=VASP_CANDIDATE_LIFECYCLE_RECIPE_ID,
         input_names=lifecycle_inputs,
+        input_defaults={
+            name: None for name in (
+                "jobsub", "expected_input_identity", "remote_input_sources",
+                "adsorption_scientific_policy", "adsorption_scientific_review",
+            )
+        },
         stages=(
             WorkflowRecipeStage(
                 stage_id="validate-selection",
@@ -617,10 +663,13 @@ def default_workflow_recipe_registry() -> WorkflowRecipeRegistry:
     from chem_compute_campaign.specialized_vasp_workflow import registered_specialized_workflows
 
     specialized_recipes, specialized_adapters = registered_specialized_workflows()
+    from chem_compute_campaign.adsorption_screening_workflow import registered_adsorption_workflow
+
+    adsorption_recipe, adsorption_adapters = registered_adsorption_workflow()
     return WorkflowRecipeRegistry(
         recipes=(recipe, screening_recipe, adsorbate_screening_recipe, lifecycle_recipe, neb_recipe,
-                 *molecular_recipes, ml_recipe, *specialized_recipes),
-        adapters=(*adapters, *neb_adapters, *molecular_adapters, *ml_adapters, *specialized_adapters),
+                 *molecular_recipes, ml_recipe, *specialized_recipes, adsorption_recipe),
+        adapters=(*adapters, *neb_adapters, *molecular_adapters, *ml_adapters, *specialized_adapters, *adsorption_adapters),
     )
 
 
@@ -809,7 +858,7 @@ def _screen_vasp_structure_candidates(
 
 
 def validate_recipe_inputs(recipe: WorkflowRecipe, values: Mapping[str, Any]) -> dict[str, Any]:
-    normalized = dict(values)
+    normalized = {**recipe.input_defaults, **values}
     if set(normalized) != set(recipe.input_names):
         raise ValueError("workflow_recipe_inputs_invalid")
     _validate_recipe_json_value(normalized, path="recipe_inputs")
@@ -915,7 +964,7 @@ def _collect_vasp_outputs(
         # collect-analyze recipe predates that handoff and starts at collect, so
         # requiring an observation there would make its established recovery
         # entry point unusable.
-        if invocation.recipe_id == VASP_CANDIDATE_LIFECYCLE_RECIPE_ID:
+        if invocation.recipe_id in {VASP_CANDIDATE_LIFECYCLE_RECIPE_ID, "vasp.adsorption-screening-lifecycle.v1"}:
             observation_ref = _verified_handoff_ref(
                 invocation, prefix="scheduler-observation:"
             )
@@ -1139,7 +1188,7 @@ def _analyze_vasp_outputs(
         "execute": True,
     }
     requires_collected_origin = (
-        invocation.recipe_id == VASP_CANDIDATE_LIFECYCLE_RECIPE_ID
+        invocation.recipe_id in {VASP_CANDIDATE_LIFECYCLE_RECIPE_ID, "vasp.adsorption-screening-lifecycle.v1"}
         or invocation.arguments.get("backend") == "remote"
     )
     if requires_collected_origin:
@@ -1220,12 +1269,13 @@ def _payload_sha256(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _checked_vasp_candidate_preview(arguments: Mapping[str, Any]):
+def _checked_vasp_candidate_preview(arguments: Mapping[str, Any], *, saved_checkpoint: bool = False):
     preview = VaspCandidatePreparePreview.model_validate(arguments["candidate_prepare_preview"])
     rebuilt = build_vasp_candidate_prepare_preview(
         manifest=preview.source_manifest,
         receipt=preview.screening_receipt,
         output_ref=preview.screening_output_ref,
+        **({"now": preview.screening_receipt.created_at} if saved_checkpoint else {}),
     )
     if rebuilt.model_dump(mode="json") != preview.model_dump(mode="json"):
         raise ValueError("workflow_vasp_candidate_preview_content_mismatch")
@@ -1270,7 +1320,9 @@ def _validate_vasp_candidate_handoff(
     invocation: WorkflowStepInvocation, _invoke_tool: ToolInvoker
 ) -> StageReceipt:
     try:
-        preview, candidate = _checked_vasp_candidate_preview(invocation.arguments)
+        preview, candidate = _checked_vasp_candidate_preview(
+            invocation.arguments, saved_checkpoint=invocation.recipe_id == "vasp.adsorption-screening-lifecycle.v1"
+        )
     except (KeyError, TypeError, ValueError) as exc:
         return StageReceipt(
             **_base_receipt_values(
@@ -1320,7 +1372,9 @@ def _prepare_vasp_candidate(
     invocation: WorkflowStepInvocation, invoke_tool: ToolInvoker
 ) -> StageReceipt:
     try:
-        preview, candidate = _checked_vasp_candidate_preview(invocation.arguments)
+        preview, candidate = _checked_vasp_candidate_preview(
+            invocation.arguments, saved_checkpoint=invocation.recipe_id == "vasp.adsorption-screening-lifecycle.v1"
+        )
         handoff_ref = _verified_handoff_ref(invocation, prefix="vasp-candidate-preview:")
         expected_ref = _candidate_preview_ref(
             invocation,
@@ -1378,7 +1432,15 @@ def _prepare_vasp_candidate(
             "candidate_source": _candidate_source_payload(preview, candidate),
             "execute": True,
         }
-        for name in ("resources", "timeout_seconds", "project_lease_path", "lease_id"):
+        for name in (
+            "resources", "timeout_seconds", "project_lease_path", "lease_id",
+            "jobsub", "expected_input_identity", "remote_input_sources",
+            "adsorption_scientific_policy", "adsorption_scientific_review",
+            "adsorbate_indices", "slab_indices", "fixed_layer_indices", "adsorbate_bond_pairs",
+            "require_selective_dynamics", "selective_dynamics_policy", "min_adsorbate_height",
+            "min_adsorbate_slab_distance", "min_lateral_image_distance", "min_vacuum_thickness",
+            "xy_centering_policy", "xy_centering_reference", "xy_centering_anchor_indices",
+        ):
             if invocation.arguments.get(name) is not None:
                 tool_arguments[name] = invocation.arguments[name]
     except (KeyError, TypeError, ValueError) as exc:
@@ -1516,6 +1578,13 @@ def _project_lifecycle_arguments(
         "timeout_seconds",
         "project_lease_path",
         "lease_id",
+        "jobsub",
+        "adsorption_scientific_policy",
+        "adsorption_scientific_review",
+        "adsorbate_indices", "slab_indices", "fixed_layer_indices", "adsorbate_bond_pairs",
+        "require_selective_dynamics", "selective_dynamics_policy", "min_adsorbate_height",
+        "min_adsorbate_slab_distance", "min_lateral_image_distance", "min_vacuum_thickness",
+        "xy_centering_policy", "xy_centering_reference", "xy_centering_anchor_indices",
     )
     values = {key: arguments[key] for key in keys if arguments.get(key) is not None}
     if project_root:

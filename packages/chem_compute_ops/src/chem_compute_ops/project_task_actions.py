@@ -30,6 +30,7 @@ from chem_compute_ops.project_task_store import (
     hydrate_task,
     latest_task,
     parse_task_record_ref,
+    read_task_authority_page,
     read_task_authority_scope,
     read_task_record,
     save_task_event,
@@ -178,12 +179,22 @@ class _ProjectTaskActions:
             return self.blocked("limit_invalid")
         records = []
         if _task_authority_available(arguments):
-            for entry in read_task_authority_scope(arguments, read_only=True):
+            page = read_task_authority_page(arguments, limit=limit)
+            for entry in page.pop("entries"):
                 record = entry["payload"].get("record")
                 if not isinstance(record, dict):
                     record = latest_task({**arguments, "task_id": entry["payload"]["task_id"]})
                 if record:
                     records.append(record)
+            if page["total"] or arguments.get("cursor"):
+                return {
+                    "status": "ok",
+                    "tasks": [task_recovery_card(record) if summary else record for record in records],
+                    **page,
+                    "history_is_authorization": False,
+                }
+        if arguments.get("cursor"):
+            return self.blocked("task_cursor_requires_durable_index")
         seen = {record["task_id"] for record in records}
         if root.exists():
             for directory in root.iterdir():
@@ -191,13 +202,16 @@ class _ProjectTaskActions:
                     return self.blocked("task_index_scan_limit_exceeded")
                 if directory.is_dir() and not directory.is_symlink() and directory.name not in seen:
                     record = latest_task({**arguments, "task_id": directory.name})
-                    if record:
+                    if record and (not arguments.get("engine") or (record.get("context") or {}).get("engine") == arguments["engine"]):
                         records.append(record)
         records.sort(key=lambda r: r["recorded_at_ns"], reverse=True)
         return {
             "status": "ok",
             "tasks": [task_recovery_card(record) if summary else record for record in records[:limit]],
             "total": len(records),
+            "has_more": len(records) > limit,
+            "next_cursor": None,
+            "pagination_status": "legacy_index_required" if len(records) > limit else "complete",
             "history_is_authorization": False,
         }
 
@@ -208,7 +222,9 @@ class _ProjectTaskActions:
         ):
             return {}
         with project_authorization_scope(arguments.get("project_root"), read_only=True):
-            records = read_task_authority_scope(arguments, read_only=True) if _task_authority_available(arguments) else []
+            records = read_task_authority_page(
+                arguments, limit=4, codex_thread_id=session_id
+            )["entries"] if _task_authority_available(arguments) else []
             bound = [
                 entry["payload"]
                 for entry in records
@@ -401,6 +417,39 @@ class _ProjectTaskActions:
         return result
 
     def cancel(self, arguments):
+        if "tasks" in arguments:
+            tasks = arguments.get("tasks")
+            if not isinstance(tasks, list) or not 1 <= len(tasks) <= 100:
+                return self.blocked("bounded_exact_task_list_required")
+            identities = []
+            for task in tasks:
+                if (
+                    not isinstance(task, dict)
+                    or set(task) != {"task_id", "job_id"}
+                    or not isinstance(task["task_id"], str)
+                    or not task["task_id"]
+                    or not isinstance(task["job_id"], str)
+                    or not re.fullmatch(r"\d+(?:_\d+)?", task["job_id"])
+                ):
+                    return self.blocked("exact_task_and_job_identity_required")
+                identities.append((task["task_id"], task["job_id"]))
+            if len(set(identities)) != len(identities):
+                return self.blocked("duplicate_batch_task_identity")
+            common = {key: value for key, value in arguments.items() if key not in {"tasks", "task_id", "job_id"}}
+            results = []
+            for task in tasks:
+                try:
+                    result = self.cancel({**common, **task})
+                except (OSError, TypeError, ValueError) as exc:
+                    result = self.blocked(str(exc) or "batch_cancel_failed")
+                results.append({**task, **result})
+            complete = all(row.get("status") in {"cancel_requested", "planned", "skipped"} for row in results)
+            return {
+                "status": "completed" if complete else "partial",
+                "tasks": results,
+                "side_effects_executed": any(row.get("side_effects_executed") for row in results),
+                "scheduler_terminal_confirmed": False,
+            }
         arguments, record = hydrate_task(arguments)
         if not record:
             return self.missing_task(arguments, action="cancel")
@@ -425,7 +474,15 @@ class _ProjectTaskActions:
                 f"job={quote_linux(requested)}",
                 'actual=$(squeue --noheader --array --jobs="$job" --format="%i|%u|%Z")',
                 'test "$actual" = "$job|$(id -un)|$scheduler_path" || { echo JOB_OWNER_OR_WORKDIR_MISMATCH >&2; exit 65; }',
-                'scancel --user="$(id -un)" -- "$job"',
+                *(
+                    [
+                        'state=$(squeue --noheader --array --jobs="$job" --format="%T")',
+                        'if test "$state" != PENDING; then printf "SKIPPED_NOT_PENDING\\n"; exit 0; fi',
+                        'scancel --state=PENDING --user="$(id -un)" -- "$job"',
+                    ]
+                    if arguments.get("only_pending") is True
+                    else ['scancel --user="$(id -un)" -- "$job"']
+                ),
             ]
         )
         if arguments.get("execute") is not True:
@@ -504,12 +561,14 @@ class _ProjectTaskActions:
                 expected_outputs=[],
             )
             result = {
-                "status": "cancel_requested"
+                "status": "skipped"
+                if execution.get("status") == "completed" and "SKIPPED_NOT_PENDING" in str(execution.get("stdout") or "")
+                else "cancel_requested"
                 if execution.get("status") == "completed"
                 else "blocked",
                 "job_id": requested,
                 "execution": execution,
-                "side_effects_executed": execution.get("status") == "completed",
+                "side_effects_executed": execution.get("status") == "completed" and "SKIPPED_NOT_PENDING" not in str(execution.get("stdout") or ""),
                 "scheduler_terminal_confirmed": False,
             }
             if result["status"] == "blocked":
@@ -522,7 +581,7 @@ class _ProjectTaskActions:
                 result["execution_record"] = record_project_execution(
                     {
                         **record_args,
-                        "event": "completed" if result["status"] == "cancel_requested" else "failed",
+                        "event": "completed" if result["status"] in {"cancel_requested", "skipped"} else "failed",
                         "status": result["status"],
                         "result_summary": result["status"],
                     }

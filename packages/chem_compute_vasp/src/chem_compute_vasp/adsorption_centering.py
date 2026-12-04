@@ -14,7 +14,10 @@ from pymatgen.io.vasp.inputs import Poscar
 VERSION = "adsorption-whole-system-ab-v1"
 
 
-def center_adsorption_inputs(poscar: str, adsorbate_indices: list[int], bonds: list, incar: str = "") -> dict:
+def center_adsorption_inputs(
+    poscar: str, adsorbate_indices: list[int], bonds: list, incar: str = "",
+    *, center_indices: list[int] | None = None,
+) -> dict:
     """Unwrap explicit molecular bonds, then translate all atoms by the same a/b vector."""
     original = Poscar.from_str(poscar)
     structure = original.structure
@@ -25,6 +28,9 @@ def center_adsorption_inputs(poscar: str, adsorbate_indices: list[int], bonds: l
     ):
         raise ValueError("adsorption_centering_atom_indices_invalid")
     selected = set(indices)
+    center_indices = indices if center_indices is None else center_indices
+    if not center_indices or len(set(center_indices)) != len(center_indices) or not set(center_indices) <= selected:
+        raise ValueError("adsorption_centering_anchor_indices_invalid")
     adjacency = {i: [] for i in indices}
     for pair in bonds:
         if len(pair) != 2 or pair[0] == pair[1] or not set(pair).issubset(selected):
@@ -63,7 +69,7 @@ def center_adsorption_inputs(poscar: str, adsorbate_indices: list[int], bonds: l
     fractions = whole @ np.linalg.inv(lattice)
     # Numerical inversion must not introduce an out-of-plane displacement.
     fractions[:, 2] = structure.frac_coords[:, 2]
-    points = fractions[indices, :2]
+    points = fractions[center_indices, :2]
     translation = np.array([*(0.5 - (points.min(axis=0) + points.max(axis=0)) / 2), 0.0])
     translation[np.abs(translation) < 1e-12] = 0
     shifted = fractions + translation
@@ -92,11 +98,13 @@ def center_adsorption_inputs(poscar: str, adsorbate_indices: list[int], bonds: l
     result = {
         "version": VERSION,
         "fractional_translation": translation.tolist(),
+        "center_indices": list(center_indices),
+        "periodic_images": np.rint(shifted - structure.frac_coords - translation).astype(int).tolist(),
         "cartesian_translation_angstrom": (translation @ lattice).tolist(),
         "maximum_periodic_mapping_error_angstrom": error,
         "atom_order_preserved": True, "constraints_preserved": True,
         "fractional_z_preserved": True,
-        "adsorbate_fits_ab": bool(np.all(np.ptp(points, axis=0) < 1.0 - 1e-8)),
+        "adsorbate_fits_ab": bool(np.all(np.ptp(fractions[indices, :2], axis=0) < 1.0 - 1e-8)),
         "files": {"POSCAR": _input_change(poscar, content)},
     }
     # DIPOL is expressed in the cell's fractional coordinates. Its reference

@@ -571,7 +571,11 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
     if not arguments.get("structure_preflight") and not force_structure_preflight:
         return None
     model_type = normalize_vasp_structure_model_type(arguments, workdir)
-    structure_path, structure_source, warnings = select_structure_preflight_path(workdir)
+    if arguments.get("_structure_input_only") is True:
+        structure_path = workdir / "POSCAR" if (workdir / "POSCAR").is_file() else None
+        structure_source, warnings = "POSCAR", []
+    else:
+        structure_path, structure_source, warnings = select_structure_preflight_path(workdir)
     if structure_path is None:
         return {
             "status": "invalid",
@@ -614,7 +618,8 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
             "warnings": [*warnings, *list(preflight.get("warnings") or [])],
             "preflight": preflight,
         }
-    adsorbate_indices = arguments.get("adsorbate_indices")
+    scientific_policy = arguments.get("adsorption_scientific_policy") or {}
+    adsorbate_indices = arguments.get("adsorbate_indices") or scientific_policy.get("adsorbate_indices")
     if not adsorbate_indices:
         return {
             "status": "invalid",
@@ -626,14 +631,18 @@ def build_structure_preflight_section(workdir: Path, arguments: JsonDict) -> Jso
     preflight_args: JsonDict = {
         "structure_path": str(structure_path),
         "adsorbate_indices": adsorbate_indices,
-        "slab_indices": arguments.get("slab_indices") or [],
+        "slab_indices": arguments.get("slab_indices") or scientific_policy.get("slab_indices") or [],
         "min_adsorbate_height": arguments.get("min_adsorbate_height"),
         "min_adsorbate_slab_distance": arguments.get("min_adsorbate_slab_distance"),
         "min_lateral_image_distance": arguments.get("min_lateral_image_distance"),
         "min_vacuum_thickness": arguments.get("min_vacuum_thickness"),
         "require_selective_dynamics": arguments.get("require_selective_dynamics"),
-        "fixed_layer_indices": arguments.get("fixed_layer_indices") or [],
-        "adsorbate_bond_pairs": arguments.get("adsorbate_bond_pairs"),
+        "fixed_layer_indices": arguments.get("fixed_layer_indices") or scientific_policy.get("fixed_layer_indices") or [],
+        "adsorbate_bond_pairs": arguments.get("adsorbate_bond_pairs", scientific_policy.get("bond_pairs")),
+        **{field: arguments[field] for field in (
+            "adsorption_scientific_policy", "adsorption_scientific_review",
+            "xy_centering_policy", "xy_centering_reference", "xy_centering_anchor_indices",
+        ) if field in arguments},
     }
     potcar_path = workdir / "POTCAR"
     if potcar_path.exists():

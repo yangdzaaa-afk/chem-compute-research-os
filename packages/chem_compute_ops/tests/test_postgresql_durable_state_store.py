@@ -109,3 +109,18 @@ def test_scope_pages_use_stable_cursor_across_connections(store) -> None:
             reader.read_scope_page("pages", limit=limit)
     with pytest.raises(ValueError, match="normalized"):
         reader.read_scope_page("pages", after_entity_id="bad\n")
+
+
+def test_recent_pages_filter_before_limit_and_keep_timestamp_ties(store) -> None:
+    for entity, engine in (("a:1", "vasp"), ("a:2", "ml"), ("a:3", "vasp"), ("b:4", "vasp")):
+        request = _request(DurableStateKey(scope="recent", entity_id=entity), 0, {"engine": engine})
+        request = request.model_copy(update={"recorded_at": datetime(2026, 12, 4, tzinfo=UTC)})
+        store.compare_and_set(request)
+    reader = PostgresqlDurableStateStore(dsn=DSN, schema=store.schema, read_only=True)
+    first, total = reader.read_scope_recent_page("recent", entity_prefix="a:", payload_equals={"engine": "vasp"}, limit=1)
+    assert total == 2 and [record.key.entity_id for record in first] == ["a:3"]
+    second, total = reader.read_scope_recent_page(
+        "recent", entity_prefix="a:", payload_equals={"engine": "vasp"},
+        before=(first[-1].recorded_at.isoformat(), first[-1].key.entity_id), limit=1,
+    )
+    assert total == 2 and [record.key.entity_id for record in second] == ["a:1"]

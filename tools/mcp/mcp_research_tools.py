@@ -91,7 +91,7 @@ def _orchestrate_captured_research(arguments: JsonDict) -> JsonDict:
     ):
         return _research_blocked("workflow_queue_requires_registered_recipe")
     dispatch_limit = arguments.get("dispatch_limit", 1)
-    if type(dispatch_limit) is not int or not 1 <= dispatch_limit <= 20:
+    if type(dispatch_limit) is not int or not 0 <= dispatch_limit <= 20:
         return _research_blocked("workflow_queue_dispatch_limit_invalid")
     if recipe_id is not None:
         if not isinstance(recipe_id, str):

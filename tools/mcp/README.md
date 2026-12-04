@@ -915,10 +915,59 @@ completed branches, and retains completed branches. Join steps wait for every
 prerequisite. This uses the existing tool dependency graph and does not add a
 second scheduler or expand resource budgets.
 
-This entry advances during active calls; it does not itself start an offline
-worker, install/register an MCP, select missing scientific parameters, or qualify
-scientific results. Existing project operations retain all resource, path,
-authorization and overwrite protection.
+For persistent batches, initialize each exact registered recipe with
+`execution_backend="queue"`, `execute=true`, `dispatch_limit=0`. This only saves
+the execution context and enqueues stages; it runs no stage adapter. Then pass
+the returned `plan_ids` to `chem_compute_project_workflow` with `action="create"`,
+an explicit `workflow_id`, `max_seconds`, and `max_concurrent_plans` (default 6,
+maximum 6), followed by `action="start"`. A workflow accepts up to 2000 exact
+plans and calls the existing `chem_compute_research_continue` once per plan per
+poll with the latest persisted token. It reuses completed stages and submission
+receipts after restart, isolates one failed plan, and returns active plan IDs,
+service heartbeat, stage progress time, wait reasons and descendant process
+observations separately. The worker host must remain running.
+
+Alternatively, pass `recipe_batch={"recipe_id": "...", "shared_inputs": {...},
+"items": [{...}, ...]}` to `action="create"`. Each item supplies the differing
+recipe input values and overrides the shared inputs. Creation validates and saves
+the exact list; the detached worker initializes each native queued research plan
+before advancing its stages. This permits an explicit surface/species list to be
+handed over without first issuing a separate orchestration call for every item.
+
+`pause_submissions` prevents future submit stages. `pause_local` prevents future
+local process stages and lets active stages drain; it reports that no active
+process was interrupted. `resume` clears those pauses and restarts a stopped
+worker within the saved deadline. `stop` stops further progression while cluster
+jobs continue. On POSIX, `stop_local` pauses further local stages and sends
+SIGTERM only to verified local worker script descendants. It verifies UID,
+the batch worker command and directory, exact registered child script paths,
+ancestry and process start identity before each signal, returning per-process
+results. Windows reports unsupported. Use `chem_compute_project_cancel` with an exact `tasks` list
+of `task_id` and `job_id` for cluster cancellation; `only_pending=true` skips
+running jobs and returns a per-item result. Each item retains its project lease,
+owner, path and task identity checks.
+
+Screening recipes accept optional `local_mlip` with the same weights, interpreter
+and optimizer configuration as the individual screening tool. Candidate lifecycle
+recipes retain `jobsub`, `expected_input_identity`, `remote_input_sources`,
+`adsorption_scientific_policy` and `adsorption_scientific_review` through prepare
+and submit. Scientific parameter choices remain explicit project inputs.
+
+For a complete adsorption batch, use
+`recipe_id="vasp.adsorption-screening-lifecycle.v1"`. Its inputs are `group`,
+`models`, `relaxation`, `selection`, and `execution`. In `recipe_batch`, share
+the explicit model configurations, optimizer limits and selection settings;
+provide each surface/species comparison group and task execution settings in
+`items`. The recipe scores the same candidates with 2–8 models, selects by
+within-group consensus rank, relaxes the retained candidates with each model,
+then rescores every optimized final structure with every model. It selects one
+final candidate and enters the existing VASP prepare/submit/monitor/collect/
+parse/qualify stages. The merged optimized set is limited to 128 structures.
+Each completed stage retains a hash-bound checkpoint under the configured
+`CHEM_COMPUTE_EVIDENCE_ROOT`; queue receipts link those checkpoints across restarts.
+`execution.frozen_input_template` may specify a version plus `INCAR` and
+`KPOINTS` entries containing absolute `path` and `sha256` fields. Those template
+bytes are retained while the selected optimized geometry supplies `POSCAR`.
 
 ## Canonical Discovery and Invocation Contracts
 

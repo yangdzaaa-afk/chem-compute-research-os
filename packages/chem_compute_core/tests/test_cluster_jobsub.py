@@ -249,6 +249,58 @@ def test_cpu_only_submit_receipt_preserves_final_resources(cluster, monkeypatch)
     assert receipt_resources["gpus"] == 0
 
 
+@pytest.mark.parametrize("condition", ["accepted", "distant", "hash_drift", "task_context_conflict"])
+def test_vasp_jobsub_enforces_restored_project_science_on_exact_remote_bytes(cluster, monkeypatch, condition):
+    from _mcp_test_helpers import write_adsorption_vasp_input_set
+
+    jobsub, daily, args, workdir, command = cluster
+    auth = importlib.import_module("servers.authorization")
+    tasks = importlib.import_module("project_tasks")
+    write_adsorption_vasp_input_set(workdir)
+    source_hash = hashlib.sha256((workdir / "POSCAR").read_bytes()).hexdigest()
+    policy = {
+        "version": "test-project-v1", "adsorbate_indices": [2], "slab_indices": [0, 1],
+        "anchor_indices": [2], "allowed_anchor_elements": ["H"],
+        "contact": {"max_distance_angstrom": 2 if condition == "distant" else 3},
+    }
+
+    def hydrate(values):
+        assert values["remote_workdir"] == str(workdir)
+        assert values["target"] == args["target"]
+        if condition == "task_context_conflict":
+            raise ValueError("task_context_conflict:remote_workdir")
+        return {**values, "adsorption_scientific_policy": policy}, {}
+
+    monkeypatch.setattr(tasks, "hydrate_task", hydrate)
+    monkeypatch.setattr(daily.vasp, "vasp_validate_input_set", lambda _: {
+        "status": "ok", "snapshot_workdir": str(workdir),
+        "remote": {"files": [{"name": "POSCAR", "sha256": source_hash}]},
+    })
+    monkeypatch.setattr(auth, "validate_project_lease_scope", lambda *a, **k: {
+        "status": "authorized", "lease_path": "/fixture/lease", "lease_id": "fixture",
+    })
+    monkeypatch.setattr(auth, "record_project_execution", lambda _: {"status": "ok"})
+    result = jobsub.remote_jobsub({
+        "action": "submit", "target": args["target"], "task_id": "science-task", "project_root": str(workdir.parent),
+        "workdir": str(workdir), "remote_root": str(workdir.parent),
+        "input_hashes": {"POSCAR": "0" * 64 if condition == "hash_drift" else source_hash},
+        "jobsub": {"command": str(command), "software": "vasp-cpu", "version": "6.3.2-baolu", "variant": "std"},
+    })
+    if condition == "accepted":
+        assert result["status"] == "submitted", result
+        assert result["adsorption_scientific_review"]["status"] == "PASS"
+        assert result["adsorption_scientific_review"]["poscar_sha256"] == source_hash
+    else:
+        assert result["status"] == "blocked", result
+        assert not (workdir / "sbatch-arguments.json").exists()
+        expected = {
+            "distant": "adsorption_policy_anchor_contact_missing",
+            "hash_drift": "adsorption_policy_final_poscar_hash_mismatch",
+            "task_context_conflict": "task_context_conflict:remote_workdir",
+        }[condition]
+        assert expected in result["blockers"]
+
+
 @pytest.mark.parametrize("damage", ["changed_script", "symlink", "changed_input"])
 def test_jobsub_submission_preserves_conflicting_files(cluster, damage):
     _, daily, args, workdir, command = cluster

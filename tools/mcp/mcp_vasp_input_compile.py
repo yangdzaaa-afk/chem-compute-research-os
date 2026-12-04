@@ -71,7 +71,15 @@ def _plan_potential_inputs(intent, *, backend):
         and not local_potcar.is_symlink()
         and not optional_string(input_bundle_arguments.get("potcar_root"))
     )
-    local_potcar_generation = local_poscar_source and potcar_needed
+    frozen_remote_bundle = (
+        backend != "local"
+        and not input_bundle_arguments
+        and not explicit_local_poscar
+        and inline_poscar is None
+        and all((local_bundle_path / name).is_file() and not (local_bundle_path / name).is_symlink()
+                for name in ("INCAR", "POSCAR", "KPOINTS"))
+    )
+    local_potcar_generation = local_poscar_source and potcar_needed and not frozen_remote_bundle
     if local_potcar_generation and (
         normalized_potential_family != "PBE"
         or not local_pbe_library.get("available")
@@ -89,7 +97,7 @@ def _plan_potential_inputs(intent, *, backend):
             {"poscar_source": "local", "potcar_execution_location": "local_process"},
             None,
         )
-    remote_potcar_generation = backend != "local" and not local_poscar_source and potcar_needed
+    remote_potcar_generation = backend != "local" and (not local_poscar_source or frozen_remote_bundle) and potcar_needed
     if remote_potcar_generation and execute and not remote_workdir:
         return None, (
             {"status": "blocked", "blockers": ["remote_workdir_required"]},

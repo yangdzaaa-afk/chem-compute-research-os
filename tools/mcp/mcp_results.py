@@ -131,6 +131,7 @@ def _daily_vasp_submission_receipt(submission: JsonDict) -> JsonDict:
             "recording_error", "reviewed_slurm_script_sha256",
             "script_sha256", "resource_plan_sha256", "input_sha256", "launcher",
             "module", "executable", "lease_scope_sha256",
+            "adsorption_scientific_review",
         )
         if key in submission
     }

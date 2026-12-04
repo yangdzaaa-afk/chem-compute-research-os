@@ -572,7 +572,13 @@ def verify_project_scheduler_job(
         and len(fields := line.split("|")) == 3
     }
     if inputs and (source not in {"squeue", "sacct"} or observed_hashes != inputs):
-        return {"status": "blocked", "blockers": ["ssh_fallback_remote_input_identity_mismatch"]}
+        return {
+            "status": "blocked", "blockers": ["ssh_fallback_remote_input_identity_mismatch"],
+            "input_identity_mismatches": [
+                {"field": name, "expected_sha256": digest, "observed_sha256": observed_hashes.get(name)}
+                for name, digest in sorted(inputs.items()) if observed_hashes.get(name) != digest
+            ],
+        }
     return {
         "status": "verified",
         "job_id": job,
@@ -595,6 +601,11 @@ def verify_project_scheduler_job(
             "OUT_OF_MEMORY", "PREEMPTED", "BOOT_FAIL", "DEADLINE",
         },
         "history_is_authorization": False,
+        **({"input_identity": {
+            name: {"sha256": digest, "source": "verified_remote_adoption",
+                   **({"content_redacted": True} if name == "POTCAR" else {})}
+            for name, digest in observed_hashes.items()
+        }} if inputs else {}),
     }
 
 
@@ -621,10 +632,19 @@ class _ProjectVaspActions:
         _, project = task_directory(arguments)
         if latest_task(arguments):
             raise ValueError("task_record_already_exists")
+        input_hashes = arguments.get("input_hashes")
+        if input_hashes is not None and (
+            engine != "vasp" or not isinstance(input_hashes, dict)
+            or set(input_hashes) != set(INPUTS)
+            or any(not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value)
+                   for value in input_hashes.values())
+        ):
+            raise ValueError("complete_vasp_input_hashes_required")
         result = verify_project_scheduler_job(
             arguments,
             self.executor,
             project=project,
+            input_hashes=input_hashes,
             scheduler_workdir=arguments.get("scheduler_workdir"),
         )
         if result["status"] != "verified":
@@ -986,6 +1006,9 @@ class _ProjectVaspActions:
         tasks = arguments.get("tasks") or []
         if not self.facade or not 1 <= len(tasks) <= 100:
             raise ValueError("bounded_task_batch_required")
+        failure_policy = arguments.get("failure_policy", "isolate")
+        if failure_policy not in {"stop", "isolate"}:
+            raise ValueError("batch_failure_policy_invalid")
         ids, paths = set(), set()
         for task in tasks:
             if (
@@ -1006,28 +1029,41 @@ class _ProjectVaspActions:
                 "engine": "vasp",
             }
             values.pop("tasks", None)
-            preparation = self.facade["prepare"](values)
-            outcome = {"task_id": task["task_id"], "preparation": preparation}
+            outcome = {"task_id": task["task_id"]}
             outcomes.append(outcome)
-            if preparation.get("status", "").lower() in {"blocked", "block", "failed", "error"}:
-                break
-            outcome["submission"] = self.facade["submit"](values)
-            if outcome["submission"].get("status", "").lower() in {
-                "blocked",
-                "block",
-                "failed",
-                "error",
-            }:
+            try:
+                _, record = hydrate_task(values)
+                if record and record.get("submission_uncertain"):
+                    outcome.update(
+                        status="blocked", blockers=["submission_uncertain_reconcile_required"],
+                    )
+                elif record and record.get("job_ids"):
+                    # Keep the facade's identity/configuration checks on retry;
+                    # it owns confirmed submission reuse and never needs a new prepare.
+                    outcome["submission"] = self.facade["submit"](values)
+                    outcome["status"] = outcome["submission"].get("status", "unknown")
+                else:
+                    preparation = self.facade["prepare"](values)
+                    outcome["preparation"] = preparation
+                    if preparation.get("status", "").lower() in {"blocked", "block", "failed", "error"}:
+                        outcome["status"] = "blocked"
+                    else:
+                        outcome["submission"] = self.facade["submit"](values)
+                        outcome["status"] = outcome["submission"].get("status", "unknown")
+            except (OSError, TypeError, ValueError) as exc:
+                outcome.update(status="blocked", blockers=[str(exc) or "batch_item_failed"])
+            if outcome.get("status", "").lower() in {"blocked", "block", "failed", "error", "uncertain", "unknown"} and failure_policy == "stop":
                 break
         ok = len(outcomes) == len(tasks) and all(
             "submission" in row
             and row["submission"].get("status", "").lower()
-            not in {"blocked", "block", "failed", "error"}
+            not in {"blocked", "block", "failed", "error", "uncertain", "unknown", ""}
             for row in outcomes
         )
         return {
-            "status": "completed" if ok else "blocked",
+            "status": "completed" if ok else "partial" if failure_policy == "isolate" else "blocked",
             "tasks": outcomes,
+            "failure_policy": failure_policy,
             "retry_permitted": False,
             "batch_is_native_slurm_array": False,
         }
@@ -1093,13 +1129,20 @@ def _project_vasp_action_tools(actions):
     return [
         ToolSpec(
             "chem_compute_project_workflow",
-            "Create, start, inspect or stop bounded detached stage progression; the worker host must stay running and each mutation rechecks project permission.",
+            "Run bounded detached VASP stage chains or exact queue-backed research plan batches (up to 2000 plans, up to six active adapters). Inspect heartbeat, stage progress and owned compute processes; pause future submissions or drain local operations, stop verified local worker child processes, resume, or stop progression. Cluster cancellation uses project_cancel; local stops recheck UID, worker command/directory, child command, ancestry and process start identity.",
             object_schema(
                 {
                     **common,
                     "workflow_id": {"type": "string"},
-                    "action": {"type": "string", "enum": ["create", "start", "status", "stop"]},
+                    "action": {"type": "string", "enum": ["create", "start", "status", "pause_submissions", "pause_local", "stop_local", "resume", "stop"]},
                     "branches": {"type": "array", "items": {"type": "object"}},
+                    "plan_ids": {"type": "array", "minItems": 1, "maxItems": 2000, "items": {"type": "string"}, "description": "Exact existing queue-backed research plans, initialized with execute=true and dispatch_limit=0. Reuses saved stages and submission receipts."},
+                    "recipe_batch": {"type": "object", "description": "Explicit recipe_id, shared_inputs and items (each overrides shared recipe inputs). The worker initializes and persists one queued research plan per item before executing stages.", "properties": {
+                        "recipe_id": {"type": "string"}, "shared_inputs": {"type": "object"},
+                        "research_question": {"type": "string"},
+                        "items": {"type": "array", "minItems": 1, "maxItems": 2000, "items": {"type": "object"}},
+                    }, "required": ["recipe_id", "items"], "additionalProperties": False},
+                    "max_concurrent_plans": {"type": "integer", "minimum": 1, "maximum": 6, "default": 6},
                     "max_seconds": {"type": "integer", "minimum": 1, "maximum": 604800},
                     "poll_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
                 },
@@ -1120,6 +1163,7 @@ def _project_vasp_action_tools(actions):
                 {
                     **common,
                     "engine": {"type": "string", "enum": ["vasp", "gaussian", "md", "ml"]},
+                    "input_hashes": {"type": "object", "description": "Optional complete four-file VASP identity. Each remote input is read back after owner/workdir verification; mismatches name the field and both hashes.", "properties": {name: {"type": "string", "pattern": "^[a-f0-9]{64}$"} for name in INPUTS}, "required": list(INPUTS), "additionalProperties": False},
                 },
                 required=["task_id", "job_id", "target", "remote_root", "remote_workdir"],
             ),
@@ -1163,11 +1207,12 @@ def _project_vasp_action_tools(actions):
         ),
         ToolSpec(
             "chem_compute_project_batch",
-            "Prepare and queue independent project task directories with shared aggregate resource limits; stop on an uncertain or failed submission.",
+            "Prepare and queue independent project task directories, reuse confirmed task receipts and isolate individual failures; failure_policy=stop halts at the first failure.",
             object_schema(
                 {
                     **common,
                     "submission_mode": {"type": "string", "enum": ["independent", "array"]},
+                    "failure_policy": {"type": "string", "enum": ["isolate", "stop"], "default": "isolate"},
                     "array_concurrency": {"type": "integer", "minimum": 1},
                     "array_workdir": {"type": "string"},
                     "tasks": {

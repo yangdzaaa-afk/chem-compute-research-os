@@ -105,7 +105,7 @@ def _observe_tool_calls(server, monkeypatch, calls):
             calls.append((requested_tool, dict(arguments), result))
         return result
 
-    monkeypatch.setattr(load_mcp_module('mcp_router_call'), "invoke_mcp_tool", observed)
+    monkeypatch.setattr(load_mcp_module('mcp_research_execution'), "invoke_mcp_tool", observed)
 
 
 def test_queue_recipe_preview_does_not_create_queue_or_dispatch_adapters(
@@ -138,6 +138,120 @@ def test_queue_recipe_preview_does_not_create_queue_or_dispatch_adapters(
     assert not list((project / ".chem-compute").rglob("*.sqlite3"))
 
 
+def test_enqueued_plan_resumes_in_worker_and_pause_retains_completed_screening_stage(
+    project, screening_arguments, monkeypatch
+):
+    import json
+
+    server = _fresh_server(monkeypatch)
+    from project_worker import tick_research, workflow_control, workflow_directory
+
+    calls = []
+    _observe_tool_calls(server, monkeypatch, calls)
+    queued = server.chem_compute_research_orchestrate({
+        **screening_arguments, "execute": True, "dispatch_limit": 0,
+    })
+    assert queued["status"] == "waiting", queued
+    assert queued["dispatch_results"] == []
+    assert queued["stage_receipts"] == []
+    assert calls == []
+    args = {
+        "project_root": str(project), "workflow_id": "screening-batch",
+        "plan_ids": [queued["plan_id"]], "max_concurrent_plans": 6,
+        "max_seconds": 60, "poll_seconds": 1, "action": "create", "execute": True,
+    }
+    assert workflow_control(args)["status"] == "created"
+    directory = workflow_directory(args)
+    state = json.loads((directory / "state.json").read_text())
+    first = tick_research(directory, state)
+    assert first["status"] == "running"
+    assert first["branches"][0]["status"] == "waiting"
+    saved = ResearchPlanStore(project).read(queued["plan_id"])["latest_receipt"]
+    assert [receipt["stage_id"] for receipt in saved["stage_receipts"]] == ["validate-manifest"]
+    assert calls == []
+    paused = workflow_control({**args, "action": "pause_local"})
+    assert paused["active_operations_interrupted"] is False
+    assert paused["plan_ids"] == [queued["plan_id"]]
+    checkpoint = json.loads((directory / "state.json").read_text())
+    second = tick_research(directory, checkpoint)
+    assert second["branches"][0]["wait_reason"] == "local_operations_paused"
+    assert calls == []
+    (directory / "pause-local").unlink()
+    third = tick_research(directory, second)
+    assert third["status"] == "completed", third
+    assert len(calls) == 1
+    restarted = json.loads((directory / "state.json").read_text())
+    assert tick_research(directory, restarted)["status"] == "completed"
+    assert len(calls) == 1
+
+
+def test_detached_worker_continues_real_enqueued_recipe_after_call_returns(
+    project, screening_arguments, monkeypatch
+):
+    import time
+
+    server = _fresh_server(monkeypatch)
+    from project_worker import workflow_control
+
+    queued = server.chem_compute_research_orchestrate({
+        **screening_arguments, "execute": True, "dispatch_limit": 0,
+    })
+    args = {
+        "project_root": str(project), "workflow_id": "detached-screening",
+        "plan_ids": [queued["plan_id"]], "max_concurrent_plans": 1,
+        "max_seconds": 10, "poll_seconds": 1, "execute": True,
+    }
+    assert workflow_control({**args, "action": "create"})["status"] == "created"
+    started = workflow_control({**args, "action": "start"})
+    assert started["status"] == "started"
+    deadline = time.monotonic() + 12
+    latest = None
+    while time.monotonic() < deadline:
+        latest = workflow_control({**args, "action": "status"})
+        if latest["workflow"]["status"] == "completed":
+            break
+        time.sleep(0.1)
+    assert latest["workflow"]["status"] == "completed", latest
+    receipt = ResearchPlanStore(project).read(queued["plan_id"])["latest_receipt"]
+    assert receipt["status"] == "completed"
+    assert [row["state"] for row in receipt["queue_tasks"]] == ["completed", "completed"]
+    assert receipt["stage_receipts"][-1]["execution_performed"] is True
+    assert latest["service_heartbeat"]["pid"] == started["pid"]
+    assert latest["last_progress_at"] > 0
+
+
+def test_recipe_batch_initializes_native_plans_and_recovers_without_replaying_stage(
+    project, screening_arguments, monkeypatch
+):
+    import json
+
+    _fresh_server(monkeypatch)
+    from project_worker import tick_research, workflow_control, workflow_directory
+
+    args = {
+        "project_root": str(project), "workflow_id": "recipe-batch",
+        "recipe_batch": {
+            "recipe_id": screening_arguments["recipe_id"],
+            "shared_inputs": screening_arguments["recipe_inputs"], "items": [{}],
+        },
+        "max_seconds": 60, "poll_seconds": 1, "action": "create", "execute": True,
+    }
+    assert workflow_control(args)["status"] == "created"
+    directory = workflow_directory(args)
+    state = json.loads((directory / "state.json").read_text())
+    assert "plan_id" not in state["branches"][0]
+    initialized = tick_research(directory, state)
+    plan_id = initialized["branches"][0]["plan_id"]
+    assert ResearchPlanStore(project).read(plan_id)["latest_receipt"]["dispatch_results"] == []
+    restored = json.loads((directory / "state.json").read_text())
+    assert tick_research(directory, restored)["branches"][0]["plan_id"] == plan_id
+    completed = tick_research(directory, restored)
+    assert completed["status"] == "completed"
+    before = ResearchPlanStore(project).read(plan_id)["latest_receipt"]
+    tick_research(directory, completed)
+    assert ResearchPlanStore(project).read(plan_id)["latest_receipt"] == before
+
+
 def test_queue_screening_runs_real_ase_once_and_continues_in_fresh_server(
     project, screening_arguments, monkeypatch
 ):
@@ -168,7 +282,8 @@ def test_queue_screening_runs_real_ase_once_and_continues_in_fresh_server(
     assert calls == []
 
     fresh = _fresh_server(monkeypatch)
-    assert fresh is not server
+    # The canonical host module is shared; each continuation reconstructs its
+    # queue/runner from disk rather than depending on a second host namespace.
     _observe_tool_calls(fresh, monkeypatch, calls)
     observed = _continue(fresh, project, first, execute=False)
     assert observed["status"] == "waiting"

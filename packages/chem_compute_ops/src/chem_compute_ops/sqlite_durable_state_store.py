@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -180,6 +181,41 @@ class SqliteDurableStateStore:
             )
             for row in rows
         ]
+
+    def read_scope_recent_page(
+        self, scope: str, *, entity_prefix: str, payload_equals: dict[str, str] | None = None,
+        before: tuple[str, str] | None = None, limit: int = 100,
+    ) -> tuple[list[DurableStateRecord], int]:
+        """Filter current state in SQL before reading a recent, bounded keyset page."""
+        _validate_recent_page(scope, entity_prefix, payload_equals, before, limit)
+        conditions = ["scope = ?", "substr(entity_id, 1, length(?)) = ?"]
+        parameters: list[object] = [scope, entity_prefix, entity_prefix]
+        for field, value in (payload_equals or {}).items():
+            conditions.append("json_extract(payload_json, ?) = ?")
+            parameters.extend(["$." + field, value])
+        filters = " and ".join(conditions)
+        page_filter = filters
+        page_parameters = parameters.copy()
+        if before:
+            page_filter += " and (recorded_at < ? or (recorded_at = ? and entity_id < ?))"
+            page_parameters.extend([before[0], before[0], before[1]])
+        try:
+            with self._connect() as connection:
+                total = connection.execute(
+                    "select count(*) from durable_state_records where " + filters, parameters
+                ).fetchone()[0]
+                rows = connection.execute(
+                    "select scope, entity_id, schema_ref, revision, payload_json, payload_sha256, "
+                    "recorded_at from durable_state_records where " + page_filter
+                    + " order by recorded_at desc, entity_id desc limit ?",
+                    [*page_parameters, limit],
+                ).fetchall()
+        except sqlite3.Error as exc:
+            raise DurableStateIntegrityError("durable state recent page read failed") from exc
+        return ([
+            _record_from_row(row, expected_key=DurableStateKey(scope=str(row[0]), entity_id=str(row[1])))
+            for row in rows
+        ], total)
 
     def read_revision(self, key: DurableStateKey, revision: int) -> DurableStateRecord | None:
         """Read an immutable historical revision for a durable state key."""
@@ -361,6 +397,25 @@ class SqliteDurableStateStore:
         if self._existing_only:
             return sqlite3.connect(self.database_path.as_uri() + "?mode=rw", uri=True, timeout=30.0)
         return sqlite3.connect(self.database_path, timeout=30.0)
+
+
+def _validate_recent_page(scope, entity_prefix, payload_equals, before, limit):
+    DurableStateKey(scope=scope, entity_id=entity_prefix)
+    if type(limit) is not int or not 1 <= limit <= 1000:
+        raise ValueError("durable state page limit invalid")
+    if payload_equals is not None and (
+        not isinstance(payload_equals, dict)
+        or any(not isinstance(field, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field)
+               or not isinstance(value, str) for field, value in payload_equals.items())
+    ):
+        raise ValueError("durable state page filter invalid")
+    if before is not None:
+        if not isinstance(before, tuple) or len(before) != 2:
+            raise ValueError("durable state page cursor invalid")
+        DurableStateKey(scope=scope, entity_id=before[1])
+        timestamp = datetime.fromisoformat(before[0])
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("durable state page cursor timestamp invalid")
 
 
 def _record_from_row(

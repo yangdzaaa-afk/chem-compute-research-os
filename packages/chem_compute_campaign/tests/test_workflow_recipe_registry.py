@@ -791,6 +791,13 @@ def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job
     recipe_inputs = _candidate_lifecycle_recipe_inputs(
         preview, tmp_path, submit_authorized=True
     )
+    recipe_inputs.update(
+        jobsub={"software": "vasp", "script": "do.pbs"},
+        expected_input_identity={"INCAR": {"sha256": SHA_A}},
+        remote_input_sources={"POTCAR": "/project/potentials/POTCAR"},
+        adsorption_scientific_policy={"version": "project.v1"},
+        adsorption_scientific_review={"poscar_sha256": candidate_source["poscar_sha256"]},
+    )
     expected_project_root = str(tmp_path / "project")
     registry = default_workflow_recipe_registry()
     tool_calls = []
@@ -801,6 +808,11 @@ def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job
             assert arguments["project_root"] == expected_project_root
             assert arguments["input_bundle_arguments"]["poscar_content"] == candidate.poscar_preview
             assert arguments["candidate_source"]["candidate_id"] == candidate.candidate_id
+            for key in (
+                "jobsub", "expected_input_identity", "remote_input_sources",
+                "adsorption_scientific_policy", "adsorption_scientific_review",
+            ):
+                assert arguments[key] == recipe_inputs[key]
             return {
                 # This is the current facade shape after a successful executed
                 # prepare: the write/readback is complete, and the next action
@@ -825,6 +837,8 @@ def test_vasp_candidate_lifecycle_binds_candidate_and_resumes_same_scheduler_job
             }
         if tool_name == "chem_compute_project_submit":
             assert arguments["project_root"] == expected_project_root
+            for key in ("jobsub", "adsorption_scientific_policy", "adsorption_scientific_review"):
+                assert arguments[key] == recipe_inputs[key]
             assert set(arguments["expected_input_identity"]) == {
                 "INCAR",
                 "POSCAR",
@@ -1045,3 +1059,53 @@ def test_adsorbate_recipe_passes_modeling_inputs_to_project_screening_adapter() 
     assert arguments["adsorbate_request"] == request.model_dump(mode="json")
     assert arguments["top_k"] == 1
     assert result.stage_receipts[0].legacy_input_hash == SHA_A
+
+
+def test_adsorbate_recipe_retains_local_mlip_weights_runtime_and_optimizer() -> None:
+    inputs = _adsorbate_recipe_inputs(_adsorbate_recipe_request())
+    inputs.update(
+        backend="local_mlip",
+        local_mlip={
+            "model_id": "mace", "python_environment": "mace-py312",
+            "weights_path": "/models/weights.model", "weights_sha256": SHA_A,
+            "device": "cpu", "optimizer_id": "fire", "max_steps": 5,
+        },
+    )
+    calls = []
+
+    def screen(tool_name, arguments):
+        calls.append(arguments)
+        return {
+            "status": "ok", "local_backend_executed": True,
+            "manifest_id": "generated", "manifest_sha256": SHA_A, "output_sha256": SHA_B,
+            "candidate_generation": {
+                "status": "ok", "manifest_id": "generated", "manifest_sha256": SHA_A,
+            },
+        }
+
+    result = orchestrate_autonomous_research(
+        AutonomousResearchRequest(
+            research_question="Screen local MLIP adsorption candidates",
+            available_resources={"project_root": "/tmp/fixture"},
+            execute_requested=True,
+            recipe_id=VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID,
+            recipe_inputs=inputs,
+        ),
+        screen,
+        recipe_registry=default_workflow_recipe_registry(),
+    )
+    assert result.status == "completed"
+    assert calls[0]["backend"] == "local_mlip"
+    assert calls[0]["local_mlip"] == inputs["local_mlip"]
+
+
+def test_optional_recipe_inputs_preserve_previous_declaration_when_absent() -> None:
+    registry = default_workflow_recipe_registry()
+    old_inputs = _adsorbate_recipe_inputs(_adsorbate_recipe_request())
+    recipe = registry.recipe(VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID, mode="execute", inputs=old_inputs)
+    dumped = recipe.model_dump(mode="json")
+    assert "input_defaults" not in dumped
+    assert "local_mlip" not in dumped["input_names"]
+    assert "local_mlip" not in dumped["stages"][0]["argument_sources"]
+    declared = registry.recipe(VASP_ADSORBATE_STRUCTURE_SCREENING_RECIPE_ID, mode="execute", inputs={**old_inputs, "local_mlip": None})
+    assert "local_mlip" in declared.input_names

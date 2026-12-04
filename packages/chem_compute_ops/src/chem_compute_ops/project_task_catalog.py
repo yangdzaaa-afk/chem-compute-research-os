@@ -59,6 +59,7 @@ def project_task_tools(executor, *, facade=None):
                         "description": "Exact Codex session identity used only by view=compact.",
                     },
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "cursor": {"type": "string", "maxLength": 2048, "description": "Opaque next_cursor from a previous list page; keep project_root and engine unchanged. Pages are ordered by latest update, then task identity, descending."},
                 }
             ),
             handlers["tasks"],
@@ -84,8 +85,18 @@ def project_task_tools(executor, *, facade=None):
         ),
         ToolSpec(
             "chem_compute_project_cancel",
-            "Request cancellation of an indexed own job after current project lease, owner and exact workdir checks.",
-            object_schema(common, required=["task_id"]),
+            "Cancel an indexed own job or an exact task/job list with per-item results; only_pending skips running jobs. Current project lease, owner and exact workdir checks apply to every item.",
+            {
+                **object_schema({
+                    **common,
+                    "only_pending": {"type": "boolean", "default": False},
+                    "tasks": {
+                        "type": "array", "minItems": 1, "maxItems": 100,
+                        "items": object_schema({"task_id": {"type": "string"}, "job_id": {"type": "string"}}, required=["task_id", "job_id"]),
+                    },
+                }),
+                "oneOf": [{"required": ["task_id"]}, {"required": ["tasks"]}],
+            },
             handlers["cancel"],
         ),
         ToolSpec(

@@ -7,6 +7,7 @@ from typing import Any
 
 from chem_mcp_shared import JsonDict, ToolSpec, object_schema
 
+from servers.adsorption_policy_schema import adsorption_policy_schema_properties
 from servers.parser_checkpoint_inspection import parser_checkpoint_inspection_tool
 from servers.vasp_daily_publication import tools as vasp_daily_publication_tools
 from servers.vasp_electrochemistry_tools import tools as vasp_electrochemistry_tools
@@ -18,6 +19,7 @@ from servers.vasp_submission_outputs import tools as vasp_submission_output_tool
 
 def vasp_submit_chain_schema_properties(_handlers: dict[str, Any]) -> JsonDict:
     return {
+        **adsorption_policy_schema_properties(),
         "structure_package_ref": {"type": "string"},
         "source_artifact_ref": {"type": "string"},
         "canonical_object_ref": {"type": "string"},

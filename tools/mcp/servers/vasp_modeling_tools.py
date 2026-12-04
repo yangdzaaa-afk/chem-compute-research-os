@@ -13,6 +13,7 @@ import math
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -745,6 +746,7 @@ def vasp_modeling_structure_screen_preview(arguments: JsonDict) -> JsonDict:
             "weights_sha256": weights_sha256,
             "device": request.local_mlip.device,
             "python_environment": runtime_id or "mcp-process",
+            "python_executable": python_executable if runtime_id else sys.executable,
             "optimizer_id": request.local_mlip.optimizer_id,
             "fmax_ev_per_angstrom": request.local_mlip.fmax_ev_per_angstrom,
             "max_steps": request.local_mlip.max_steps,

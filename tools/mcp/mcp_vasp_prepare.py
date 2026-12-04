@@ -104,13 +104,20 @@ def _reuse_prepared_inputs(intent, resource_plan):
         # A missing local file follows normal preparation and yields its usual error.
         local_names = ("INCAR", "KPOINTS", "POSCAR", "POTCAR")
         local_hashes = {}
+        expected_local_hashes = dict(previous_plan["local_hashes"])
         if set(previous_plan["local_hashes"]) == set(local_names):
+            potential = local_bundle_path / "POTCAR"
+            if not potential.exists() and not potential.is_symlink():
+                # A frozen three-file bundle keeps its POTCAR on the cluster.
+                # The expected plan below still revalidates all four remote hashes.
+                local_names = ("INCAR", "KPOINTS", "POSCAR")
+                expected_local_hashes.pop("POTCAR")
             for name in local_names:
                 path = local_bundle_path / name
                 if path.is_file() and not path.is_symlink():
                     with path.open("rb") as source:
                         local_hashes[name] = hashlib.file_digest(source, "sha256").hexdigest()
-        if local_hashes == previous_plan["local_hashes"]:
+        if local_hashes == expected_local_hashes:
             from servers.vasp_daily import daily_vasp_submit
 
             cached = daily_vasp_submit(
@@ -382,6 +389,15 @@ def prepare_vasp_project(arguments, *, project_root, task_id, workdir, backend, 
         }
         preparation_plan["lease_id"] = (preflight.get("authorization") or {}).get("lease_id")
         preparation_plan["lease_scope_sha256"] = preflight.get("lease_scope_sha256")
+        for field in (
+            "adsorption_scientific_policy", "xy_centering_policy", "xy_centering_reference",
+            "xy_centering_anchor_indices",
+        ):
+            value = arguments.get(field, (arguments.get("preflight_arguments") or {}).get(field))
+            if value is not None:
+                preparation_plan[field] = value
+        if preflight.get("adsorption_scientific_review"):
+            preparation_plan["adsorption_scientific_review"] = preflight["adsorption_scientific_review"]
         if preflight.get("jobsub"):
             preparation_plan["jobsub"] = preflight["jobsub"]["profile"]
         if "authorized_nodes" in preflight:
@@ -450,6 +466,7 @@ def prepare_vasp_project(arguments, *, project_root, task_id, workdir, backend, 
             "mutating_side_effects_executed": operation_performed,
             **({"input_identity": input_identity} if input_identity else {}),
             **({"preparation_plan": preparation_plan} if preparation_plan else {}),
+            **({"adsorption_scientific_review": preflight["adsorption_scientific_review"]} if preflight.get("adsorption_scientific_review") else {}),
             **({"model_identity": model_identity} if model_identity else {}),
             **(
                 {

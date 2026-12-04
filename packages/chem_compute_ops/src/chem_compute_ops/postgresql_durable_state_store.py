@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from chem_compute_ops.sqlite_durable_state_store import (
     DurableStateIntegrityError,
     _payload_json_and_sha256,
+    _validate_recent_page,
 )
 
 _SCHEMA_RE = re.compile(r"[a-z_][a-z0-9_]{0,62}")
@@ -121,6 +122,37 @@ class PostgresqlDurableStateStore:
             )
             for row in rows
         ]
+
+    def read_scope_recent_page(
+        self, scope: str, *, entity_prefix: str, payload_equals: dict[str, str] | None = None,
+        before: tuple[str, str] | None = None, limit: int = 100,
+    ) -> tuple[list[DurableStateRecord], int]:
+        """Filter current state before reading a recent, bounded keyset page."""
+        _validate_recent_page(scope, entity_prefix, payload_equals, before, limit)
+        conditions = ["scope = %s", "left(entity_id, length(%s)) = %s"]
+        parameters: list[object] = [scope, entity_prefix, entity_prefix]
+        for field, value in (payload_equals or {}).items():
+            conditions.append("payload_json::jsonb ->> %s = %s")
+            parameters.extend([field, value])
+        filters = " and ".join(conditions)
+        total_row = self._fetchone(
+            f"select count(*) from {self.schema}.durable_state_records where " + filters,
+            tuple(parameters),
+        )
+        total = total_row[0] if total_row else 0
+        if before:
+            filters += " and (recorded_at < %s or (recorded_at = %s and entity_id < %s))"
+            parameters.extend([before[0], before[0], before[1]])
+        rows = self._fetchall(
+            f"select scope, entity_id, schema_ref, revision, payload_json, payload_sha256, "
+            f"recorded_at from {self.schema}.durable_state_records where " + filters
+            + " order by recorded_at desc, entity_id desc limit %s",
+            (*parameters, limit),
+        )
+        return ([
+            _record_from_row(row, expected_key=DurableStateKey(scope=row[0], entity_id=row[1]))
+            for row in rows
+        ], int(total))
 
     def read_revision(self, key: DurableStateKey, revision: int) -> DurableStateRecord | None:
         checked = DurableStateKey.model_validate(key.model_dump(mode="python"))

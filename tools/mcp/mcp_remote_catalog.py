@@ -215,7 +215,8 @@ def scheduler_observation_tools(_handlers) -> list[ToolSpec]:
             name="remote_vasp_monitor_snapshot",
             description=(
                 "Return one coherent bounded Slurm/VASP monitor observation with a single "
-                "client timestamp and transport receipt."
+                "client timestamp and transport receipt. All batches share one deadline; "
+                "completed evidence is retained with per-workdir timeout and failure results."
             ),
             input_schema=object_schema(
                 {
@@ -238,7 +239,10 @@ def scheduler_observation_tools(_handlers) -> list[ToolSpec]:
                         "maximum": 500,
                         "default": 32,
                     },
-                    "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+                    "timeout_seconds": {
+                        "type": "integer", "minimum": 1, "maximum": 300,
+                        "description": "Total remote-read deadline shared by all batches, not a timeout per batch.",
+                    },
                     "fixture_stdout": {"type": "string"},
                     "remote_root": {"type": "string"},
                     "queue_workdir_prefix": {"type": "string"},

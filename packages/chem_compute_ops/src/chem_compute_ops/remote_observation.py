@@ -56,6 +56,8 @@ def compact_process_result(result: JsonDict) -> JsonDict:
         "command_preview": result.get("command_preview"),
         "stderr": result.get("stderr"),
         "duration_seconds": result.get("duration_seconds"),
+        "stdout_truncated": bool(result.get("stdout_truncated")),
+        "stderr_truncated": bool(result.get("stderr_truncated")),
     }
 
 def parse_scontrol_jobs(stdout: str) -> list[JsonDict]:

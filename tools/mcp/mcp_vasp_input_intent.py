@@ -170,7 +170,7 @@ def _read_preparation_intent(arguments, *, project_root, workdir, backend):
     candidate_source = arguments.get("candidate_source")
     if candidate_source is not None:
         try:
-            if remote_input_sources:
+            if set(remote_input_sources) - {"POTCAR"}:
                 raise ValueError("candidate_source_requires_local_poscar_bundle")
             source_bytes = _project_facade_candidate_source_bytes(candidate_source)
             if inline_poscar is not None:

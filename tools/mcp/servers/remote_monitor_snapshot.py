@@ -4,6 +4,7 @@ import contextvars
 import json
 import posixpath
 import re
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -408,6 +409,11 @@ def remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
 def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     from servers import remote_cluster as cluster
 
+    timeout_seconds = arguments.get("timeout_seconds", 60)
+    if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 300:
+        raise ValueError("monitor_timeout_seconds_out_of_range")
+    deadline = time.monotonic() + timeout_seconds
+    deadline_exceeded = False
     requested_target = optional_string(arguments.get("target"))
     try:
         target = normalize_remote_target(requested_target)
@@ -462,14 +468,19 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
         monitor_lines = int(arguments.get("lines") or DEFAULT_MONITOR_LINES)
         executions: list[JsonDict] = []
         batch_outputs: list[str | bytes] = []
-        for batch_job_ids, batch_workdirs in _monitor_request_batches(
+        for batch_index, (batch_job_ids, batch_workdirs) in enumerate(_monitor_request_batches(
             job_ids,
             transport_workdirs,
             monitor_lines,
             include_parser_files=include_parser_files,
             include_structure_files=include_structure_files,
             include_convergence_evidence=include_convergence_evidence,
-        ):
+        )):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                deadline_exceeded = True
+                executions.append({"status": "failed", "failure_class": "monitor_deadline_exceeded"})
+                break
             batch_execution = run_snapshot_process(
                 target=target,
                 remote_command="bash -lc "
@@ -481,9 +492,11 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                         include_parser_files=include_parser_files,
                         include_structure_files=include_structure_files,
                         include_convergence_evidence=include_convergence_evidence,
+                        include_shared_sources=batch_index == 0,
+                        source_timeout_seconds=min(5, remaining),
                     )
                 ),
-                timeout_seconds=int(arguments.get("timeout_seconds") or 60),
+                timeout_seconds=remaining,
                 tool_id="remote-vasp-monitor-snapshot",
                 side_effect_level="P3_remote_read",
                 observed_at=observed_at,
@@ -496,6 +509,8 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                 else str(batch_execution.get("stdout") or "")
             )
             executions.append(batch_execution)
+            if time.monotonic() >= deadline:
+                deadline_exceeded = True
         execution = _merge_monitor_executions(executions)
     else:
         batch_outputs = [str(arguments.get("fixture_stdout") or "")]
@@ -570,6 +585,10 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
                 }
             )
     frames = _ensure_frame_coverage(frames, job_ids=job_ids, workdirs=workdirs)
+    if deadline_exceeded:
+        for frame in frames:
+            if frame.get("failure_class") == "monitor_source_missing":
+                frame["failure_class"] = "monitor_deadline_exceeded"
     for frame in frames:
         if (
             frame["source"] == "scontrol"
@@ -581,7 +600,8 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     is_fixture = execution.get("status") == "fixture"
     receipt_status = _transport_status(execution.get("status"))
     if (
-        receipt_status == TransportReceiptStatus.FAILED
+        receipt_status in {TransportReceiptStatus.FAILED, TransportReceiptStatus.BLOCKED}
+        or execution.get("stdout_truncated")
         or any(
             _transport_status(item.get("status")) == TransportReceiptStatus.FAILED
             for item in executions
@@ -601,13 +621,35 @@ def _remote_vasp_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             }
         )
         receipt_status = TransportReceiptStatus.PARTIAL
-    return _project_monitor_snapshot(
+    result = _project_monitor_snapshot(
         cluster=cluster, target=target, observed_at=observed_at, frames=frames,
         execution=execution, receipt_status=receipt_status, blockers=blockers,
         job_ids=job_ids, is_fixture=is_fixture, queue_workdir_prefix=queue_workdir_prefix,
         walltime_minimum_loops=walltime_minimum_loops,
         include_convergence_evidence=include_convergence_evidence,
     )
+    result["deadline_exceeded"] = deadline_exceeded
+    result["timeout_seconds"] = timeout_seconds
+    result["tasks"] = _monitor_task_results(frames, workdirs)
+    return result
+
+
+def _monitor_task_results(frames: list[JsonDict], workdirs: list[str]) -> list[JsonDict]:
+    results = []
+    for workdir in workdirs:
+        task_frames = [frame for frame in frames if frame["key"] == workdir
+                       or str(frame["key"]).startswith(workdir.rstrip("/") + "/")]
+        errors = [frame for frame in task_frames if frame["status"] == "failed"]
+        timed_out = any(frame.get("failure_class") in {
+            "monitor_deadline_exceeded", "monitor_source_timeout"
+        } for frame in errors)
+        observed = any(frame["status"] == "observed" for frame in task_frames)
+        status = ("partial" if observed else "timeout" if timed_out else "failed") if errors else "succeeded"
+        results.append({"workdir": workdir, "status": status,
+                        "timed_out": timed_out,
+                        "errors": [{"source_id": frame["source_id"],
+                                    "failure_class": frame.get("failure_class")} for frame in errors]})
+    return results
 
 
 def _project_monitor_snapshot(*, cluster, target, observed_at, frames, execution,
@@ -631,6 +673,12 @@ def _project_monitor_snapshot(*, cluster, target, observed_at, frames, execution
         elif frame["source"] == "partitions":
             topology.update(cluster.parse_partition_topology(frame["payload"]))
     deduped_queue_jobs = _dedupe_queue_jobs(queue_raw_jobs)
+    if queue_parse_failures:
+        frames.append({
+            "source": "protocol", "key": "queue", "source_id": "monitor_queue_parser",
+            "status": "failed", "raw_started_at": None, "raw_completed_at": None,
+            "failure_class": "monitor_queue_parse_incomplete", "payload": "",
+        })
     queue_jobs = _filter_queue_jobs(
         deduped_queue_jobs,
         workdir_prefix=queue_workdir_prefix,
@@ -779,6 +827,10 @@ def _project_monitor_snapshot(*, cluster, target, observed_at, frames, execution
         sources=sources,
         queue={
             "jobs": queue_jobs,
+            "completeness": "partial" if queue_parse_failures or execution.get("stdout_truncated") else (
+                "complete" if any(frame["source"] == "queue" and frame["status"] == "observed"
+                                  for frame in frames) else "unknown"
+            ),
             "query": {
                 "raw_match_count": len(deduped_queue_jobs) + len(set(queue_parse_failures)),
                 "parsed_job_count": len(deduped_queue_jobs),
@@ -820,6 +872,8 @@ def build_remote_vasp_monitor_snapshot_script(
     include_parser_files: bool = False,
     include_structure_files: bool = False,
     include_convergence_evidence: bool = False,
+    include_shared_sources: bool = True,
+    source_timeout_seconds: float = 5,
 ) -> str:
     from servers import remote_cluster as cluster
 
@@ -844,8 +898,11 @@ def build_remote_vasp_monitor_snapshot_script(
             "scontrol show partition -o",
         ),
     ]
+    if not include_shared_sources:
+        commands = []
+    job_commands = []
     for job_id in job_ids:
-        commands.extend(
+        job_commands.extend(
             [
                 _emit_command(
                     "scontrol",
@@ -864,6 +921,8 @@ def build_remote_vasp_monitor_snapshot_script(
             ]
         )
     for workdir in workdirs:
+        if include_structure_files:
+            commands.append(_guarded_structure_file_frames_script(workdir))
         commands.append(
             _emit_command(
                 "progress",
@@ -897,8 +956,6 @@ def build_remote_vasp_monitor_snapshot_script(
         if include_parser_files:
             commands.append(_guarded_root_parser_file_frames_script(workdir))
             commands.append(_guarded_image_parser_file_frames_script(workdir))
-        if include_structure_files:
-            commands.append(_guarded_structure_file_frames_script(workdir))
         if include_convergence_evidence:
             from chem_compute_vasp.monitor_convergence import remote_convergence_program
 
@@ -914,6 +971,7 @@ def build_remote_vasp_monitor_snapshot_script(
                 "fi",
             ])
             commands.append(_emit_command("convergence", workdir, "convergence_evidence_unavailable", command))
+    commands.extend(job_commands)
     return "\n".join(
         [
             "set +e",
@@ -922,10 +980,13 @@ def build_remote_vasp_monitor_snapshot_script(
             "emit_monitor_frame() {",
             "  source=$1; key=$2; failure_class=$3; shift 3",
             "  started=$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            '  payload=$("$@" 2>&1); rc=$?',
+            '  if command -v timeout >/dev/null 2>&1; then',
+            f'    payload=$(timeout --kill-after=1s {source_timeout_seconds:.3f}s "$@" 2>&1); rc=$?',
+            '  else payload=$("$@" 2>&1); rc=$?; fi',
             "  completed=$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             '  if [ "$rc" -eq 0 ]; then status=observed; failure=; '
             'elif [ "$rc" -eq 44 ]; then status=missing; failure=; '
+            'elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then status=failed; failure=monitor_source_timeout; '
             "else status=failed; failure=$failure_class; fi",
             "  size=$(printf '%s' \"$payload\" | wc -c | tr -d ' ')",
             "  printf '__CHEM_MONITOR_FRAME__|v1|%s|%s|%s|%s|%s|%s|%s\\n' "
@@ -982,7 +1043,9 @@ def _emit_command(source: str, key: str, failure_class: str, command: str) -> st
             quote_linux(key),
             quote_linux(failure_class),
             "bash",
-            "-lc",
+            # The outer SSH shell has already loaded the cluster environment.
+            # Re-running login profiles for every small read can dominate a batch.
+            "-c",
             quote_linux(command),
         ]
     )

@@ -27,6 +27,7 @@ from mcp_schemas import (
 )
 from project_background import background_monitor_tools, submission_monitor_options_schema
 from project_tasks import TASK_INTENT_SCHEMA
+from servers.adsorption_policy_schema import adsorption_policy_schema_properties
 from servers.authorization import execution_source_schema
 
 
@@ -386,6 +387,7 @@ def project_prepare_tools(_handlers, StructureScreeningWorkflowRequest) -> list[
                     "source_directory": {"type": "string", "description": "Project-relative directory of complete native input files; preparation snapshots these into a new run."},
                     "input_paths": {"type": "array", "items": {"type": "string"}},
                     "jobsub": JOBSUB_SCHEMA,
+                    **adsorption_policy_schema_properties(),
                     "task_family": {"type": "string"},
                     "workdir": {"type": "string"},
                     "backend": {"type": "string"},
@@ -631,6 +633,7 @@ def project_action_tools(_handlers, native_output_definitions, native_output_sch
                     "parameters": {"type": "object"},
                     "resources": {"type": "object", "description": "Explicit Slurm resources. Daily VASP submit requires nodes, ntasks (or whole-node max_ntasks), partition, walltime and memory when enforced by its adapter, plus authorized_nodes when pinning hosts. Values must match reviewed Slurm directives. The MCP does not assume UNLIMITED walltime or a memory default. For one heterogeneous whole node use nodes=1, whole_node=true, max_ntasks=<CPU ceiling>, partition=<comma-separated allowed partitions>, and optional exclude_nodes=[...], omitting ntasks. MPI ranks come from SLURM_CPUS_ON_NODE at runtime."},
                     "submit_arguments": {"type": "object"},
+                    **adsorption_policy_schema_properties(),
                     "execute": {"type": "boolean"},
                     "background_monitor": {
                         "type": "boolean",
@@ -1358,7 +1361,7 @@ def research_tools(_handlers) -> list[ToolSpec]:
                 "optionally run prepare/submit/monitor/collect/analyze through existing project tools. "
                 "The registered recipes are vasp.collect-analyze.v1, "
                 "vasp.structure-screening.v1, vasp.adsorbate-structure-screening.v1, "
-                "vasp.candidate-lifecycle.v1, vasp.neb-lifecycle.v1, vasp.phonon-lifecycle.v1, "
+                "vasp.candidate-lifecycle.v1, vasp.adsorption-screening-lifecycle.v1, vasp.neb-lifecycle.v1, vasp.phonon-lifecycle.v1, "
                 "vasp.elastic-lifecycle.v1, vasp.defect-lifecycle.v1, gaussian.lifecycle.v1, "
                 "md.gromacs-lifecycle.v1, and ml.random-forest-compute.v1. "
                 "Each recipe declares its own recipe_inputs, stage dependencies, and side-effect "
@@ -1370,7 +1373,8 @@ def research_tools(_handlers) -> list[ToolSpec]:
                 "and requires durable plan/receipt saves. Unsupported routes remain previews."
                 " execution_backend=queue explicitly binds registered VASP recipe stages to the "
                 "existing durable queue and runner; dispatch_limit bounds ready-stage dispatches "
-                "per call (default 1, maximum 20). Preview never enqueues or dispatches."
+                "per call (default 1, maximum 20); 0 saves/enqueues the plan without executing an adapter, "
+                "for a bounded project workflow worker to continue. Preview never enqueues or dispatches."
             ),
             input_schema=object_schema(
                 {
@@ -1409,7 +1413,7 @@ def research_tools(_handlers) -> list[ToolSpec]:
                     },
                     "recipe_inputs": {"type": "object"},
                     "execution_backend": {"type": "string", "enum": ["direct", "queue"]},
-                    "dispatch_limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "dispatch_limit": {"type": "integer", "minimum": 0, "maximum": 20},
                     "steps": {
                         "type": "array",
                         "items": {
@@ -1465,7 +1469,7 @@ def research_tools(_handlers) -> list[ToolSpec]:
                     "plan_id": {"type": "string", "minLength": 1},
                     "resume_token": {"type": "string", "minLength": 1},
                     "execute": {"type": "boolean"},
-                    "dispatch_limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                    "dispatch_limit": {"type": "integer", "minimum": 0, "maximum": 20},
                 },
                 required=["project_root", "plan_id", "resume_token"],
             ),

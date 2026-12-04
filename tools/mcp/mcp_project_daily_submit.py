@@ -42,6 +42,15 @@ def _project_facade_daily_submit(
             delegated={"status": "BLOCK", "blockers": ["remote_workdir_required"]},
             execution_allowed=False,
         )
+    if engine == "vasp":
+        saved_plan = arguments.get("_project_preparation_plan") or {}
+        arguments = dict(arguments)
+        for field in (
+            "adsorption_scientific_policy", "adsorption_scientific_review",
+            "xy_centering_policy", "xy_centering_reference", "xy_centering_anchor_indices",
+        ):
+            if field not in arguments and saved_plan.get(field) is not None:
+                arguments[field] = saved_plan[field]
     prepared_plan = (
         arguments.get("_project_preparation_plan")
         if engine == "vasp" and arguments.get("execute") is True
@@ -210,7 +219,7 @@ def _project_facade_prepare_and_submit_vasp(arguments: JsonDict, *, project_root
     staged_identity = stages.get("input_identity") or {}
     evidence = {
         key: prepared[key]
-        for key in ("prepare_stages", "files_written", "input_identity", "model_identity")
+        for key in ("prepare_stages", "files_written", "input_identity", "model_identity", "adsorption_scientific_review")
         if key in prepared
     }
     if execute and prepared["status"] == "planned" and (

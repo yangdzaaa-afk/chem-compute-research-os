@@ -149,6 +149,50 @@ def test_existing_ssh_job_adoption_preserves_independent_scheduler_workdir(proje
     assert latest_task(values)["context"]["scheduler_workdir"] == scheduler_workdir
 
 
+@pytest.mark.parametrize("mismatched", [None, "POTCAR", "POSCAR"])
+def test_existing_job_adoption_binds_complete_remote_input_identity(project, mismatched):
+    _, args, _ = project
+    from project_tasks import latest_task
+
+    hashes = {name: f"{index:064x}" for index, name in enumerate(("INCAR", "POSCAR", "KPOINTS", "POTCAR"), 1)}
+
+    def executor(**kwargs):
+        assert 'file="$path"/\'POTCAR\'' in shlex.split(kwargs["remote_command"])[2]
+        observed = {**hashes, **({mismatched: "f" * 64} if mismatched else {})}
+        return {"status": "completed", "stdout": (
+            f"OWNER=me\nWORKDIR={args['remote_workdir']}\nSCHEDULER_WORKDIR={args['remote_workdir']}\n"
+            f"SOURCE=sacct\n123|me|{args['remote_workdir']}|COMPLETED|0:0\n"
+            + "".join(f"INPUT|{name}|{digest}\n" for name, digest in observed.items())
+        )}
+
+    result = tool("adopt", executor)({**args, "job_id": "123", "execute": True, "input_hashes": hashes})
+    if mismatched:
+        assert result["status"] == "blocked"
+        assert result["input_identity_mismatches"] == [{"field": mismatched, "expected_sha256": hashes[mismatched], "observed_sha256": "f" * 64}]
+        assert latest_task(args) is None
+    else:
+        assert result["status"] == "adopted", result
+        identity = latest_task(args)["input_identity"]
+        assert {name: details["sha256"] for name, details in identity.items()} == hashes
+        assert identity["POTCAR"]["content_redacted"] is True
+        assert result["scheduler_terminal_confirmed"] is True
+
+
+def test_adoption_hashes_never_skip_owner_or_workdir_check(project):
+    _, args, _ = project
+    hashes = {name: "a" * 64 for name in ("INCAR", "POSCAR", "KPOINTS", "POTCAR")}
+
+    def executor(**kwargs):
+        return {"status": "completed", "stdout": (
+            f"OWNER=me\nWORKDIR={args['remote_workdir']}\nSCHEDULER_WORKDIR={args['remote_workdir']}\n"
+            f"SOURCE=sacct\n123|other|{args['remote_workdir']}|COMPLETED|0:0\n"
+            + "".join(f"INPUT|{name}|{digest}\n" for name, digest in hashes.items())
+        )}
+
+    result = tool("adopt", executor)({**args, "job_id": "123", "execute": True, "input_hashes": hashes})
+    assert result["blockers"] == ["job_owner_or_workdir_not_verified"]
+
+
 def test_historical_job_continues_through_adopt_reconcile_and_cancel(project, monkeypatch):
     server, args, _ = project
     from project_tasks import latest_task
@@ -334,6 +378,65 @@ def test_public_batch_requires_independent_task_directories(project):
     assert result["status"] == "blocked"
 
 
+def test_batch_isolates_one_failed_prepare_and_continues_other_tasks(project):
+    _, args, _ = project
+    submitted = []
+
+    def prepare(values):
+        return {"status": "blocked" if values["task_id"] == "one" else "prepared"}
+
+    def submit(values):
+        submitted.append(values["task_id"])
+        return {"status": "submitted", "job_id": "123"}
+
+    result = tool("batch", None, facade={"prepare": prepare, "submit": submit})({
+        **args, "tasks": [
+            {"task_id": "one", "remote_workdir": args["remote_root"] + "/one"},
+            {"task_id": "two", "remote_workdir": args["remote_root"] + "/two"},
+        ],
+    })
+    assert result["status"] == "partial", result
+    assert submitted == ["two"]
+    assert [row["task_id"] for row in result["tasks"]] == ["one", "two"]
+
+
+def test_batch_retry_uses_existing_submit_identity_check_before_reusing_job(project, monkeypatch):
+    import project_vasp
+
+    _, args, _ = project
+    monkeypatch.setattr(project_vasp, "hydrate_task", lambda values: (values, {"job_ids": ["123"]}))
+    seen = []
+
+    def submit(values):
+        seen.append(values)
+        return {"status": "blocked", "blockers": ["input_identity_changed:INCAR"]}
+
+    result = tool("batch", None, facade={
+        "prepare": lambda _: pytest.fail("confirmed job must not be prepared again"),
+        "submit": submit,
+    })({
+        **args, "tasks": [{
+            "task_id": "existing", "remote_workdir": args["remote_root"] + "/existing",
+            "expected_input_identity": {"INCAR": {"sha256": "b" * 64}},
+        }],
+    })
+    assert result["status"] == "partial"
+    assert result["tasks"][0]["submission"]["blockers"] == ["input_identity_changed:INCAR"]
+    assert seen[0]["expected_input_identity"]["INCAR"]["sha256"] == "b" * 64
+
+
+def test_batch_uncertain_submission_never_reports_completion(project):
+    _, args, _ = project
+    result = tool("batch", None, facade={
+        "prepare": lambda _: {"status": "prepared"},
+        "submit": lambda _: {"status": "uncertain", "submission_attempted": True},
+    })({
+        **args, "tasks": [{"task_id": "uncertain", "remote_workdir": args["remote_root"] + "/uncertain"}],
+    })
+    assert result["status"] == "partial"
+    assert result["tasks"][0]["submission"]["status"] == "uncertain"
+
+
 @pytest.mark.parametrize("potential_metadata", [{}, {"potential_family": "PBE", "potential_mapping": {"Sn": "Sn_d"}}])
 def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, monkeypatch, potential_metadata):
     import project_vasp
@@ -378,8 +481,9 @@ def test_public_prepare_accepts_cluster_only_potcar_and_runs_preflight(project, 
         assert preflight_seen[0][key] == value
 
 
+@pytest.mark.parametrize("frozen_inputs", [False, True])
 def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
-    project, monkeypatch
+    project, monkeypatch, frozen_inputs
 ):
     import hashlib
     import json
@@ -407,6 +511,13 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
     assert lease["status"] == "ok", lease
     args["project_lease_path"] = lease["lease_path"]
     local_bundle = calculation_bundle(args)
+    frozen_bytes = {
+        "INCAR": b"# Frozen teacher input\r\nENCUT = 450\r\n",
+        "POSCAR": b"Cu\n1\n3 0 0\n0 3 0\n0 0 12\nCu\n1\nDirect\n0 0 0\n",
+        "KPOINTS": b"# Frozen mesh\n0\nGamma\n3 3 1\n0 0 0\n",
+    } if frozen_inputs else {}
+    for name, data in frozen_bytes.items():
+        (local_bundle / name).write_bytes(data)
     calls = []
     staged_hashes = {
         name: f"{index:064x}" for index, name in enumerate(("INCAR", "POSCAR", "KPOINTS"), 1)
@@ -481,7 +592,7 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
         {
             **args,
             "local_bundle_dir": str(local_bundle),
-            "input_bundle_arguments": {"task_family": "static"},
+            **({"input_bundle_arguments": {"task_family": "static"}} if not frozen_inputs else {}),
             "project_lease_path": lease["lease_path"],
             "execute": True,
         },
@@ -503,6 +614,9 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
     assert payload["source_mode"] == "real.remote"
     assert payload["execution_performed"] is True
     assert payload["files_written"] is True
+    assert all((local_bundle / name).read_bytes() == data for name, data in frozen_bytes.items())
+    if frozen_inputs:
+        assert not any(call[:2] == ("delegate", "vasp_input_bundle_compile") for call in calls)
     assert payload["side_effects_executed"] is True
     assert payload["mutating_side_effects_executed"] is True
     stage_envelope = server.mcp_success_call_result(payload).structuredContent["stage_response"]
@@ -529,7 +643,7 @@ def test_public_prepare_generates_missing_potcar_remotely_and_records_identity(
         "preflight",
     ]
     assert [entry[1] for entry in calls if entry[0] == "delegate"] == [
-        "vasp_input_bundle_compile",
+        *([] if frozen_inputs else ["vasp_input_bundle_compile"]),
         "generate_potcar_default",
     ]
     assert not any(entry[0] == "ticket" for entry in calls)

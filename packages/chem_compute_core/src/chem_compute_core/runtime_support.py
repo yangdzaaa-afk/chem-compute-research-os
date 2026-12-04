@@ -1097,7 +1097,7 @@ def run_remote_snapshot_process(
     *,
     target: str | None,
     remote_command: str,
-    timeout_seconds: int,
+    timeout_seconds: float,
     tool_id: str,
     side_effect_level: str,
     stdout_limit_bytes: int = MAX_REMOTE_SNAPSHOT_STDOUT_BYTES,
@@ -1111,6 +1111,7 @@ def run_remote_snapshot_process(
     # successful scheduler query into a timeout.
     command = [local_command_path("ssh"), "-x", "-T", ssh_target, remote_command]
     started = time.time()
+    deadline = time.monotonic() + timeout_seconds
 
     def finalize(payload: JsonDict) -> JsonDict:
         return project_transport_receipt(
@@ -1181,24 +1182,28 @@ def run_remote_snapshot_process(
         reader.start()
     timed_out = False
     try:
-        process.wait(timeout=timeout_seconds)
+        process.wait(timeout=max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         timed_out = True
         _kill_process_tree(process.pid)
     finally:
+        # Reaping and both pipe readers share one bounded cleanup allowance.
+        # Per-reader waits used to multiply the caller's deadline after timeout.
+        cleanup_deadline = time.monotonic() + 1
         try:
-            process.wait(timeout=5)
+            process.wait(timeout=max(0, cleanup_deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             _kill_process_tree(process.pid)
-            process.wait(timeout=5)
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=max(0, cleanup_deadline - time.monotonic()))
         for reader in readers:
-            reader.join(timeout=5)
-        for stream in [process.stdout, process.stderr]:
-            if stream is not None:
+            reader.join(timeout=max(0, cleanup_deadline - time.monotonic()))
+        for reader, stream in zip(readers, [process.stdout, process.stderr], strict=True):
+            # BufferedReader.close can wait for a reader's lock. Do not turn an
+            # inherited, still-open remote pipe into an unbounded final wait.
+            if stream is not None and not reader.is_alive():
                 with suppress(OSError, ValueError):
                     stream.close()
-        for reader in readers:
-            reader.join(timeout=1)
     stdout = b"".join(stdout_state["chunks"])
     stderr = b"".join(stderr_state["chunks"])
     common = {

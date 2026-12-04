@@ -55,3 +55,14 @@ def test_centering_is_idempotent():
 def test_missing_bonds_does_not_guess_how_to_unwrap_a_molecule():
     with pytest.raises(ValueError, match="bond_pairs_required"):
         center_adsorption_inputs(source_poscar(), [2, 3], [])
+
+
+def test_anchor_centering_moves_entire_non_crossing_system_and_records_images():
+    source = source_poscar().replace("0.9800000000000000", "0.3500000000000000").replace("0.9700000000000000", "0.6500000000000000")
+    before = Poscar.from_str(source)
+    result = center_adsorption_inputs(source, [2, 3], [[2, 3]], center_indices=[2])
+    after = Poscar.from_str(result["files"]["POSCAR"]["content"])
+    np.testing.assert_allclose(after.structure.frac_coords[2, :2], [.5, .5], atol=1e-12)
+    np.testing.assert_allclose(before.structure.distance_matrix, after.structure.distance_matrix, atol=1e-10)
+    assert result["center_indices"] == [2]
+    assert len(result["periodic_images"]) == len(before.structure)

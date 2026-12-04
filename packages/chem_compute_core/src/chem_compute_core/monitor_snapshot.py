@@ -271,6 +271,9 @@ class MonitorSnapshotReceipt(BaseModel):
     images: tuple[MonitorImageObservation, ...] = ()
     warning_classes: tuple[MonitorWarningClass, ...] = ()
     fatal_markers: tuple[MonitorFatalMarker, ...] = ()
+    tasks: tuple[Mapping[str, Any], ...] = ()
+    deadline_exceeded: bool = False
+    timeout_seconds: int | None = Field(default=None, ge=1, le=300)
     limitations: tuple[str, ...] = (_NON_TRANSACTIONAL_LIMITATION,)
     terminal_state: Literal["not_established"] = "not_established"
     freshness_status: Literal["not_assessed"] = "not_assessed"

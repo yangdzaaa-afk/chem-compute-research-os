@@ -1041,6 +1041,8 @@ def _validate_staged_inputs(request, result, arguments, expected_plan):
         checked, family=family, family_workdir=snapshot
     )
     result["structure_preflight"] = geometry
+    if geometry.get("adsorption_scientific_review"):
+        result["adsorption_scientific_review"] = geometry["adsorption_scientific_review"]
     if geometry.get("adsorption_centering"):
         result["adsorption_centering"] = geometry["adsorption_centering"]
         if restart_identity:

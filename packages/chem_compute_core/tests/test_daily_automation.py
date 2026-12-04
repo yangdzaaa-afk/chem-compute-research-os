@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 
 pytest_plugins = ["test_daily_project_flow", "test_vasp_daily"]
 
@@ -241,6 +242,144 @@ def test_worker_failed_job_blocks_only_its_branch(project, tmp_path, scheduler, 
     tick(tmp_path, state, {}, {"reconcile": lambda _: observation(scheduler, code)})
     assert state["status"] == "finished_with_blocks"
     assert state["branches"][0]["error"] == "upstream_scheduler_failed"
+
+
+def test_worker_pause_retains_collected_checkpoint_and_observes_heartbeat(project, tmp_path):
+    from project_worker import tick
+
+    _, args, _ = project
+    args = initial_task(args)
+    state = worker_state(args)
+    source = tmp_path / "collected"
+    source.mkdir()
+    state["branches"][0]["source_dir"] = str(source)
+    (tmp_path / "pause-submissions").touch()
+    result = tick(
+        tmp_path, state, {},
+        {"reconcile": lambda _: observation(), "advance": lambda _: pytest.fail("paused")},
+    )
+    branch = result["branches"][0]
+    assert result["status"] == "running"
+    assert result["heartbeat"] > 0
+    assert branch["last_observed_at"] > 0
+    assert branch["wait_reason"] == "submissions_paused"
+    assert branch["source_dir"] == str(source)
+    assert branch["index"] == 0
+
+
+def test_worker_unavailable_observation_updates_liveness_without_false_progress(project, tmp_path):
+    from project_worker import tick
+
+    _, args, _ = project
+    state = worker_state(initial_task(args))
+    result = tick(tmp_path, state, {}, {"reconcile": lambda _: {"status": "unknown"}})
+    assert result["heartbeat"] > 0
+    assert result.get("last_progress_at") is None
+    assert result["branches"][0]["wait_reason"] == "scheduler_observation_unavailable"
+
+
+def test_research_worker_bounds_concurrency_and_isolates_one_failed_plan(tmp_path):
+    import threading
+
+    tick_research = load_mcp_module("project_worker").tick_research
+
+    state = {
+        "deadline": time.time() + 60, "max_concurrent_plans": 6,
+        "branches": [{"plan_id": str(index), "status": "waiting"} for index in range(9)],
+    }
+    counts = {"active": 0, "maximum": 0}
+    lock = threading.Lock()
+    barrier = threading.Barrier(6)
+
+    def advance(directory, state, branch):
+        with lock:
+            counts["active"] += 1
+            counts["maximum"] = max(counts["maximum"], counts["active"])
+        if int(branch["plan_id"]) < 6:
+            barrier.wait(timeout=5)
+        with lock:
+            counts["active"] -= 1
+        if branch["plan_id"] == "1":
+            raise RuntimeError("single plan failure")
+        return {**branch, "status": "completed"}
+
+    first = tick_research(tmp_path, state, advance=advance)
+    assert counts["maximum"] == 6
+    assert first["branches"][1]["status"] == "blocked"
+    assert first["status"] == "finished_with_blocks"
+    assert all(row["status"] == "completed" for row in first["branches"][6:])
+    second = tick_research(tmp_path, first, advance=advance)
+    assert second["status"] == "finished_with_blocks"
+    assert sum(row["status"] == "completed" for row in second["branches"]) == 8
+    assert second["active_operations"] == []
+
+
+def test_worker_process_observation_only_reports_own_descendants_without_argv():
+    from types import SimpleNamespace
+
+    worker_process_snapshot = load_mcp_module("project_worker").worker_process_snapshot
+
+    def ps(*args, **kwargs):
+        return SimpleNamespace(returncode=0, stdout="\n".join([
+            f"100 {os.getpid()} 45.5 00:12 /python/bin/python /tools/local_mlip_worker.py --secret ABC",
+            "101 100 2.0 00:10 /usr/bin/ssh cluster --private-value XYZ",
+            "999 1 98.0 00:20 /another/python unrelated.py",
+        ]))
+
+    result = worker_process_snapshot(executor=ps)
+    assert result["status"] == "observed"
+    assert [row["pid"] for row in result["processes"]] == [100, 101]
+    assert [row["role"] for row in result["processes"]] == ["local_mlip", "ssh"]
+    assert result["processes"][0]["cpu_percent"] == 45.5
+    assert "ABC" not in json.dumps(result) and "XYZ" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("changed_child_identity", [False, True])
+def test_local_stop_rechecks_exact_owned_script_and_process_start_identity(tmp_path, changed_child_identity):
+    import signal
+    from types import SimpleNamespace
+
+    from chem_compute_ml import local_runtime
+
+    project_worker = load_mcp_module("project_worker")
+
+    directory = tmp_path / "workflow"
+    directory.mkdir()
+    (directory / "process.json").write_text(json.dumps({"pid": 1200}))
+    worker = str(Path(project_worker.__file__).resolve())
+    local = str(Path(local_runtime.__file__).with_name("local_worker.py").resolve())
+    first = "\n".join([
+        f"1200 1 {os.getuid()} Fri Dec 4 10:00:00 2026 /python/bin/python {worker} {directory}",
+        f"1201 1200 {os.getuid()} Fri Dec 4 10:01:00 2026 /python/bin/python -I {local}",
+        f"1202 1 {os.getuid()} Fri Dec 4 10:01:00 2026 /python/bin/python -I {local}",
+        f"1203 1200 {os.getuid()} Fri Dec 4 10:01:00 2026 /python/bin/python unrelated.py",
+    ])
+    calls = []
+
+    def executor(command, **kwargs):
+        calls.append(command)
+        if command[0] == "lsof":
+            return SimpleNamespace(returncode=0, stdout="n" + str(directory) + "\n")
+        snapshot = first
+        if changed_child_identity and sum(row[0] == "ps" for row in calls) > 1:
+            snapshot = snapshot.replace("1201 1200", "1201 1")
+        return SimpleNamespace(returncode=0, stdout=snapshot)
+
+    signals = []
+    result = project_worker.stop_local_operations(
+        directory, execute=True, executor=executor,
+        signal_process=lambda pid, sig: signals.append((pid, sig)),
+    )
+    assert (directory / "pause-local").exists()
+    assert [row["pid"] for row in result["processes"]] == [1201]
+    if changed_child_identity:
+        assert result["status"] == "partial"
+        assert signals == []
+        assert result["processes"][0]["blockers"] == ["local_process_identity_changed"]
+    else:
+        assert result["status"] == "stop_requested"
+        assert signals == [(1201, signal.SIGTERM)]
+    assert not result["running_jobs_cancelled"]
 
 
 def test_worker_stop_and_deadline_perform_no_operations(tmp_path):

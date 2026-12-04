@@ -6,6 +6,8 @@ from typing import Any
 
 from chem_mcp_shared import JsonDict, ToolSpec, object_schema
 
+from servers.adsorption_policy_schema import adsorption_policy_schema_properties
+
 
 def _structure_review_request_input_schema(_handlers: dict[str, Any]) -> JsonDict:
     return object_schema(
@@ -301,6 +303,7 @@ def geometry_tools(_handlers) -> list[ToolSpec]:
             description="Strictly validate an adsorption POSCAR and report explicit-index geometry, periodic-boundary, layout, fixed-mask, and key-bond diagnostics without modifying the structure.",
             input_schema=object_schema(
                 {
+                    **adsorption_policy_schema_properties(),
                     "structure_path": {"type": "string"},
                     "potcar_path": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},
@@ -331,6 +334,7 @@ def geometry_tools(_handlers) -> list[ToolSpec]:
             description="Run adsorption preflight over multiple POSCAR/CONTCAR structures with shared constraints.",
             input_schema=object_schema(
                 {
+                    **adsorption_policy_schema_properties(),
                     "structure_paths": {"type": "array", "items": {"type": "string"}},
                     "potcar_path": {"type": "string"},
                     "adsorbate_indices": {"type": "array", "items": {"type": "integer"}},

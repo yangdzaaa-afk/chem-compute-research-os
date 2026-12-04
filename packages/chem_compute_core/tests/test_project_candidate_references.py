@@ -289,6 +289,20 @@ def test_selected_candidate_blocks_remote_poscar_conflict(candidate_project):
     assert calls == []
 
 
+def test_selected_candidate_can_reuse_only_remote_potcar_source(candidate_project):
+    _, args, bundle, _ = candidate_project
+    from mcp_vasp_input_intent import _read_preparation_intent
+
+    (bundle / "POSCAR").write_text(POSCAR)
+    args = {**args, "remote_input_sources": {"POTCAR": "/scratch/project/parent/POTCAR"}}
+    intent, error = _read_preparation_intent(
+        args, project_root=Path(args["project_root"]), workdir=bundle, backend="remote",
+    )
+    assert error is None, error
+    assert intent.remote_input_sources == args["remote_input_sources"]
+    assert intent.candidate_source_hash
+
+
 @pytest.mark.parametrize(
     ("case", "blocker"),
     [

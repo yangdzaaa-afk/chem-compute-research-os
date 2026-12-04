@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import heapq
 import json
@@ -115,6 +117,21 @@ CONTEXT_FIELDS = (
     "reviewed_slurm_script_sha256",
     "authorized_nodes",
     "scientific_spec",
+    "adsorption_scientific_policy",
+    "adsorption_scientific_review",
+    "xy_centering_policy",
+    "xy_centering_reference",
+    "xy_centering_anchor_indices",
+    "adsorbate_indices",
+    "slab_indices",
+    "fixed_layer_indices",
+    "adsorbate_bond_pairs",
+    "selective_dynamics_policy",
+    "require_selective_dynamics",
+    "min_adsorbate_height",
+    "min_adsorbate_slab_distance",
+    "min_lateral_image_distance",
+    "min_vacuum_thickness",
     "candidate_source",
     "neb_path",
     "remote_input_sources",
@@ -817,6 +834,48 @@ def read_task_authority_scope(
     ]
 
 
+def read_task_authority_page(
+    arguments: JsonDict, *, limit: int = 20, codex_thread_id: str | None = None
+) -> JsonDict:
+    """Read one project/engine page without materializing the full task history."""
+    prefix = _task_authority_key({**arguments, "task_id": "page"}).entity_id.rsplit(":", 1)[0] + ":"
+    engine = arguments.get("engine") or None
+    before = None
+    cursor = arguments.get("cursor")
+    if cursor:
+        try:
+            if not isinstance(cursor, str) or len(cursor) > 2048:
+                raise ValueError
+            decoded = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
+            if (decoded["v"] != 1 or decoded["project"] != prefix or decoded["engine"] != engine
+                    or decoded.get("codex_thread_id") != codex_thread_id):
+                raise ValueError
+            if not decoded["entity_id"].startswith(prefix):
+                raise ValueError
+            before = (decoded["recorded_at"], decoded["entity_id"])
+        except (ValueError, KeyError, TypeError, AttributeError, binascii.Error) as exc:
+            raise ValueError("task_cursor_invalid_or_scope_mismatch") from exc
+    records, total = _task_authority_store(arguments, read_only=True).read_scope_recent_page(
+        TASK_AUTHORITY_SCOPE, entity_prefix=prefix,
+        payload_equals={**({"engine": engine} if engine else {}),
+                        **({"codex_thread_id": codex_thread_id} if codex_thread_id else {})},
+        before=before, limit=limit + 1,
+    )
+    has_more = len(records) > limit
+    page = records[:limit]
+    next_cursor = None
+    if has_more:
+        last = page[-1]
+        next_cursor = base64.urlsafe_b64encode(json.dumps({
+            "v": 1, "project": prefix, "engine": engine, "codex_thread_id": codex_thread_id,
+            "recorded_at": last.recorded_at.isoformat(), "entity_id": last.key.entity_id,
+        }, sort_keys=True).encode()).decode()
+    return {
+        "entries": [{"payload": dict(record.payload)} for record in page],
+        "total": total, "has_more": has_more, "next_cursor": next_cursor,
+    }
+
+
 def task_directory(arguments: JsonDict, *, task_id: str | None = None) -> tuple[Path, Path]:
     context = configured_authorization_context(arguments)
     root = Path(context["evidence_root"]) / "daily-tasks"
@@ -1050,6 +1109,15 @@ def hydrate_task(
     if not record:
         return {**arguments, "_project_preparation_plan": None}, None
     context = record.get("context", {})
+    saved_plan = record.get("preparation_plan") or {}
+    scientific_context = {
+        field: saved_plan.get(field, context.get(field))
+        for field in ("adsorption_scientific_policy", "adsorption_scientific_review")
+    }
+    arguments = dict(arguments)
+    for field, value in scientific_context.items():
+        if value is not None and arguments.get(field) is None:
+            arguments[field] = value
     for key in IDENTITY_FIELDS:
         if (
             arguments.get(key) is not None
@@ -1101,6 +1169,7 @@ def _submission_request_arguments(arguments: JsonDict) -> JsonDict:
             "campaign_root", "remote_root", "remote_workdir", "local_dir", "backend", "target",
             "task_family", "logical_task_id", "task_id", "request_id", "submission_locator",
             "submission_ref", "expected_remote_hashes", "remote_input_sources",
+            "adsorption_scientific_policy", "adsorption_scientific_review",
             "_project_preparation_plan", "project_lease_path", "lease_id", "authorization_ticket",
             "authorization_ticket_path", "execute",
         }

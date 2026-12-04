@@ -892,6 +892,8 @@ _LIFECYCLE_PROTECTED_CONTEXT_FIELDS = frozenset(
         "submission_locator",
         "submission_ref",
         "expected_remote_hashes",
+        "adsorption_scientific_policy",
+        "adsorption_scientific_review",
         "remote_input_sources",
         "_project_preparation_plan",
         "project_lease_path",

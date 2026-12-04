@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from datetime import UTC, datetime
 
 from chem_compute_core.runtime_support import JsonDict, normalize_remote_target, quote_linux_args
@@ -115,6 +116,8 @@ def _decorate_allocation(row: JsonDict | None) -> JsonDict | None:
 
 
 def _execution_succeeded(execution: JsonDict) -> bool:
+    if execution.get("stdout_truncated"):
+        return False
     if execution.get("status") == "fixture":
         return True
     return execution.get("status") == "completed" and execution.get("exit_code") == 0
@@ -286,6 +289,7 @@ def _source_record(
         record["error"] = {
             "failure_class": str(
                 execution.get("failure_class")
+                or ("scheduler_output_truncated" if execution.get("stdout_truncated") else "")
                 or ("scheduler_command_exit_nonzero" if execution.get("status") == "completed" else "scheduler_command_failed")
             )
         }
@@ -404,17 +408,22 @@ def remote_slurm_monitor_snapshot(arguments: JsonDict) -> JsonDict:
     errors: dict[str, JsonDict] = {}
     accounting_by_job: dict[str, JsonDict | None] = {}
     fixture_mode = arguments.get("fixture_stdout") is not None
-    probe_arguments = {**arguments, "timeout_seconds": min(120, requested_timeout)}
+    deadline = time.monotonic() + requested_timeout
+
+    def probe(command: str, tool_id: str) -> tuple[str, JsonDict]:
+        remaining = deadline - time.monotonic()
+        if not fixture_mode and remaining < 1:
+            return "", {"status": "failed", "failure_class": "monitor_deadline_exceeded", "tool_id": tool_id}
+        return remote_cluster.remote_text_or_fixture(
+            {**arguments, "timeout_seconds": min(120, max(1, int(remaining)))},
+            command, tool_id=tool_id, side_effect_level="P3_remote_probe",
+        )
+
     command_prefix = ["env", "TZ=UTC"] if arguments.get("_scheduler_timezone") == "UTC" else []
 
     for job_id in job_ids:
         scontrol_command = quote_linux_args([*command_prefix, "scontrol", "show", "job", job_id, "-o"])
-        scontrol_stdout, scontrol_execution = remote_cluster.remote_text_or_fixture(
-            probe_arguments,
-            scontrol_command,
-            tool_id=f"slurm-scontrol:{job_id}",
-            side_effect_level="P3_remote_probe",
-        )
+        scontrol_stdout, scontrol_execution = probe(scontrol_command, f"slurm-scontrol:{job_id}")
         scontrol_ok = _execution_succeeded(scontrol_execution)
         controller_row = _scontrol_row(scontrol_stdout, job_id) if scontrol_ok else None
         if controller_row is not None and (
@@ -430,22 +439,15 @@ def remote_slurm_monitor_snapshot(arguments: JsonDict) -> JsonDict:
             sacct_command = quote_linux_args(
                 [*command_prefix, "sacct", "-j", job_id, f"--format={_SACCT_FORMAT}", "-P"]
             )
-            sacct_stdout, sacct_execution = remote_cluster.remote_text_or_fixture(
-                probe_arguments,
-                sacct_command,
-                tool_id=f"slurm-sacct:{job_id}",
-                side_effect_level="P3_remote_probe",
-            )
+            sacct_stdout, sacct_execution = probe(sacct_command, f"slurm-sacct:{job_id}")
             if not _execution_succeeded(sacct_execution) and re.search(
                 r"invalid (?:field|format)|unknown field", str(sacct_execution.get("stderr") or ""), re.I
             ):
                 # Retain scheduler identity/state on older Slurm versions. The
                 # omitted resource values remain explicitly unavailable.
-                sacct_stdout, sacct_execution = remote_cluster.remote_text_or_fixture(
-                    probe_arguments,
+                sacct_stdout, sacct_execution = probe(
                     quote_linux_args([*command_prefix, "sacct", "-j", job_id, f"--format={_BASE_SACCT_FORMAT}", "-P"]),
-                    tool_id=f"slurm-sacct:{job_id}",
-                    side_effect_level="P3_remote_probe",
+                    f"slurm-sacct:{job_id}",
                 )
                 sacct_execution["resource_fields_available"] = False
         sacct_ok = _execution_succeeded(sacct_execution)

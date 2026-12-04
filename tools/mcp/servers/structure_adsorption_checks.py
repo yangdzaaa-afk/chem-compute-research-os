@@ -51,6 +51,12 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
             "can_promote_to_success": False,
         }
     atom_count = len(structure["cartesian"])
+    scientific_policy = arguments.get("adsorption_scientific_policy")
+    if isinstance(scientific_policy, dict):
+        arguments = dict(arguments)
+        for field in ("adsorbate_indices", "slab_indices", "fixed_layer_indices"):
+            arguments.setdefault(field, scientific_policy.get(field))
+        arguments.setdefault("adsorbate_bond_pairs", scientific_policy.get("bond_pairs"))
     selective_policy = arguments.get("selective_dynamics_policy")
     normalized_policy = None
     if selective_policy is not None:
@@ -217,13 +223,41 @@ def structure_adsorption_preflight(arguments: JsonDict) -> JsonDict:
         "warnings": warnings,
         "review_reasons": list(dict.fromkeys(review_reasons)),
     }
+    centering_policy = arguments.get("xy_centering_policy", "boundary_only")
+    if centering_policy not in {"off", "boundary_only", "always"}:
+        result["problems"].append("xy_centering_policy_invalid")
+        result["status"] = "invalid"
+        return result
     if (
         not problems and arguments.get("_adsorption_centering") is not False
-        and "adsorbate_xy_coordinates_cross_periodic_boundary" in review_reasons
+        and centering_policy != "off"
+        and (centering_policy == "always" or "adsorbate_xy_coordinates_cross_periodic_boundary" in review_reasons)
     ):
         from servers.vasp_adsorption_centering import centered_adsorption_preflight
 
         return centered_adsorption_preflight(arguments, result)
+    if scientific_policy is not None:
+        from chem_compute_vasp.adsorption_policy import assess_adsorption_policy
+
+        try:
+            parent_path = scientific_policy.get("parent_structure_path") if isinstance(scientific_policy, dict) else None
+            admission = assess_adsorption_policy(
+                source.decode(), scientific_policy,
+                parent_poscar=Path(parent_path).read_bytes().decode() if parent_path else None,
+                review=arguments.get("adsorption_scientific_review"),
+            )
+            result["adsorption_scientific_review"] = admission
+            result["problems"].extend(admission["blockers"])
+            for field in ("adsorbate_indices", "slab_indices", "fixed_layer_indices"):
+                if set(arguments.get(field) or []) != set(scientific_policy.get(field) or []):
+                    result["problems"].append("adsorption_policy_role_mismatch:" + field)
+        except (ValueError, TypeError, OSError) as exc:
+            result["problems"].append("adsorption_scientific_policy_invalid:" + str(exc))
+        if result["problems"]:
+            result["status"] = "invalid"
+    elif arguments.get("adsorption_scientific_review") is not None:
+        result["problems"].append("adsorption_scientific_policy_required")
+        result["status"] = "invalid"
     return result
 
 

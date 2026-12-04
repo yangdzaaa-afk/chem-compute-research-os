@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
+from _mcp_router_helpers import load_mcp_module
 
 pytest_plugins = ["test_daily_project_flow"]
 
@@ -30,8 +32,8 @@ def pinned_task(project, monkeypatch):
         calls.append(deepcopy(arguments))
         return {"status": "planned"}
 
-    monkeypatch.setattr(server, "_project_facade_vasp_prepare", prepare)
-    monkeypatch.setattr(server, "_project_facade_daily_submit", submit)
+    monkeypatch.setattr(load_mcp_module("mcp_project_preparation"), "_project_facade_vasp_prepare", prepare)
+    monkeypatch.setattr(load_mcp_module("mcp_project_submission"), "_project_facade_daily_submit", submit)
     return server, args, calls
 
 
@@ -95,3 +97,36 @@ def test_unpinned_legacy_task_can_still_choose_local_inputs(project):
         }
     )
     assert hydrated["remote_input_sources"] == {}
+
+
+def test_project_scientific_policy_and_geometry_survive_task_hydration(project):
+    _, args, _ = project
+    from project_tasks import hydrate_task, save_task_event
+
+    policy = {"version": "project-v1", "adsorbate_indices": [2], "slab_indices": [0, 1]}
+    review = {"policy_sha256": "a" * 64, "poscar_sha256": "b" * 64}
+    save_task_event(
+        {**args, "min_adsorbate_height": .8, "fixed_layer_indices": [0, 1]},
+        action="prepare",
+        result={"status": "prepared", "preparation_plan": {
+            "adsorption_scientific_policy": policy, "adsorption_scientific_review": review,
+            "xy_centering_policy": "always", "xy_centering_reference": "anchors",
+        }},
+    )
+    hydrated, record = hydrate_task({"project_root": args["project_root"], "task_id": args["task_id"]})
+    assert hydrated["adsorption_scientific_policy"] == policy
+    assert hydrated["adsorption_scientific_review"] == review
+    assert hydrated["min_adsorbate_height"] == .8
+    assert hydrated["xy_centering_policy"] == "always"
+    assert record["context"]["adsorption_scientific_review"] == review
+    nullified, _ = hydrate_task({"project_root": args["project_root"], "task_id": args["task_id"], "adsorption_scientific_policy": None})
+    assert nullified["adsorption_scientific_policy"] == policy
+    context = load_mcp_module("mcp_project_context")
+    normalized, error = context._project_facade_compose_arguments(
+        {**hydrated, "submit_arguments": {"adsorption_scientific_policy": None, "adsorption_scientific_review": None}},
+        project_root=Path(args["project_root"]), task_id=args["task_id"],
+        workdir=Path(args["project_root"]) / args["task_id"], backend="remote", nested_key="submit_arguments",
+    )
+    assert error is None, error
+    assert normalized["adsorption_scientific_policy"] == policy
+    assert normalized["adsorption_scientific_review"] == review
